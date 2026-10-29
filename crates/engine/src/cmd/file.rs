@@ -167,12 +167,14 @@ pub fn write_as() -> Option<WriteAsHook> {
 }
 
 /// What the file writer itself left out (the DWG writer: other programs' custom entities and
-/// objects it has no DWG data for), by DXF type. The entity types CADCraft doesn't write at all
-/// are counted by [`not_saved_as`].
+/// objects it has no DWG data for, and data attached to records it keeps), by DXF type. The entity
+/// types CADCraft doesn't write at all are counted by [`not_saved_as`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WriterLosses {
     pub entities: std::collections::BTreeMap<String, usize>,
     pub objects: std::collections::BTreeMap<String, usize>,
+    /// "<kind of data> on <record type>", e.g. "reactors on LAYER".
+    pub data: std::collections::BTreeMap<String, usize>,
 }
 
 /// Write a drawing file (DWG, DXF) and say what the writer left out.
@@ -486,6 +488,7 @@ pub(crate) fn save_to(s: &mut Session, path: &str) -> Result<(usize, FileLosses)
 pub(crate) struct FileLosses {
     entities: std::collections::BTreeMap<String, usize>,
     objects: std::collections::BTreeMap<String, usize>,
+    data: std::collections::BTreeMap<String, usize>,
     read_notes: Vec<String>,
     skipped: std::collections::BTreeMap<String, usize>,
 }
@@ -495,22 +498,23 @@ impl FileLosses {
     /// from the drawing; a reporting writer's list is exact (it sees the Unknown entities the bridge
     /// DXF carries, and keeps the types it can write).
     fn of(d: &Drawing, path: &str, version: Version, writer: Option<WriterLosses>) -> Self {
-        let (entities, objects) = match writer {
-            Some(w) => (w.entities, w.objects),
-            None if drops_unknown(path) => (not_saved_as(d, version), Default::default()),
+        let (entities, objects, data) = match writer {
+            Some(w) => (w.entities, w.objects, w.data),
+            None if drops_unknown(path) => (not_saved_as(d, version), Default::default(), Default::default()),
             None => Default::default(),
         };
-        FileLosses { entities, objects, read_notes: d.read_notes.clone(), skipped: d.skipped_records.clone() }
+        FileLosses { entities, objects, data, read_notes: d.read_notes.clone(), skipped: d.skipped_records.clone() }
     }
 
     fn is_empty(&self) -> bool {
-        self.entities.is_empty() && self.objects.is_empty() && self.read_notes.is_empty() && self.skipped.is_empty()
+        self.entities.is_empty() && self.objects.is_empty() && self.data.is_empty() && self.read_notes.is_empty() && self.skipped.is_empty()
     }
 
     /// Why saving over the opened file is refused, and how to save instead.
     fn overwrite_refusal(&self, path: &str) -> String {
-        let mut by_type: Vec<(&String, &usize)> = self.entities.iter().chain(&self.objects).collect();
+        let mut by_type: Vec<(&String, &usize)> = self.entities.iter().chain(&self.objects).chain(&self.data).collect();
         by_type.sort();
+        let by_type_empty = by_type.is_empty();
         let mut list = Vec::new();
         if !by_type.is_empty() {
             list.push(loss_list(by_type));
@@ -518,7 +522,7 @@ impl FileLosses {
         if !self.read_notes.is_empty() || !self.skipped.is_empty() {
             list.push("records that couldn't be read when it was opened".into());
         }
-        let dxf = if self.entities.is_empty() && self.objects.is_empty() { "" } else { ", or as DXF, which keeps them" };
+        let dxf = if by_type_empty { "" } else { ", or as DXF, which keeps them" };
         format!(
             "Not saved over {}: the new file would leave out data the original holds ({}). \
              Use SAVEAS to save under another name{dxf}; the original stays as it was.",
@@ -752,6 +756,14 @@ pub fn objects_not_saved_message(lost: &std::collections::BTreeMap<String, usize
     Some(format!("Not saved in the DWG file (other programs' custom objects its writer can't write; DXF keeps them): {}", loss_list(lost.iter())))
 }
 
+/// The command-line warning for data attached to records that the file writer left out, or `None`.
+pub fn data_not_saved_message(lost: &std::collections::BTreeMap<String, usize>) -> Option<String> {
+    if lost.is_empty() {
+        return None;
+    }
+    Some(format!("Not saved in the DWG file (data attached to records that its writer can't write; DXF keeps it): {}", loss_list(lost.iter())))
+}
+
 /// The command-line warning for records the reader couldn't place, by section, or `None`.
 fn skipped_not_saved_message(skipped: &std::collections::BTreeMap<String, usize>) -> Option<String> {
     if skipped.is_empty() {
@@ -762,7 +774,7 @@ fn skipped_not_saved_message(skipped: &std::collections::BTreeMap<String, usize>
 }
 
 /// Say on the command line what the file couldn't keep, and list it in the result: entities in
-/// `notSaved`, objects in `objectsNotSaved`, records reading skipped in `readNotes` and, those it
+/// `notSaved`, objects in `objectsNotSaved`, record data in `dataNotSaved`, records reading skipped in `readNotes` and, those it
 /// couldn't place, by section in `skippedRecords`.
 fn report_losses(s: &mut Session, r: &mut Value, losses: &FileLosses) {
     let Some(o) = r.as_object_mut() else { return };
@@ -773,6 +785,10 @@ fn report_losses(s: &mut Session, r: &mut Value, losses: &FileLosses) {
     }
     if let Some(msg) = objects_not_saved_message(&losses.objects) {
         o.insert("objectsNotSaved".into(), json!(losses.objects));
+        lines.push(msg);
+    }
+    if let Some(msg) = data_not_saved_message(&losses.data) {
+        o.insert("dataNotSaved".into(), json!(losses.data));
         lines.push(msg);
     }
     if !losses.read_notes.is_empty() {

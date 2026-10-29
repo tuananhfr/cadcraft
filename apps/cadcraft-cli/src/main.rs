@@ -207,7 +207,9 @@ fn install_io() {
     });
     cadcraft_engine::cmd::file::set_write_reported(|d, name, o| {
         cadcraft_io::write_reported(d, name, &cadcraft_io::SaveOptions { version: o.version, binary: o.binary })
-            .map(|(bytes, dropped)| (bytes, cadcraft_engine::cmd::file::WriterLosses { entities: dropped.entities, objects: dropped.objects }))
+            .map(|(bytes, dropped)| {
+                (bytes, cadcraft_engine::cmd::file::WriterLosses { entities: dropped.entities, objects: dropped.objects, data: dropped.data })
+            })
             .map_err(|e| e.to_string())
     });
     // AutoLISP's entget, entmake and entmod see entities as DXF groups.

@@ -4503,3 +4503,4 @@ echo	Not saved over {file}: the new file would leave out data the original holds
 echo	Not saved over {file}: the new file would leave out data the original holds ({lost}). Use SAVEAS to save under another name; the original stays as it was.	Không ghi đè {file}: tệp mới sẽ thiếu dữ liệu mà tệp gốc đang có ({lost}). Dùng SAVEAS (Lưu thành) để lưu với tên khác; tệp gốc giữ nguyên.
 	Includes acadrust (DWG reading and writing), used unmodified under the Mozilla Public License 2.0. Its source code:	Bao gồm acadrust (đọc và ghi DWG), dùng nguyên bản theo Giấy phép Công cộng Mozilla 2.0 (Mozilla Public License 2.0). Mã nguồn của thư viện:
 echo	Not saved (records that couldn't be read when the drawing was opened): {value1}	Chưa lưu (các bản ghi không đọc được khi mở bản vẽ): {value1}
+echo	Not saved in the DWG file (data attached to records that its writer can't write; DXF keeps it): {value1}	Dữ liệu không lưu được vào DWG: {value1}

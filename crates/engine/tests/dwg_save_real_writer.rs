@@ -13,10 +13,12 @@ fn install_real_io() {
         write: |d, name| cadcraft_io::write(d, name).map_err(|e| e.to_string()),
         plot: None,
     });
-    set_write_as(|d, name, o| cadcraft_io::write_with(d, name, &cadcraft_io::SaveOptions { version: o.version, binary: o.binary }).map_err(|e| e.to_string()));
+    set_write_as(|d, name, o| {
+        cadcraft_io::write_with(d, name, &cadcraft_io::SaveOptions { version: o.version, binary: o.binary }).map_err(|e| e.to_string())
+    });
     set_write_reported(|d, name, o| {
         cadcraft_io::write_reported(d, name, &cadcraft_io::SaveOptions { version: o.version, binary: o.binary })
-            .map(|(bytes, dropped)| (bytes, WriterLosses { entities: dropped.entities, objects: dropped.objects }))
+            .map(|(bytes, dropped)| (bytes, WriterLosses { entities: dropped.entities, objects: dropped.objects, data: dropped.data }))
             .map_err(|e| e.to_string())
     });
 }
@@ -150,5 +152,57 @@ fn a_recovered_file_is_not_overwritten_with_its_unreadable_records_left_out() {
     let e = s.execute("qsave", &json!({})).unwrap_err().to_string();
     assert!(e.contains("Not saved over damaged.dxf"), "{e}");
     assert_eq!(std::fs::read_to_string(&source).unwrap(), DAMAGED_DXF);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A layer whose reactor list points at an XRECORD the drawing keeps: the DWG writer drops the list.
+const RECORD_DATA_DXF: &str = "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1032\n9\n$HANDSEED\n5\n100\n0\nENDSEC\n\
+    0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n5\n2\n330\n0\n100\nAcDbSymbolTable\n70\n2\n\
+    0\nLAYER\n5\n11\n102\n{ACAD_REACTORS\n330\n40\n102\n}\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n2\nWALLS\n70\n0\n62\n1\n6\nContinuous\n\
+    0\nENDTAB\n0\nENDSEC\n\
+    0\nSECTION\n2\nOBJECTS\n0\nDICTIONARY\n5\nC\n330\n0\n100\nAcDbDictionary\n3\nACME_DATA\n350\n40\n\
+    0\nXRECORD\n5\n40\n102\n{ACAD_REACTORS\n330\nC\n102\n}\n330\nC\n100\nAcDbXrecord\n280\n1\n1\nkept\n\
+    0\nENDSEC\n0\nEOF\n";
+
+#[test]
+fn record_data_the_dwg_leaves_out_is_reported_and_blocks_overwriting() {
+    install_real_io();
+    let dir = scratch("data");
+    let source = dir.join("plan.dwg");
+    std::fs::write(&source, b"ORIGINAL").unwrap();
+    let source = source.to_string_lossy().to_string();
+    let mut s = Session::empty();
+    s.open_drawing(cadcraft_io::read(RECORD_DATA_DXF.as_bytes(), "plan.dxf").unwrap(), "plan.dwg", Some(source.clone()));
+
+    let e = s.execute("qsave", &json!({})).unwrap_err().to_string();
+    assert!(e.contains("1 reactors on LAYER"), "{e}");
+    assert_eq!(std::fs::read(&source).unwrap(), b"ORIGINAL");
+
+    let copy = dir.join("plan-copy.dwg").to_string_lossy().to_string();
+    let r = s.execute("saveas", &json!({ "path": copy })).unwrap();
+    assert_eq!(r["dataNotSaved"], json!({ "reactors on LAYER": 1 }), "{r}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn xref_block_xdata_is_not_a_loss() {
+    install_real_io();
+    let dir = scratch("xrefdata");
+    let source = dir.join("host.dwg");
+    std::fs::write(&source, b"ORIGINAL").unwrap();
+    let source = source.to_string_lossy().to_string();
+    let mut block = cadcraft_engine::doc::Block::new("ARCH");
+    block.xref_path = Some("arch.dxf".into());
+    let mut host = cadcraft_engine::doc::Drawing::new_metric();
+    let xdata = [(1001, "ACME"), (1000, "xref-block-data")].map(|(code, v)| cadcraft_engine::doc::RawTag { code, value: v.into() });
+    std::sync::Arc::make_mut(&mut host.foreign)
+        .records
+        .insert(("BLOCK".into(), "ARCH".into()), cadcraft_engine::doc::foreign::ForeignExtra { xdata: xdata.to_vec(), ..Default::default() });
+    host.blocks.insert("ARCH".into(), std::sync::Arc::new(block));
+    let mut s = Session::empty();
+    s.open_drawing(host, "host.dwg", Some(source.clone()));
+    let r = s.execute("qsave", &json!({})).unwrap();
+    assert!(r.get("dataNotSaved").is_none(), "{r}");
+    assert_ne!(std::fs::read(&source).unwrap(), b"ORIGINAL");
     let _ = std::fs::remove_dir_all(dir);
 }

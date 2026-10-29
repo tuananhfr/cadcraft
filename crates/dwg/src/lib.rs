@@ -47,12 +47,15 @@ impl Limits {
 pub struct Dropped {
     pub entities: std::collections::BTreeMap<String, usize>,
     pub objects: std::collections::BTreeMap<String, usize>,
+    /// Data attached to records that are kept while the data is not, keyed "<kind> on <record
+    /// type>" (e.g. "reactors on LAYER").
+    pub data: std::collections::BTreeMap<String, usize>,
 }
 
 impl Dropped {
     /// The DWG keeps everything the DXF had.
     pub fn is_empty(&self) -> bool {
-        self.entities.is_empty() && self.objects.is_empty()
+        self.entities.is_empty() && self.objects.is_empty() && self.data.is_empty()
     }
 }
 
@@ -63,6 +66,7 @@ fn mb(n: u64) -> String {
 }
 
 mod hatch_edges;
+mod record_data;
 
 mod native {
     use std::io::{Cursor, Write};
@@ -467,7 +471,8 @@ mod native {
         }
         table_style_rows(&mut doc, true);
         convert_ellipse_edges(&mut doc, Units::ToRadians);
-        let dropped = drop_unwritable(&mut doc);
+        let mut dropped = drop_unwritable(&mut doc);
+        dropped.data = super::record_data::record_data_losses(&String::from_utf8_lossy(dxf));
         let dwg = std::panic::catch_unwind(AssertUnwindSafe(|| acadrust::DwgWriter::write_to_vec(&doc)))
             .map_err(|_| "the DWG writer failed on this drawing".to_string())?
             .map_err(|e| format!("DWG write: {e}"))?;

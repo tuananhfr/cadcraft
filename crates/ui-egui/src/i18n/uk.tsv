@@ -3938,3 +3938,4 @@ echo	Plot style table {name} imported; {count} styles print with the object line
 	The plot style table is not in this drawing or built in: choose another table	Цієї таблиці стилів друку немає ні в кресленні, ні серед вбудованих: виберіть іншу таблицю
 	As page setup	Як у параметрах сторінки
 	Includes acadrust (DWG reading and writing), used unmodified under the Mozilla Public License 2.0. Its source code:	Містить acadrust (читання та запис DWG), використану без змін за ліцензією Mozilla Public License 2.0. Її вихідний код:
+echo	Not saved in the DWG file (data attached to records that its writer can't write; DXF keeps it): {value1}	Не збережено у DWG (дані, прикріплені до записів, які його засіб запису не вміє зберігати; DXF їх зберігає): {value1}

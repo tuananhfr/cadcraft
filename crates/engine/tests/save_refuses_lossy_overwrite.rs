@@ -21,6 +21,7 @@ fn install_writer() {
         }
         match d.header.get("PROJECTNAME").and_then(cadcraft_engine::doc::HVal::as_str) {
             Some("ACME") => losses.objects = BTreeMap::from([("ACME_WIDGET".to_string(), 2)]),
+            Some("DATA") => losses.data = BTreeMap::from([("reactors on LAYER".to_string(), 1)]),
             Some("MANY") => losses.objects = ('A'..='I').map(|c| (format!("TYPE_{c}"), 1)).collect(),
             _ => {}
         }
@@ -36,6 +37,12 @@ fn install_writer() {
 fn with_custom_objects() -> Drawing {
     let mut d = Drawing::new_metric();
     d.header.set_str("PROJECTNAME", "ACME");
+    d
+}
+
+fn with_record_data_only() -> Drawing {
+    let mut d = Drawing::new_metric();
+    d.header.set_str("PROJECTNAME", "DATA");
     d
 }
 
@@ -199,5 +206,25 @@ fn a_long_loss_list_names_the_first_types_and_counts_the_rest() {
     let lost: BTreeMap<String, usize> = ('A'..='I').map(|c| (format!("TYPE_{c}"), 2)).collect();
     let msg = cadcraft_engine::cmd::file::not_saved_message(&lost).unwrap();
     assert!(msg.ends_with("2 TYPE_F, 3 more types"), "{msg}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn qsave_refuses_when_only_record_data_is_lost() {
+    install_writer();
+    let (dir, src) = source("data", "plan.dwg");
+    let mut s = Session::empty();
+    s.open_drawing(with_record_data_only(), "plan.dwg", Some(src.clone()));
+
+    let e = s.execute("qsave", &json!({})).unwrap_err().to_string();
+    assert!(e.contains("1 reactors on LAYER") && e.contains("SAVEAS"), "{e}");
+    assert_eq!(std::fs::read(&src).unwrap(), b"ORIGINAL");
+
+    let copy = dir.join("plan-copy.dwg").to_string_lossy().to_string();
+    let r = s.execute("saveas", &json!({ "path": copy })).unwrap();
+    assert_eq!(r["dataNotSaved"], json!({ "reactors on LAYER": 1 }));
+    assert!(r.get("objectsNotSaved").is_none() && r.get("notSaved").is_none(), "{r}");
+    assert!(s.log.iter().any(|l| l.contains("1 reactors on LAYER")), "{:?}", s.log);
+    assert_eq!(std::fs::read(&copy).unwrap(), b"NEW");
     let _ = std::fs::remove_dir_all(dir);
 }

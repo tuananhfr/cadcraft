@@ -41,3 +41,52 @@ fn reported_conversion_writes_the_same_bytes_as_the_plain_one() {
     let (reported, _) = cadcraft_dwg::dxf_to_dwg_reported(text.as_bytes(), Some("AC1032")).unwrap();
     assert_eq!(reported, cadcraft_dwg::dxf_to_dwg_as(text.as_bytes(), "AC1032").unwrap());
 }
+
+const REACTOR: &str = "102\n{ACAD_REACTORS\n330\nC\n102\n}\n";
+
+fn with_sections(tables: &str, blocks: &str) -> String {
+    format!(
+        "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1032\n9\n$HANDSEED\n5\n100\n0\nENDSEC\n\
+         0\nSECTION\n2\nTABLES\n{tables}0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n{blocks}0\nENDSEC\n\
+         0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n"
+    )
+}
+
+fn block(name: &str, extra: &str) -> String {
+    format!(
+        "0\nBLOCK\n5\n24\n330\n1D\n100\nAcDbEntity\n8\n0\n100\nAcDbBlockBegin\n2\n{name}\n70\n0\n10\n0\n20\n0\n30\n0\n3\n{name}\n1\n\n{extra}\
+         0\nENDBLK\n5\n25\n330\n1D\n100\nAcDbEntity\n8\n0\n100\nAcDbBlockEnd\n"
+    )
+}
+
+#[test]
+fn block_entity_xdata_is_reported() {
+    let dxf = with_sections("", &block("DOOR", "1001\nACME\n1000\nblock-entity-data\n"));
+    let (_, dropped) = cadcraft_dwg::dxf_to_dwg_reported(dxf.as_bytes(), Some("AC1032")).unwrap();
+    assert_eq!(dropped.data, std::collections::BTreeMap::from([("xdata on BLOCK".to_string(), 1)]), "{dropped:?}");
+}
+
+#[test]
+fn table_record_reactors_are_reported() {
+    let tables = format!(
+        "0\nTABLE\n2\nLAYER\n5\n2\n330\n0\n100\nAcDbSymbolTable\n70\n1\n\
+         0\nLAYER\n5\n11\n{REACTOR}330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n2\nWALLS\n70\n0\n62\n1\n6\nContinuous\n0\nENDTAB\n\
+         0\nTABLE\n2\nLTYPE\n5\n6\n330\n0\n100\nAcDbSymbolTable\n70\n1\n\
+         0\nLTYPE\n5\n16\n{REACTOR}330\n6\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n2\nByBlock\n70\n0\n3\n\n72\n65\n73\n0\n40\n0\n0\nENDTAB\n\
+         0\nTABLE\n2\nBLOCK_RECORD\n5\n1\n330\n0\n100\nAcDbSymbolTable\n70\n1\n\
+         0\nBLOCK_RECORD\n5\n1D\n{REACTOR}330\n1\n100\nAcDbSymbolTableRecord\n100\nAcDbBlockTableRecord\n2\nDOOR\n0\nENDTAB\n"
+    );
+    let (_, dropped) = cadcraft_dwg::dxf_to_dwg_reported(with_sections(&tables, "").as_bytes(), Some("AC1032")).unwrap();
+    let want = std::collections::BTreeMap::from([("reactors on LAYER".to_string(), 1), ("reactors on LTYPE".to_string(), 1)]);
+    assert_eq!(dropped.data, want, "{dropped:?}");
+}
+
+#[test]
+fn clean_drawing_reports_nothing() {
+    let plain = "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1032\n0\nENDSEC\n\
+                 0\nSECTION\n2\nENTITIES\n\
+                 0\nLINE\n5\n2A\n330\n1F\n100\nAcDbEntity\n8\n0\n100\nAcDbLine\n10\n0\n20\n0\n30\n0\n11\n1\n21\n1\n31\n0\n\
+                 0\nENDSEC\n0\nEOF\n";
+    let (_, dropped) = cadcraft_dwg::dxf_to_dwg_reported(plain.as_bytes(), None).unwrap();
+    assert!(dropped.entities.is_empty() && dropped.objects.is_empty() && dropped.data.is_empty(), "{dropped:?}");
+}

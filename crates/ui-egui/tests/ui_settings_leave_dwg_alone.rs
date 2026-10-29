@@ -9,11 +9,17 @@ use egui_kittest::Harness;
 use serde_json::{Value, json};
 
 fn wire_real_io() {
-    set_io(IoHooks { read: |b, n| cadcraft_io::read(b, n).map_err(|e| e.to_string()), write: |d, n| cadcraft_io::write(d, n).map_err(|e| e.to_string()), plot: None });
-    set_write_as(|d, n, o| cadcraft_io::write_with(d, n, &cadcraft_io::SaveOptions { version: o.version, binary: o.binary }).map_err(|e| e.to_string()));
+    set_io(IoHooks {
+        read: |b, n| cadcraft_io::read(b, n).map_err(|e| e.to_string()),
+        write: |d, n| cadcraft_io::write(d, n).map_err(|e| e.to_string()),
+        plot: None,
+    });
+    set_write_as(|d, n, o| {
+        cadcraft_io::write_with(d, n, &cadcraft_io::SaveOptions { version: o.version, binary: o.binary }).map_err(|e| e.to_string())
+    });
     set_write_reported(|d, n, o| {
         cadcraft_io::write_reported(d, n, &cadcraft_io::SaveOptions { version: o.version, binary: o.binary })
-            .map(|(bytes, dropped)| (bytes, WriterLosses { entities: dropped.entities, objects: dropped.objects }))
+            .map(|(bytes, dropped)| (bytes, WriterLosses { entities: dropped.entities, objects: dropped.objects, data: dropped.data }))
             .map_err(|e| e.to_string())
     });
 }
