@@ -90,3 +90,57 @@ fn clean_drawing_reports_nothing() {
     let (_, dropped) = cadcraft_dwg::dxf_to_dwg_reported(plain.as_bytes(), None).unwrap();
     assert!(dropped.entities.is_empty() && dropped.objects.is_empty() && dropped.data.is_empty(), "{dropped:?}");
 }
+
+fn colour_dxf(layer_extra: &str, line_extra: &str, block_line_extra: &str) -> String {
+    let tables = format!(
+        "0\nTABLE\n2\nLAYER\n5\n2\n330\n0\n100\nAcDbSymbolTable\n70\n1\n\
+         0\nLAYER\n5\n11\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n2\nWALLS\n70\n0\n62\n1\n{layer_extra}6\nContinuous\n0\nENDTAB\n"
+    );
+    let line =
+        |extra: &str| format!("0\nLINE\n5\n2A\n330\n1F\n100\nAcDbEntity\n8\n0\n{extra}100\nAcDbLine\n10\n0\n20\n0\n30\n0\n11\n1\n21\n1\n31\n0\n");
+    let blocks = block("PART", &line(block_line_extra));
+    let mut dxf = with_sections(&tables, &blocks);
+    let at = dxf.find("2\nENTITIES\n").map(|i| i + "2\nENTITIES\n".len()).unwrap_or(0);
+    dxf.insert_str(at, &line(line_extra));
+    dxf
+}
+
+#[test]
+fn r2000_save_with_colour_book_succeeds_and_reports() {
+    let dxf = colour_dxf("430\nDIC COLOR GUIDE(R)$DIC 1\n", "430\nDIC COLOR GUIDE(R)$DIC 2\n", "430\nDIC COLOR GUIDE(R)$DIC 3\n");
+    let (dwg, dropped) = cadcraft_dwg::dxf_to_dwg_reported(dxf.as_bytes(), Some("AC1015")).unwrap();
+    let want = std::collections::BTreeMap::from([("colour book on LAYER".to_string(), 1), ("colour book on entity".to_string(), 2)]);
+    assert_eq!(dropped.data, want, "{dropped:?}");
+    let back = String::from_utf8_lossy(&cadcraft_dwg::dwg_to_dxf(&dwg).unwrap()).into_owned();
+    assert!(back.contains("WALLS"));
+}
+
+#[test]
+fn ac1018_save_keeps_colour_book() {
+    let dxf = colour_dxf("430\nDIC COLOR GUIDE(R)$DIC 1\n", "430\nDIC COLOR GUIDE(R)$DIC 2\n", "");
+    let (dwg, dropped) = cadcraft_dwg::dxf_to_dwg_reported(dxf.as_bytes(), Some("AC1018")).unwrap();
+    assert!(dropped.data.keys().all(|k| !k.starts_with("colour book")), "{dropped:?}");
+    let back = String::from_utf8_lossy(&cadcraft_dwg::dwg_to_dxf(&dwg).unwrap()).into_owned();
+    assert!(back.contains("430"), "colour book lost on AC1018");
+}
+
+// Measured (acadrust 0.6.4, AC1015): true colour (420) on a layer or entity is not refused and not
+// removed; the DWG keeps the nearest ACI index (255 blue -> 5, 65280 green -> 3). Nothing is
+// stripped and no "true colour" key is reported.
+#[test]
+fn r2000_true_colour_is_approximated_not_reported() {
+    let dxf = colour_dxf(
+        "420
+255
+",
+        "420
+65280
+",
+        "",
+    );
+    let (dwg, dropped) = cadcraft_dwg::dxf_to_dwg_reported(dxf.as_bytes(), Some("AC1015")).unwrap();
+    assert!(dropped.data.is_empty(), "{dropped:?}");
+    let back = String::from_utf8_lossy(&cadcraft_dwg::dwg_to_dxf(&dwg).unwrap()).into_owned();
+    let indices: Vec<&str> = back.lines().collect::<Vec<_>>().windows(2).filter(|w| w[0].trim() == "62").map(|w| w[1].trim()).collect();
+    assert!(indices.contains(&"5") && indices.contains(&"3"), "{indices:?}");
+}

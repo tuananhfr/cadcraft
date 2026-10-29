@@ -41,6 +41,48 @@ pub(crate) fn record_data_losses(dxf: &str) -> BTreeMap<String, usize> {
     lost
 }
 
+/// Remove every colour-book group (430) from `dxf` and count them by "colour book on <record
+/// type>": acadrust refuses a named colour on an entity below AC1018, and drops it from a layer.
+/// Entities in any section, block definitions included, count together as "entity".
+pub(crate) fn strip_colour_books(dxf: &str) -> (String, BTreeMap<String, usize>) {
+    let mut out = String::with_capacity(dxf.len());
+    let mut counts = BTreeMap::new();
+    let mut section = String::new();
+    let mut record = String::new();
+    let mut lines = dxf.split_inclusive('\n');
+    while let Some(code_line) = lines.next() {
+        let Some(value_line) = lines.next() else {
+            out.push_str(code_line);
+            break;
+        };
+        let (code, value) = (code_line.trim(), value_line.trim());
+        match code {
+            "0" => {
+                record = value.to_string();
+                if value == "ENDSEC" {
+                    section.clear();
+                }
+            }
+            "2" if record == "SECTION" => section = value.to_string(),
+            "430" => {
+                let key = match section.as_str() {
+                    "TABLES" if record != "TABLE" => Some(record.clone()),
+                    "ENTITIES" | "BLOCKS" => Some("entity".to_string()),
+                    _ => None,
+                };
+                if let Some(key) = key {
+                    *counts.entry(format!("colour book on {key}")).or_default() += 1;
+                    continue;
+                }
+            }
+            _ => {}
+        }
+        out.push_str(code_line);
+        out.push_str(value_line);
+    }
+    (out, counts)
+}
+
 fn settle(lost: &mut BTreeMap<String, usize>, section: &str, record: &str, reactors: bool, xdata: bool) {
     let key = match section {
         "TABLES" if reactors && REACTOR_TABLES.contains(&record) => format!("reactors on {record}"),
@@ -76,6 +118,23 @@ mod tests {
     fn reactors_beside_an_extension_dictionary_count_once() {
         let dxf = "0\nSECTION\n2\nTABLES\n0\nLAYER\n102\n{ACAD_XDICTIONARY\n360\n5\n102\n}\n102\n{ACAD_REACTORS\n330\n1\n102\n}\n0\nENDSEC\n";
         assert_eq!(record_data_losses(dxf), BTreeMap::from([("reactors on LAYER".to_string(), 1)]));
+    }
+
+    #[test]
+    fn colour_books_are_stripped_and_counted_by_record() {
+        let dxf = "0\nSECTION\n2\nTABLES\n0\nLAYER\n2\nA\n430\nB$C\n0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n0\nLINE\n430\nB$D\n8\n0\n0\nENDSEC\n\
+                   0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n430\nB$E\n0\nENDSEC\n0\nSECTION\n2\nOBJECTS\n0\nDICTIONARY\n430\nkeep\n0\nENDSEC\n";
+        let (out, counts) = strip_colour_books(dxf);
+        assert_eq!(counts, BTreeMap::from([("colour book on LAYER".to_string(), 1), ("colour book on entity".to_string(), 2)]));
+        assert_eq!(out.matches("430").count(), 1, "{out}");
+        assert!(out.contains("430\nkeep\n") && out.contains("8\n0\n"));
+    }
+
+    #[test]
+    fn stripping_keeps_crlf_line_ends() {
+        let (out, counts) = strip_colour_books("  0\r\nSECTION\r\n  2\r\nENTITIES\r\n  0\r\nLINE\r\n430\r\nB$C\r\n  8\r\n0\r\n");
+        assert_eq!(counts.len(), 1);
+        assert_eq!(out, "  0\r\nSECTION\r\n  2\r\nENTITIES\r\n  0\r\nLINE\r\n  8\r\n0\r\n");
     }
 
     #[test]

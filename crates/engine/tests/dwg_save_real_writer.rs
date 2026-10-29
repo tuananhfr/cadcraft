@@ -206,3 +206,37 @@ fn xref_block_xdata_is_not_a_loss() {
     assert_ne!(std::fs::read(&source).unwrap(), b"ORIGINAL");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// An R2000 drawing whose layer and line both carry a colour book.
+const COLOUR_BOOK_DXF: &str = "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n9\n$HANDSEED\n5\n100\n0\nENDSEC\n\
+    0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n5\n2\n330\n0\n100\nAcDbSymbolTable\n70\n1\n\
+    0\nLAYER\n5\n11\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n2\nWALLS\n70\n0\n62\n1\n420\n255\n430\nDIC COLOR GUIDE(R)$DIC 1\n6\nContinuous\n\
+    0\nENDTAB\n0\nENDSEC\n\
+    0\nSECTION\n2\nENTITIES\n\
+    0\nLINE\n5\n2A\n330\n1F\n100\nAcDbEntity\n8\nWALLS\n420\n65280\n430\nDIC COLOR GUIDE(R)$DIC 2\n100\nAcDbLine\n10\n0\n20\n0\n30\n0\n11\n1\n21\n1\n31\n0\n\
+    0\nENDSEC\n0\nEOF\n";
+
+#[test]
+fn colour_books_on_an_r2000_dwg_are_reported_and_block_overwriting() {
+    install_real_io();
+    let dir = scratch("colourbook");
+    let source = dir.join("plan.dwg");
+    std::fs::write(&source, b"ORIGINAL").unwrap();
+    let source = source.to_string_lossy().to_string();
+    let mut s = Session::empty();
+    s.open_drawing(cadcraft_io::read(COLOUR_BOOK_DXF.as_bytes(), "plan.dxf").unwrap(), "plan.dwg", Some(source.clone()));
+
+    let e = s.execute("saveas", &json!({ "path": source, "version": 2000 })).unwrap_err().to_string();
+    assert!(e.contains("colour book on LAYER") && e.contains("colour book on entity"), "{e}");
+    assert_eq!(std::fs::read(&source).unwrap(), b"ORIGINAL");
+
+    let copy = dir.join("plan-copy.dwg").to_string_lossy().to_string();
+    let r = s.execute("saveas", &json!({ "path": copy, "version": 2000 })).unwrap();
+    assert_eq!(r["dataNotSaved"], json!({ "colour book on LAYER": 1, "colour book on entity": 1 }), "{r}");
+    assert!(cadcraft_dwg_magic(&std::fs::read(&copy).unwrap()));
+
+    // QSAVE never writes below 2004, so it keeps the books and has nothing to report.
+    let r = s.execute("qsave", &json!({})).unwrap();
+    assert!(r.get("dataNotSaved").is_none(), "{r}");
+    let _ = std::fs::remove_dir_all(dir);
+}
