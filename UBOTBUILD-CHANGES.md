@@ -326,7 +326,7 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 2026-10-28 · DWG saves never lose data silently (UbotCAD Cloud V4.2 §07, ADR-0005).
 
 - `cadcraft_dwg::dxf_to_dwg_reported` returns what the DWG writer left out (`Dropped`: entities and objects by type); `cadcraft_io::write_reported` passes it on, and the apps wire it into the engine with `cmd::file::set_write_reported`. With that hook the writer's list is exact; without it the engine still estimates entity losses (`not_saved_as`), now skipping xref blocks, whose objects are never saved with the host.
-- SAVE/QSAVE/SAVEAS report `notSaved`, `objectsNotSaved`, `readNotes` and `skippedRecords` (records the reader couldn't place) on the command line and in the result; lists name 6 types, then "N more types".
+- SAVE/QSAVE/SAVEAS report `notSaved`, `objectsNotSaved`, `dataNotSaved` (xdata on BLOCK, reactors on table records), `readNotes` and `skippedRecords` (records the reader couldn't place) on the command line and in the result; lists name 6 types, then "N more types".
 - Saving over the file the drawing was opened from (OPEN or RECOVER; SAVEAS doesn't change it) is refused when the new file would leave out anything that file holds, with a message saying how to save instead (SAVEAS another name, or DXF). A new drawing, a lossless save and the web download are unchanged.
 - `cadcraft-cli convert`/`--save`/`--export` print the same lists and refuse to replace the opened file with a lossy copy.
 - About names acadrust (MPL-2.0, used unmodified) with links to its source and the licence (MPL-2.0 §3.2(a)).

@@ -44,3 +44,26 @@ fn convert_lists_custom_objects_a_dwg_leaves_out_and_keeps_its_input() {
     assert_eq!(std::fs::read_to_string(damaged).unwrap(), DAMAGED);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A layer whose reactor list points at an XRECORD the drawing keeps.
+const REACTOR_LAYER: &str = "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1032\n9\n$HANDSEED\n5\n100\n0\nENDSEC\n\
+    0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n5\n2\n330\n0\n100\nAcDbSymbolTable\n70\n2\n\
+    0\nLAYER\n5\n11\n102\n{ACAD_REACTORS\n330\n40\n102\n}\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n2\nWALLS\n70\n0\n62\n1\n6\nContinuous\n\
+    0\nENDTAB\n0\nENDSEC\n\
+    0\nSECTION\n2\nOBJECTS\n0\nDICTIONARY\n5\nC\n330\n0\n100\nAcDbDictionary\n3\nACME_DATA\n350\n40\n\
+    0\nXRECORD\n5\n40\n330\nC\n100\nAcDbXrecord\n280\n1\n1\nkept\n\
+    0\nENDSEC\n0\nEOF\n";
+
+#[test]
+fn convert_lists_record_data_a_dwg_leaves_out() {
+    let dir = std::env::temp_dir().join(format!("cc-cli-dwg-data-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = dir.join("layers.dxf");
+    std::fs::write(&input, REACTOR_LAYER).unwrap();
+    let out = cli(&["convert", input.to_str().unwrap(), dir.join("out.dwg").to_str().unwrap()]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{:?}: {err}", out.status);
+    assert!(err.contains("1 reactors on LAYER"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

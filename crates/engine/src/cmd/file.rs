@@ -774,8 +774,8 @@ fn skipped_not_saved_message(skipped: &std::collections::BTreeMap<String, usize>
 }
 
 /// Say on the command line what the file couldn't keep, and list it in the result: entities in
-/// `notSaved`, objects in `objectsNotSaved`, record data in `dataNotSaved`, records reading skipped in `readNotes` and, those it
-/// couldn't place, by section in `skippedRecords`.
+/// `notSaved`, objects in `objectsNotSaved`, record data in `dataNotSaved`, records reading skipped
+/// in `readNotes` and, those it couldn't place, by section in `skippedRecords`.
 fn report_losses(s: &mut Session, r: &mut Value, losses: &FileLosses) {
     let Some(o) = r.as_object_mut() else { return };
     let mut lines = Vec::new();

@@ -61,6 +61,24 @@ mod tests {
     }
 
     #[test]
+    fn crlf_and_padded_codes_are_read() {
+        let dxf = "  0\r\nSECTION\r\n  2\r\nTABLES\r\n  0\r\nLTYPE\r\n102\r\n{ACAD_REACTORS\r\n330\r\n1\r\n  0\r\nENDSEC\r\n";
+        assert_eq!(record_data_losses(dxf), BTreeMap::from([("reactors on LTYPE".to_string(), 1)]));
+    }
+
+    #[test]
+    fn a_record_outside_tables_is_not_counted() {
+        let dxf = "0\nSECTION\n2\nOBJECTS\n0\nLAYER\n102\n{ACAD_REACTORS\n330\n1\n102\n}\n0\nENDSEC\n";
+        assert!(record_data_losses(dxf).is_empty());
+    }
+
+    #[test]
+    fn reactors_beside_an_extension_dictionary_count_once() {
+        let dxf = "0\nSECTION\n2\nTABLES\n0\nLAYER\n102\n{ACAD_XDICTIONARY\n360\n5\n102\n}\n102\n{ACAD_REACTORS\n330\n1\n102\n}\n0\nENDSEC\n";
+        assert_eq!(record_data_losses(dxf), BTreeMap::from([("reactors on LAYER".to_string(), 1)]));
+    }
+
+    #[test]
     fn xref_block_xdata_is_not_counted() {
         let dxf = "0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n70\n4\n1\na.dwg\n1001\nACME\n0\nENDBLK\n0\nENDSEC\n";
         assert!(record_data_losses(dxf).is_empty());

@@ -572,7 +572,7 @@ fn export(s: &Session, out: &str) -> Result<(), String> {
 /// Write the drawing to `out` and say what the file leaves out. Writing over the file the drawing
 /// was opened from is refused when the new file would leave out something that file holds.
 fn export_framed(s: &Session, out: &str, window: Option<Bounds2>) -> Result<(), String> {
-    use cadcraft_engine::cmd::file::{drops_unknown, not_saved_message, objects_not_saved_message, same_file};
+    use cadcraft_engine::cmd::file::{data_not_saved_message, drops_unknown, not_saved_message, objects_not_saved_message, same_file};
     let d = s.doc().map_err(|e| e.to_string())?;
     let (bytes, dropped) = if drops_unknown(out) {
         cadcraft_io::write_reported(d, out, &cadcraft_io::SaveOptions::default()).map_err(|e| e.to_string())?
@@ -589,7 +589,10 @@ fn export_framed(s: &Session, out: &str, window: Option<Bounds2>) -> Result<(), 
     }
     std::fs::write(out, &bytes).map_err(|e| format!("{out}: {e}"))?;
     eprintln!("wrote {out} ({} bytes)", bytes.len());
-    for m in [not_saved_message(&dropped.entities), objects_not_saved_message(&dropped.objects)].into_iter().flatten() {
+    for m in [not_saved_message(&dropped.entities), objects_not_saved_message(&dropped.objects), data_not_saved_message(&dropped.data)]
+        .into_iter()
+        .flatten()
+    {
         eprintln!("{m}");
     }
     Ok(())
