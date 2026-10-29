@@ -461,6 +461,7 @@ fn run_close(s: &mut Session, p: &Value) -> Result<Value> {
     }
     s.cancel();
     s.docs.remove(i);
+    s.forget_orphan_pending_stores();
     if i < s.active {
         // An earlier drawing went away: the active one shifted down by one.
         s.active -= 1;
@@ -474,6 +475,7 @@ fn run_close(s: &mut Session, p: &Value) -> Result<Value> {
 fn run_closeall(s: &mut Session, _p: &Value) -> Result<Value> {
     s.cancel();
     s.docs.clear();
+    s.forget_orphan_pending_stores();
     s.active = 0;
     ok()
 }

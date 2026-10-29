@@ -60,6 +60,12 @@ impl Session {
         self.pending_stores.push(PendingStore { id, uid, snapshot, path: path.to_string(), title, started_ms: None });
     }
 
+    /// A closed drawing has nobody left to tell about its save, so its entry must not expire into a failure.
+    pub(crate) fn forget_orphan_pending_stores(&mut self) {
+        let docs = &self.docs;
+        self.pending_stores.retain(|p| docs.iter().any(|d| d.uid == p.uid));
+    }
+
     pub(crate) fn clear_pending_store(&mut self, uid: u64) {
         self.pending_stores.retain(|p| p.uid != uid);
     }

@@ -194,3 +194,15 @@ fn image_exports_do_not_go_through_the_store() {
     assert_eq!(pending_store(&s, uid(&s)), None);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn closing_a_drawing_drops_its_pending_save() {
+    let mut s = session("Drawing1", None);
+    draw_line(&mut s);
+    s.execute("saveas", &json!({ "path": "g.dwg" })).unwrap();
+    let id = uid(&s);
+    assert_eq!(pending_store(&s, id), Some(7));
+    s.execute("close", &json!({ "discard": true })).unwrap();
+    assert_eq!(pending_store(&s, id), None);
+    assert!(expire_pending_stores(&mut s, 1.0e12).is_empty());
+}
