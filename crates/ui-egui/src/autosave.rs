@@ -296,6 +296,10 @@ impl CadApp {
         if now.is_finite() && now >= 0.0 {
             crate::i18n::with_language(self.language(), || self.settle_host_saves(now * 1000.0));
         }
+        // Expiry is checked per frame, so keep frames coming while the host owes an answer.
+        if cadcraft_engine::cmd::file::has_pending_stores(&self.session) {
+            _ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        }
         if self.browser_autosave.is_some() {
             crate::i18n::with_language(self.language(), || self.browser_autosave_tick(_ctx, false));
             return;

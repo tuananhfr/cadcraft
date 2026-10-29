@@ -90,6 +90,11 @@ pub fn pending_store(session: &Session, uid: u64) -> Option<u64> {
     session.pending_stores.iter().find(|p| p.uid == uid).map(|p| p.id)
 }
 
+/// Whether any save still waits for the host.
+pub fn has_pending_stores(session: &Session) -> bool {
+    !session.pending_stores.is_empty()
+}
+
 /// Gives up the saves the host has not answered within three minutes; returns `(id, title)` of each.
 pub fn expire_pending_stores(session: &mut Session, now_ms: f64) -> Vec<(u64, String)> {
     let mut expired = Vec::new();

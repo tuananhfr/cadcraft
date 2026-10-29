@@ -17,7 +17,7 @@ use super::*;
 use crate::{Accept, Input, Prompt, Result, Session, Step};
 
 pub(crate) use pgp::{specs as alias_specs, user_alias};
-pub use store::{PendingStore, StoreDrawingHook, StoreRequest, Stored, expire_pending_stores, finish_store, pending_store, set_store_drawing};
+pub use store::{PendingStore, StoreDrawingHook, StoreRequest, Stored, expire_pending_stores, finish_store, has_pending_stores, pending_store, set_store_drawing};
 pub use template::{qnew_template, set_qnew_template};
 
 /// Plot a space to PDF bytes with JSON options (`{paper?, landscape?, fit?, lineweights?, …}`).
@@ -592,7 +592,10 @@ fn save_as(s: &mut Session, cmd: &str, path: &str, opts: &SaveAs) -> Result<(usi
     let n = match hosted {
         None => commit_save(s, path, &bytes, store)?,
         Some(hook) => {
-            s.state()?;
+            let uid = s.state()?.uid;
+            if pending_store(s, uid).is_some() {
+                return Err(bad(cmd, "A save to UbotCAD Cloud is still in progress; try again when it finishes."));
+            }
             let name = file_name(path);
             let report = losses.save_report_json();
             match hook(&StoreRequest { name: &name, bytes: &bytes, report: &report }).map_err(|e| bad(cmd, format!("{name}: {e}")))? {

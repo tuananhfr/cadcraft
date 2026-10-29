@@ -4508,3 +4508,4 @@ echo	Not saved over {file}: the new file would leave out data the original holds
 	Includes acadrust (DWG reading and writing), used unmodified under the Mozilla Public License 2.0. Its source code:	Bao gồm acadrust (đọc và ghi DWG), dùng nguyên bản theo Giấy phép Công cộng Mozilla 2.0 (Mozilla Public License 2.0). Mã nguồn của thư viện:
 echo	Not saved (records that couldn't be read when the drawing was opened): {value1}	Chưa lưu (các bản ghi không đọc được khi mở bản vẽ): {value1}
 echo	Not saved in the DWG file (data attached to records that its writer can't write; DXF keeps it): {value1}	Dữ liệu không lưu được vào DWG: {value1}
+echo	A save to UbotCAD Cloud is still in progress; try again when it finishes.	Đang lưu lên UbotCAD Cloud; chờ xong rồi lưu lại.

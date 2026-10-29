@@ -207,3 +207,15 @@ fn closing_a_drawing_drops_its_pending_save() {
     assert_eq!(pending_store(&s, id), None);
     assert!(expire_pending_stores(&mut s, 1.0e12).is_empty());
 }
+
+#[test]
+fn a_second_save_while_one_is_pending_is_refused() {
+    let mut s = session("Drawing1", None);
+    s.execute("saveas", &json!({ "path": "h.dwg" })).unwrap();
+    let e = s.execute("saveas", &json!({ "path": "h2.dwg" })).unwrap_err().to_string();
+    assert!(e.contains("still in progress"), "{e}");
+    assert_eq!(seen("h.dwg").len(), 1);
+    assert!(seen("h2.dwg").is_empty());
+    assert_eq!(pending_store(&s, uid(&s)), Some(7));
+    assert_eq!(finish_store(&mut s, 7, Ok(())).as_deref(), Some("h.dwg"));
+}
