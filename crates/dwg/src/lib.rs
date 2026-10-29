@@ -459,14 +459,18 @@ mod native {
     fn convert(dxf: &[u8], version: Option<acadrust::DxfVersion>) -> Result<(Vec<u8>, Dropped), String> {
         // Below AC1018 a named colour fails the write (entities) or vanishes (layers), so the
         // books are taken out of the bridge DXF and reported rather than lost or refused.
-        let writes_colour_books = version.is_none_or(|v| v >= acadrust::DxfVersion::AC1018);
-        let mut colour_books = std::collections::BTreeMap::new();
-        let data = if writes_colour_books {
-            dxf.to_vec()
-        } else {
-            let (stripped, counts) = super::record_data::strip_colour_books(&String::from_utf8_lossy(dxf));
-            colour_books = counts;
+        let below_2004 = version.is_some_and(|v| v < acadrust::DxfVersion::AC1018);
+        let mut lost = std::collections::BTreeMap::new();
+        let data = if below_2004 {
+            // Lossy decoding would rewrite bytes the stripper never meant to touch.
+            let text =
+                std::str::from_utf8(dxf).map_err(|_| "the DXF isn't UTF-8, so its colour books can't be taken out for a pre-2004 DWG".to_string())?;
+            let (stripped, books) = super::record_data::strip_colour_books(text);
+            lost = books;
+            lost.extend(super::record_data::true_colour_losses(text));
             stripped.into_bytes()
+        } else {
+            dxf.to_vec()
         };
         let mut doc = std::panic::catch_unwind(move || acadrust::DxfReader::from_reader(Cursor::new(data)).and_then(|r| r.read()))
             .map_err(|_| "the DXF→DWG conversion failed".to_string())?
@@ -483,7 +487,7 @@ mod native {
         convert_ellipse_edges(&mut doc, Units::ToRadians);
         let mut dropped = drop_unwritable(&mut doc);
         dropped.data = super::record_data::record_data_losses(&String::from_utf8_lossy(dxf));
-        dropped.data.extend(colour_books);
+        dropped.data.extend(lost);
         let dwg = std::panic::catch_unwind(AssertUnwindSafe(|| acadrust::DwgWriter::write_to_vec(&doc)))
             .map_err(|_| "the DWG writer failed on this drawing".to_string())?
             .map_err(|e| format!("DWG write: {e}"))?;

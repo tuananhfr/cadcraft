@@ -41,9 +41,18 @@ pub(crate) fn record_data_losses(dxf: &str) -> BTreeMap<String, usize> {
     lost
 }
 
+/// What a colour group in `section`/`record` is counted under: a table record by its type, an
+/// entity (any space, block definitions included) as "entity". Other sections hold no colours.
+fn colour_owner(section: &str, record: &str) -> Option<String> {
+    match section {
+        "TABLES" if record != "TABLE" => Some(record.to_string()),
+        "ENTITIES" | "BLOCKS" => Some("entity".to_string()),
+        _ => None,
+    }
+}
+
 /// Remove every colour-book group (430) from `dxf` and count them by "colour book on <record
 /// type>": acadrust refuses a named colour on an entity below AC1018, and drops it from a layer.
-/// Entities in any section, block definitions included, count together as "entity".
 pub(crate) fn strip_colour_books(dxf: &str) -> (String, BTreeMap<String, usize>) {
     let mut out = String::with_capacity(dxf.len());
     let mut counts = BTreeMap::new();
@@ -65,13 +74,8 @@ pub(crate) fn strip_colour_books(dxf: &str) -> (String, BTreeMap<String, usize>)
             }
             "2" if record == "SECTION" => section = value.to_string(),
             "430" => {
-                let key = match section.as_str() {
-                    "TABLES" if record != "TABLE" => Some(record.clone()),
-                    "ENTITIES" | "BLOCKS" => Some("entity".to_string()),
-                    _ => None,
-                };
-                if let Some(key) = key {
-                    *counts.entry(format!("colour book on {key}")).or_default() += 1;
+                if let Some(owner) = colour_owner(&section, &record) {
+                    *counts.entry(format!("colour book on {owner}")).or_default() += 1;
                     continue;
                 }
             }
@@ -81,6 +85,34 @@ pub(crate) fn strip_colour_books(dxf: &str) -> (String, BTreeMap<String, usize>)
         out.push_str(value_line);
     }
     (out, counts)
+}
+
+/// Count true colours (420) by "true colour on <record type>". Below AC1018 the writer replaces
+/// them with the nearest ACI index, so the exact colour is lost although nothing is removed.
+pub(crate) fn true_colour_losses(dxf: &str) -> BTreeMap<String, usize> {
+    let mut counts = BTreeMap::new();
+    let mut section = String::new();
+    let mut record = String::new();
+    let mut lines = dxf.lines();
+    while let (Some(code), Some(value)) = (lines.next(), lines.next()) {
+        let (code, value) = (code.trim(), value.trim());
+        match code {
+            "0" => {
+                record = value.to_string();
+                if value == "ENDSEC" {
+                    section.clear();
+                }
+            }
+            "2" if record == "SECTION" => section = value.to_string(),
+            "420" => {
+                if let Some(owner) = colour_owner(&section, &record) {
+                    *counts.entry(format!("true colour on {owner}")).or_default() += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    counts
 }
 
 fn settle(lost: &mut BTreeMap<String, usize>, section: &str, record: &str, reactors: bool, xdata: bool) {
@@ -135,6 +167,27 @@ mod tests {
         let (out, counts) = strip_colour_books("  0\r\nSECTION\r\n  2\r\nENTITIES\r\n  0\r\nLINE\r\n430\r\nB$C\r\n  8\r\n0\r\n");
         assert_eq!(counts.len(), 1);
         assert_eq!(out, "  0\r\nSECTION\r\n  2\r\nENTITIES\r\n  0\r\nLINE\r\n  8\r\n0\r\n");
+    }
+
+    #[test]
+    fn colour_book_in_another_table_record_is_counted_under_its_type() {
+        let dxf = "0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nSTYLE\n0\nSTYLE\n430\nB$C\n0\nENDTAB\n0\nENDSEC\n";
+        let (out, counts) = strip_colour_books(dxf);
+        assert_eq!(counts, BTreeMap::from([("colour book on STYLE".to_string(), 1)]));
+        assert!(!out.contains("430"));
+    }
+
+    #[test]
+    fn a_truncated_trailing_code_line_is_kept() {
+        let (out, counts) = strip_colour_books("0\nSECTION\n2\nENTITIES\n0\nLINE\n430");
+        assert!(counts.is_empty());
+        assert_eq!(out, "0\nSECTION\n2\nENTITIES\n0\nLINE\n430");
+    }
+
+    #[test]
+    fn true_colours_are_counted_by_record_and_nothing_else() {
+        let dxf = "0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n0\nLAYER\n420\n255\n0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n420\n1\n0\nENDSEC\n0\nSECTION\n2\nOBJECTS\n0\nXRECORD\n420\n5\n0\nENDSEC\n";
+        assert_eq!(true_colour_losses(dxf), BTreeMap::from([("true colour on LAYER".to_string(), 1), ("true colour on entity".to_string(), 1)]));
     }
 
     #[test]

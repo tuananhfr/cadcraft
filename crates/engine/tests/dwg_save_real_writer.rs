@@ -207,7 +207,7 @@ fn xref_block_xdata_is_not_a_loss() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// An R2000 drawing whose layer and line both carry a colour book.
+/// An R2000 drawing whose layer and line both carry a colour book (kept with their true colour).
 const COLOUR_BOOK_DXF: &str = "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n9\n$HANDSEED\n5\n100\n0\nENDSEC\n\
     0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n5\n2\n330\n0\n100\nAcDbSymbolTable\n70\n1\n\
     0\nLAYER\n5\n11\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n2\nWALLS\n70\n0\n62\n1\n420\n255\n430\nDIC COLOR GUIDE(R)$DIC 1\n6\nContinuous\n\
@@ -227,12 +227,13 @@ fn colour_books_on_an_r2000_dwg_are_reported_and_block_overwriting() {
     s.open_drawing(cadcraft_io::read(COLOUR_BOOK_DXF.as_bytes(), "plan.dxf").unwrap(), "plan.dwg", Some(source.clone()));
 
     let e = s.execute("saveas", &json!({ "path": source, "version": 2000 })).unwrap_err().to_string();
-    assert!(e.contains("colour book on LAYER") && e.contains("colour book on entity"), "{e}");
+    assert!(e.contains("colour book on LAYER") && e.contains("true colour on entity"), "{e}");
     assert_eq!(std::fs::read(&source).unwrap(), b"ORIGINAL");
 
     let copy = dir.join("plan-copy.dwg").to_string_lossy().to_string();
     let r = s.execute("saveas", &json!({ "path": copy, "version": 2000 })).unwrap();
-    assert_eq!(r["dataNotSaved"], json!({ "colour book on LAYER": 1, "colour book on entity": 1 }), "{r}");
+    let want = json!({ "colour book on LAYER": 1, "colour book on entity": 1, "true colour on LAYER": 1, "true colour on entity": 1 });
+    assert_eq!(r["dataNotSaved"], want, "{r}");
     assert!(cadcraft_dwg_magic(&std::fs::read(&copy).unwrap()));
 
     // QSAVE never writes below 2004, so it keeps the books and has nothing to report.

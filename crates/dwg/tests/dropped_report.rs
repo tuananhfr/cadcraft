@@ -126,21 +126,39 @@ fn ac1018_save_keeps_colour_book() {
 
 // Measured (acadrust 0.6.4, AC1015): true colour (420) on a layer or entity is not refused and not
 // removed; the DWG keeps the nearest ACI index (255 blue -> 5, 65280 green -> 3). Nothing is
-// stripped and no "true colour" key is reported.
+// stripped, but the exact colour is lost, so it is reported.
 #[test]
-fn r2000_true_colour_is_approximated_not_reported() {
-    let dxf = colour_dxf(
-        "420
-255
-",
-        "420
-65280
-",
-        "",
-    );
+fn r2000_true_colour_is_approximated_and_reported() {
+    let dxf = colour_dxf("420\n255\n", "420\n65280\n", "");
     let (dwg, dropped) = cadcraft_dwg::dxf_to_dwg_reported(dxf.as_bytes(), Some("AC1015")).unwrap();
-    assert!(dropped.data.is_empty(), "{dropped:?}");
+    let want = std::collections::BTreeMap::from([("true colour on LAYER".to_string(), 1), ("true colour on entity".to_string(), 1)]);
+    assert_eq!(dropped.data, want, "{dropped:?}");
     let back = String::from_utf8_lossy(&cadcraft_dwg::dwg_to_dxf(&dwg).unwrap()).into_owned();
     let indices: Vec<&str> = back.lines().collect::<Vec<_>>().windows(2).filter(|w| w[0].trim() == "62").map(|w| w[1].trim()).collect();
     assert!(indices.contains(&"5") && indices.contains(&"3"), "{indices:?}");
+}
+
+#[test]
+fn ac1018_save_keeps_true_colour_and_reports_nothing() {
+    let dxf = colour_dxf("420\n255\n", "420\n65280\n", "");
+    let (dwg, dropped) = cadcraft_dwg::dxf_to_dwg_reported(dxf.as_bytes(), Some("AC1018")).unwrap();
+    assert!(dropped.data.is_empty(), "{dropped:?}");
+    let back = String::from_utf8_lossy(&cadcraft_dwg::dwg_to_dxf(&dwg).unwrap()).into_owned();
+    assert!(back.lines().any(|l| l.trim() == "420"), "true colour lost at AC1018");
+}
+
+// Measured (acadrust 0.6.4): written without our stripping, a layer's colour book is silently gone
+// from an AC1015 DWG but kept in an AC1018 one. This is why the layer's 430 is stripped and reported.
+#[test]
+fn acadrust_drops_a_layer_colour_book_below_2004_on_its_own() {
+    let dxf = colour_dxf("430\nDIC COLOR GUIDE(R)$DIC 1\n", "", "");
+    let read_back = |version| {
+        let mut doc = acadrust::DxfReader::from_reader(std::io::Cursor::new(dxf.clone().into_bytes())).unwrap().read().unwrap();
+        doc.version = version;
+        let dwg = acadrust::DwgWriter::write_to_vec(&doc).unwrap();
+        String::from_utf8_lossy(&cadcraft_dwg::dwg_to_dxf(&dwg).unwrap()).into_owned()
+    };
+    let has_book = |text: &str| text.lines().any(|l| l.trim() == "430");
+    assert!(has_book(&read_back(acadrust::DxfVersion::AC1018)), "control: AC1018 keeps the book");
+    assert!(!has_book(&read_back(acadrust::DxfVersion::AC1015)), "AC1015 should lose it");
 }
