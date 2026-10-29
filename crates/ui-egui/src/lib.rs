@@ -278,6 +278,8 @@ pub struct CadApp {
     /// A host that frames or scripts the app (an embedding page, `?sample`) sets this so a first run
     /// opens straight into the default workspace instead of the picker.
     pub skip_first_run_picker: bool,
+    /// Answers the host gave to drawing saves it took ([`Self::push_host_save`]), oldest first.
+    host_saves: std::collections::VecDeque<(u64, Result<(), String>)>,
     /// The host's house workspace preset ([`wsprofile::preferred`]); `None` keeps the picker.
     pub preferred_workspace: Option<&'static str>,
     /// Hide the in-window menu bar in short windows ([`chrome::title_bar::MENU_BAR_MIN_HEIGHT`]).
@@ -347,6 +349,7 @@ impl CadApp {
             opening: opening::Opening::default(),
             integrated_titlebar: false,
             skip_first_run_picker: false,
+            host_saves: std::collections::VecDeque::new(),
             preferred_workspace: None,
             auto_hide_menu_bar: false,
             control_rx: None,
@@ -632,6 +635,16 @@ impl CadApp {
         let e = e.into();
         self.session.echo(e.clone());
         self.set_status(e);
+    }
+
+    /// Queue the host's answer to the drawing save it took under `id`.
+    pub fn push_host_save(&mut self, id: u64, result: Result<(), String>) {
+        self.host_saves.push_back((id, result));
+    }
+
+    /// The host's answers queued since the last call.
+    pub fn take_host_saves(&mut self) -> Vec<(u64, Result<(), String>)> {
+        self.host_saves.drain(..).collect()
     }
 
     fn opened(&mut self, r: Result<Value, String>) {

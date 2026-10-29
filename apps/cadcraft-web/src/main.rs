@@ -212,11 +212,16 @@ mod web {
         // `?host=parent`: a same-origin page framing CADCraft (such as a Nextcloud app) opens
         // drawings in it and stores what it saves. Otherwise there is no file system here: saved
         // files reach the user as browser downloads.
-        let bridge = if query_param("host").as_deref() == Some("parent") { crate::host::Bridge::new() } else { None };
+        // `ack=1` (only with `host=parent`): the parent confirms each drawing save before it counts.
+        let ack = query_param("ack").as_deref() == Some("1");
+        let bridge = if query_param("host").as_deref() == Some("parent") { crate::host::Bridge::new(ack) } else { None };
         match &bridge {
             Some(bridge) => {
                 bridge.install();
                 cadcraft_engine::cmd::file::set_deliver(crate::host::deliver);
+                if bridge.ack() {
+                    cadcraft_engine::cmd::file::set_store_drawing(crate::host::store_drawing);
+                }
             }
             None => cadcraft_engine::cmd::file::set_deliver(crate::download::download),
         }
