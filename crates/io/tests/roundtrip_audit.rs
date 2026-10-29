@@ -334,6 +334,7 @@ const ENTITIES: &str = "
 5 2A
 102 {ACAD_REACTORS
 330 42
+330 40
 102 }
 102 {ACAD_XDICTIONARY
 360 2B
@@ -1044,8 +1045,8 @@ fn dwg_keeps_extension_dictionaries_xrecords_and_entity_xdata() {
 }
 
 /// Record data through the DWG writer and reader (acadrust 0.6.4), measured on the fixture after
-/// two DXF -> DWG -> DXF trips. Only the kept items are asserted here; the lost ones are
-/// reported on save by the DWG loss report, which has its own tests.
+/// two DXF -> DWG -> DXF trips. Only the kept items are asserted here; the lost ones are to be
+/// detected and reported by the save loss report (P1 Task 2), which owns their tests.
 ///
 /// | # | Item                                      | DWG  |
 /// |---|-------------------------------------------|------|
@@ -1057,6 +1058,7 @@ fn dwg_keeps_extension_dictionaries_xrecords_and_entity_xdata() {
 /// | 6 | reactor on LAYER WALLS                    | LOST |
 /// | 7 | reactor on the first LTYPE                | LOST |
 /// | 8 | XRECORD ADSK_XREC_LAYER_COLOR_OVR in the LAYER WALLS extension dictionary | kept |
+/// | 9 | reactor on a LINE (pointing at an XRECORD) | kept |
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn dwg_preserves_or_reports_record_data() {
@@ -1072,6 +1074,10 @@ fn dwg_preserves_or_reports_record_data() {
         "control 3 via DXF"
     );
     assert!(!group(&find_in(&dxf_out, "LAYER", "WALLS").unwrap_or_default(), "ACAD_REACTORS").is_empty(), "control 6 via DXF");
+    let entity_reactors = |o: &Out| {
+        o.handle("2A").map(|x| group(x.1, "ACAD_REACTORS")).unwrap_or_default().iter().any(|r| o.handle(r).is_some_and(|x| x.0 == "XRECORD"))
+    };
+    assert!(entity_reactors(&dxf_out), "control 9 via DXF");
     assert!(!group(dxf_out.of("LTYPE").first().copied().unwrap_or_default(), "ACAD_REACTORS").is_empty(), "control 7 via DXF");
 
     let o = Out::new(&write_dxf(&via_dwg(&via_dwg(&source))));
@@ -1088,4 +1094,5 @@ fn dwg_preserves_or_reports_record_data() {
     let [xd] = group(&walls, "ACAD_XDICTIONARY").try_into().unwrap_or_default();
     let record = o.handle(&xd).and_then(|(_, dict)| o.entry(dict, "ADSK_XREC_LAYER_COLOR_OVR")).map(|x| (x.0, s(x.1, 1)));
     assert_eq!(record, Some(("XRECORD", "layer-color-override".to_string())), "8 XRECORD ADSK_XREC_LAYER_COLOR_OVR");
+    assert!(entity_reactors(&o), "9 reactor on a LINE");
 }
