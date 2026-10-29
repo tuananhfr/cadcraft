@@ -331,3 +331,11 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - `cadcraft-cli convert`/`--save`/`--export` print the same lists and refuse to replace the opened file with a lossy copy.
 - About names acadrust (MPL-2.0, used unmodified) with links to its source and the licence (MPL-2.0 §3.2(a)).
 - Tests: DWG saves are byte-identical across saves, versions, a reopen and UI language/theme/workspace changes (QA-032).
+
+2026-10-29 · DWG save loss coverage after acadrust 0.6.4 (UbotCAD Cloud V4.2 §07/§12, ADR-0005).
+
+- Measured through DWG (`dwg_preserves_or_reports_record_data`, `dwg_drops_reactors_on_every_symbol_table_record_type`): lost are xdata on the BLOCK entity and reactors on LAYER, LTYPE, STYLE, DIMSTYLE, APPID, VIEW, VPORT and UCS records; kept are xdata on LAYER and BLOCK_RECORD, 430 colour book names on layers and entities (from AutoCAD 2004), reactors on entities and XRECORDs in a layer's extension dictionary (this includes `ADSK_XREC_LAYER_*_OVR`).
+- Every lost item is now reported as `dataNotSaved` (commits 20d3df9, 944ff15), and a lossy QSAVE over the opened DWG is refused.
+- A save below AutoCAD 2004 (SAVEAS with version 2000) no longer fails on colour books: it strips them (430) and reports "colour book on LAYER" / "colour book on entity"; a true colour (420) is approximated by the writer to the nearest ACI index, not stripped, and reported as "true colour on LAYER" / "true colour on entity" (af3535f, 9615e61).
+- §12 silent loss: removed in cadcraft 9615e61 for the four kinds above; still awaiting a check on a real DWG corpus.
+- Per-viewport layer overrides are kept raw: CADCraft does not yet show or edit `ADSK_XREC_LAYER_*_OVR`, and AutoCAD does not see CADCraft's VPCOLORS. A two-way mapping is a separate feature, not part of this change.

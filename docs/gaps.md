@@ -160,6 +160,7 @@ Detail: [localization-parity.md](localization-parity.md).
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-10-29 | minor | DWG silent loss removed at cadcraft 9615e61 (entities, objects, record data, colour books and true colours below 2004 are reported); still awaiting a check on a real DWG corpus. Per-viewport layer overrides stay raw: CADCraft does not show or edit `ADSK_XREC_LAYER_*_OVR`, AutoCAD does not see VPCOLORS; two-way mapping is a separate feature |
 | 2026-10-29 | minor | Record data the DWG drops (xdata on BLOCK, reactors on eight table record types: STYLE, DIMSTYLE, APPID, VIEW, VPORT and UCS measured in addition to LAYER and LTYPE) is reported in the save result as `dataNotSaved` and blocks QSAVE over the opened DWG |
 | 2026-10-29 | minor | DWG save losses measured on a synthetic fixture (acadrust 0.6.4, `dwg_preserves_or_reports_record_data`): xdata on a BLOCK entity, reactors on LAYER and LTYPE records are lost; xdata on LAYER and BLOCK_RECORD, colour book names on layers and entities and XRECORDs in a layer's extension dictionary are kept. Earlier "xdata on table records" claim narrowed accordingly; entity reactors (item 9) measured kept |
 | 2026-10-23 | minor | GĐ4 schema 3/IndexedDB and independent web drawing recovery recorded; top row 5, F4 and P1 narrowed to remaining acceptance/limits. GĐ5 PDF queue/resume is source-covered; system-printer survey and batch benchmark integration/measurements remain pending. |
