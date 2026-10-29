@@ -218,9 +218,12 @@ mod web {
         match &bridge {
             Some(bridge) => {
                 bridge.install();
-                cadcraft_engine::cmd::file::set_deliver(crate::host::deliver);
                 if bridge.ack() {
+                    // The parent stores drawings only; exports are ordinary browser downloads.
+                    cadcraft_engine::cmd::file::set_deliver(crate::download::download);
                     cadcraft_engine::cmd::file::set_store_drawing(crate::host::store_drawing);
+                } else {
+                    cadcraft_engine::cmd::file::set_deliver(crate::host::deliver);
                 }
             }
             None => cadcraft_engine::cmd::file::set_deliver(crate::download::download),

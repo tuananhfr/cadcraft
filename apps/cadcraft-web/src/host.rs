@@ -13,8 +13,9 @@
 //!   `ArrayBuffer`, `report` the Cloud `SaveReport` (snake_case) as an object. The drawing stays
 //!   unsaved until the parent answers `cadcraft:saved` (from the parent) with `{ id, ok, error? }`:
 //!   `ok` true once the file is durably stored, false (with a short `error`) when it was not.
-//!   No answer within three minutes counts as a failure. Exports (SVG, PNG, PDF, plots) still
-//!   send `{ name, bytes }` without `id` and need no answer.
+//!   No answer within three minutes counts as a failure. Exports (SVG, PNG, PDF, plots) are not
+//!   posted in this mode: the parent can only store drawings, so they download in the browser.
+//!   A confirmed save makes the app send `cadcraft:dirty` again, since the parent clears its flag.
 //! - `cadcraft:dirty` (to the parent): `{ dirty }` whenever unsaved changes appear or go away.
 //! - `cadcraft:failed` (to the parent): `{ error }` when the app couldn't start.
 //!
@@ -45,6 +46,10 @@ thread_local! {
 
     /// The bridge [`deliver`] posts through (the engine's hook is a plain `fn`).
     static BRIDGE: RefCell<Option<Bridge>> = const { RefCell::new(None) };
+
+    /// Set when the parent confirmed a save: it then clears its own dirty flag, so the next report
+    /// must go out even if the drawing's state did not change.
+    static RESEND_DIRTY: Cell<bool> = const { Cell::new(false) };
 }
 
 #[derive(Clone)]
@@ -107,6 +112,9 @@ impl Bridge {
                 Some("cadcraft:open") => {}
                 Some("cadcraft:saved") if ack => {
                     if let Some((id, result)) = saved_answer(&data) {
+                        if result.is_ok() {
+                            RESEND_DIRTY.with(|r| r.set(true));
+                        }
                         inbox.settle_save(id, result);
                     }
                     return;
@@ -134,6 +142,9 @@ impl Bridge {
     /// After each frame: tell the parent when unsaved changes appear or go away.
     pub fn report_dirty(&self, app: &CadApp, reported: &DirtyReport) {
         let dirty = app.session.docs.iter().any(|d| d.is_dirty());
+        if RESEND_DIRTY.with(|r| r.replace(false)) {
+            reported.0.set(None);
+        }
         if reported.0.get() != Some(dirty) && self.send(&[("type", "cadcraft:dirty".into()), ("dirty", dirty.into())]) {
             reported.0.set(Some(dirty));
         }
