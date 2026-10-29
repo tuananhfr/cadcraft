@@ -339,3 +339,10 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - A save below AutoCAD 2004 (SAVEAS with version 2000) no longer fails on colour books: it strips them (430) and reports "colour book on LAYER" / "colour book on entity"; a true colour (420) is approximated by the writer to the nearest ACI index, not stripped, and reported as "true colour on LAYER" / "true colour on entity" (af3535f, 9615e61).
 - §12 silent loss: removed in cadcraft 9615e61 for the four kinds above; still awaiting a check on a real DWG corpus.
 - Per-viewport layer overrides are kept raw: CADCraft does not yet show or edit `ADSK_XREC_LAYER_*_OVR`, and AutoCAD does not see CADCraft's VPCOLORS. A two-way mapping is a separate feature, not part of this change.
+
+2026-10-30 · Host save acknowledgement (UbotCAD Cloud client, `?host=parent&ack=1`).
+
+- With `ack=1` next to `host=parent` (any other `ack` value is ignored) `cadcraft:ready` carries `ack: true`. A drawing save (SAVE, SAVEAS) goes out as `cadcraft:save { id, name, bytes, report }` instead of `{ name, bytes }`: `id` counts up from 1, `bytes` is a transferred `ArrayBuffer`, `report` is the Cloud `SaveReport` (snake_case), which carries the DWG loss lists from the 2026-10-28 entry.
+- The drawing stays unsaved until the parent answers `cadcraft:saved { id, ok, error? }`: `ok` true once the file is durably stored, false with a short `error` otherwise. No answer within three minutes counts as a failure. A second save is refused while one is pending, and the app repaints while it waits. A confirmed save makes the app send `cadcraft:dirty` again, because the parent clears its own flag.
+- Exports (SVG, PNG, PDF, plots) are not posted in ack mode, since the parent can only store drawings: they download in the browser. Without `ack=1` the host protocol is unchanged.
+- Only the same-origin parent window is heard or answered; see the module doc of `apps/cadcraft-web/src/host.rs`.
