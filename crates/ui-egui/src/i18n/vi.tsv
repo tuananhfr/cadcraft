@@ -2031,6 +2031,10 @@ menu	Display Mode	Chế độ hiển thị
 	Layout restored	Đã khôi phục bố cục
 	Safe mode	Chế độ an toàn
 	Saving drawing…	Đang lưu bản vẽ…
+	Saving to UbotCAD Cloud…	Đang lưu lên UbotCAD Cloud…
+	Saved to UbotCAD Cloud	Đã lưu lên UbotCAD Cloud
+	Could not save to UbotCAD Cloud: {0}	Không lưu được lên UbotCAD Cloud: {0}
+	The page holding this drawing did not answer; it was not saved.	Trang chứa bản vẽ không phản hồi; bản vẽ chưa được lưu.
 	Drawing autosaved	Bản vẽ đã tự lưu
 	Safe Mode	Chế độ an toàn
 	Restart in safe mode: add ?safe to the address / --safe-mode	Khởi động lại ở chế độ an toàn: thêm ?safe vào địa chỉ / --safe-mode

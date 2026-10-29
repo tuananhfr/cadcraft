@@ -16,6 +16,7 @@ pub mod canvas;
 pub mod chrome;
 pub mod clipboard;
 pub mod closing;
+pub mod cloud_save;
 pub mod cmdline;
 pub mod context_menu;
 pub mod control;
@@ -116,6 +117,8 @@ pub struct UiState {
     pub show_tool_rail: bool,
     pub start_tab: bool,
     pub dialog: Option<String>,
+    /// Cloud save failures the user has not dismissed yet ([`cloud_save::show_errors`]).
+    pub cloud_save_errors: Vec<String>,
     pub history_lines: usize,
     /// Interface theme: "system" (follow the OS light/dark appearance), "light" or "dark".
     pub theme: theme::ThemePref,
@@ -199,6 +202,7 @@ impl Default for UiState {
             show_tool_rail: false,
             start_tab: false,
             dialog: None,
+            cloud_save_errors: Vec::new(),
             history_lines: 3,
             theme: theme::ThemePref::default(),
             animations: animation::AnimationPref::default(),

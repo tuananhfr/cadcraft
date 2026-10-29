@@ -118,11 +118,15 @@ pub enum DrawingSave {
     Downloaded,
     Dirty,
     SavingLocal,
+    SavingHost,
     AutosavedLocal { at_ms: f64 },
 }
 
 impl DrawingSave {
     pub fn from_app(app: &CadApp) -> Self {
+        if app.session.state().is_ok_and(|state| cadcraft_engine::cmd::file::pending_store(&app.session, state.uid).is_some()) {
+            return Self::SavingHost;
+        }
         if app.has_unsaved_drawings() {
             return app.browser_drawing_save().unwrap_or(Self::Dirty);
         }
@@ -143,6 +147,7 @@ impl DrawingSave {
             Self::Downloaded => "downloaded",
             Self::Dirty => "dirty",
             Self::SavingLocal => "saving_local",
+            Self::SavingHost => "saving_host",
             Self::AutosavedLocal { .. } => "autosaved_local",
         }
     }
@@ -156,6 +161,7 @@ impl DrawingSave {
             Self::Downloaded => crate::tl!("Drawing downloaded").into(),
             Self::Dirty => crate::tl!("Drawing has unsaved changes").into(),
             Self::SavingLocal => crate::tl!("Saving drawing…").into(),
+            Self::SavingHost => crate::tl!("Saving to UbotCAD Cloud…").into(),
             Self::AutosavedLocal { at_ms } => crate::tf!("Drawing autosaved in this browser {time}", time = clock(*at_ms)),
         }
     }

@@ -291,6 +291,11 @@ impl CadApp {
 
     /// Every frame: autosave what is due, and wake up when the next one is.
     pub fn autosave_tick(&mut self, _ctx: &egui::Context) {
+        // The egui clock, not `now_ms`, which is 0 on the web.
+        let now = _ctx.input(|input| input.time);
+        if now.is_finite() && now >= 0.0 {
+            crate::i18n::with_language(self.language(), || self.settle_host_saves(now * 1000.0));
+        }
         if self.browser_autosave.is_some() {
             crate::i18n::with_language(self.language(), || self.browser_autosave_tick(_ctx, false));
             return;

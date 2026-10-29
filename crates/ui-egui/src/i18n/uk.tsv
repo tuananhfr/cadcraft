@@ -2028,6 +2028,10 @@ menu	Display Mode	Режим відображення
 	Layout restored	Компонування відновлено
 	Safe mode	Безпечний режим
 	Saving drawing…	Збереження креслення…
+	Saving to UbotCAD Cloud…	Збереження в UbotCAD Cloud…
+	Saved to UbotCAD Cloud	Збережено в UbotCAD Cloud
+	Could not save to UbotCAD Cloud: {0}	Не вдалося зберегти в UbotCAD Cloud: {0}
+	The page holding this drawing did not answer; it was not saved.	Сторінка з кресленням не відповіла; креслення не збережено.
 	Drawing autosaved	Креслення автозбережено
 	Safe Mode	Безпечний режим
 	Restart in safe mode: add ?safe to the address / --safe-mode	Перезапустіть у безпечному режимі: додайте ?safe до адреси / --safe-mode

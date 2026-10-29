@@ -202,6 +202,7 @@ fn closing_a_drawing_drops_its_pending_save() {
     s.execute("saveas", &json!({ "path": "g.dwg" })).unwrap();
     let id = uid(&s);
     assert_eq!(pending_store(&s, id), Some(7));
+    assert!(expire_pending_stores(&mut s, 1.0).is_empty());
     s.execute("close", &json!({ "discard": true })).unwrap();
     assert_eq!(pending_store(&s, id), None);
     assert!(expire_pending_stores(&mut s, 1.0e12).is_empty());
