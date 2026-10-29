@@ -3,6 +3,7 @@
 //! no file system, saved files reach the user through the host's [`crate::cmd::file::set_deliver`].
 
 pub mod pgp;
+mod store;
 mod template;
 
 use std::sync::atomic::AtomicBool;
@@ -16,6 +17,7 @@ use super::*;
 use crate::{Accept, Input, Prompt, Result, Session, Step};
 
 pub(crate) use pgp::{specs as alias_specs, user_alias};
+pub use store::{PendingStore, StoreDrawingHook, StoreRequest, Stored, expire_pending_stores, finish_store, pending_store, set_store_drawing};
 pub use template::{qnew_template, set_qnew_template};
 
 /// Plot a space to PDF bytes with JSON options (`{paper?, landscape?, fit?, lineweights?, …}`).
@@ -476,9 +478,20 @@ fn run_closeall(s: &mut Session, _p: &Value) -> Result<Value> {
     ok()
 }
 
-pub(crate) fn save_to(s: &mut Session, path: &str) -> Result<(usize, FileLosses)> {
+pub(crate) fn save_to(s: &mut Session, path: &str) -> Result<(usize, FileLosses, Delivery)> {
     let opts = SaveAs { version: None, binary: s.state()?.binary_dxf && is_dxf(path) };
     save_as(s, "save", path, &opts)
+}
+
+/// Where a saved drawing file went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Delivery {
+    /// A file, or on the web a browser download.
+    Plain,
+    /// The host's drawing store took it and has confirmed.
+    Hosted,
+    /// The host's drawing store took it and confirms later.
+    Pending(u64),
 }
 
 /// Everything a saved drawing file leaves out: entities by DXF type (types CADCraft doesn't write,
@@ -504,6 +517,17 @@ impl FileLosses {
             None => Default::default(),
         };
         FileLosses { entities, objects, data, read_notes: d.read_notes.clone(), skipped: d.skipped_records.clone() }
+    }
+
+    /// The Cloud `SaveReport` (snake_case, all keys present).
+    fn save_report_json(&self) -> Value {
+        json!({
+            "entities_not_saved": self.entities,
+            "objects_not_saved": self.objects,
+            "data_not_saved": self.data,
+            "read_notes": self.read_notes,
+            "skipped_records": self.skipped,
+        })
     }
 
     fn is_empty(&self) -> bool {
@@ -550,7 +574,7 @@ pub fn same_file(a: &str, b: &str) -> bool {
 /// version goes into the drawing's `$ACADVER`, so later saves (QSAVE) write it again. Saving over
 /// the file the drawing was opened from is refused when the new file would leave out data it holds
 /// (nothing is lost silently); any other save goes ahead and returns what it left out.
-fn save_as(s: &mut Session, cmd: &str, path: &str, opts: &SaveAs) -> Result<(usize, FileLosses)> {
+fn save_as(s: &mut Session, cmd: &str, path: &str, opts: &SaveAs) -> Result<(usize, FileLosses, Delivery)> {
     if s.doc()?.refedit.is_some() {
         return Err(bad(cmd, "A block reference is being edited in place: finish with REFCLOSE (Save or Discard) before saving."));
     }
@@ -561,18 +585,46 @@ fn save_as(s: &mut Session, cmd: &str, path: &str, opts: &SaveAs) -> Result<(usi
     if !losses.is_empty() && s.state()?.source_path.as_deref().is_some_and(|source| same_file(source, path)) {
         return Err(bad(cmd, losses.overwrite_refusal(path)));
     }
-    let n = commit_save(s, path, &bytes, store)?;
+    let hosted = if is_drawing_file(path) { store::store_drawing() } else { None };
+    let mut delivery = Delivery::Plain;
+    let n = match hosted {
+        None => commit_save(s, path, &bytes, store)?,
+        Some(hook) => {
+            s.state()?;
+            let name = file_name(path);
+            let report = losses.save_report_json();
+            match hook(&StoreRequest { name: &name, bytes: &bytes, report: &report }).map_err(|e| bad(cmd, format!("{name}: {e}")))? {
+                Stored::Done => {
+                    delivery = Delivery::Hosted;
+                    commit_save(s, path, &bytes, |_, _| Ok(()))?
+                }
+                Stored::Pending(id) => {
+                    delivery = Delivery::Pending(id);
+                    s.state_mut()?.end_undo_group();
+                    bytes.len()
+                }
+            }
+        }
+    };
     if is_drawing_file(path) {
+        let uid = s.state()?.uid;
+        s.clear_pending_store(uid);
         let st = s.state_mut()?;
         st.binary_dxf = opts.binary;
         if let Some(v) = opts.version
             && st.drawing().header.get("ACADVER").and_then(cadcraft_doc::HVal::as_str) != Some(v.code())
         {
             std::sync::Arc::make_mut(st.drawing_arc_mut()).header.set_str("ACADVER", v.code());
-            st.saved = st.drawing().clone();
+            if !matches!(delivery, Delivery::Pending(_)) {
+                st.saved = st.drawing().clone();
+            }
+        }
+        if let Delivery::Pending(id) = delivery {
+            let (snapshot, title) = (st.drawing().clone(), file_name(path));
+            s.begin_pending_store(uid, id, path, title, snapshot);
         }
     }
-    Ok((n, losses))
+    Ok((n, losses, delivery))
 }
 
 /// Put saved bytes where the user gets them: natively the file at `path` (written atomically); on
@@ -614,10 +666,13 @@ fn commit_save(s: &mut Session, path: &str, bytes: &[u8], store: impl FnOnce(&st
 }
 
 /// The save result; on the web it also names the file the browser downloaded.
-fn saved(path: &str, bytes: usize) -> Value {
+fn saved(path: &str, bytes: usize, delivery: Delivery) -> Value {
     let mut r = json!({ "path": path, "bytes": bytes });
-    if cfg!(target_arch = "wasm32") {
+    if cfg!(target_arch = "wasm32") && delivery == Delivery::Plain {
         r["download"] = json!(file_name(path));
+    }
+    if matches!(delivery, Delivery::Pending(_)) {
+        r["pending"] = json!(true);
     }
     r
 }
@@ -627,8 +682,8 @@ fn run_save(s: &mut Session, p: &Value) -> Result<Value> {
         Some(p) => p.to_string(),
         None => s.state()?.path.clone().ok_or_else(|| bad("qsave", "drawing has no file name yet; use saveas {path}"))?,
     };
-    let (n, losses) = save_to(s, &path)?;
-    let mut r = saved(&path, n);
+    let (n, losses, delivery) = save_to(s, &path)?;
+    let mut r = saved(&path, n, delivery);
     report_losses(s, &mut r, &losses);
     Ok(r)
 }
@@ -636,8 +691,8 @@ fn run_save(s: &mut Session, p: &Value) -> Result<Value> {
 fn run_saveas(s: &mut Session, p: &Value) -> Result<Value> {
     let path = str_param(p, "path").ok_or_else(|| bad("saveas", "`path` is required"))?.to_string();
     let opts = save_options("saveas", p)?;
-    let (n, losses) = save_as(s, "saveas", &path, &opts)?;
-    let mut r = saved(&path, n);
+    let (n, losses, delivery) = save_as(s, "saveas", &path, &opts)?;
+    let mut r = saved(&path, n, delivery);
     report_losses(s, &mut r, &losses);
     if is_drawing_file(&path) {
         r["version"] = json!(opts.version.unwrap_or_else(|| drawing_version(s, &path)).year());
@@ -1007,6 +1062,6 @@ mod pr193_tests {
         let st = s.state().unwrap();
         assert!(!st.is_dirty());
         assert_eq!((st.path.as_deref(), st.title.as_str()), (Some("a/Owned.dxf"), "Owned.dxf"));
-        assert_eq!(saved("a/Owned.dxf", n)["bytes"], 6);
+        assert_eq!(saved("a/Owned.dxf", n, Delivery::Plain)["bytes"], 6);
     }
 }

@@ -683,6 +683,8 @@ pub struct Session {
     lisp_last: Option<std::result::Result<lisp::value::Value, String>>,
     /// What the last HATCHPICK kept (the Hatch and Gradient dialog's picks).
     pub hatch_picks: Option<cmd::hatch::HatchPicks>,
+    /// Drawing saves the host has accepted but not yet confirmed.
+    pub(crate) pending_stores: Vec<cmd::file::PendingStore>,
 }
 
 impl Default for Session {
@@ -735,6 +737,7 @@ impl Session {
             lisp: lisp::LispState::default(),
             lisp_last: None,
             hatch_picks: None,
+            pending_stores: Vec::new(),
         }
     }
     pub fn new_drawing(&mut self, metric: bool) -> usize {
