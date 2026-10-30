@@ -30,3 +30,17 @@ from real drawings, and AutoCAD 2025 (`accoreconsole`) opened a file only when a
 already fixed the two others found then (`BLOCKALIGNMENTGRIP` orientation as 140/141/142, no
 `70 -9999` in `BLOCKVISIBILITYPARAMETER`). Regression tests: CADCraft
 `crates/dwg/tests/dynamic_block_dxf.rs`.
+
+2026-10-30 · DWG that AutoCAD 2025 opens. DWG files saved by UbotCAD from real drawings (through its
+R2000 DXF) were refused by AutoCAD (`ErrorStatus=53`) or showed Vietnamese names as `\U+XXXX`:
+
+| Fault | Fix | File |
+|---|---|---|
+| A null handle in extended data (`1005 0`, which AutoCAD writes in the `ACAUTHENVIRON` data of block records) was dropped by the DXF writer, leaving the application with no values | written as `1005 0`; a handle to an omitted object is written null instead of dropped | `src/io/dxf/writer/section_writer.rs` |
+| The DWG writer wrote an application with no extended data as size 0, which is the end-of-data marker, so the rest of the object was read from the wrong place | applications with no data are not written | `src/io/dwg/dwg_stream_writers/object_writer/common.rs` |
+| The DXF readers kept a `\U+XXXX` escape as text when the declared code page holds the character (0.6.8, issues #191/#209/#213/#216), and in UTF-8 DXF; AutoCAD 2025 decodes it in both (`\U+00E0` in an ANSI_1252 R2000 DXF and in an R2018 DXF reads as `à`) | every escape in DXF text is decoded; the DWG readers are unchanged | `src/io/dxf/reader/text_reader.rs`, `src/io/dxf/reader/binary_reader.rs` |
+
+How it was found: objects, then table records, then blocks were removed from UbotCAD's DXF of a
+drawing in halves until the DWG written from it opened in AutoCAD; the two blocks left were the only
+ones whose record had `ACAUTHENVIRON` data. Regression tests: CADCraft
+`crates/dwg/tests/xdata_null_handle.rs`, `crates/dwg/tests/cif_escapes.rs`.

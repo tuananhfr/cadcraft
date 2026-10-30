@@ -1093,6 +1093,14 @@ impl<'a> DwgObjectWriter<'a> {
             .chain(extra.iter().cloned())
             .collect();
 
+        // A size of 0 ends the extended data, so an application with no data
+        // can't be written: AutoCAD rejects the file, reading the rest of the
+        // object from the wrong place.
+        let raw_blocks: Vec<(u64, Vec<u8>)> =
+            raw_blocks.into_iter().filter(|(_, bytes)| !bytes.is_empty()).collect();
+        let record_blocks: Vec<(u64, Vec<u8>)> =
+            record_blocks.into_iter().filter(|(_, bytes)| !bytes.is_empty()).collect();
+
         if raw_blocks.is_empty() && record_blocks.is_empty() {
             // No EED: write BS 0 terminator
             self.writer.write_bit_short(0);

@@ -79,14 +79,14 @@ impl<R: Read + Seek> DxfTextReader<R> {
                 }
             }
         };
-        // Characters outside the code page arrive as MIF escapes.
+        // Characters outside the code page arrive as MIF escapes. AutoCAD
+        // decodes a CIF escape in a DXF file whatever the version and even
+        // when the code page holds the character (AutoCAD 2025: `\U+00E0` in
+        // an ANSI_1252 R2000 DXF and in an R2018 DXF both read as `à`), so all
+        // of them are decoded here: CADCraft writes every non-ASCII character
+        // that way.
         let line = if crate::io::dxf::code_page::has_legacy_escape(&line) {
-            match self.encoding {
-                Some(encoding) => {
-                    crate::io::dxf::code_page::decode_legacy_escapes_in(&line, encoding)
-                }
-                None => crate::io::dxf::code_page::decode_legacy_escapes(&line),
-            }
+            crate::io::dxf::code_page::decode_legacy_escapes(&line)
         } else {
             line
         };
