@@ -4,6 +4,7 @@
 //! ([`crate::xref_controls`]). A thin view over the engine's XREF commands (`xref`, `-xref`,
 //! `xattach`, `xopen`): it reads the drawing and acts through [`CadApp::run`] / [`CadApp::start`].
 
+use craft_ui::docking::Node;
 use egui::RichText;
 use serde_json::{Value, json};
 
@@ -45,10 +46,29 @@ fn open_palette(app: &mut CadApp) -> Result<Value, String> {
     if first && app.ui.docking.layout.contains(&Panel::Layers) {
         let moved = json!({ "operation": "move", "panel": panel.id(), "target": Panel::Layers.id(), "zone": "center" });
         if let Ok(r) = crate::docking::command(app, false, &moved) {
+            // A third of the column, so the list shows a few xrefs (an unsized section gets the least).
+            if let Some(others) = app.ui.docking.layout.root.as_ref().and_then(|root| others_in_stack(root, panel, 0)) {
+                let _ = crate::docking::command(app, false, &json!({ "operation": "resizeStack", "panel": panel.id(), "height": others / 2.0 }));
+            }
             return Ok(r);
         }
     }
     Ok(r)
+}
+
+/// The heights of the other open sections of the stack `panel` is in, an unsized one counting as
+/// the smallest pane as the docking surface draws it.
+pub(crate) fn others_in_stack(node: &Node<Panel>, panel: Panel, depth: usize) -> Option<f32> {
+    if depth > craft_ui::docking::MAX_DEPTH {
+        return None;
+    }
+    match node {
+        Node::Stack { entries } if entries.iter().any(|e| e.panel == panel) => {
+            Some(entries.iter().filter(|e| e.panel != panel && e.open).map(|e| e.height.unwrap_or(crate::docking::MIN_PANE).max(1.0)).sum())
+        }
+        Node::Split { first, second, .. } => others_in_stack(first, panel, depth + 1).or_else(|| others_in_stack(second, panel, depth + 1)),
+        _ => None,
+    }
 }
 
 /// A picked file inside the host drawing's folder is attached by its relative path, so the

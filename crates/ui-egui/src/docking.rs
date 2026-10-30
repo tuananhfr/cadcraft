@@ -6,6 +6,9 @@ use craft_ui::layout::{SplitAxis, SplitSize};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+/// The smallest pane height; a stack section with no height of its own is weighted as this.
+pub(crate) const MIN_PANE: f32 = 96.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Panel {
@@ -373,7 +376,7 @@ pub fn show(app: &mut crate::CadApp, ui: &mut egui::Ui) {
     // Bodies can dispatch commands, so the rendered snapshot must leave the live layout accessible.
     let workspace = app.ui.docking.clone();
     let mut style = DockStyle::from_ui(ui);
-    style.min_pane = 96.0;
+    style.min_pane = MIN_PANE;
     style.tab_height = 30.0;
     style.background = t.panel;
     style.tab_background = t.header;

@@ -184,4 +184,17 @@ fn in_the_ubotbuild_workspace_xr_opens_in_the_layers_column() {
     assert!(docking.contains(&Panel::ExternalRefs));
     let anchor = docking.location(&Panel::ExternalRefs).unwrap().anchor;
     assert_ne!(anchor, Some(Panel::Canvas), "not split off the drawing: {anchor:?}");
+    // About a third of the column, not the least a section gets, so the list has room.
+    fn stack(node: &craft_ui::docking::Node<Panel>) -> Option<&Vec<craft_ui::docking::StackEntry<Panel>>> {
+        match node {
+            craft_ui::docking::Node::Stack { entries } if entries.iter().any(|e| e.panel == Panel::ExternalRefs) => Some(entries),
+            craft_ui::docking::Node::Split { first, second, .. } => stack(first).or_else(|| stack(second)),
+            _ => None,
+        }
+    }
+    let entries = stack(docking.root.as_ref().unwrap()).expect("XR is a section of a column");
+    let weight = |e: &craft_ui::docking::StackEntry<Panel>| e.height.unwrap_or(96.0).max(1.0);
+    let total: f32 = entries.iter().filter(|e| e.open).map(weight).sum();
+    let xr = entries.iter().find(|e| e.panel == Panel::ExternalRefs).map(weight).unwrap();
+    assert!((0.3..0.4).contains(&(xr / total)), "XR's share of the column: {}", xr / total);
 }
