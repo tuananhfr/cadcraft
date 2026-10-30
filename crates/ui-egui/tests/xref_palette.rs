@@ -157,3 +157,31 @@ fn the_palette_closes_from_its_own_close_button() {
     h.run_steps(3);
     h.get_by_label("frame");
 }
+
+/// The UbotBuild workspace keeps the palette hidden beside the drawing; XR opened it there and it
+/// took half the drawing area. It joins the Layers column instead, like a first opening.
+#[test]
+fn in_the_ubotbuild_workspace_xr_opens_in_the_layers_column() {
+    let mut app = CadApp::new(Session::default(), Services::default());
+    app.skip_first_run_picker = true;
+    app.attach_profile_store(Box::new(cadcraft_ui_egui::wsprofile::store::MemoryStore::default()));
+    app.run("new", json!({})).unwrap();
+    app.ui.start_tab = false;
+    app.run("ui.workspace.select", json!({ "id": "UBOTBUILD" })).unwrap();
+    app.ui.in_window_menu = false;
+    let mut h = Harness::builder().with_size(vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut CadApp| {
+            app.logic(&ui.ctx().clone());
+            app.ui(ui);
+        },
+        app,
+    );
+    h.run_steps(4);
+    assert!(!h.state().ui.docking.layout.contains(&Panel::ExternalRefs));
+    assert!(h.state_mut().cmdline("XR").is_none());
+    h.run_steps(4);
+    let docking = &h.state().ui.docking.layout;
+    assert!(docking.contains(&Panel::ExternalRefs));
+    let anchor = docking.location(&Panel::ExternalRefs).unwrap().anchor;
+    assert_ne!(anchor, Some(Panel::Canvas), "not split off the drawing: {anchor:?}");
+}
