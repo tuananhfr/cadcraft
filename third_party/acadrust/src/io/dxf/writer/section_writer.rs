@@ -3312,8 +3312,9 @@ impl<'a, W: DxfStreamWriter> SectionWriter<'a, W> {
                 self.writer.write_handle(340, value.block)?;
             }
             DynamicBlockData::ProxyNode(value) => {
+                // AutoCAD writes only the AcDbEvalExpr part and rejects the file when an
+                // AcDbDynamicBlockProxyNode marker follows it.
                 self.write_dynamic_eval_dxf(value)?;
-                self.writer.write_subclass("AcDbDynamicBlockProxyNode")?;
             }
             DynamicBlockData::GripLocationComponent(value) => {
                 self.write_dynamic_eval_dxf(&value.eval)?;
@@ -3345,8 +3346,12 @@ impl<'a, W: DxfStreamWriter> SectionWriter<'a, W> {
                 self.writer.write_double(141, value.orientation.y)?;
                 self.writer.write_double(142, value.orientation.z)?;
             }
-            DynamicBlockData::LookupGrip(value)
-            | DynamicBlockData::PolarGrip(value)
+            DynamicBlockData::LookupGrip(value) => {
+                self.write_dynamic_grip_dxf(value)?;
+                // The class name is AcDbBlockLookupGrip, but AutoCAD's marker is "LookUp".
+                self.writer.write_subclass("AcDbBlockLookUpGrip")?;
+            }
+            DynamicBlockData::PolarGrip(value)
             | DynamicBlockData::RotationGrip(value)
             | DynamicBlockData::VisibilityGrip(value)
             | DynamicBlockData::XYGrip(value)
@@ -3388,10 +3393,12 @@ impl<'a, W: DxfStreamWriter> SectionWriter<'a, W> {
             }
             DynamicBlockData::LookupParameter(value) => {
                 self.write_dynamic_one_point_dxf(&value.parameter)?;
-                self.writer.write_subclass("AcDbBlockLookupParameter")?;
-                self.writer.write_i32(94, value.index)?;
+                // AutoCAD spells the marker "LookUp" and writes 303/304 before 94; it rejects
+                // the file otherwise.
+                self.writer.write_subclass("AcDbBlockLookUpParameter")?;
                 self.writer.write_string(303, &value.lookup_name)?;
                 self.writer.write_string(304, &value.lookup_description)?;
+                self.writer.write_i32(94, value.index)?;
             }
             DynamicBlockData::PointParameter(value) => {
                 self.write_dynamic_one_point_dxf(&value.parameter)?;
@@ -9229,7 +9236,8 @@ impl<'a, W: DxfStreamWriter> SectionWriter<'a, W> {
                     + value.last_updated_milliseconds as f64 / 86_400_000.0;
                 self.writer.write_double(40, timestamp)?;
                 self.writer.write_subclass("AcDbLayerIndex")?;
-                self.writer.write_i32(90, 0)?;
+                // Each entry is 8, 360, 90. AutoCAD rejects the file when a 90 precedes the
+                // first entry.
                 for entry in &value.entries {
                     self.writer.write_string(8, &entry.name)?;
                     self.writer.write_handle(360, entry.id_buffer)?;

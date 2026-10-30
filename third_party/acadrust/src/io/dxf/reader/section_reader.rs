@@ -995,6 +995,16 @@ fn dynamic_block_cpp_name(name: &str) -> &'static str {
     }
 }
 
+/// The subclass name a dynamic block section is looked up by. AutoCAD writes the lookup markers
+/// as "LookUp"; files from older acadrust have "Lookup".
+fn dynamic_dxf_subclass(marker: &str) -> &str {
+    match marker {
+        "AcDbBlockLookUpParameter" => "AcDbBlockLookupParameter",
+        "AcDbBlockLookUpGrip" => "AcDbBlockLookupGrip",
+        _ => marker,
+    }
+}
+
 #[derive(Default)]
 struct DynamicDxfFields {
     sections: std::collections::HashMap<String, Vec<(i32, String)>>,
@@ -4389,7 +4399,7 @@ impl<'a> SectionReader<'a> {
                     object.owner = parse_dxf_handle(&pair.value_string);
                     owner_seen = true;
                 }
-                100 => section = pair.value_string.clone(),
+                100 => section = dynamic_dxf_subclass(&pair.value_string).to_string(),
                 _ => fields
                     .sections
                     .entry(section.clone())
@@ -8837,7 +8847,9 @@ impl<'a> SectionReader<'a> {
                 }
                 90 => match &mut obj.data {
                     DataObjectData::LayerIndex(value) => {
-                        if !layer_header_seen {
+                        // Files from older acadrust have a 90 before the first entry; AutoCAD's
+                        // don't, and their first 90 is the first entry's count.
+                        if !layer_header_seen && value.entries.is_empty() && pending_layer_name.is_none() {
                             layer_header_seen = true;
                         } else if pending_layer_name.is_none() {
                             if let Some(entry) = value.entries.last_mut() {

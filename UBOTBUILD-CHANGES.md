@@ -301,3 +301,12 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - Native release, 15 title blocks with 7 solid hatches of 3000 points each (`engine/tests/pick_insert.rs`, ignored timing tests): 0.5 / 1.0 ms per pick away from / on a hatch in a drawing past the spatial-index threshold; 4-8 ms in a drawing too small to index, where every pick measures all 15 blocks.
 - Web build in Chrome, moving the mouse over those title blocks for 4 s (machine loaded by other builds): main thread busy 85% → 40% and long tasks 6 → 0 at normal CPU speed; at 4x CPU throttling, long tasks 33 (up to 176 ms) → 2-14 (up to 55-105 ms) and pointer moves handled 40 → 85-120. The long tasks left also happen over blank canvas: they are redraw cost, not picking.
 - A point inside a solid hatch of a block now picks the block, and a point in that hatch's island doesn't, as for a hatch outside a block. Trim/extend, hatch boundaries and other callers of `hit_polylines`/`entity_distance` are unchanged.
+
+## DXF that AutoCAD opens (acadrust)
+
+2026-10-30 · A real drawing (dynamic blocks, a layer index) opened in UbotCAD and saved as DXF made AutoCAD 2025 refuse the whole file.
+
+- acadrust is vendored in `third_party/acadrust` (0.6.8 from crates.io, MPL-2.0, changes listed in its `UBOTCAD-CHANGES.md`) instead of used unmodified from crates.io (0.6.4). 0.6.8 already fixed two of the six faults found (alignment grip orientation groups, `70 -9999` in visibility parameters); UbotCAD fixes the other four in its DXF writer and reader: the proxy node's extra subclass marker, the lookup parameter's and lookup grip's "LookUp" markers and group order, and the 90 before the first layer index entry.
+- 0.6.8 converts hatch ellipse edge angles itself, so the bridge no longer does (`hatch_edges.rs` removed; it would convert twice). Groups 50/51 of an ellipse edge are circular angles, as AutoCAD writes them (checked against AutoCAD 2025); CADCraft's DXF reader took them as ellipse parameters and now converts them.
+- Measured with UbotBuild `scripts/interop/run-cad01.ps1` on five customer drawings (AutoCAD 2025 reopening each output): AutoCAD now opens 5/5 DXF files UbotCAD writes (0/5 before). Two drawings keep known differences (a missing dimension arrow block, extents shifted). DWG files UbotCAD writes from the same drawings still don't open in AutoCAD (4/5); that is acadrust's DWG writer and is not fixed here.
+- Tests: `crates/dwg/tests/dynamic_block_dxf.rs`, `crates/io/src/tests.rs` (`hatch_ellipse_edge_angles_are_circular`).
