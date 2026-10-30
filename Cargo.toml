@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
+# Vendored, modified acadrust (MPL-2.0) used by crates/dwg; not a member, so its own lints and
+# formatting are upstream's.
+exclude = ["third_party/acadrust"]
 # default-members
 
 [workspace.package]

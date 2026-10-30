@@ -1,6 +1,6 @@
 [package]
 name = "cadcraft-dwg"
-description = "CADCraft DWG bridge: converts DWG to and from DXF bytes using the acadrust crate (MPL-2.0, used unmodified)"
+description = "CADCraft DWG bridge: converts DWG to and from DXF bytes using the acadrust crate (MPL-2.0; vendored with UbotCAD fixes in third_party/acadrust)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,6 +9,8 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-# MPL-2.0: used as an unmodified dependency only (see plan/adr/0001 and NOTICE).
+# MPL-2.0, a separate library (see plan/adr/0001 and NOTICE). UbotCAD vendors 0.6.8 with fixes to
+# its DXF reader and writer that AutoCAD needs (third_party/acadrust/UBOTCAD-CHANGES.md); the
+# modified files stay MPL-2.0.
 # Also on the web (UbotCAD): the bridge reads from memory, and acadrust builds for wasm32.
-acadrust = "0.6.4"
+acadrust = { path = "../../third_party/acadrust", version = "0.6.8" }
