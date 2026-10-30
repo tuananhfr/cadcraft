@@ -36,6 +36,8 @@ pub struct CmdLine {
     pub option_rows: Vec<(Rect, String)>,
     /// Where the Dynamic Input tooltip stays while the options menu is open.
     pub options_anchor: Option<Pos2>,
+    /// The highlighted AutoComplete row and the text it was chosen for (a new text starts at 0).
+    suggestion: (String, usize),
 }
 
 /// The most history lines the command line shows above its bar.
@@ -332,7 +334,7 @@ pub fn keyboard(app: &mut CadApp, ctx: &egui::Context) {
             }
             egui::Event::Key { key, pressed: true, repeat, modifiers, .. } => match key {
                 Key::Enter => submit(app),
-                Key::Escape => crate::focus::escape(app, ctx),
+                Key::Escape => crate::focus::escape(app),
                 Key::Backspace => {
                     let press = KeyPress { repeat, plain: !(modifiers.alt || modifiers.ctrl || modifiers.command) };
                     let erase = backspace_erases(
@@ -349,6 +351,7 @@ pub fn keyboard(app: &mut CadApp, ctx: &egui::Context) {
                         app.cmd.buffer.pop();
                     }
                 }
+                Key::ArrowUp | Key::ArrowDown if !modifiers.any() && move_suggestion(app, key == Key::ArrowDown) => {}
                 Key::ArrowUp if !modifiers.any() => {
                     if !app.cmd.history.is_empty() {
                         let n = app.cmd.history.len();
@@ -428,6 +431,9 @@ pub fn submit(app: &mut CadApp) {
         if let Some(text) = done {
             app.cmd.buffer = text;
         }
+    }
+    if let Some(id) = accepted_suggestion(app) {
+        app.cmd.buffer = id;
     }
     let text = std::mem::take(&mut app.cmd.buffer);
     let text = crate::i18n::fold::nfc(&text).into_owned();
@@ -657,6 +663,16 @@ fn show_at(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect, bar: Rect) {
     let prompt_right = (input_right - input_room.min((input_right - x) * 0.5)).max(x);
     let prompt_rect = Rect::from_min_max(pos2(x, bar.top()), pos2(prompt_right, bar.bottom()));
     let prompt = app.session.current_prompt();
+    // A free-text answer (TEXT's contents, attribute values) turns the OS input method on, so
+    // Vietnamese (Telex, VNI) and other scripts compose here as they do in a text field. Command
+    // names, points and numbers keep it off, or Telex would turn typed letters into marks.
+    if prompt.as_ref().is_some_and(|pr| pr.accept.text && !pr.accept.point && !pr.accept.number) && !ui.ctx().egui_wants_keyboard_input() {
+        let caret = (prompt_right + typed_width).min(input_right);
+        let cursor_rect = Rect::from_min_max(pos2(caret, bar.top() + 3.0), pos2(caret + 1.0, bar.bottom() - 3.0));
+        ui.ctx().output_mut(|o| {
+            o.ime = Some(egui::output::IMEOutput { purpose: egui::IMEPurpose::Normal, rect: bar, cursor_rect, should_interrupt_composition: false });
+        });
+    }
     match &prompt {
         Some(pr) => {
             // The grip modes name themselves ("** STRETCH **…").
@@ -782,6 +798,44 @@ fn overlay_rect(app: &CadApp, screen: Rect, bar: Rect, size: egui::Vec2, above: 
     Rect::from_min_size(pos2(left, top), size)
 }
 
+/// The highlighted AutoComplete row for the text typed now.
+fn suggestion_index(app: &CadApp) -> usize {
+    if app.cmd.suggestion.0 == app.cmd.buffer { app.cmd.suggestion.1 } else { 0 }
+}
+
+/// Up/Down move through the AutoComplete list while one shows (a command name being typed and no
+/// history being browsed); `false` leaves the arrows to the history.
+fn move_suggestion(app: &mut CadApp, down: bool) -> bool {
+    if app.session.prompting() || app.cmd.history_pos.is_some() || app.cmd.options.is_some() {
+        return false;
+    }
+    let count = crate::quick_access::search(app, &app.cmd.buffer).len();
+    if count == 0 {
+        return false;
+    }
+    let at = suggestion_index(app);
+    let at = if down { (at + 1) % count } else { at.checked_sub(1).unwrap_or(count - 1) };
+    app.cmd.suggestion = (app.cmd.buffer.clone(), at);
+    true
+}
+
+/// Enter or Space on a partly typed command name runs the highlighted suggestion, as AutoCAD's
+/// AutoComplete does (HA, HAT → HATCH). Anything the command line already knows (commands,
+/// aliases, LISP commands, system variables, UI commands) runs as typed.
+fn accepted_suggestion(app: &CadApp) -> Option<String> {
+    let typed = app.cmd.buffer.trim();
+    if app.session.prompting()
+        || !typed.chars().next().is_some_and(char::is_alphabetic)
+        || !typed.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        || app.session.knows(typed)
+        || crate::menus::is_ui_command(&typed.to_ascii_lowercase())
+    {
+        return None;
+    }
+    let suggestions = crate::quick_access::search(app, typed);
+    suggestions.get(suggestion_index(app).min(suggestions.len().saturating_sub(1))).map(|s| s.id.clone())
+}
+
 fn autocomplete(app: &mut CadApp, ui: &egui::Ui, canvas: Rect, bar: Rect) {
     if app.session.prompting() {
         return;
@@ -790,6 +844,7 @@ fn autocomplete(app: &mut CadApp, ui: &egui::Ui, canvas: Rect, bar: Rect) {
     if suggestions.is_empty() {
         return;
     }
+    let selected = suggestion_index(app).min(suggestions.len() - 1);
     let n = if app.cmd.expanded || app.focus.active() { 0 } else { visible_lines(app, canvas, bar).min(app.session.log.len()) };
     let above = if n == 0 { 0.0 } else { LINE_H * n as f32 + 6.0 };
     let anchor = bar.translate(vec2(24.0, 0.0));
@@ -804,7 +859,7 @@ fn autocomplete(app: &mut CadApp, ui: &egui::Ui, canvas: Rect, bar: Rect) {
             let row = Rect::from_min_size(pos2(list.left(), list.top() + 20.0 * i as f32), vec2(list.width(), 20.0));
             let response = ui.interact(row, ui.id().with(&suggestion.id), Sense::click());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &suggestion.display));
-            if response.hovered() || i == 0 {
+            if response.hovered() || i == selected {
                 p.rect_filled(row.shrink(1.0), 2.0, if response.hovered() { t.cmd_keyword_hover } else { t.list_row });
             }
             p.text(pos2(row.left() + 8.0, row.center().y), egui::Align2::LEFT_CENTER, &suggestion.display, crate::theme::body(), t.text);

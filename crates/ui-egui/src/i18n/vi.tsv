@@ -4495,3 +4495,34 @@ echo	nested xref "{name}" not loaded: {saved}: the xrefs of a picked file are no
 	Could not complete PI ID sign-in. Try again	Không hoàn tất được đăng nhập PI ID. Thử lại
 	Could not open the web browser	Không mở được trình duyệt
 	Checking your UbotCAD licence with PI ID…	Đang kiểm tra giấy phép UbotCAD với PI ID…
+	Standard scale	Tỉ lệ chuẩn
+	Custom scale	Tỉ lệ tùy chỉnh
+	Display locked	Khóa hiển thị
+	Dimension Style Manager	Trình quản lý kiểu kích thước
+	Overall scale (DIMSCALE)	Tỉ lệ tổng thể (DIMSCALE)
+	Text height (DIMTXT)	Chiều cao chữ (DIMTXT)
+	Arrowhead size (DIMASZ)	Kích thước đầu mũi tên (DIMASZ)
+	Offset from origin (DIMEXO)	Khoảng hở từ gốc (DIMEXO)
+	Extend beyond dimension lines (DIMEXE)	Kéo dài qua đường kích thước (DIMEXE)
+	Offset from dimension line (DIMGAP)	Khoảng cách chữ tới đường kích thước (DIMGAP)
+	Baseline spacing (DIMDLI)	Khoảng cách kích thước từ đường chuẩn (DIMDLI)
+	Center mark size (DIMCEN)	Kích thước dấu tâm (DIMCEN)
+	Text vertical position (DIMTAD)	Vị trí chữ theo phương đứng (DIMTAD)
+	Precision (DIMDEC)	Độ chính xác (DIMDEC)
+	Measurement scale factor (DIMLFAC)	Hệ số tỉ lệ đo (DIMLFAC)
+	Zero suppression (DIMZIN)	Ẩn số không (DIMZIN)
+	Tolerances (DIMTOL)	Dung sai (DIMTOL)
+	Upper tolerance (DIMTP)	Dung sai trên (DIMTP)
+	Lower tolerance (DIMTM)	Dung sai dưới (DIMTM)
+	Purgeable Objects	Đối tượng có thể dọn dẹp
+	Unused named objects that can be purged:	Các đối tượng có tên không dùng có thể dọn dẹp:
+	Purge nested items	Dọn dẹp cả mục lồng nhau
+	Zero-length geometry and empty text ({count})	Hình có chiều dài bằng 0 và chữ rỗng ({count})
+	Purge Checked Items	Dọn dẹp mục đã chọn
+	Purge All	Dọn dẹp tất cả
+	Linetypes	Kiểu đường
+	Text styles	Kiểu chữ
+	Dimension styles	Kiểu kích thước
+	Multileader styles	Kiểu đường ghi chú nhiều nhánh
+	Multiline styles	Kiểu đa tuyến
+	Table styles	Kiểu bảng

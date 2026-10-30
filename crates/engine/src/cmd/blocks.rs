@@ -26,7 +26,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("block", "Make...", run_block)
             .menu(&["Draw", "Block", "Make..."])
-            .alias(&["b", "bmake"])
+            .alias(&["b", "bl", "bmake"])
             .params("{name, base: [x,y], handles?, keep?: \"convert\"|\"retain\"|\"delete\" (default \"convert\"), description?, annotative?}")
             .interactive(|_| Ok(Box::new(BlockM::default()))),
         // -BLOCK erases the selected objects once the block is defined.
@@ -69,8 +69,12 @@ pub fn specs() -> Vec<CommandSpec> {
             .enabled(has_doc),
         CommandSpec::new("purge", "Purge", purge::run)
             .alias(&["pu", "-purge"])
-            .params("{type?: all|blocks|dimstyles|groups|layers|linetypes|mleaderstyles|tablestyles|textstyles|zerolength|emptytext (default all: every named type), names?: \"A*,B\" (default *)} → purged")
+            .params("{type?: all|blocks|dimstyles|groups|layers|linetypes|mleaderstyles|tablestyles|textstyles|zerolength|emptytext (default all: every named type) | types?: [type], names?: \"A*,B\" (default *), nested?: bool (purge again while more are freed)} → purged")
             .interactive(|_| Ok(Box::new(purge::PurgeM::default()))),
+        CommandSpec::new("purge.list", "Purgeable Objects", purge::list)
+            .params("{} → {blocks, dimstyles, groups, layers, linetypes, mleaderstyles, mlinestyles, tablestyles, textstyles: [name], zeroLength, emptyText: count}")
+            .enabled(has_doc)
+            .noundo(),
         CommandSpec::new("blocks.list", "List Blocks", run_list).enabled(has_doc).noundo(),
         battman::battman_spec(),
         attribs::attdisp_spec(),
@@ -304,6 +308,13 @@ fn run_wblock(s: &mut Session, p: &Value) -> Result<Value> {
     let path = str_param(p, "path").ok_or_else(|| bad("wblock", "`path` is required"))?.to_string();
     let src = s.doc()?;
     let mut d = cadcraft_doc::Drawing::new_imperial();
+    // The written drawing keeps the source's units, or inserting it scales it (a metric block
+    // read as inches grows 25.4 times).
+    for var in ["INSUNITS", "MEASUREMENT", "LUNITS", "LUPREC", "AUNITS", "AUPREC"] {
+        if let Some(v) = src.header.get(var) {
+            d.header.set(var, v.clone());
+        }
+    }
     d.layers = src.layers.clone();
     d.linetypes = src.linetypes.clone();
     d.text_styles = src.text_styles.clone();
@@ -342,8 +353,8 @@ fn run_wblock(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let hooks = super::file::io().ok_or_else(|| bad("wblock", "file formats are not available in this build"))?;
     let bytes = (hooks.write)(&d, &path).map_err(|e| bad("wblock", e))?;
-    #[cfg(not(target_arch = "wasm32"))]
-    std::fs::write(&path, &bytes).map_err(|e| bad("wblock", format!("{path}: {e}")))?;
+    // A file on the desktop; on the web, a download.
+    super::file::store_file("wblock", &path, &bytes)?;
     Ok(json!({ "path": path, "entities": d.model.len(), "bytes": bytes.len() }))
 }
 

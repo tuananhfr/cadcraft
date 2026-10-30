@@ -1476,6 +1476,15 @@ impl Interactive for TextM {
             _ => Prompt::new("Enter text", Accept::TEXT),
         }
     }
+    /// While the text is typed: a text cursor, the line's height, at the point the line goes, so
+    /// the user sees where the text will be (the typed characters are on the command line).
+    fn preview(&self, _s: &Session, _cursor: Vec2) -> Vec<EntityKind> {
+        let (Some(a), Some(h), Some(r)) = (self.at, self.height, self.rotation) else { return Vec::new() };
+        let at = a + Vec2::from_angle(r - std::f64::consts::FRAC_PI_2) * (h * 5.0 / 3.0 * self.line as f64);
+        let up = Vec2::from_angle(r + std::f64::consts::FRAC_PI_2) * h;
+        let along = Vec2::from_angle(r) * (h * 0.3);
+        vec![line(at, at + up), line(at - along, at + along)]
+    }
     fn begin(&mut self, s: &mut Session) -> Result<Step> {
         let d = s.doc()?;
         let style = d.header.str("TEXTSTYLE", "Standard");

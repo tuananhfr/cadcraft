@@ -1003,7 +1003,9 @@ pub fn describe_control(ui: &egui::Ui, response: &egui::Response, label: &str, s
                 node.set_selected(selected);
             }
         });
-        if response.clicked() {
+        // Keyboard activation keeps focus for arrow navigation; a mouse click doesn't take it, or the
+        // command line would stop hearing typed commands until the next click elsewhere.
+        if response.clicked() && !response.clicked_by(egui::PointerButton::Primary) {
             response.request_focus();
         }
     }

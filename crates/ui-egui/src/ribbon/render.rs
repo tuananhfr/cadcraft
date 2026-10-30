@@ -300,7 +300,10 @@ fn tab_strip(ui: &mut egui::Ui, app: &mut CadApp, tabs: &[usize]) -> Option<usiz
         }
         if response.clicked() {
             chosen = Some(*index);
-            response.request_focus();
+            // Only keyboard activation keeps focus; after a mouse click typing goes to the command line.
+            if !response.clicked_by(egui::PointerButton::Primary) {
+                response.request_focus();
+            }
         }
         responses.push((*index, response.id));
         ribbon_context_menu(ui, app, &response, Some(&tab.id));
@@ -343,6 +346,7 @@ fn ribbon_context_menu(ui: &mut egui::Ui, app: &mut CadApp, anchor: &egui::Respo
     // Keep the anchor after the opening frame, including when the menu was opened by keyboard.
     let position = ui.ctx().data(|data| data.get_temp::<egui::Pos2>(popup_id.with("position"))).unwrap_or(anchor.rect.left_bottom());
     let mut chosen = None;
+    let mut shown = None;
     egui::Popup::menu(anchor).id(popup_id).at_position(position).open_memory(open.then_some(egui::SetOpenCommand::Bool(true))).show(|ui| {
         let customize = ui.button(crate::tl!("Customize Ribbon…"));
         if keyboard {
@@ -387,9 +391,16 @@ fn ribbon_context_menu(ui: &mut egui::Ui, app: &mut CadApp, anchor: &egui::Respo
             chosen = Some(("ui.ribbon.reset", json!({})));
             ui.close();
         }
+        ui.separator();
+        shown = crate::toolbars::menu::show_menus(ui, app);
     });
     if let Some((command, params)) = chosen {
         run(app, command, params);
+    }
+    match shown {
+        Some((id, serde_json::Value::Null)) => app.start(&id),
+        Some((id, params)) => run(app, &id, params),
+        None => {}
     }
 }
 

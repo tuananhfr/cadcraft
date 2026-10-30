@@ -9,7 +9,7 @@ use crate::palettes;
 use crate::wsprofile::schema::{Dock, ToolbarState};
 
 pub mod drag;
-mod menu;
+pub(crate) mod menu;
 pub mod render;
 
 pub use drag::{DragPhase, DropTarget};

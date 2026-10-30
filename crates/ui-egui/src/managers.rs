@@ -30,6 +30,8 @@ pub fn route(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value,
         "style" | "st" => "textstyle",
         "tablestyle" | "ts" => "tablestyle",
         "mleaderstyle" | "mls" => "mleaderstyle",
+        "dimstyle" | "dimstyle.dimension" | "d" | "dst" | "ddim" => "dimstyle",
+        "purge" | "pu" => "purge",
         "pagesetup" => "pagesetup",
         "constraintsettings" | "csettings" => "csettings",
         "plot" | "print" => {
@@ -51,6 +53,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, name: &str, open: &mut bool
         "textstyle" => text_style(app, ctx, open),
         "tablestyle" => table_style(app, ctx, open),
         "mleaderstyle" => mleader_style(app, ctx, open),
+        "dimstyle" => dim_style(app, ctx, open),
+        "purge" => purge(app, ctx, open),
         "pagesetup" => page_setup(app, ctx, open),
         "csettings" => constraint_settings(app, ctx, open),
         "plot" => plot(app, ctx, open),
@@ -60,8 +64,15 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, name: &str, open: &mut bool
         }
     };
     if let Some((cmd, p)) = action {
-        // Errors are echoed on the command line by `run`.
-        let _ = app.run(cmd, p);
+        // Errors are echoed on the command line by `run`; PURGE reports what it deleted.
+        let done = app.run(cmd, p);
+        if cmd == "purge"
+            && let Some(message) = done.ok().as_ref().and_then(|v| v.get("message")).and_then(Value::as_str)
+        {
+            for line in message.lines() {
+                app.session.echo(line.to_string());
+            }
+        }
     }
 }
 
@@ -394,6 +405,131 @@ fn mleader_style(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Acti
     style_manager(ctx, open, "Multileader Style", "mleaderstyle", &current, &styles)
 }
 
+/// The Dimension Style Manager: the styles, Set Current and New, and the selected style's main
+/// variables (lines, symbols, text, fit, primary units, tolerances) by their DIM* names.
+fn dim_style(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
+    let Ok(d) = app.session.doc() else {
+        no_drawing(ctx, "Dimension Style Manager", open);
+        return None;
+    };
+    let text_styles: Vec<String> = d.text_styles.iter().map(|s| s.name.clone()).collect();
+    let mut styles: Vec<Style> = d
+        .dim_styles
+        .iter()
+        .map(|s| Style {
+            name: s.name.clone(),
+            fields: vec![
+                Field::Num("scale", crate::tl!("Overall scale (DIMSCALE)"), s.scale),
+                Field::Num("textHeight", crate::tl!("Text height (DIMTXT)"), s.text_height),
+                Field::Num("arrowSize", crate::tl!("Arrowhead size (DIMASZ)"), s.arrow_size),
+                Field::Num("extOffset", crate::tl!("Offset from origin (DIMEXO)"), s.ext_offset),
+                Field::Num("extExtend", crate::tl!("Extend beyond dimension lines (DIMEXE)"), s.ext_extend),
+                Field::Num("textGap", crate::tl!("Offset from dimension line (DIMGAP)"), s.text_gap),
+                Field::Num("baselineSpacing", crate::tl!("Baseline spacing (DIMDLI)"), s.baseline_spacing),
+                Field::Num("centerMark", crate::tl!("Center mark size (DIMCEN)"), s.center_mark),
+                Field::Num("textAbove", crate::tl!("Text vertical position (DIMTAD)"), f64::from(s.text_above)),
+                Field::Choice("textStyle", crate::tl!("Text style"), s.text_style.clone(), text_styles.clone()),
+                Field::Num("decimals", crate::tl!("Precision (DIMDEC)"), f64::from(s.decimals)),
+                Field::Num("linearFactor", crate::tl!("Measurement scale factor (DIMLFAC)"), s.linear_factor),
+                Field::Num("zeroSuppression", crate::tl!("Zero suppression (DIMZIN)"), f64::from(s.zero_suppression)),
+                Field::Bool("tolerance", crate::tl!("Tolerances (DIMTOL)"), s.tolerance),
+                Field::Num("tolPlus", crate::tl!("Upper tolerance (DIMTP)"), s.tol_plus),
+                Field::Num("tolMinus", crate::tl!("Lower tolerance (DIMTM)"), s.tol_minus),
+            ],
+        })
+        .collect();
+    if styles.is_empty() {
+        let s = cadcraft_doc::DimStyle::default();
+        styles.push(Style { name: s.name, fields: Vec::new() });
+    }
+    let current = d.header.str("DIMSTYLE", "Standard");
+    style_manager(ctx, open, "Dimension Style Manager", "dimstyle", &current, &styles)
+}
+
+/// The kinds the Purge dialog lists: `purge.list` key, label.
+const PURGE_KINDS: &[(&str, &str)] = &[
+    ("blocks", "Blocks"),
+    ("layers", "Layers"),
+    ("linetypes", "Linetypes"),
+    ("textstyles", "Text styles"),
+    ("dimstyles", "Dimension styles"),
+    ("mleaderstyles", "Multileader styles"),
+    ("mlinestyles", "Multiline styles"),
+    ("tablestyles", "Table styles"),
+    ("groups", "Groups"),
+];
+
+/// The Purge dialog: what is unused now, by kind (refreshed after each edit), the kinds to
+/// purge, nested purging and zero-length geometry / empty text. -PURGE keeps the prompts.
+fn purge(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
+    let Ok(st) = app.session.state() else {
+        no_drawing(ctx, "Purge", open);
+        return None;
+    };
+    let revision = st.revision;
+    let list = match temp::<(u64, Value)>(ctx, "purge_list").filter(|(r, _)| *r == revision) {
+        Some((_, list)) => list,
+        None => {
+            let list = app.session.execute("purge.list", &json!({})).unwrap_or(Value::Null);
+            set_temp(ctx, "purge_list", (revision, list.clone()));
+            list
+        }
+    };
+    let names = |key: &str| -> Vec<String> {
+        list.get(key).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
+    };
+    let mut skip: Vec<String> = temp(ctx, "purge_skip").unwrap_or_default();
+    let mut nested = temp::<bool>(ctx, "purge_nested").unwrap_or(true);
+    let mut degenerate = temp::<bool>(ctx, "purge_degenerate").unwrap_or(false);
+    let mut action = None;
+    egui::Window::new(crate::tl!("Purge")).id(egui::Id::new("Purge")).open(open).default_size(vec2(420.0, 420.0)).resizable(true).show(ctx, |ui| {
+        ui.label(RichText::new(crate::tl!("Unused named objects that can be purged:")).strong());
+        egui::ScrollArea::vertical().max_height(300.0).auto_shrink([false, true]).show(ui, |ui| {
+            for (key, label) in PURGE_KINDS {
+                let items = names(key);
+                let mut on = !skip.iter().any(|k| k == key) && !items.is_empty();
+                let title = format!("{} ({})", crate::i18n::t(label), items.len());
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!items.is_empty(), egui::Checkbox::without_text(&mut on)).changed() {
+                        skip.retain(|k| k != key);
+                        if !on {
+                            skip.push((*key).to_string());
+                        }
+                    }
+                    egui::CollapsingHeader::new(title).id_salt(("purge", *key)).show(ui, |ui| {
+                        for n in items.iter().take(500) {
+                            ui.label(n);
+                        }
+                    });
+                });
+            }
+        });
+        ui.separator();
+        ui.checkbox(&mut nested, crate::tl!("Purge nested items"));
+        let zero = list.get("zeroLength").and_then(Value::as_u64).unwrap_or(0);
+        let empty = list.get("emptyText").and_then(Value::as_u64).unwrap_or(0);
+        ui.checkbox(&mut degenerate, crate::tf!("Zero-length geometry and empty text ({count})", count = zero + empty));
+        ui.horizontal(|ui| {
+            let mut kinds: Vec<&str> = PURGE_KINDS.iter().map(|(k, _)| *k).filter(|k| !names(k).is_empty()).collect();
+            let all = kinds.clone();
+            kinds.retain(|k| !skip.iter().any(|s| s == k));
+            let extra: &[&str] = if degenerate { &["zerolength", "emptytext"] } else { &[] };
+            let checked: Vec<&str> = kinds.iter().copied().chain(extra.iter().copied()).collect();
+            if ui.add_enabled(!checked.is_empty(), egui::Button::new(crate::tl!("Purge Checked Items"))).clicked() {
+                action = Some(("purge", json!({ "types": checked, "nested": nested })));
+            }
+            let every: Vec<&str> = all.iter().copied().chain(extra.iter().copied()).collect();
+            if ui.add_enabled(!every.is_empty(), egui::Button::new(crate::tl!("Purge All"))).clicked() {
+                action = Some(("purge", json!({ "types": every, "nested": nested })));
+            }
+        });
+    });
+    set_temp(ctx, "purge_skip", skip);
+    set_temp(ctx, "purge_nested", nested);
+    set_temp(ctx, "purge_degenerate", degenerate);
+    action
+}
+
 /// A style list (set current, new) beside the selected style's properties. `cmd` takes
 /// `{name, <field>: value, current?}`.
 fn style_manager(ctx: &egui::Context, open: &mut bool, title: &str, cmd: &'static str, current: &str, styles: &[Style]) -> Action {
@@ -517,7 +653,14 @@ fn page_setup(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action 
                 let rows = PageRows { areas: &["layout"], scale: true, center: true };
                 egui::Grid::new("pagesetup_grid").num_columns(2).spacing(vec2(10.0, 6.0)).show(right, |ui| {
                     if let Some((k, v)) = page_rows(ui, egui::Id::new(("pagesetup", name)), page, &rows, &choices, None) {
-                        action = Some(("pagesetup", json!({ "layout": name, k: v })));
+                        action = Some(match k {
+                            EDIT_PLOT_STYLES => ("stylesmanager", Value::Null),
+                            // A custom sheet keeps the page's current size until a size is typed.
+                            "paper" if v.as_str() == Some(CUSTOM_PAPER) => {
+                                ("pagesetup", json!({ "layout": name, "width": page.width_mm, "height": page.height_mm }))
+                            }
+                            _ => ("pagesetup", json!({ "layout": name, k: v })),
+                        });
                     }
                 });
                 let (w, h) = if page.landscape { (page.height_mm, page.width_mm) } else { (page.width_mm, page.height_mm) };
@@ -600,6 +743,11 @@ fn parse_ratio(t: &str) -> Option<f64> {
 /// two-column grid. Returns the setting the user changed as a `pagesetup` parameter (`device`,
 /// `paper`, `landscape`, `plotArea`, `scaleToFit`, `scale`, `center`, `lineweights`,
 /// `plotTransparency` or `plotStyleTable`).
+/// The paper of a page with its own width and height (no device, no standard size).
+const CUSTOM_PAPER: &str = "Custom";
+/// A [`page_rows`] change that asks for the Plot Style Manager instead of changing the page.
+const EDIT_PLOT_STYLES: &str = "editPlotStyles";
+
 fn page_rows(
     ui: &mut egui::Ui,
     salt: egui::Id,
@@ -652,9 +800,23 @@ fn page_rows(
                     change = Some(("paper", json!(p.name)));
                 }
             }
+            // Drawings aren't always on a standard sheet: any width and height (up to MAX_PAPER_MM).
+            let custom = cadcraft_render::paper_size(&page.paper).is_none();
+            if ui.selectable_label(custom, crate::tl!("Custom")).clicked() && !custom {
+                change = Some(("paper", json!(CUSTOM_PAPER)));
+            }
         }
     });
     ui.end_row();
+    if device.is_none() && cadcraft_render::paper_size(&page.paper).is_none() {
+        for (key, label, mm) in [("width", crate::tl!("Width"), page.width_mm), ("height", crate::tl!("Height"), page.height_mm)] {
+            ui.label(format!("{label} (mm)"));
+            if let Some(v) = num_field(ui, salt.with(key), mm).filter(|v| *v >= 1.0 && *v <= cadcraft_doc::MAX_PAPER_MM) {
+                change = Some((key, json!(v)));
+            }
+            ui.end_row();
+        }
+    }
     ui.label(crate::tl!("Orientation"));
     ui.horizontal(|ui| {
         if ui.radio(!page.landscape, crate::tl!("Portrait")).clicked() && page.landscape {
@@ -758,6 +920,12 @@ fn page_rows(
             }
         });
     ui.end_row();
+    // The pens of a table (colour → lineweight, linetype, screening): the Plot Style Manager.
+    ui.label("");
+    if ui.button(crate::tl!("Plot Styles...")).clicked() {
+        change = Some((EDIT_PLOT_STYLES, Value::Null));
+    }
+    ui.end_row();
     change
 }
 
@@ -769,6 +937,16 @@ fn apply_page_change(page: &mut cadcraft_doc::PageSetup, key: &str, v: &Value) {
     match key {
         "device" => {
             let _ = page_device("plot", &json!({ "device": v }), page);
+        }
+        "paper" if v.as_str() == Some(CUSTOM_PAPER) => page.paper = CUSTOM_PAPER.into(),
+        "width" | "height" => {
+            if let Some(mm) = v.as_f64().filter(|mm| mm.is_finite() && *mm >= 1.0) {
+                if key == "width" {
+                    page.width_mm = mm;
+                } else {
+                    page.height_mm = mm;
+                }
+            }
         }
         "paper" => {
             // A device's paper, else a standard size (no device).
@@ -960,6 +1138,7 @@ fn pagesetup_params(st: &PlotState) -> Value {
 /// (where the host has a file dialog) and runs `plot` with those settings.
 fn plot(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
     let t = Tokens::get();
+    let mut edit_styles = false;
     let Ok(d) = app.session.doc() else {
         no_drawing(ctx, "Plot", open);
         return None;
@@ -1026,7 +1205,11 @@ fn plot(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
                     };
                     let placement = model.then_some((&mut st.center, &mut st.offset_mm, offset_supported));
                     if let Some((k, v)) = page_rows(ui, egui::Id::new(("plot", st.target.as_str())), &st.page, &rows, &choices, placement) {
-                        apply_page_change(&mut st.page, k, &v);
+                        if k == EDIT_PLOT_STYLES {
+                            edit_styles = true;
+                        } else {
+                            apply_page_change(&mut st.page, k, &v);
+                        }
                     }
                     if model && st.page.plot_area == "window" {
                         for (i, label) in [(0, crate::tl!("First corner")), (2, crate::tl!("Opposite corner"))] {
@@ -1116,6 +1299,9 @@ fn plot(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
             // `run` already echoed the error; keep the dialog open to fix the settings.
             Err(_) => *open = true,
         }
+    }
+    if edit_styles {
+        return Some(("stylesmanager", Value::Null));
     }
     action
 }

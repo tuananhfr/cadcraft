@@ -453,9 +453,17 @@ impl CadApp {
                 self.start("ui.ubplot.jobs");
                 return None;
             }
+            // Typed OSNAP opens Drafting Settings, as in AutoCAD; F3 and the status bar still toggle.
+            // A typed alias (built-in or the user's own) reaches the same dialog as its command.
+            let typed = first.to_ascii_lowercase();
+            let resolved = cadcraft_engine::cmd::resolve_alias(&typed);
+            let ui_id = if resolved == "osnap" { "dsettings" } else { typed.as_str() };
+            // -PURGE, -LAYER…: the dashed forms keep their command-line prompts.
+            let resolved = if typed.starts_with('-') { typed.clone() } else { resolved };
             if !first.is_empty()
                 && !json_form
-                && let Some(result) = menus::run_ui_command(self, &first.to_ascii_lowercase(), &Value::Null)
+                && let Some(result) = menus::run_ui_command(self, ui_id, &Value::Null)
+                    .or_else(|| (resolved != typed).then(|| menus::run_ui_command(self, &resolved, &Value::Null)).flatten())
             {
                 if let Err(error) = result {
                     self.session.echo(error.clone());

@@ -30,6 +30,20 @@ pub fn route(app: &mut CadApp, id: &str) -> Result<Value, String> {
                 None => Ok(Value::Null),
             }
         }
+        // The selected objects, or with nothing selected the entire drawing, to a new drawing file.
+        "wblock" | "w" => {
+            let Some(pick) = app.services.pick_save.as_ref() else { return no_picker(app, "WBLOCK", r#"wblock {"path": "part.dwg"}"#) };
+            let Some(path) = pick(&format!("{stem}-wblock.dwg")) else { return Ok(Value::Null) };
+            let mut handles: Vec<String> = app.session.selection().iter().map(|h| h.hex()).collect();
+            if handles.is_empty() {
+                handles = app.session.doc().map(|d| d.model.iter().map(|e| e.handle.hex()).collect()).unwrap_or_default();
+            }
+            let done = app.run("wblock", json!({ "path": path, "handles": handles }));
+            if let Ok(v) = &done {
+                app.session.echo(format!("WBLOCK: {}", v.get("path").and_then(Value::as_str).unwrap_or_default()));
+            }
+            done
+        }
         "publish" | "pdfbook" => {
             let Some(pick) = app.services.pick_save.as_ref() else {
                 return no_picker(app, &id.to_ascii_uppercase(), &format!("{id} {{}}"));

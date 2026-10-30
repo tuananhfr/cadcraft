@@ -97,7 +97,7 @@ pub(crate) fn route(app: &mut CadApp, id: &str, params: &Value) -> Option<Result
     Some(Ok(json!({"on": app.focus.active()})))
 }
 
-pub(crate) fn escape(app: &mut CadApp, ctx: &Context) {
+pub(crate) fn escape(app: &mut CadApp) {
     // Options closes on Esc without touching the command; other dialogs are non-modal, so Esc still cancels drawing.
     if app.ui.dialog.as_deref().is_some_and(|name| name == "options" || name.starts_with("options:")) {
         app.ui.dialog = None;
@@ -121,9 +121,8 @@ pub(crate) fn escape(app: &mut CadApp, ctx: &Context) {
         app.session.cancel();
     } else if app.focus.active() {
         let _ = app.run("ui.focusmode", json!({"on": false}));
-    } else if app.services.fullscreen.is_none() && app.fullscreen.phase != crate::fullscreen::Phase::Off {
-        let _ = crate::fullscreen::toggle(app, ctx, false);
     } else {
+        // Escape never leaves full screen: CAD users press it to cancel commands.
         app.session.cancel();
     }
 }

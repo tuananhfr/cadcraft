@@ -43,6 +43,7 @@ pub(super) fn context_menu(
     focus_first: bool,
 ) {
     let mut chosen: Option<(&'static str, Value)> = None;
+    let mut shown: Option<(String, Value)> = None;
     let movable = !policy_locked && !bar.locked;
     let id = bar.id.as_str();
     let command_id = anchor.ctx.data(|data| data.get_temp::<String>(anchor.id.with("command")));
@@ -98,12 +99,53 @@ pub(super) fn context_menu(
                 item.on_disabled_hover_text(crate::tl!("Locked by company policy"));
             }
         }
+        ui.separator();
+        shown = show_menus(ui, app);
     });
     if let Some((command, params)) = chosen
         && let Err(error) = app.run(command, params)
     {
         app.set_status(error);
     }
+    match shown {
+        Some((id, Value::Null)) => app.start(&id),
+        Some((id, params)) => {
+            if let Err(error) = app.run(&id, params) {
+                app.set_status(error);
+            }
+        }
+        None => {}
+    }
+}
+
+/// "Toolbars ▸" and "Palettes ▸" with a tick per bar and palette, as AutoCAD lists them on a tool
+/// bar's right-click. The picked item's command: a Window ▸ Toolbars show/hide id (no parameters),
+/// or `ui.dock` opening or closing the palette.
+pub(crate) fn show_menus(ui: &mut egui::Ui, app: &CadApp) -> Option<(String, Value)> {
+    let mut picked = None;
+    ui.menu_button(crate::tl!("Toolbars"), |ui| {
+        for entry in menu_entries(app) {
+            let Entry::Item { label, id, enabled, .. } = entry else { continue };
+            let mut on = id.starts_with(HIDE_ITEM);
+            if ui.add_enabled(enabled, egui::Checkbox::new(&mut on, label)).clicked() {
+                picked = Some((id, Value::Null));
+                ui.close();
+            }
+        }
+    });
+    ui.menu_button(crate::tl!("Palettes"), |ui| {
+        use crate::docking::Panel;
+        for panel in Panel::ALL.iter().chain(Panel::ON_DEMAND).filter(|p| **p != Panel::Canvas) {
+            let open = app.ui.docking.layout.contains(panel);
+            let mut on = open;
+            if ui.checkbox(&mut on, panel.label()).clicked() {
+                let operation = if open { "close" } else { "open" };
+                picked = Some(("ui.dock".to_string(), json!({"operation": operation, "panel": panel.id()})));
+                ui.close();
+            }
+        }
+    });
+    picked
 }
 
 /// Window ▸ Toolbars: one item per tool bar, shipped ones the profile does not hold included.

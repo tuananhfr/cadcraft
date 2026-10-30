@@ -934,6 +934,8 @@ pub(crate) fn trim(s: &mut Session, h: Handle, pick: Vec2, edges: Edges) -> Resu
             keep.into_iter().collect()
         }
         EntityKind::LwPolyline(p) => trim_polyline(p, &cut, pick)?,
+        EntityKind::XLine(r) => trim_infinite(r, false, &cut, pick)?,
+        EntityKind::Ray(r) => trim_infinite(r, true, &cut, pick)?,
         k => super::modify2::trim_other(k, &cut, pick)?,
     };
     let common = e.common.clone();
@@ -949,6 +951,42 @@ pub(crate) fn trim(s: &mut Session, h: Handle, pick: Vec2, edges: Edges) -> Resu
         }
     }
     Ok(out)
+}
+
+/// Trim an XLINE (`ray` false) or RAY at the piece containing `pick`, as AutoCAD does: a cut XLINE
+/// leaves rays, a RAY cut short of its end leaves a line from its base and/or a ray.
+fn trim_infinite(r: &cadcraft_doc::RayLine, ray: bool, cut: &[Segment], pick: Vec2) -> Result<Vec<EntityKind>> {
+    const FAR: f64 = 1e8;
+    let (base, dir) = (r.base.xy(), r.dir.xy());
+    if !dir.len().is_finite() || dir.len() <= 1e-12 {
+        return Err(EngineError::Other("Cannot trim that object.".into()));
+    }
+    let dir = dir.normalized();
+    let along = Line::new(if ray { base } else { base - dir * FAR }, base + dir * FAR);
+    let t_of = |p: Vec2| (p - base).dot(dir);
+    let start = if ray { 0.0 } else { f64::NEG_INFINITY };
+    let mut ts: Vec<f64> = cut.iter().flat_map(|c| intersect_ext(&Segment::Line(along), c, false)).map(t_of).filter(|t| *t > start + 1e-9).collect();
+    ts.sort_by(f64::total_cmp);
+    let tp = t_of(pick).max(if ray { 0.0 } else { f64::MIN });
+    let lo = ts.iter().copied().filter(|t| *t < tp).fold(start, f64::max);
+    let hi = ts.iter().copied().filter(|t| *t > tp).fold(f64::INFINITY, f64::min);
+    if lo == start && hi == f64::INFINITY {
+        return Err(EngineError::Other("Object does not intersect a cutting edge.".into()));
+    }
+    let at = |t: f64| base + dir * t;
+    let z = r.base.z;
+    let ray_from = |p: Vec2, d: Vec2| {
+        EntityKind::Ray(cadcraft_doc::RayLine { base: cadcraft_geom::Vec3::new(p.x, p.y, z), dir: cadcraft_geom::Vec3::new(d.x, d.y, 0.0) })
+    };
+    let mut v = Vec::new();
+    if lo > start {
+        // What stays behind the removed piece: back to the RAY's base, or on to infinity.
+        v.push(if ray { line(base, at(lo)) } else { ray_from(at(lo), -dir) });
+    }
+    if hi < f64::INFINITY {
+        v.push(ray_from(at(hi), dir));
+    }
+    Ok(v)
 }
 
 /// Sub-polyline between length parameters `a` and `b` (open polylines).

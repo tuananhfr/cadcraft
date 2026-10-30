@@ -249,7 +249,7 @@ fn cancelled_request_rejection_allows_external_fullscreen() {
 }
 
 #[test]
-fn escape_exits_desktop_fullscreen_only_when_idle() {
+fn escape_never_leaves_desktop_fullscreen() {
     let mut h = harness(app());
     h.state_mut().fullscreen.phase = Phase::On;
     h.state_mut().start("line");
@@ -259,7 +259,7 @@ fn escape_exits_desktop_fullscreen_only_when_idle() {
     assert_eq!(h.state().fullscreen.phase, Phase::On);
     h.key_press(Key::Escape);
     h.run_steps(2);
-    assert_eq!(h.state().fullscreen.phase, Phase::Off);
+    assert_eq!(h.state().fullscreen.phase, Phase::On);
 }
 
 #[test]

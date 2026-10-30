@@ -301,3 +301,33 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - Native release, 15 title blocks with 7 solid hatches of 3000 points each (`engine/tests/pick_insert.rs`, ignored timing tests): 0.5 / 1.0 ms per pick away from / on a hatch in a drawing past the spatial-index threshold; 4-8 ms in a drawing too small to index, where every pick measures all 15 blocks.
 - Web build in Chrome, moving the mouse over those title blocks for 4 s (machine loaded by other builds): main thread busy 85% → 40% and long tasks 6 → 0 at normal CPU speed; at 4x CPU throttling, long tasks 33 (up to 176 ms) → 2-14 (up to 55-105 ms) and pointer moves handled 40 → 85-120. The long tasks left also happen over blank canvas: they are redraw cost, not picking.
 - A point inside a solid hatch of a block now picks the block, and a point in that hatch's island doesn't, as for a hatch outside a block. Trim/extend, hatch boundaries and other callers of `hit_polylines`/`entity_distance` are unchanged.
+
+## V5.8.1 góp ý KTS/KC (đợt 1)
+
+2026-10-30 · Fixes from the architects' and structural engineers' feedback (UbotCAD V5.8.1 Parts 01–04). Source audit and the items still open: [docs/ubotcad-v5-8-1-g0-audit.md](docs/ubotcad-v5-8-1-g0-audit.md).
+
+- Typed commands:
+  - OS / OSNAP / DDOSNAP open Drafting Settings instead of toggling running object snap off. F3, the status bar and JSON calls still toggle.
+  - D / DIMSTYLE open a Dimension Style Manager (set current, new, and DIMSCALE, DIMTXT, DIMASZ, DIMEXO, DIMEXE, DIMGAP, DIMDLI, DIMCEN, DIMTAD, DIMTXSTY, DIMDEC, DIMLFAC, DIMZIN, DIMTOL, DIMTP, DIMTM).
+  - PU / PURGE open a Purge dialog listing what is unused by kind (`purge.list`), with Purge nested items, zero-length geometry and empty text, Purge Checked Items and Purge All. PURGE takes `types` and `nested`. -PURGE keeps its prompts.
+  - WBLOCK / W ask for a file and write the selection, or the whole drawing with nothing selected. The written drawing keeps INSUNITS, MEASUREMENT and the unit formats (it was always inches), and WBLOCK writes through the shared file writer, so the web downloads the file instead of reporting success and delivering nothing.
+  - A typed alias, the user's own included, reaches the same dialog as its command (MO opens Properties). Dashed forms (-PURGE, -LAYER) keep their prompts.
+  - New aliases: MO (PROPERTIES), BL (BLOCK).
+  - AutoComplete: Enter or Space on a partly typed name that is not itself a command, alias, LISP command or system variable runs the highlighted suggestion (HA, HAT → HATCH). Up and Down move through the suggestions while they show; otherwise they browse the history as before.
+- Input reliability:
+  - A mouse click on a ribbon, file, layout or palette tab no longer keeps the keyboard focus, which left the command line deaf to typing until the next click elsewhere. Keyboard activation still focuses the tab.
+  - A press held up to 2 s (egui's default was 0.8 s) still counts as a click, so slow presses on ribbon and tool bar buttons are not dropped.
+  - The command search index is built once per language, shortcut and alias set instead of every frame while a command name is typed.
+  - Selection window: a press that moves at most 8 points before release opens a click-click window (it used to close a tiny window at once), and a second click that turned into a short drag closes it.
+- Escape never leaves full screen: CAD users press it to cancel commands. Full screen is left with its button or Ctrl+Shift+F. On the web, entering full screen calls `navigator.keyboard.lock(["Escape"])` where the browser has the Keyboard Lock API (Chromium, Edge), so a short Escape reaches the app and only holding Escape leaves; Firefox and Safari still leave on Escape.
+- Text:
+  - At a free-text prompt (TEXT's contents, attribute values) the command line turns the OS input method on (`IMEOutput`), so Vietnamese Telex/VNI composes there. Command names, points and numbers keep it off.
+  - TEXT draws a text cursor of the line's height at the insertion point of the line being typed.
+  - Double-clicking a block reference with editable attributes starts ATTEDIT on it.
+- Properties palette:
+  - Linetype lists the library linetypes the drawing hasn't loaded (DASHED, HIDDEN, CENTER…); picking one loads and applies it. "Load..." opens the Linetype Manager (and its From File...).
+  - A layout viewport shows Standard scale, Custom scale ("1:75", "2:1" or a number) and Display locked.
+- Tool bar and ribbon right-click menus gain Toolbars ▸ and Palettes ▸ with a tick per bar and palette (Properties, Layers, External References… can be closed from there).
+- Plot and Page Setup: "Custom" paper with Width and Height (mm, up to `MAX_PAPER_MM`) when no device is chosen, and a Plot Styles... button that opens the Plot Style Manager.
+- TRIM trims XLINEs and RAYs: a cut XLINE leaves rays, a cut RAY a line from its base and/or a ray.
+- Not run locally: the Windows GNU toolchain on the build machine has no assembler for `dlltool`, so tests ran on the `wip/**` CI gate only. Interactive behaviour (IME, keyboard lock, click timing) has not been checked by hand.

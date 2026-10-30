@@ -24,10 +24,13 @@ impl FullscreenHost for WebFullscreen {
         }
         let element = document.document_element().ok_or("document element unavailable")?;
         self.events.set(None);
-        element.request_fullscreen().map_err(|error| format!("{error:?}"))
+        element.request_fullscreen().map_err(|error| format!("{error:?}"))?;
+        keyboard("lock", Some(&js_sys::Array::of1(&JsValue::from_str("Escape"))));
+        Ok(())
     }
 
     fn exit(&self) {
+        keyboard("unlock", None);
         if let Some(document) = web_sys::window().and_then(|window| window.document())
             && document.fullscreen_element().is_some()
         {
@@ -37,6 +40,26 @@ impl FullscreenHost for WebFullscreen {
 
     fn is_active(&self) -> bool {
         web_sys::window().and_then(|window| window.document()).is_some_and(|document| document.fullscreen_element().is_some())
+    }
+}
+
+/// `navigator.keyboard.lock(["Escape"])` / `unlock()` where the browser has the Keyboard Lock API
+/// (Chromium): in full screen a short Escape then reaches the app, which uses it to cancel commands,
+/// and only holding Escape leaves full screen. Elsewhere the browser keeps leaving on Escape.
+/// Called through Reflect because web-sys gates `Keyboard` behind `web_sys_unstable_apis`.
+fn keyboard(method: &str, codes: Option<&js_sys::Array>) {
+    let Some(window) = web_sys::window() else { return };
+    let Ok(keyboard) = js_sys::Reflect::get(&window.navigator(), &JsValue::from_str("keyboard")) else { return };
+    let Ok(function) = js_sys::Reflect::get(&keyboard, &JsValue::from_str(method)).and_then(|f| f.dyn_into::<js_sys::Function>()) else { return };
+    let result = match codes {
+        Some(codes) => function.call1(&keyboard, codes),
+        None => function.call0(&keyboard),
+    };
+    // lock() returns a promise that rejects outside full screen; nothing depends on it.
+    if let Ok(promise) = result.and_then(|value| value.dyn_into::<js_sys::Promise>()) {
+        let ignore = Closure::<dyn FnMut(JsValue)>::new(|_| {});
+        let _ = promise.catch(&ignore);
+        ignore.forget();
     }
 }
 

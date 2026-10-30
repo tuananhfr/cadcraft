@@ -1,0 +1,86 @@
+# UbotCAD V5.8.1 — kiểm kê G0 và đợt sửa 1
+
+Ngày: 2026-10-30 · Cổng: G0 audit → G3 nhánh triển khai (`wip/v5-8-1-feedback`) · Chưa qua G5 (UAT KTS/KC) và G7 (duyệt phát hành)
+Nguồn: `UbotCAD_V5_8_1_Part_01..04.docx` (Command Reliability; Dimstyle/Text/Mtext; Setup/Shortcuts/Workflow; QA/Risk/Release),
+`UBOT CAD - Góp ý kiến trúc.docx`, `UBOT CAD - Góp ý kết cấu lần 1.docx`, `UBOT CAD - Góp ý . Lần 2.docx` và ảnh chat
+"ESC thoát toàn màn hình".
+Mã đối chiếu: nhánh `tuananhfr` @ `236dfe2` (UbotCAD 0.10.0).
+
+Ký hiệu: **Đã sửa** = có trong đợt này · **Có sẵn** = tính năng đã có, người dùng chưa tìm thấy (ghi đường vào) ·
+**Một phần** · **Chưa có** = cần hạng mục riêng.
+
+## 1. Kết luận nhanh
+
+- Nhiều lệnh "gõ được nhưng không hiện bảng" là do bộ định tuyến hộp thoại chỉ so khớp chữ gõ, và vài lệnh không có
+  hộp thoại: OS chạy dạng JSON nên **tắt bắt điểm** thay vì mở bảng; D/DIMSTYLE báo lỗi "`name` is required"; PU chạy
+  dạng hỏi đáp -PURGE; WBLOCK báo lỗi "`path` is required". Đợt này sửa cả bốn.
+- "Bấm lệnh không nhận / gõ không ăn": click vào tab ribbon/tab bản vẽ/tab layout giữ focus bàn phím nên dòng lệnh
+  không nhận phím đến lần click sau; egui bỏ qua click giữ quá 0,8 s; chỉ mục tìm lệnh dựng lại mỗi khung hình khi gõ.
+  Đã sửa cả ba. Chưa đo P50/P95 trên máy Ryzen 5 2600/GT730 (Part 01 yêu cầu đo trước/sau).
+- Còn lớn, chưa làm: UCS, FIELD, block động (tạo), chèn ảnh từ clipboard, nhập layout từ bản vẽ khác, đọc CTB/STB
+  nhị phân, sửa MTEXT tại chỗ, Options đủ tab như AutoCAD.
+
+## 2. Bảng góp ý
+
+| # | Góp ý | Trạng thái | Ghi chú / vị trí mã |
+|---|---|---|---|
+| 1 | OS gõ được nhưng không hiện bảng | Đã sửa | Gõ OS/OSNAP/DDOSNAP mở Drafting Settings; F3 vẫn bật/tắt (`ui-egui/src/lib.rs` `cmdline`) |
+| 2 | DIMSTYLE không hiện bảng, Dim sơ sài | Đã sửa (cơ bản) | Dimension Style Manager: Set Current, New, 16 biến DIM*. Chưa có Modify/Override/Compare dạng tab như AutoCAD (`managers.rs` `dim_style`) |
+| 3 | PU không hiện bảng | Đã sửa | Hộp thoại Purge + `purge.list`, `types`, `nested` (`cmd/blocks/purge.rs`) |
+| 4 | OP bảng sơ sài | Một phần | Có 6 tab (Display, Open and Save, Drafting, Selection, User Preferences, Profiles); thiếu Files, Plot and Publish, System |
+| 5 | Properties: không đổi được linetype (nét đứt), không nạp linetype ngoài | Đã sửa | Menu Linetype liệt kê linetype thư viện chưa nạp (chọn là nạp + áp), "Nạp..." mở Linetype Manager (có Từ tệp...) |
+| 6 | Properties: không chỉnh độ dày nét | Có sẵn | Ô Lineweight sửa được; nét chỉ hiện khi bật LWT ở thanh trạng thái (LWDISPLAY mặc định tắt) |
+| 7 | Không ẩn/tắt được Properties, Layer, XR | Đã sửa | Chuột phải thanh công cụ/ribbon ▸ Palettes ▸ bỏ tick. Trước đó chỉ có chuột phải trên tab palette ▸ Close. Chưa có nút × trên tab (nằm ở craft-libs) |
+| 8 | Chuột phải thanh công cụ để bật/tắt thanh lệnh | Đã sửa | Toolbars ▸ và Palettes ▸ trong menu chuột phải (`toolbars/menu.rs` `show_menus`) |
+| 9 | Phải gõ đúng tên lệnh (AutoCAD gõ H, HA, HAT…) | Đã sửa | Enter/Space chạy gợi ý đang sáng; ↑/↓ chọn gợi ý (`cmdline.rs`) |
+| 10 | OFFSET: có lúc phải gõ đủ OFFSET | Đã sửa (nguyên nhân khả dĩ) | Alias O luôn có; phím bị mất do tab giữ focus (mục 1) |
+| 11 | BL cho Block | Đã sửa | Thêm alias BL |
+| 12 | Edit Aliases hiện nhưng không dùng được | Chưa sửa | Bảng chỉ có lệnh đã có alias sẵn, ô lệnh là ô gõ tự do, alias sẵn không đổi/xoá được (`customize/alias_tab.rs`). Cần làm lại thành bảng toàn bộ lệnh |
+| 13 | Lịch sử lệnh che ô nhập | Chưa tái hiện | Có test chống chồng lấn; nghi do cửa sổ lịch sử mở rộng + danh sách gợi ý. Cần ảnh/trình tự tái hiện |
+| 14 | TEXT: không thấy điểm bắt đầu chữ | Đã sửa | Vẽ con trỏ chữ cao bằng chữ tại điểm dòng đang gõ. Chữ đang gõ vẫn chỉ hiện ở dòng lệnh |
+| 15 | Không gõ được tiếng Việt có dấu khi nhập TEXT | Đã sửa (chưa thử tay) | Bật IME của hệ điều hành ở lời nhắc nhập chữ tự do. Cần thử với Telex của Windows và Unikey/EVKey |
+| 16 | Phần mềm chậm, không theo kịp thao tác | Một phần | Bỏ dựng lại chỉ mục tìm lệnh mỗi khung hình; chưa đo |
+| 17 | Click 1 lần rồi quét chọn không được, phải giữ chuột | Đã sửa | Nhấn rồi nhả trong 8 pt mở khung chọn kiểu click-click (`canvas.rs`) |
+| 18 | ESC thoát toàn màn hình | Đã sửa | ESC không bao giờ thoát toàn màn hình. Web: khoá phím Escape (Chrome/Edge); Firefox/Safari vẫn thoát do trình duyệt |
+| 19 | WBLOCK không dùng được | Đã sửa | Hỏi tên file, ghi phần chọn hoặc cả bản vẽ, giữ đơn vị, web tải file về |
+| 20 | Sửa text trên block (ATTEDIT) không được | Một phần | Nhấp đúp block có thuộc tính chạy ATTEDIT (hỏi giá trị ở dòng lệnh). Chưa có hộp thoại Enhanced Attribute Editor |
+| 21 | Không có lệnh tạo block động | Chưa có | Không có BPARAMETER/BACTION; BEDIT chỉ hiển thị block động |
+| 22 | Edit block in place | Có sẵn | REFEDIT (Tools ▸ Xref and Block In-place Editing, hoặc chuột phải block ▸ Edit Reference In-Place); kết thúc bằng REFCLOSE. Chưa có thanh Lưu/Huỷ |
+| 23 | BEDIT xong phần sửa tách khỏi block | Chưa tái hiện | Nghi ở block động (`*U…`): BSAVE chỉ ghi định nghĩa tên, các bản `*U` không dựng lại. Cần file mẫu |
+| 24 | Không DIM được trong BEDIT | Chưa tái hiện | Mã không chặn DIM trong BEDIT; cần trình tự tái hiện |
+| 25 | XREF chưa có / không tìm thấy | Có sẵn (desktop) · Một phần (web) | Gõ XR hoặc Window ▸ Reference Manager; XA để gắn. Web không gắn xref mới được (không đọc đĩa), chỉ "Chọn file…" cho xref thiếu |
+| 26 | UCS chưa có | Chưa có | Không có lệnh UCS; biểu tượng UCS chỉ có World. Hạng mục lớn (nhập toạ độ, lưới, snap, hiển thị) |
+| 27 | TRIM không cắt được XLINE | Đã sửa | XLINE → hai tia; RAY → đoạn thẳng từ gốc và/hoặc tia |
+| 28 | STRETCH chưa dùng được | Chưa tái hiện | Lệnh có (S); nghi: lệnh xoá chọn trước, và spline/elip/hatch/text chỉ dời khi điểm grip đầu nằm trong khung |
+| 29 | Hatch không xem trước khi chọn vùng | Chưa sửa | Xem trước của HATCHPICK lấy mẫu từ biến HP* chứ không từ hộp thoại; hatch dày >20.000 nét không vẽ xem trước; hộp thoại không có Preview |
+| 30 | FIELD diện tích/toạ độ tự cập nhật | Chưa có | Không có FIELD/UPDATEFIELD; tạm dùng AREA, ID |
+| 31 | Sửa chữ trực tiếp trên bản vẽ | Một phần | MTEXT mới có ô soạn tại chỗ; sửa chữ có sẵn hỏi ở dòng lệnh |
+| 32 | Chọn font cho text | Có sẵn | Format ▸ Text Style (ST) và Tools ▸ Fonts... |
+| 33 | Mview: không chỉnh tỉ lệ khung | Đã sửa | Properties của khung nhìn: Standard scale, Custom scale, Display locked. Thanh trạng thái vẫn có danh sách tỉ lệ khi chọn 1 khung |
+| 34 | Khó tạo khung MV trong layout | Có sẵn | MV trong tab layout (Fit, Polygonal, Object, 2/3/4); MV không chạy ở Model |
+| 35 | Import layout từ bản vẽ khác | Chưa có | Chuột phải tab ▸ From Template… chỉ báo "not available yet" |
+| 36 | Chọn toàn bộ layout, in tự động, ghép trang | Có sẵn (khó tìm) | File ▸ Quick Plot… (UBP) ▸ Layout ▸ `*` ra một PDF ghép. PUBLISH ra từng file riêng |
+| 37 | Bảng in sơ sài: cửa sổ in theo khổ giấy | Một phần | Model có Extents/Display/Limits/Window; Layout chỉ in cả layout. UBPLOT Window/Block tự chọn khổ giấy |
+| 38 | Khổ giấy tuỳ chỉnh | Đã sửa | Khổ "Tùy chỉnh" + Rộng/Cao (mm) khi không chọn máy in |
+| 39 | Chỉnh nét in (plot style) theo ý | Đã sửa (đường vào) · Một phần | Nút "Plot Styles..." mở Plot Style Manager (màu → nét, kiểu nét, độ đậm). Chưa đọc được file .ctb/.stb nhị phân của AutoCAD |
+| 40 | Copy hình ảnh từ ngoài vào | Chưa có | Dán chỉ nhận văn bản; chưa có IMAGEATTACH và đối tượng ảnh nhúng |
+| 41 | Một số nét từ bản vẽ ngoài không hiện | Một phần | REGION, 3DSOLID, surface, MESH, SHAPE, ARC_DIMENSION, OLE, underlay PDF/DGN, proxy không vẽ; IMAGE chỉ vẽ khung. Nên báo danh sách loại không vẽ khi mở file |
+
+## 3. Đối chiếu Part 01–04
+
+- **Part 01 Command Registry / state machine:** đã có `CommandSpec` dùng chung cho CLI, toolbar, phím tắt, LISP, MCP;
+  chưa có invocation UUID/trace RECEIVED→…→COMMITTED như spec. Chưa làm trong đợt này.
+- **Part 01 đo hiệu năng:** chưa có số đo P50/P95/P99 trên máy đối chứng.
+- **Part 02 TEXT/MTEXT/FIELD:** IME và con trỏ chữ đã sửa; FIELD và sửa tại chỗ còn mở (mục 30–31).
+- **Part 03 alias:** L, PL, C, M, CO, RO, SC, TR, EX, O, LA, PR, D, OS, PU, OP, XR đều có; thêm MO, BL. Cảnh báo trùng
+  alias và bảng alias theo profile còn mở (mục 12).
+- **Part 04 gates:** đợt này dừng ở G3–G4 (nhánh + CI). G5 UAT KTS/KC và G7 duyệt phát hành do người phụ trách.
+
+## 4. Kiểm thử
+
+- Test mới: `ui-egui/tests/dialog_dispatch.rs` (OS, MO, LTYPE, D, PU, -PURGE, BL),
+  `ui-egui/tests/focus_fullscreen.rs` và `fullscreen/escape.rs` (ESC không thoát toàn màn hình),
+  `engine/src/cmd/modify2_tests.rs` (TRIM XLINE/RAY, `purge.list`, purge lồng nhau).
+- Máy build Windows dùng toolchain GNU không có `as` cho `dlltool`, nên test chỉ chạy trên CI `wip/**` (Linux).
+  `cargo check`, `clippy -D warnings` và `cargo check --target wasm32` đã chạy cục bộ.
+- Chưa thử tay: IME tiếng Việt, khoá phím Escape trên web, thời gian click, chọn cửa sổ click-click.

@@ -97,3 +97,51 @@ fn print_opens_the_plot_dialog_but_json_plot_never_does() {
     assert!(app.ui.dialog.is_none());
     assert_eq!(picks.get(), 0);
 }
+
+#[test]
+fn typed_osnap_opens_drafting_settings_and_leaves_snap_on() {
+    let (mut app, _) = app();
+    let before = app.session.settings.osmode;
+    for typed in ["OS", "osnap", "DDOSNAP"] {
+        app.ui.dialog = None;
+        app.cmdline(typed);
+        assert_eq!(app.ui.dialog.as_deref(), Some("dsettings"), "{typed}");
+        assert_eq!(app.session.settings.osmode, before, "{typed} must not toggle running object snap");
+    }
+    // F3 and JSON calls still toggle.
+    app.ui.dialog = None;
+    app.run("osnap", json!({ "on": false })).unwrap();
+    assert!(app.ui.dialog.is_none());
+    assert_ne!(app.session.settings.osmode, before);
+}
+
+#[test]
+fn typed_aliases_reach_their_dialogs() {
+    let (mut app, _) = app();
+    app.ui.show_palettes = false;
+    app.cmdline("MO");
+    assert!(app.ui.show_palettes, "MO opens the Properties palette");
+    app.ui.dialog = None;
+    app.cmdline("LTYPE");
+    assert_eq!(app.ui.dialog.as_deref(), Some("linetype"));
+}
+
+#[test]
+fn bl_is_an_alias_of_block() {
+    assert_eq!(cadcraft_engine::cmd::resolve_alias("BL"), "block");
+}
+
+#[test]
+fn typed_dimstyle_and_purge_open_their_dialogs_and_dashed_purge_prompts() {
+    let (mut app, _) = app();
+    app.run("new", json!({})).unwrap();
+    for (typed, dialog) in [("D", "dimstyle"), ("DIMSTYLE", "dimstyle"), ("PU", "purge"), ("purge", "purge")] {
+        app.ui.dialog = None;
+        app.cmdline(typed);
+        assert_eq!(app.ui.dialog.as_deref(), Some(dialog), "{typed}");
+    }
+    app.ui.dialog = None;
+    app.cmdline("-PURGE");
+    assert!(app.ui.dialog.is_none(), "-PURGE keeps the command-line prompts");
+    assert!(app.session.prompting());
+}

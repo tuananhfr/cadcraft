@@ -3933,3 +3933,34 @@ echo	nested xref "{name}" not loaded: {saved}: the xrefs of a picked file are no
 	Sign out	Вийти
 	Sign in to PI ID	Увійти в PI ID
 	Retry	Повторити
+	Standard scale	Стандартний масштаб
+	Custom scale	Користувацький масштаб
+	Display locked	Відображення заблоковано
+	Dimension Style Manager	Диспетчер розмірних стилів
+	Overall scale (DIMSCALE)	Загальний масштаб (DIMSCALE)
+	Text height (DIMTXT)	Висота тексту (DIMTXT)
+	Arrowhead size (DIMASZ)	Розмір стрілки (DIMASZ)
+	Offset from origin (DIMEXO)	Відступ від початку (DIMEXO)
+	Extend beyond dimension lines (DIMEXE)	Подовження за розмірну лінію (DIMEXE)
+	Offset from dimension line (DIMGAP)	Відступ тексту від розмірної лінії (DIMGAP)
+	Baseline spacing (DIMDLI)	Крок базових розмірів (DIMDLI)
+	Center mark size (DIMCEN)	Розмір позначки центра (DIMCEN)
+	Text vertical position (DIMTAD)	Вертикальне положення тексту (DIMTAD)
+	Precision (DIMDEC)	Точність (DIMDEC)
+	Measurement scale factor (DIMLFAC)	Масштабний коефіцієнт вимірювання (DIMLFAC)
+	Zero suppression (DIMZIN)	Придушення нулів (DIMZIN)
+	Tolerances (DIMTOL)	Допуски (DIMTOL)
+	Upper tolerance (DIMTP)	Верхній допуск (DIMTP)
+	Lower tolerance (DIMTM)	Нижній допуск (DIMTM)
+	Purgeable Objects	Об'єкти, які можна очистити
+	Unused named objects that can be purged:	Невикористані іменовані об'єкти, які можна очистити:
+	Purge nested items	Очищати вкладені елементи
+	Zero-length geometry and empty text ({count})	Геометрія нульової довжини та порожній текст ({count})
+	Purge Checked Items	Очистити позначені
+	Purge All	Очистити все
+	Linetypes	Типи ліній
+	Text styles	Текстові стилі
+	Dimension styles	Розмірні стилі
+	Multileader styles	Стилі мультивиносок
+	Multiline styles	Стилі мультиліній
+	Table styles	Стилі таблиць

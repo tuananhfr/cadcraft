@@ -812,6 +812,9 @@ pub fn apply(ctx: &egui::Context, theme: Theme, follow_system: bool) {
         s.text_styles.insert(egui::TextStyle::Small, small());
         s.text_styles.insert(egui::TextStyle::Monospace, mono());
     });
+    // egui drops a click held longer than 0.8 s, so a deliberate press on a ribbon or tool bar
+    // button on a slow machine did nothing. Hold-for-menu is a touch gesture CAD desktops don't use.
+    ctx.options_mut(|o| o.input_options.max_click_duration = 2.0);
     apply_density(ctx, density(ctx));
 }
 

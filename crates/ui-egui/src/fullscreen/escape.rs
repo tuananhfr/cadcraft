@@ -23,7 +23,7 @@ pub(crate) struct Snapshot {
     pending_input: bool,
 }
 
-fn should_exit_fullscreen(before: &Snapshot) -> bool {
+fn idle_in_fullscreen(before: &Snapshot) -> bool {
     before.fullscreen
         && !before.modal
         && before.dialog.is_none()
@@ -73,10 +73,12 @@ pub fn capture(app: &mut CadApp, ctx: &Context, raw: &RawInput) {
     });
 }
 
-/// Exit only for an already idle app; busy states keep their existing Escape handlers.
+/// Escape never leaves full screen: CAD users press it, often twice, to cancel commands. The full
+/// screen button and Ctrl+Shift+F leave it. An idle Escape is taken here so nothing else reacts;
+/// busy states keep their existing Escape handlers.
 pub fn handle(app: &mut CadApp, ctx: &Context) {
-    if app.fullscreen.escape.as_ref().is_some_and(should_exit_fullscreen) && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)) {
-        let _ = super::toggle(app, ctx, false);
+    if app.fullscreen.escape.as_ref().is_some_and(idle_in_fullscreen) {
+        ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
     }
 }
 
@@ -94,13 +96,13 @@ mod tests {
     }
 
     #[test]
-    fn idle_exits_only_when_fullscreen() {
-        assert!(should_exit_fullscreen(&idle()));
-        assert!(!should_exit_fullscreen(&Snapshot::default()));
+    fn idle_only_when_fullscreen() {
+        assert!(idle_in_fullscreen(&idle()));
+        assert!(!idle_in_fullscreen(&Snapshot::default()));
     }
 
     #[test]
-    fn each_busy_layer_prevents_exit() {
+    fn each_busy_layer_is_not_idle() {
         for before in [
             Snapshot { modal: true, ..idle() },
             Snapshot { dialog: Some("about".into()), ..idle() },
@@ -117,7 +119,7 @@ mod tests {
             Snapshot { opening: true, ..idle() },
             Snapshot { pending_input: true, ..idle() },
         ] {
-            assert!(!should_exit_fullscreen(&before), "{before:?}");
+            assert!(!idle_in_fullscreen(&before), "{before:?}");
         }
     }
 
@@ -161,7 +163,7 @@ mod tests {
     }
 
     #[test]
-    fn cancelling_a_command_requires_another_escape_to_exit() {
+    fn escape_cancels_a_command_and_never_leaves_fullscreen() {
         let (mut app, active) = app();
         app.start("line");
         assert!(app.session.prompting());
@@ -170,7 +172,7 @@ mod tests {
         assert!(!app.session.prompting());
         assert!(active.get());
         frame(&mut app, &ctx);
-        assert!(!active.get());
+        assert!(active.get());
     }
 
     #[test]

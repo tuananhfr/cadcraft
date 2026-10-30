@@ -721,3 +721,62 @@ fn offset_polyline_arc_bulge_follows_joined_endpoints() {
     assert!(near(arc.center, 10.0, 5.0), "arc centre drifted to {:?}", arc.center);
     assert!((arc.radius - 4.0).abs() < 1e-6, "radius {}", arc.radius);
 }
+
+// ---------------- TRIM of XLINE and RAY ----------------
+
+#[test]
+fn trimming_an_xline_leaves_rays() {
+    let mut s = Session::new();
+    let x = h(&s.execute("xline", &json!({"base": [0, 0], "through": [1, 0]})).unwrap());
+    s.execute("line", &json!({"points": [[2, -5], [2, 5]]})).unwrap();
+    s.execute("line", &json!({"points": [[6, -5], [6, 5]]})).unwrap();
+    // Between the two edges: the middle goes, a ray runs off each way.
+    let r = s.execute("trim", &json!({"handle": x, "pick": [4, 0]})).unwrap();
+    let pieces: Vec<_> = r["handles"].as_array().unwrap().iter().map(|v| kind(&s, v.as_str().unwrap())).collect();
+    assert_eq!(pieces.len(), 2, "{pieces:?}");
+    let rays: Vec<_> = pieces.iter().filter_map(|k| if let EntityKind::Ray(r) = k { Some((r.base.x, r.dir.x.signum())) } else { None }).collect();
+    assert!(rays.iter().any(|(x, d)| (x - 2.0).abs() < 1e-9 && *d < 0.0), "{rays:?}");
+    assert!(rays.iter().any(|(x, d)| (x - 6.0).abs() < 1e-9 && *d > 0.0), "{rays:?}");
+}
+
+#[test]
+fn trimming_a_ray_keeps_a_line_from_its_base() {
+    let mut s = Session::new();
+    let ray = h(&s.execute("ray", &json!({"base": [0, 0], "through": [1, 0]})).unwrap());
+    s.execute("line", &json!({"points": [[3, -5], [3, 5]]})).unwrap();
+    let r = s.execute("trim", &json!({"handle": ray, "pick": [10, 0]})).unwrap();
+    match kind(&s, r["handles"][0].as_str().unwrap()) {
+        EntityKind::Line(l) => assert!((l.a.x - 0.0).abs() < 1e-9 && (l.b.x - 3.0).abs() < 1e-9, "{l:?}"),
+        k => panic!("{k:?}"),
+    }
+    // The near side cut away instead: a ray from the edge on.
+    let mut s = Session::new();
+    let ray = h(&s.execute("ray", &json!({"base": [0, 0], "through": [1, 0]})).unwrap());
+    s.execute("line", &json!({"points": [[3, -5], [3, 5]]})).unwrap();
+    let r = s.execute("trim", &json!({"handle": ray, "pick": [1, 0]})).unwrap();
+    assert!(matches!(kind(&s, r["handles"][0].as_str().unwrap()), EntityKind::Ray(r) if (r.base.x - 3.0).abs() < 1e-9));
+    // No edge across it: refused, the ray kept.
+    let mut s = Session::new();
+    let ray = h(&s.execute("ray", &json!({"base": [0, 0], "through": [1, 0]})).unwrap());
+    assert!(s.execute("trim", &json!({"handle": ray, "pick": [1, 0]})).is_err());
+}
+
+// ---------------- PURGE list and nested purge ----------------
+
+#[test]
+fn purge_list_shows_unused_names_and_nested_purge_frees_what_blocks_held() {
+    let mut s = Session::new();
+    s.execute("layer.new", &json!({"name": "Inner"})).unwrap();
+    s.execute("line", &json!({"points": [[0, 0], [1, 0]]})).unwrap();
+    let line = s.state().unwrap().doc.model.iter().last().unwrap().handle.hex();
+    s.execute("properties.set", &json!({"handles": [line], "layer": "Inner"})).unwrap();
+    s.execute("block", &json!({"name": "B", "base": [0, 0], "handles": [line], "keep": "delete"})).unwrap();
+    let list = s.execute("purge.list", &json!({})).unwrap();
+    assert!(list["blocks"].as_array().unwrap().iter().any(|b| b == "B"), "{list}");
+    // The layer is still used inside block B, so only a nested purge removes it.
+    assert!(!list["layers"].as_array().unwrap().iter().any(|l| l == "Inner"), "{list}");
+    s.execute("purge", &json!({"types": ["blocks", "layers"], "nested": true})).unwrap();
+    let d = s.doc().unwrap();
+    assert!(d.block("B").is_none());
+    assert!(d.layer("Inner").is_none());
+}

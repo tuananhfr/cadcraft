@@ -587,6 +587,36 @@ fn pick_menu(ui: &mut egui::Ui, current: &str, items: impl IntoIterator<Item = S
     out
 }
 
+/// What the end of a Linetype menu picked: a library linetype the drawing hasn't loaded (it is
+/// loaded, then applied) or the Linetype Manager (for a user's .lin file).
+enum LinetypeMore {
+    Load(String),
+    Manager,
+}
+
+/// The library linetypes `d` hasn't loaded, in the drawing's measurement system.
+fn unloaded_linetypes(d: &cadcraft_doc::Drawing) -> Vec<String> {
+    cadcraft_doc::library::standard_linetypes_for(d).into_iter().map(|l| l.name).filter(|n| d.linetype(n).is_none()).collect()
+}
+
+/// The end of a Linetype menu: the unloaded library linetypes (DASHED, HIDDEN, CENTER...) and
+/// "Load...", so a new drawing's three linetypes aren't the only choice.
+fn linetype_more(ui: &mut egui::Ui, library: &[String]) -> Option<LinetypeMore> {
+    let mut out = None;
+    ui.separator();
+    for n in library {
+        if ui.button(n).clicked() {
+            out = Some(LinetypeMore::Load(n.clone()));
+            ui.close();
+        }
+    }
+    if ui.button(crate::tl!("Load...")).clicked() {
+        out = Some(LinetypeMore::Manager);
+        ui.close();
+    }
+    out
+}
+
 /// A greyed value with no command behind it yet: visibly inert, never a silent dead button.
 fn unavailable(ui: &mut egui::Ui, text: &str) {
     value_box(ui, crate::i18n::t(text), false, false).on_hover_text(crate::tl!("Not available yet"));
@@ -701,6 +731,7 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
         // Current properties for new objects; each row runs the command that sets it.
         let layers: Vec<String> = d.layers.iter().map(|l| l.name.clone()).collect();
         let linetypes: Vec<String> = d.linetypes.iter().map(|l| l.name.clone()).collect();
+        let library = unloaded_linetypes(d);
         let text_styles: Vec<String> = d.text_styles.iter().map(|l| l.name.clone()).collect();
         let dim_styles: Vec<String> = d.dim_styles.iter().map(|l| l.name.clone()).collect();
         let ml_styles: Vec<String> = d.mleader_styles.iter().map(|l| l.name.clone()).collect();
@@ -733,13 +764,25 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
             }
         });
         prop_row(ui, crate::tl!("Linetype"), |ui| {
-            let items = ["ByLayer", "ByBlock"]
-                .map(String::from)
-                .into_iter()
-                .chain(linetypes.into_iter().filter(|l| !["ByLayer", "ByBlock"].contains(&l.as_str())));
-            if let Some(l) = pick_menu(ui, &h.str("CELTYPE", "ByLayer"), items) {
-                act("linetype", json!({ "current": l }));
-            }
+            let current = h.str("CELTYPE", "ByLayer");
+            let shown = if ["ByLayer", "ByBlock"].contains(&current.as_str()) { crate::i18n::t(&current).to_string() } else { current.clone() };
+            ui.menu_button(shown, |ui| {
+                for l in ["ByLayer", "ByBlock"]
+                    .map(String::from)
+                    .into_iter()
+                    .chain(linetypes.into_iter().filter(|l| !["ByLayer", "ByBlock"].contains(&l.as_str())))
+                {
+                    if ui.button(if ["ByLayer", "ByBlock"].contains(&l.as_str()) { crate::i18n::t(&l) } else { &l }).clicked() {
+                        act("linetype", json!({ "current": l }));
+                        ui.close();
+                    }
+                }
+                match linetype_more(ui, &library) {
+                    Some(LinetypeMore::Load(n)) => act("linetype", json!({ "load": n, "current": n })),
+                    Some(LinetypeMore::Manager) => act("linetype", Value::Null),
+                    None => {}
+                }
+            });
         });
         prop_row(ui, crate::tl!("Linetype scale"), |ui| {
             if let Some(f) = number(edit_field(ui, ui.id().with("cur_celtscale"), format!("{:.4}", h.f64("CELTSCALE", 1.0))), &mut bad) {
@@ -849,8 +892,12 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     let tr = same(&|e| e.common.transparency.name());
     let layers: Vec<String> = d.layers.iter().map(|l| l.name.clone()).collect();
     let linetypes: Vec<String> = d.linetypes.iter().map(|l| l.name.clone()).collect();
+    let library = unloaded_linetypes(d);
     let ids: Vec<String> = sel.iter().map(|h| h.hex()).collect();
     let mut set: Option<Value> = None;
+    let mut load_linetype: Option<String> = None;
+    let mut linetype_manager = false;
+    let mut viewport_set: Option<Value> = None;
     let mut custom_set: Option<Value> = None;
     let group = |ui: &mut egui::Ui, title: &str| {
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
@@ -900,6 +947,14 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
                     set = Some(json!({ "handles": ids, "linetype": l }));
                     ui.close();
                 }
+            }
+            match linetype_more(ui, &library) {
+                Some(LinetypeMore::Load(n)) => {
+                    set = Some(json!({ "handles": ids, "linetype": n }));
+                    load_linetype = Some(n);
+                }
+                Some(LinetypeMore::Manager) => linetype_manager = true,
+                None => {}
             }
         });
     });
@@ -1073,6 +1128,48 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
                     }
                 });
             }
+            // A layout viewport's scale and lock, as AutoCAD's Properties shows them (the paper-space
+            // viewport itself, id 1, has neither).
+            EntityKind::Viewport(v) if v.id != 1 => {
+                let metric = cadcraft_render::paper::paper_unit_mm(d) == 1.0;
+                let scale = if v.view_height > 0.0 { v.height / v.view_height } else { 0.0 };
+                let handle = e.handle.hex();
+                let current = crate::vpscale::label(scale, metric);
+                prop_row(ui, crate::tl!("Standard scale"), |ui| {
+                    ui.add_enabled_ui(!v.locked, |ui| {
+                        ui.menu_button(&current, |ui| {
+                            egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                                for (name, value) in crate::vpscale::scales(metric) {
+                                    if ui.button(name).clicked() {
+                                        viewport_set = Some(json!({ "handle": handle, "scale": value }));
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        });
+                    });
+                });
+                prop_row(ui, crate::tl!("Custom scale"), |ui| {
+                    // "1:75", "2:1" or paper units per model unit.
+                    if !v.locked
+                        && let Some(typed) = edit_field(ui, ui.id().with(("vp_scale", &handle)), current.clone())
+                    {
+                        let typed = typed.trim().to_string();
+                        viewport_set = Some(match typed.parse::<f64>() {
+                            Ok(n) => json!({ "handle": handle, "scale": n }),
+                            Err(_) => json!({ "handle": handle, "scale": typed }),
+                        });
+                    } else if v.locked {
+                        read_only(ui, &current);
+                    }
+                });
+                prop_row(ui, crate::tl!("Display locked"), |ui| {
+                    let shown = if v.locked { crate::tl!("Yes") } else { crate::tl!("No") };
+                    if let Some(on) = pick_menu(ui, shown, [crate::tl!("Yes").to_string(), crate::tl!("No").to_string()]) {
+                        viewport_set = Some(json!({ "handle": handle, "locked": on == crate::tl!("Yes") }));
+                    }
+                });
+            }
             EntityKind::Insert(i) => {
                 // A dynamic block reference shows its dynamic block's name, not its anonymous
                 // block's (`*U12`), and its custom properties below.
@@ -1106,8 +1203,23 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
             _ => {}
         }
     }
+    if let Some(n) = load_linetype
+        && let Err(e) = app.run("linetype", json!({ "load": n }))
+    {
+        app.session.echo(e);
+        set = None;
+    }
+    if linetype_manager {
+        let _ = app.run("linetype", Value::Null);
+    }
     if let Some(p) = set {
         let _ = app.run("properties.set", p);
+    }
+    if let Some(p) = viewport_set {
+        if let Err(e) = app.run("viewport.set", p) {
+            app.session.echo(e);
+        }
+        app.canvas.list = None;
     }
     report_bad(app, bad);
     if let Some(p) = custom_set {

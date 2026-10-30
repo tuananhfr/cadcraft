@@ -311,6 +311,9 @@ impl Report {
             a.push(json!(name));
         }
     }
+    fn total(&self) -> usize {
+        self.purged.values().filter_map(Value::as_array).map(Vec::len).sum()
+    }
     fn count(&self, kind: Kind) -> usize {
         self.purged.get(json_key(kind)).and_then(Value::as_array).map_or(0, Vec::len)
     }
@@ -367,13 +370,54 @@ fn purge_kind(s: &mut Session, kind: Kind, names: &str, r: &mut Report) -> Resul
 }
 
 pub(in crate::cmd) fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    let ty = str_param(p, "type").unwrap_or("all");
-    let (_, kind) = kind_of(ty).ok_or_else(|| bad("purge", format!("unknown type `{ty}`")))?;
     let names = str_param(p, "names").unwrap_or("*");
+    // `types` (the Purge dialog's checked kinds) or one `type`.
+    let kinds: Vec<Kind> = match p.get("types").and_then(Value::as_array) {
+        Some(types) => types
+            .iter()
+            .take(KINDS.len())
+            .map(|t| {
+                let ty = t.as_str().unwrap_or_default();
+                kind_of(ty).map(|(_, k)| k).ok_or_else(|| bad("purge", format!("unknown type `{ty}`")))
+            })
+            .collect::<Result<_>>()?,
+        None => {
+            let ty = str_param(p, "type").unwrap_or("all");
+            vec![kind_of(ty).ok_or_else(|| bad("purge", format!("unknown type `{ty}`")))?.1]
+        }
+    };
+    // `nested`: purge again while a pass frees more (a purged block frees its layers, nested
+    // blocks and linetypes), as the dialog's "Purge nested items" does.
+    let passes = if p.get("nested").and_then(Value::as_bool).unwrap_or(false) { MAX_PASSES } else { 1 };
     let mut r = Report::default();
-    purge_kind(s, kind, names, &mut r)?;
+    for _ in 0..passes {
+        let before = r.total();
+        for kind in &kinds {
+            purge_kind(s, *kind, names, &mut r)?;
+        }
+        if r.total() == before {
+            break;
+        }
+    }
     s.set_selection(Vec::new());
     Ok(r.json())
+}
+
+/// Most purge passes for nested items (each pass frees at least one more object).
+const MAX_PASSES: usize = 32;
+
+/// What PURGE would remove now, by kind: unreferenced names, and counts of zero-length geometry
+/// and empty text. Purging some can free others (see `nested`).
+pub(in crate::cmd) fn list(s: &mut Session, _p: &Value) -> Result<Value> {
+    let d = s.doc()?;
+    let mut out = Map::new();
+    for kind in ALL {
+        out.insert(json_key(*kind).into(), json!(candidates(d, *kind)));
+    }
+    for kind in [Kind::ZeroLength, Kind::EmptyText] {
+        out.insert(json_key(kind).into(), json!(degenerate(d, kind).len()));
+    }
+    Ok(Value::Object(out))
 }
 
 // ---------------- -PURGE prompts ----------------

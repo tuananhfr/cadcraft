@@ -364,6 +364,8 @@ fn stencil_clip(app: &CadApp) -> bool {
 /// How long the view inside the active viewport stays still before a zoomed [`VpContent`] is
 /// rebuilt at the exact view (dash lengths and curve detail follow the viewport's scale).
 const VP_SETTLE_MS: f64 = 150.0;
+/// How far (points) a press may move and still count as a click for the selection window.
+const CLICK_SLOP: f32 = 8.0;
 
 /// Model space seen through the active MSPACE viewport, drawn apart from the layout's list. It is
 /// built for an area around the viewport at one view and drawn clipped to the viewport, moved
@@ -1551,22 +1553,37 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     {
         app.canvas.drag_window = app.session.begin_window(xf.to_world(origin));
     }
-    if app.canvas.drag_window && resp.drag_stopped_by(egui::PointerButton::Primary) {
-        app.canvas.drag_window = false;
-        if app.session.pending_window.is_some()
-            && let Some(end) = ui.input(|i| i.pointer.interact_pos())
-        {
-            let end = xf.to_world(end);
-            let done = if mods.shift && app.session.current_prompt().is_some_and(|prompt| prompt.accept.select) {
-                app.session.input_removing(Input::Point(end))
-            } else if app.session.prompting() {
-                app.session.input(Input::Point(end))
-            } else {
-                app.session.idle_click(end, mods.shift)
-            };
-            if let Err(e) = done {
-                app.session.echo(e.to_string());
-            }
+    // A press that barely moved before letting go (a slow or shaky click) leaves the window open for
+    // a second click, like a click; and while a click-click window is open, a second click that
+    // turned into a short drag still closes it. Otherwise users had to hold the button and sweep.
+    let drag_end = resp
+        .drag_stopped_by(egui::PointerButton::Primary)
+        .then(|| ui.input(|i| (i.pointer.press_origin(), i.pointer.interact_pos())))
+        .map(|(origin, end)| {
+            let short = origin.zip(end).is_some_and(|(origin, end)| origin.distance(end) <= CLICK_SLOP);
+            (short, end)
+        });
+    let close_window = match drag_end {
+        Some((short, end)) if app.canvas.drag_window => {
+            app.canvas.drag_window = false;
+            if short { None } else { end }
+        }
+        Some((_, end)) if !app.canvas.drag_window && !middle_down => end,
+        _ => None,
+    };
+    if let Some(end) = close_window
+        && app.session.pending_window.is_some()
+    {
+        let end = xf.to_world(end);
+        let done = if mods.shift && app.session.current_prompt().is_some_and(|prompt| prompt.accept.select) {
+            app.session.input_removing(Input::Point(end))
+        } else if app.session.prompting() {
+            app.session.input(Input::Point(end))
+        } else {
+            app.session.idle_click(end, mods.shift)
+        };
+        if let Err(e) = done {
+            app.session.echo(e.to_string());
         }
     }
     // Right-click acts as Enter while a command runs (the classic CAD default; held, it opens the
@@ -1884,13 +1901,16 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
 /// offers Edit Text for); false when there is none.
 fn edit_text_at(app: &mut CadApp, p: Vec2) -> bool {
     use cadcraft_engine::doc::EntityKind;
-    let is_text = cadcraft_engine::cmd::curves::pick_at(&app.session, p).and_then(|h| {
-        app.session.doc().ok()?.entity(h).map(|e| matches!(e.kind, EntityKind::Text(_) | EntityKind::MText(_) | EntityKind::AttDef(_)))
+    // Text edits as text; a block reference with attributes to fill in edits its attribute values.
+    let command = cadcraft_engine::cmd::curves::pick_at(&app.session, p).and_then(|h| {
+        app.session.doc().ok()?.entity(h).and_then(|e| match &e.kind {
+            EntityKind::Text(_) | EntityKind::MText(_) | EntityKind::AttDef(_) => Some("textedit"),
+            EntityKind::Insert(i) if i.attribs.iter().any(|a| !a.constant) => Some("attedit"),
+            _ => None,
+        })
     });
-    if is_text != Some(true) {
-        return false;
-    }
-    app.start("textedit");
+    let Some(command) = command else { return false };
+    app.start(command);
     if let Err(e) = app.session.input(Input::Point(p)) {
         app.session.echo(e.to_string());
     }

@@ -24,11 +24,29 @@ pub fn quick_access_row(app: &CadApp) -> QuickAccessRow {
 
 struct DragItem(String);
 
+/// The search index for the language, shortcuts and aliases in force. Building it walks every
+/// command and was done on every frame while a command name was typed, which made typing lag.
+fn cached_index(app: &CadApp) -> std::rc::Rc<crate::palette::index::SearchIndex> {
+    type Key = (&'static str, std::collections::BTreeMap<String, String>, Vec<(String, String)>);
+    thread_local! {
+        static INDEX: std::cell::RefCell<Option<(Key, std::rc::Rc<crate::palette::index::SearchIndex>)>> = const { std::cell::RefCell::new(None) };
+    }
+    let key: Key = (app.language(), crate::shortcuts::active(app), cadcraft_engine::cmd::file::pgp::aliases());
+    INDEX.with_borrow_mut(|cache| match cache {
+        Some((held, index)) if *held == key => std::rc::Rc::clone(index),
+        _ => {
+            let index = std::rc::Rc::new(crate::palette::index::SearchIndex::build(key.0, &key.1));
+            *cache = Some((key, std::rc::Rc::clone(&index)));
+            index
+        }
+    })
+}
+
 pub fn search(app: &CadApp, prefix: &str) -> Vec<Suggestion> {
     if prefix.is_empty() || prefix.contains(char::is_whitespace) {
         return Vec::new();
     }
-    let index = crate::palette::index::SearchIndex::build(app.language(), &crate::shortcuts::active(app));
+    let index = cached_index(app);
     let legacy = crate::cmdline::all_suggestions(prefix);
     index
         .search(prefix, &app.session.recent_commands(8), &app.ws.effective.layout.favorites, 8)
