@@ -95,6 +95,23 @@ fn clipboard_events_run_the_clipboard_commands() {
     assert!(app.session.prompt_text().contains("insertion point"));
 }
 
+/// With no text on the system clipboard (an image, files) the desktop gets Ctrl+V as a key press
+/// (patched egui-winit); it still pastes the drawing clipboard.
+#[test]
+fn ctrl_v_as_a_key_press_pastes_the_drawing_clipboard() {
+    let mut app = CadApp::new(Session::new(), Services::default());
+    app.run("line", json!({ "points": [[0, 0], [10, 0]] })).unwrap();
+    let handles: Vec<String> = app.session.doc().unwrap().model.handles().iter().map(|h| h.hex()).collect();
+    app.run("copyclip", json!({ "handles": handles })).unwrap();
+    assert_eq!(app.session.clipboard.len(), 1);
+    let ctx = egui::Context::default();
+    let key = |key, modifiers| egui::Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers };
+    ctx.begin_pass(egui::RawInput { events: vec![key(egui::Key::V, egui::Modifiers::COMMAND)], ..Default::default() });
+    cadcraft_ui_egui::menus::shortcuts(&mut app, &ctx);
+    ctx.end_pass().textures_delta.clear();
+    assert_eq!(app.session.running.as_ref().map(|r| r.id.as_str()), Some("pasteclip"));
+}
+
 /// (label, id, enabled) of the object snap menu's items (#393).
 fn snap_items(app: &CadApp) -> Vec<(String, String, bool)> {
     let mut out = Vec::new();
