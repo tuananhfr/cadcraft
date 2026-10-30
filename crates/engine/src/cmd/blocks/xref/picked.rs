@@ -12,7 +12,7 @@ use cadcraft_geom::Vec2;
 
 use super::{attach, describe, echo_all, host, insert_with, load, stem, xrefs};
 use crate::cmd::{bad, find_command};
-use crate::{EngineError, Result, Session};
+use crate::{EngineError, Input, Result, Session};
 
 impl Session {
     /// Load xref `name` of the active drawing from `bytes`, the contents of DWG or DXF file `file`
@@ -41,6 +41,18 @@ impl Session {
             let info = d.block(&key).map(|b| describe(d, b, host.as_deref()));
             Ok(json!({ "name": key, "handle": h.hex(), "xref": info }))
         })
+    }
+
+    /// Start XATTACH with DWG or DXF file `file` (its contents `bytes`, picked by the user) as the
+    /// file to attach: it is attached at once and the prompts go on from the insertion point, with
+    /// the scale and rotation, as after a path typed on the desktop. When it can't be loaded the
+    /// command ends with the reason on the command line and the drawing as it was.
+    pub fn start_xattach_from_bytes(&mut self, file: &str, bytes: &[u8]) -> Result<()> {
+        self.start("xattach")?;
+        self.xref_picked = Some((file.to_string(), bytes.to_vec()));
+        let r = self.input(Input::Text(file.to_string()));
+        self.xref_picked = None;
+        r
     }
 }
 
