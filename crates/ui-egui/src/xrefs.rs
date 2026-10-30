@@ -34,10 +34,13 @@ pub fn route(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value,
 }
 
 /// Show the palette. The first time it joins the Layers palette's column below it, where each
-/// palette can be collapsed (−/+); after that it comes back where it was.
+/// palette can be collapsed (−/+); after that it comes back where it was. A saved place beside the
+/// drawing counts as a first time: workspace presets (UbotBuild's) keep it hidden there, and opened
+/// there it split the drawing in half.
 fn open_palette(app: &mut CadApp) -> Result<Value, String> {
     let panel = Panel::ExternalRefs;
-    let first = !app.ui.docking.layout.contains(&panel) && !app.ui.docking.hidden.iter().any(|(p, _)| *p == panel);
+    let saved = app.ui.docking.hidden.iter().find(|(p, _)| *p == panel).map(|(_, location)| location.anchor);
+    let first = !app.ui.docking.layout.contains(&panel) && saved.is_none_or(|anchor| anchor.is_none_or(|a| a == Panel::Canvas));
     let r = crate::docking::command(app, false, &json!({ "operation": "open", "panel": panel.id() }))?;
     if first && app.ui.docking.layout.contains(&Panel::Layers) {
         let moved = json!({ "operation": "move", "panel": panel.id(), "target": Panel::Layers.id(), "zone": "center" });
