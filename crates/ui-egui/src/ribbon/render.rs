@@ -298,9 +298,10 @@ fn tab_strip(ui: &mut egui::Ui, app: &mut CadApp, tabs: &[usize]) -> Option<usiz
         if focus.as_deref() == Some(tab.id.as_str()) {
             response.request_focus();
         }
+        // A mouse click doesn't keep the keyboard: a focused tab would swallow typed commands and
+        // Ctrl+C/V until the canvas is clicked. Keyboard users reach the tabs with Tab or the menu key.
         if response.clicked() {
             chosen = Some(*index);
-            response.request_focus();
         }
         responses.push((*index, response.id));
         ribbon_context_menu(ui, app, &response, Some(&tab.id));

@@ -865,3 +865,25 @@ fn compact_iconless_commands_paint_readable_text_with_hover_labels() {
         }
     }
 }
+
+/// Hồ sơ 01 A02/CM02: clicking a ribbon tab used to keep the keyboard, so typed commands and Ctrl+C/V
+/// were dropped without a word until the canvas was clicked.
+#[test]
+fn clicking_a_ribbon_tab_leaves_the_keyboard_to_the_drawing() {
+    let _guard = test_lock();
+    let mut h = harness(familiar("expanded"));
+    h.get_by_role_and_label(egui::accesskit::Role::Tab, "Insert").click();
+    h.run_steps(3);
+    assert!(!h.get_by_role_and_label(egui::accesskit::Role::Tab, "Insert").is_focused());
+    assert!(!h.ctx.egui_wants_keyboard_input(), "nothing keeps the keyboard after a mouse click");
+    h.state_mut().run("line", json!({ "points": [[0, 0], [10, 0]] })).unwrap();
+    let all = h.state().session.doc().unwrap().model.handles();
+    h.state_mut().session.set_selection(all);
+    h.event(egui::Event::Copy);
+    h.run_steps(2);
+    assert_eq!(h.state().session.clipboard.len(), 1, "Ctrl+C copies the selection");
+    h.event(egui::Event::Text("LINE".into()));
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    assert_eq!(h.state().session.running.as_ref().map(|command| command.id.as_str()), Some("line"), "typed commands reach the command line");
+}
