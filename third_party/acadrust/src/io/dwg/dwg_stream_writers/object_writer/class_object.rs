@@ -38,21 +38,15 @@ impl<'a> DwgObjectWriter<'a> {
 
     /// `write_predefined_bit`: see `read_render_settings` in the reader; only
     /// plain RENDERSETTINGS carries the R2013+ flag right after
-    /// `display_index`.
+    /// `display_index`. The class version is written as it is, in every
+    /// version (see `read_render_settings`).
     fn write_render_settings_data(
         &mut self,
         value: &RenderSettings,
-        rapid_rt: bool,
+        _rapid_rt: bool,
         write_predefined_bit: bool,
     ) {
-        let class_version = if rapid_rt && self.dxf_version == crate::types::DxfVersion::AC1027 {
-            value.class_version - 1
-        } else if !rapid_rt && self.version.r2013_plus(self.dxf_version) {
-            value.class_version + 1
-        } else {
-            value.class_version
-        };
-        self.writer.write_bit_long(class_version);
+        self.writer.write_bit_long(value.class_version);
         self.writer.write_variable_text(&value.name);
         self.writer.write_bit(value.fog_enabled);
         self.writer.write_bit(value.fog_background_enabled);
@@ -757,7 +751,8 @@ impl<'a> DwgObjectWriter<'a> {
                 self.writer.write_variable_text(&value.description);
                 self.writer.write_variable_text(&value.tooltip);
                 self.writer.write_variable_text(&value.connection_string);
-                self.writer.write_bit_long(value.option);
+                let has_map = if value.data_map.is_empty() { 0 } else { DataLink::DWG_HAS_DATA_MAP };
+                self.writer.write_bit_long(value.option & !DataLink::DWG_HAS_DATA_MAP | has_map);
                 self.writer.write_bit_long(value.update_option);
                 self.writer.write_bit_long(value.flags);
                 self.writer.write_bit_short(value.year);
@@ -773,11 +768,17 @@ impl<'a> DwgObjectWriter<'a> {
                 self.writer.write_bit_long(value.custom_data.len() as i32);
                 for item in &value.custom_data {
                     self.writer
-                        .write_handle(DwgReferenceType::HardOwnership, item.target.value());
-                    self.writer.write_variable_text(&item.value);
+                        .write_handle(DwgReferenceType::SoftPointer, item.target.value());
                 }
                 self.writer
                     .write_handle(DwgReferenceType::HardOwnership, value.hard_owner.value());
+                if !value.data_map.is_empty() {
+                    self.writer.write_bit_long(value.data_map.len() as i32);
+                    for item in &value.data_map {
+                        self.writer.write_variable_text(&item.name);
+                        self.write_table_cad_value(&item.value);
+                    }
+                }
             }
             ClassObjectData::PersistentSubentityManager(value) => {
                 self.writer.write_bit_long(value.class_version);

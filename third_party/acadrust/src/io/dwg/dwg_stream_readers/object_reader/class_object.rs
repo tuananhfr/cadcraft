@@ -14,22 +14,20 @@ fn count(value: i32, reader: &DwgMergedReader) -> usize {
 /// MENTALRAYRENDERSETTINGS (its body starts right after `display_index`;
 /// consuming a bit there shifted every following field) nor for
 /// RAPIDRTRENDERSETTINGS, which stores the flag after its own fields.
+///
+/// AutoCAD 2025 stores the same class version (2 for its MENTALRAY and
+/// RAPIDRT settings) in DWG and DXF of every version, 2000 to 2018: it is not
+/// shifted by version. Shifting it wrote 3 into R2013+ DWG from an R2000 DXF,
+/// and AutoCAD rejected the file (ErrorStatus 53).
 fn read_render_settings(
     reader: &mut DwgMergedReader,
-    version: DwgVersion,
-    dxf_version: DxfVersion,
-    rapid_rt: bool,
+    _version: DwgVersion,
+    _dxf_version: DxfVersion,
+    _rapid_rt: bool,
     read_predefined_bit: bool,
 ) -> RenderSettings {
-    let stored_version = reader.read_bit_long();
     RenderSettings {
-        class_version: if rapid_rt && dxf_version == DxfVersion::AC1027 {
-            stored_version + 1
-        } else if !rapid_rt && version.r2013_plus(dxf_version) {
-            stored_version - 1
-        } else {
-            stored_version
-        },
+        class_version: reader.read_bit_long(),
         name: reader.read_variable_text(),
         fog_enabled: reader.read_bit(),
         fog_background_enabled: reader.read_bit(),
@@ -934,7 +932,7 @@ pub fn read_class_object_data(
             let description = reader.read_variable_text();
             let tooltip = reader.read_variable_text();
             let connection_string = reader.read_variable_text();
-            let option = reader.read_bit_long();
+            let stored_option = reader.read_bit_long();
             let update_option = reader.read_bit_long();
             let flags = reader.read_bit_long();
             let year = reader.read_bit_short();
@@ -951,8 +949,19 @@ pub fn read_class_object_data(
             for _ in 0..count(reader.read_bit_long(), reader) {
                 custom_data.push(DataLinkCustomData {
                     target: Handle::from(reader.read_handle()),
-                    value: reader.read_variable_text(),
                 });
+            }
+            let hard_owner = Handle::from(reader.read_handle());
+            let option = stored_option & !DataLink::DWG_HAS_DATA_MAP;
+            let mut data_map = Vec::new();
+            if stored_option & DataLink::DWG_HAS_DATA_MAP != 0 {
+                for _ in 0..count(reader.read_bit_long(), reader) {
+                    let name = reader.read_variable_text();
+                    data_map.push(crate::entities::TableCustomData {
+                        name,
+                        value: super::entities::read_cad_value(reader, version),
+                    });
+                }
             }
             ClassObjectData::DataLink(DataLink {
                 data_adapter,
@@ -973,7 +982,8 @@ pub fn read_class_object_data(
                 status_flags,
                 update_status,
                 custom_data,
-                hard_owner: Handle::from(reader.read_handle()),
+                hard_owner,
+                data_map,
             })
         }
         "ACDBPERSSUBENTMANAGER" | "PERSUBENTMGR" => {

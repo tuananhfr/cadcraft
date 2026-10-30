@@ -308,5 +308,16 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 
 - acadrust is vendored in `third_party/acadrust` (0.6.8 from crates.io, MPL-2.0, changes listed in its `UBOTCAD-CHANGES.md`) instead of used unmodified from crates.io (0.6.4). 0.6.8 already fixed two of the six faults found (alignment grip orientation groups, `70 -9999` in visibility parameters); UbotCAD fixes the other four in its DXF writer and reader: the proxy node's extra subclass marker, the lookup parameter's and lookup grip's "LookUp" markers and group order, and the 90 before the first layer index entry.
 - 0.6.8 converts hatch ellipse edge angles itself, so the bridge no longer does (`hatch_edges.rs` removed; it would convert twice). Groups 50/51 of an ellipse edge are circular angles, as AutoCAD writes them (checked against AutoCAD 2025); CADCraft's DXF reader took them as ellipse parameters and now converts them.
-- Measured with UbotBuild `scripts/interop/run-cad01.ps1` on five customer drawings (AutoCAD 2025 reopening each output): AutoCAD now opens 5/5 DXF files UbotCAD writes (0/5 before). Two drawings keep known differences (a missing dimension arrow block, extents shifted). DWG files UbotCAD writes from the same drawings still don't open in AutoCAD (4/5); that is acadrust's DWG writer and is not fixed here.
+- Measured with UbotBuild `scripts/interop/run-cad01.ps1` on five customer drawings (AutoCAD 2025 reopening each output): AutoCAD now opens 5/5 DXF files UbotCAD writes (0/5 before). Two drawings keep known differences (a missing dimension arrow block, extents shifted).
 - Tests: `crates/dwg/tests/dynamic_block_dxf.rs`, `crates/io/src/tests.rs` (`hatch_ellipse_edge_angles_are_circular`).
+
+## DWG that AutoCAD opens (acadrust)
+
+2026-10-30 · DWG files UbotCAD saved from the same five drawings: AutoCAD 2025 refused four (`ErrorStatus=53`), and Vietnamese names came out as `\U+XXXX`.
+
+- Extended data: a null handle (`1005 0`, in AutoCAD's `ACAUTHENVIRON` data of block records) is kept, and an application with no data is no longer written with size 0 (the end-of-data marker, which shifted the rest of the record).
+- `\U+XXXX` escapes in DXF text are always decoded, as AutoCAD does, so names from the bridge's R2000 DXF reach the DWG as text.
+- Render presets keep their class version (acadrust shifted it by file version, writing 3 into R2018 DWG; AutoCAD stores 2 in every version).
+- Data links are read and written in AutoCAD's layout: linked objects as handles only, then the data map (an Excel link's connection string, source date and update options), flagged in DWG by bit 8 of the option.
+- Measured with `run-cad01.ps1` on the five drawings: AutoCAD opens 5/5 DWG files UbotCAD writes (1/5 before these fixes). One has no difference; one only the xref-dependent layers (as AutoCAD's own control); one the text style fonts UbotCAD fills in; two the dimension arrow block and the extents already seen in DXF.
+- Tests: `crates/dwg/tests/xdata_null_handle.rs`, `cif_escapes.rs`, `render_settings_version.rs`, `datalink.rs`.

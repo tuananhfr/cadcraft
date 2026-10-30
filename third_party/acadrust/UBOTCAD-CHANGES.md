@@ -44,3 +44,20 @@ How it was found: objects, then table records, then blocks were removed from Ubo
 drawing in halves until the DWG written from it opened in AutoCAD; the two blocks left were the only
 ones whose record had `ACAUTHENVIRON` data. Regression tests: CADCraft
 `crates/dwg/tests/xdata_null_handle.rs`, `crates/dwg/tests/cif_escapes.rs`.
+
+2026-10-30 · Render presets and data links in DWG. Two drawings saved as DWG by UbotCAD were still
+refused by AutoCAD (`ErrorStatus=53`), one over its mental ray render preset, the other over its
+data links:
+
+| Fault | Fix | File |
+|---|---|---|
+| The class version of render presets (the first 90 of `AcDbRenderSettings`) was shifted by file version: read one lower from R2013+ DWG and DXF, written one higher. AutoCAD 2025 stores the same value (2 for its mental ray and RapidRT presets) in DXF 2000 to 2018 and in DWG 2007 to 2018, so a preset read from the R2000 DXF of UbotCAD's DWG bridge was written as 3 into R2018 DWG | the class version is read and written as stored, in every version | `src/io/dwg/dwg_stream_readers/object_reader/class_object.rs`, `src/io/dwg/dwg_stream_writers/object_writer/class_object.rs`, `src/io/dxf/reader/section_reader.rs`, `src/io/dxf/writer/section_writer.rs` |
+| `DATALINK` was read and written with a string after each linked object, and without its data map. AutoCAD's DXF has `94` count, a `330` per linked object, the `360` hard owner, then the `305 CUSTOMDATA` map (count, then a key and an AcValue each); its DWG has the same, with bit 8 of the option set when the map follows (10 in DWG for the 2 of the DXF). Reading a link to tables ran off its record, and an Excel link lost its connection string, source date and update options | `DataLinkCustomData` holds the handle only; `DataLink::data_map` holds the map (`TableCustomData`, read and written with the table value code); the option bit is set and cleared in DWG only | `src/objects/class_object.rs` and the four files above |
+
+How it was found: object types were removed from UbotCAD's DXF in halves until the DWG written from
+it opened in AutoCAD, leaving `MENTALRAYRENDERSETTINGS` for one drawing and `DATALINK` for the other.
+The preset's record was then identical bit for bit to AutoCAD's but for the class version; AutoCAD
+2025 exported the drawing at each DXF and DWG version to show what it stores. The data link's layout
+was decoded from AutoCAD's DWG records against the DXF AutoCAD exports for them; all three links of
+that drawing are now written bit for bit as in AutoCAD's DWG. Regression tests: CADCraft
+`crates/dwg/tests/render_settings_version.rs`, `crates/dwg/tests/datalink.rs`.

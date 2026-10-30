@@ -288,6 +288,35 @@ fn field_next_code<'a>(
     None
 }
 
+/// A DATALINK's data map from its groups in file order: `305 CUSTOMDATA`,
+/// `1 DATAMAP_BEGIN`, `90` count, then per entry `300` key, `301
+/// DATAMAP_VALUE` and the value up to `304 ACVALUE_END`. AutoCAD writes the
+/// values in the R2007 form (with `93` flags) in every version.
+fn data_link_map_dxf(entries: &[(i32, String)]) -> Vec<crate::entities::TableCustomData> {
+    let mut map = Vec::new();
+    let Some(start) = entries
+        .iter()
+        .position(|(code, value)| *code == 305 && value == "CUSTOMDATA")
+    else {
+        return map;
+    };
+    let mut cursor = start + 1;
+    while let Some((code, value)) = entries.get(cursor) {
+        cursor += 1;
+        match (*code, value.as_str()) {
+            (309, "DATAMAP_END") => break,
+            (300, key) if entries.get(cursor).map(|e| (e.0, e.1.as_str())) == Some((301, "DATAMAP_VALUE")) => {
+                let name = key.to_string();
+                cursor += 1;
+                let value = read_field_cell_value_dxf(entries, &mut cursor, DxfVersion::AC1021);
+                map.push(crate::entities::TableCustomData { name, value });
+            }
+            _ => {}
+        }
+    }
+    map
+}
+
 fn read_field_cell_value_dxf(
     entries: &[(i32, String)],
     cursor: &mut usize,
@@ -708,20 +737,13 @@ impl ClassDxfFields {
 fn class_dxf_render_settings(
     fields: &mut ClassDxfFields,
     has_predefined_in_base: bool,
-    rapid_rt: bool,
-    version: DxfVersion,
+    _rapid_rt: bool,
+    _version: DxfVersion,
 ) -> RenderSettings {
     let section = "AcDbRenderSettings";
-    // Same class-version normalisation as the DWG reader.
-    let stored_version = fields.i32(section, 90);
+    // The class version as stored, in every version, as the DWG reader has it.
     RenderSettings {
-        class_version: if rapid_rt && version == DxfVersion::AC1027 {
-            stored_version + 1
-        } else if !rapid_rt && version >= DxfVersion::AC1027 {
-            stored_version - 1
-        } else {
-            stored_version
-        },
+        class_version: fields.i32(section, 90),
         name: fields.string(section, 1),
         fog_enabled: fields.bool(section, 290),
         fog_background_enabled: fields.bool(section, 290),
@@ -5691,6 +5713,10 @@ impl<'a> SectionReader<'a> {
         let mut section = String::new();
         let mut group = String::new();
         let mut owner_seen = false;
+        // A DATALINK's data map is read in file order (its value groups reuse
+        // the link's own codes).
+        let keep_order = dxf_name.eq_ignore_ascii_case("DATALINK");
+        let mut ordered: Vec<(i32, String)> = Vec::new();
 
         while let Some(pair) = self.reader.read_pair()? {
             if pair.code == 0 {
@@ -5713,7 +5739,16 @@ impl<'a> SectionReader<'a> {
                     object.owner = parse_dxf_handle(&pair.value_string);
                     owner_seen = true;
                 }
-                _ => fields.push(&section, pair.code, pair.value_string),
+                _ => {
+                    if keep_order {
+                        let value = match pair.code {
+                            1..=9 | 300..=309 => pair.value_string.clone(),
+                            _ => pair.value_string.trim().to_string(),
+                        };
+                        ordered.push((pair.code, value));
+                    }
+                    fields.push(&section, pair.code, pair.value_string)
+                }
             }
             if group == "}" {
                 group.clear();
@@ -6333,9 +6368,9 @@ impl<'a> SectionReader<'a> {
                 for _ in 0..fields.i32(section, 94).max(0).min(100_000) {
                     custom_data.push(DataLinkCustomData {
                         target: fields.handle(section, 330),
-                        value: fields.string(section, 304),
                     });
                 }
+                let data_map = data_link_map_dxf(&ordered);
                 ClassObjectData::DataLink(DataLink {
                     data_adapter,
                     description,
@@ -6356,6 +6391,7 @@ impl<'a> SectionReader<'a> {
                     update_status,
                     custom_data,
                     hard_owner: fields.handle(section, 360),
+                    data_map,
                 })
             }
             "ACDBPERSSUBENTMANAGER" | "PERSUBENTMGR" => {

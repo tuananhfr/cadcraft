@@ -6617,22 +6617,15 @@ impl<'a, W: DxfStreamWriter> SectionWriter<'a, W> {
 
     /// `write_has_predefined`: only plain RENDERSETTINGS carries the R2013+
     /// flag after `display_index` (MENTALRAYRENDERSETTINGS has none there;
-    /// RAPIDRT writes it after its own fields). The class version is stored
-    /// the same way as in DWG (see the DWG class-object reader/writer).
+    /// RAPIDRT writes it after its own fields). The class version is written
+    /// as it is, in every version, as in DWG (see the DWG class-object reader).
     fn write_render_settings_dxf(
         &mut self,
         value: &crate::objects::RenderSettings,
         write_has_predefined: bool,
-        rapid_rt: bool,
+        _rapid_rt: bool,
     ) -> Result<()> {
-        let class_version = if rapid_rt && self.dxf_version == DxfVersion::AC1027 {
-            value.class_version - 1
-        } else if !rapid_rt && self.dxf_version >= DxfVersion::AC1027 {
-            value.class_version + 1
-        } else {
-            value.class_version
-        };
-        self.writer.write_i32(90, class_version)?;
+        self.writer.write_i32(90, value.class_version)?;
         self.writer.write_string(1, &value.name)?;
         self.writer.write_bool(290, value.fog_enabled)?;
         self.writer.write_bool(290, value.fog_background_enabled)?;
@@ -7356,7 +7349,8 @@ impl<'a, W: DxfStreamWriter> SectionWriter<'a, W> {
                 self.writer.write_string(300, &value.description)?;
                 self.writer.write_string(301, &value.tooltip)?;
                 self.writer.write_string(302, &value.connection_string)?;
-                self.writer.write_i32(90, value.option)?;
+                self.writer
+                    .write_i32(90, value.option & !crate::objects::DataLink::DWG_HAS_DATA_MAP)?;
                 self.writer.write_i32(91, value.update_option)?;
                 self.writer.write_i32(92, value.flags)?;
                 self.writer.write_i16(170, value.year)?;
@@ -7369,15 +7363,23 @@ impl<'a, W: DxfStreamWriter> SectionWriter<'a, W> {
                 self.writer.write_i16(177, value.path_option)?;
                 self.writer.write_i32(93, value.status_flags)?;
                 self.writer.write_string(304, &value.update_status)?;
+                // AutoCAD's order: the linked objects, the hard owner, then the
+                // data map.
                 self.writer.write_i32(94, value.custom_data.len() as i32)?;
-                self.writer.write_string(305, "CUSTOMDATA")?;
-                self.writer.write_string(1, "DATAMAP_BEGIN")?;
                 for item in &value.custom_data {
                     self.writer.write_handle(330, item.target)?;
-                    self.writer.write_string(304, &item.value)?;
+                }
+                self.writer.write_handle(360, value.hard_owner)?;
+                self.writer.write_string(305, "CUSTOMDATA")?;
+                self.writer.write_string(1, "DATAMAP_BEGIN")?;
+                self.writer.write_i32(90, value.data_map.len() as i32)?;
+                for item in &value.data_map {
+                    self.writer.write_string(300, &item.name)?;
+                    self.writer.write_string(301, "DATAMAP_VALUE")?;
+                    self.write_field_cell_value_dxf(&item.value)?;
+                    self.writer.write_string(304, "ACVALUE_END")?;
                 }
                 self.writer.write_string(309, "DATAMAP_END")?;
-                self.writer.write_handle(360, value.hard_owner)?;
                 Ok(())
             }
             Data::PersistentSubentityManager(value) => {

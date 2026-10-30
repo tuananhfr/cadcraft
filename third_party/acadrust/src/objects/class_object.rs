@@ -260,6 +260,11 @@ impl ClassObjectData {
                     visit(&mut data.target);
                 }
                 visit(&mut value.hard_owner);
+                for item in &mut value.data_map {
+                    if let Some(handle) = item.value.handle_value.as_mut() {
+                        visit(handle);
+                    }
+                }
             }
             Self::DetailViewStyle(value) => {
                 visit(&mut value.identifier_style);
@@ -1196,11 +1201,12 @@ impl DataTable {
     }
 }
 
+/// One object the link feeds (group 94 count, 330 each); AutoCAD stores
+/// only the handle, in DXF and in DWG.
 #[derive(Debug, Clone, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DataLinkCustomData {
     pub target: Handle,
-    pub value: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -1225,6 +1231,16 @@ pub struct DataLink {
     pub update_status: String,
     pub custom_data: Vec<DataLinkCustomData>,
     pub hard_owner: Handle,
+    /// The CUSTOMDATA data map: a value per key (an Excel link's connection
+    /// string, source date and update options).
+    pub data_map: Vec<crate::entities::TableCustomData>,
+}
+
+impl DataLink {
+    /// The option bit DWG sets when the data map follows (AutoCAD 2025
+    /// stores 10 in DWG for the 2 of its DXF). It is not part of
+    /// [`DataLink::option`], which holds the DXF value.
+    pub const DWG_HAS_DATA_MAP: i32 = 8;
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
