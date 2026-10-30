@@ -319,6 +319,7 @@ properties.set	cad.other.properties.set
 pspace	cad.other.pspace
 publish	cad.file.publish
 purge	cad.other.purge
+purge.list	cad.other.purge.list
 qdim	cad.dimension.qdim
 qpmode	cad.other.qpmode
 qsave	cad.file.qsave

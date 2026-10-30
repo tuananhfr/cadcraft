@@ -956,13 +956,25 @@ pub(crate) fn trim(s: &mut Session, h: Handle, pick: Vec2, edges: Edges) -> Resu
 /// Trim an XLINE (`ray` false) or RAY at the piece containing `pick`, as AutoCAD does: a cut XLINE
 /// leaves rays, a RAY cut short of its end leaves a line from its base and/or a ray.
 fn trim_infinite(r: &cadcraft_doc::RayLine, ray: bool, cut: &[Segment], pick: Vec2) -> Result<Vec<EntityKind>> {
-    const FAR: f64 = 1e8;
     let (base, dir) = (r.base.xy(), r.dir.xy());
+    // Long enough to reach every cutting edge (and the pick), but no longer: a 1e8 stand-in for the
+    // infinite line costs the intersections about 1e-8 of precision.
+    let reach = |p: Vec2| p.dist(base);
+    let far = cut
+        .iter()
+        .map(|c| match c {
+            Segment::Line(l) => reach(l.a).max(reach(l.b)),
+            Segment::Arc { arc, .. } => reach(arc.center) + arc.radius,
+        })
+        .fold(reach(pick), f64::max)
+        .min(1e8)
+        * 2.0
+        + 1.0;
     if !dir.len().is_finite() || dir.len() <= 1e-12 {
         return Err(EngineError::Other("Cannot trim that object.".into()));
     }
     let dir = dir.normalized();
-    let along = Line::new(if ray { base } else { base - dir * FAR }, base + dir * FAR);
+    let along = Line::new(if ray { base } else { base - dir * far }, base + dir * far);
     let t_of = |p: Vec2| (p - base).dot(dir);
     let start = if ray { 0.0 } else { f64::NEG_INFINITY };
     let mut ts: Vec<f64> = cut.iter().flat_map(|c| intersect_ext(&Segment::Line(along), c, false)).map(t_of).filter(|t| *t > start + 1e-9).collect();

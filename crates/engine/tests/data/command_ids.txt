@@ -319,6 +319,7 @@ properties.set
 pspace
 publish
 purge
+purge.list
 qdim
 qpmode
 qsave

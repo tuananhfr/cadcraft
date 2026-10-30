@@ -65,7 +65,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `bclose` | `cad.other.bclose` | Other | model, paper | available | edit |  |
 | `bedit` | `cad.tools.bedit` | Tools | model, paper | available | read | be, -bedit |
 | `blend` | `cad.modify.blend` | Modify | model, paper | available | edit | blendcurves |
-| `block` | `cad.draw.block` | Draw | model, paper | available | edit | b, bmake |
+| `block` | `cad.draw.block` | Draw | model, paper | available | edit | b, bl, bmake |
 | `blockreplace` | `cad.modify.blockreplace` | Modify | model, paper | available | edit |  |
 | `blocks.dynamic` | `cad.other.blocks.dynamic` | Other | model, paper | available | read |  |
 | `blocks.list` | `cad.other.blocks.list` | Other | model, paper | available | read |  |
@@ -330,11 +330,12 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `polar` | `cad.other.polar` | Other | model, paper | available | read |  |
 | `polygon` | `cad.draw.polygon` | Draw | model, paper | available | edit | pol |
 | `preview` | `cad.file.preview` | File | model, paper | available | read | pre |
-| `properties` | `cad.modify.properties` | Modify | model, paper | available | read | pr, props, ch |
+| `properties` | `cad.modify.properties` | Modify | model, paper | available | read | pr, props, ch, mo |
 | `properties.set` | `cad.other.properties.set` | Other | model, paper | available | edit |  |
 | `pspace` | `cad.other.pspace` | Other | paper | available | read | ps |
 | `publish` | `cad.file.publish` | File | model, paper | available | file |  |
 | `purge` | `cad.other.purge` | Other | model, paper | available | edit | pu, -purge |
+| `purge.list` | `cad.other.purge.list` | Other | model, paper | available | read |  |
 | `qdim` | `cad.dimension.qdim` | Dimension | model, paper | available | edit |  |
 | `qpmode` | `cad.other.qpmode` | Other | model, paper | available | read |  |
 | `qsave` | `cad.file.qsave` | File | model, paper | available | file | save |
