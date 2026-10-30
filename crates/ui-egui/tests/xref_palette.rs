@@ -144,3 +144,16 @@ fn the_desktop_palette_keeps_its_disk_controls_with_or_without_the_picker() {
         assert!(h.query_by_label("On the web, use Choose file… to load").is_none());
     }
 }
+
+#[test]
+fn the_palette_closes_from_its_own_close_button() {
+    let (mut h, _) = missing_xref_palette(false);
+    assert!(h.state().ui.docking.layout.contains(&Panel::ExternalRefs));
+    h.get_by_label("×").click();
+    h.run_steps(3);
+    assert!(!h.state().ui.docking.layout.contains(&Panel::ExternalRefs), "× closes it, no tab right-click needed");
+    // XREF brings it back, the xref untouched.
+    assert!(h.state_mut().cmdline("XREF").is_none());
+    h.run_steps(3);
+    h.get_by_label("frame");
+}

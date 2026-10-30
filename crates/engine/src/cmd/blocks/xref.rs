@@ -128,7 +128,9 @@ fn echo_all(s: &mut Session, out: &[Outcome]) {
 
 /// Attach the drawing at `path` as xref `name` (defined and loaded; nothing changes when it can't
 /// be loaded). An xref of that name attached from the same file is used again. Returns its name.
-fn attach(s: &mut Session, name: &str, path: &str, overlay: bool) -> Result<String> {
+/// With `picked` (the bytes of a file the user picked, on the web) it is read from them instead
+/// of from `path`, which is then only the saved path.
+fn attach(s: &mut Session, name: &str, path: &str, overlay: bool, picked: Option<&[u8]>) -> Result<String> {
     let path = path.trim();
     if path.is_empty() {
         return Err(bad("xattach", "`path` is required"));
@@ -149,7 +151,10 @@ fn attach(s: &mut Session, name: &str, path: &str, overlay: bool) -> Result<Stri
     b.xref_path = Some(path.to_string());
     b.xref_overlay = overlay;
     d.blocks.insert(name.to_string(), Arc::new(b));
-    let out = load::load(&mut d, name, host.as_deref(), true);
+    let out = match picked {
+        Some(bytes) => load::load_picked(&mut d, name, path, bytes, host.as_deref()),
+        None => load::load(&mut d, name, host.as_deref(), true),
+    };
     match out.first() {
         Some(o) if o.status == XrefStatus::Loaded => {}
         Some(o) => return Err(bad("xattach", format!("{path} can't be attached: {}", o.detail))),
@@ -185,7 +190,7 @@ fn run_xattach(s: &mut Session, p: &Value) -> Result<Value> {
     if !rotation.is_finite() {
         return Err(bad("xattach", "`rotation` must be a number"));
     }
-    let key = attach(s, &name, &path, overlay)?;
+    let key = attach(s, &name, &path, overlay, None)?;
     let h = insert_with(s, &key, at, scale, rotation, None, &serde_json::Map::new())?;
     let host = host(s);
     let d = s.doc()?;
@@ -535,7 +540,7 @@ impl Interactive for XrefM {
             XStage::File { overlay } => {
                 let overlay = *overlay;
                 let Some(path) = text(&i) else { return Ok(Step::Continue) };
-                let key = match attach(s, &stem(&path), &path, overlay) {
+                let key = match attach(s, &stem(&path), &path, overlay, None) {
                     Ok(k) => k,
                     Err(e) => {
                         s.echo(match e {
