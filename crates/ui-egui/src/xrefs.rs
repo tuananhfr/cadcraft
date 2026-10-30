@@ -169,9 +169,9 @@ pub fn section(app: &mut CadApp, ui: &mut egui::Ui) {
     });
     ui.add_space(6.0);
     if rows.is_empty() {
-        ui.horizontal(|ui| {
-            ui.add_space(8.0);
-            ui.label(RichText::new(crate::tl!("No external references are attached.")).color(t.text_dim));
+        // Wrapped, not cut, where the palette shares a narrow column (UbotBuild's Layers column).
+        egui::Frame::NONE.inner_margin(egui::Margin { left: 8, right: 8, ..egui::Margin::ZERO }).show(ui, |ui| {
+            ui.add(egui::Label::new(RichText::new(crate::tl!("No external references are attached.")).color(t.text_dim)).wrap());
         });
     } else {
         ui.horizontal(|ui| {

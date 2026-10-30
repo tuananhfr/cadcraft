@@ -53,8 +53,9 @@ fn english(line: impl FnOnce() -> String) -> String {
 
 impl CadApp {
     /// Load xref `xref` of drawing `doc` (a uid) from `bytes`, the file `file` the host picked for
-    /// it; that drawing becomes the active one. An empty `xref` attaches the file as a new xref
-    /// (the engine echoes how it loaded). Failures go to the command line and status bar.
+    /// it; that drawing becomes the active one. An empty `xref` starts XATTACH with the file, which
+    /// then asks for the insertion point, scale and rotation (the engine echoes how it loaded).
+    /// Failures go to the command line and status bar.
     pub fn attach_xref_file(&mut self, doc: u64, xref: &str, file: &str, bytes: &[u8]) {
         let Some(i) = self.session.docs.iter().position(|d| d.uid == doc) else {
             return self.open_failed(english(|| crate::tf!("Choose file: the drawing with xref \"{name}\" is no longer open", name = xref)));
@@ -64,8 +65,11 @@ impl CadApp {
         {
             return self.open_failed(e);
         }
-        let result =
-            if xref.is_empty() { self.session.attach_xref_from_bytes(file, bytes) } else { self.session.reload_xref_from_bytes(xref, file, bytes) };
+        let result = if xref.is_empty() {
+            self.session.start_xattach_from_bytes(file, bytes).map(|()| serde_json::Value::Null)
+        } else {
+            self.session.reload_xref_from_bytes(xref, file, bytes)
+        };
         match result {
             Ok(r) => {
                 if let Some(line) = r["line"].as_str() {

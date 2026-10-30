@@ -673,6 +673,8 @@ pub struct Session {
     pub last_used: LastUsed,
     /// Where `clipboard` came from and the layers, styles and blocks its objects need.
     pub clipboard_source: Option<cmd::clipboard::ClipSource>,
+    /// The file picked for XATTACH (its name and contents) while its name is fed to the prompt.
+    pub(crate) xref_picked: Option<(String, Vec<u8>)>,
     /// The window last picked with PLOTWINDOW (the Plot dialog's "Window <").
     pub plot_window: Option<cadcraft_geom::Bounds2>,
     pub ubplot: cmd::ubplot::UbplotState,
@@ -730,6 +732,7 @@ impl Session {
             last_dim: None,
             last_used: LastUsed::default(),
             clipboard_source: None,
+            xref_picked: None,
             plot_window: None,
             ubplot: cmd::ubplot::UbplotState::default(),
             plot_jobs: sheetplan::queue::SessionJobs::default(),
