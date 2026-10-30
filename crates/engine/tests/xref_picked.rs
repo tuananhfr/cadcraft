@@ -309,3 +309,34 @@ fn a_bound_picked_xref_is_saved_with_the_drawing() {
     assert_eq!(b.xref_path, None, "a block of the drawing now");
     assert_eq!(b.entities.len(), 2, "the frame's objects are saved");
 }
+
+#[test]
+fn a_picked_file_attaches_as_a_new_xref_in_one_undo_step() {
+    let (mut s, _) = opened("attach", &Drawing::new_metric());
+    let undo = s.state().unwrap().undo.len();
+    let r = s.attach_xref_from_bytes("Khung ten A3.dxf", &dxf(&site())).unwrap();
+    assert_eq!(r["name"].as_str(), Some("Khung ten A3"));
+    assert_eq!(status(&s, "Khung ten A3"), Some(XrefStatus::Loaded));
+    assert_eq!(objects(&s, "Khung ten A3"), 2, "the picked file's model space");
+    let d = s.doc().unwrap();
+    let b = d.block("Khung ten A3").unwrap();
+    assert_eq!((b.xref_path.as_deref(), b.xref_overlay), (Some("Khung ten A3.dxf"), false));
+    let refs: Vec<_> = d.model.iter().filter(|e| matches!(&e.kind, EntityKind::Insert(i) if i.block == "Khung ten A3")).collect();
+    assert_eq!(refs.len(), 1, "referenced once, not exploded");
+    let EntityKind::Insert(i) = &refs[0].kind else { unreachable!() };
+    assert_eq!((i.insert, i.scale, i.rotation), (Vec3::ZERO, Vec3::new(1.0, 1.0, 1.0), 0.0));
+    assert_eq!(s.state().unwrap().undo.len(), undo + 1);
+    s.undo().unwrap();
+    assert_eq!(status(&s, "Khung ten A3"), None, "one Undo removes it");
+}
+
+#[test]
+fn a_picked_file_that_cannot_be_attached_changes_nothing() {
+    let (mut s, _) = opened("attach-bad", &Drawing::new_metric());
+    let before = Arc::clone(&s.state().unwrap().doc);
+    let undo = s.state().unwrap().undo.len();
+    assert!(s.attach_xref_from_bytes("title.dxf", b"this is not a drawing").is_err());
+    assert!(s.attach_xref_from_bytes("title.pdf", b"%PDF-1.4").is_err());
+    assert!(Arc::ptr_eq(&before, &s.state().unwrap().doc), "the drawing is unchanged");
+    assert_eq!(s.state().unwrap().undo.len(), undo, "no undo step");
+}

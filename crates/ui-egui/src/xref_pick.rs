@@ -15,7 +15,8 @@ pub(crate) fn offers_file(can_pick: bool, status: &str) -> bool {
     can_pick && matches!(status, "Not Found" | "Unresolved")
 }
 
-/// Ask the host for the file of xref `name` of the active drawing.
+/// Ask the host for the file of xref `name` of the active drawing; with an empty `name`, for a file
+/// to attach to it as a new xref.
 pub(crate) fn pick(app: &CadApp, name: &str) {
     if let (Ok(st), Some(pick)) = (app.session.state(), &app.services.pick_xref_file) {
         pick(st.uid, name);
@@ -52,7 +53,8 @@ fn english(line: impl FnOnce() -> String) -> String {
 
 impl CadApp {
     /// Load xref `xref` of drawing `doc` (a uid) from `bytes`, the file `file` the host picked for
-    /// it; that drawing becomes the active one. Failures go to the command line and status bar.
+    /// it; that drawing becomes the active one. An empty `xref` attaches the file as a new xref
+    /// (the engine echoes how it loaded). Failures go to the command line and status bar.
     pub fn attach_xref_file(&mut self, doc: u64, xref: &str, file: &str, bytes: &[u8]) {
         let Some(i) = self.session.docs.iter().position(|d| d.uid == doc) else {
             return self.open_failed(english(|| crate::tf!("Choose file: the drawing with xref \"{name}\" is no longer open", name = xref)));
@@ -62,7 +64,9 @@ impl CadApp {
         {
             return self.open_failed(e);
         }
-        match self.session.reload_xref_from_bytes(xref, file, bytes) {
+        let result =
+            if xref.is_empty() { self.session.attach_xref_from_bytes(file, bytes) } else { self.session.reload_xref_from_bytes(xref, file, bytes) };
+        match result {
             Ok(r) => {
                 if let Some(line) = r["line"].as_str() {
                     self.set_status(line.to_string());

@@ -33,14 +33,14 @@ pub fn route(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value,
     }
 }
 
-/// Show the palette. The first time it docks below the Layers palette (where the palettes column
-/// is); after that it comes back where it was.
+/// Show the palette. The first time it joins the Layers palette's column below it, where each
+/// palette can be collapsed (−/+); after that it comes back where it was.
 fn open_palette(app: &mut CadApp) -> Result<Value, String> {
     let panel = Panel::ExternalRefs;
     let first = !app.ui.docking.layout.contains(&panel) && !app.ui.docking.hidden.iter().any(|(p, _)| *p == panel);
     let r = crate::docking::command(app, false, &json!({ "operation": "open", "panel": panel.id() }))?;
     if first && app.ui.docking.layout.contains(&Panel::Layers) {
-        let moved = json!({ "operation": "move", "panel": panel.id(), "target": Panel::Layers.id(), "zone": "bottom" });
+        let moved = json!({ "operation": "move", "panel": panel.id(), "target": Panel::Layers.id(), "zone": "center" });
         if let Ok(r) = crate::docking::command(app, false, &moved) {
             return Ok(r);
         }
@@ -119,8 +119,9 @@ fn rows(app: &CadApp, ui: &egui::Ui) -> Vec<Row> {
 enum Act {
     Start(&'static str),
     Run(&'static str, Value),
-    /// Ask the host for the file of this xref.
+    /// Ask the host for the file of this xref (empty: a file to attach as a new xref).
     PickFile(String),
+    ClosePanel,
 }
 
 /// The palette body.
@@ -136,26 +137,34 @@ pub fn section(app: &mut CadApp, ui: &mut egui::Ui) {
     let mut act = None;
     let host = Host::of(app);
     ui.add_space(6.0);
-    let toolbar = crate::xref_controls::toolbar(host);
-    if !toolbar.is_empty() {
-        ui.horizontal(|ui| {
+    // The toolbar, with × on the right: the palette closes without a right-click on its tab.
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        for control in crate::xref_controls::toolbar(host) {
+            let clicked = match control {
+                // Without a disk the host's picker reads the file (`xref_pick`).
+                Control::AttachDwg => ui
+                    .button(crate::tl!("Attach DWG..."))
+                    .clicked()
+                    .then(|| if host.disk { Act::Start("xattach") } else { Act::PickFile(String::new()) }),
+                Control::ReloadAll => ui
+                    .add_enabled(!rows.is_empty(), egui::Button::new(crate::tl!("Reload All")))
+                    .clicked()
+                    .then(|| Act::Run("-xref", json!({ "option": "reload", "names": "*" }))),
+                _ => None,
+            };
+            if clicked.is_some() {
+                act = clicked;
+            }
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(8.0);
-            for control in toolbar {
-                let clicked = match control {
-                    Control::AttachDwg => ui.button(crate::tl!("Attach DWG...")).clicked().then_some(Act::Start("xattach")),
-                    Control::ReloadAll => ui
-                        .add_enabled(!rows.is_empty(), egui::Button::new(crate::tl!("Reload All")))
-                        .clicked()
-                        .then(|| Act::Run("-xref", json!({ "option": "reload", "names": "*" }))),
-                    _ => None,
-                };
-                if clicked.is_some() {
-                    act = clicked;
-                }
+            if ui.button("×").on_hover_text(crate::tl!("Close panel")).clicked() {
+                act = Some(Act::ClosePanel);
             }
         });
-        ui.add_space(6.0);
-    }
+    });
+    ui.add_space(6.0);
     if rows.is_empty() {
         ui.horizontal(|ui| {
             ui.add_space(8.0);
@@ -203,6 +212,11 @@ pub fn section(app: &mut CadApp, ui: &mut egui::Ui) {
             }
         }
         Some(Act::PickFile(name)) => crate::xref_pick::pick(app, &name),
+        Some(Act::ClosePanel) => {
+            if let Err(e) = crate::docking::command(app, false, &json!({ "operation": "close", "panel": Panel::ExternalRefs.id() })) {
+                app.set_status(e);
+            }
+        }
         None => {}
     }
 }

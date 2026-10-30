@@ -2,12 +2,15 @@
 //! no disk to follow paths on, so the host reads the file and hands over its bytes. It runs as a
 //! -XREF Reload of that xref (same checks, undo step and post-command passes), parsed and brought
 //! in by the same code as a file read from disk ([`super::load`]). The other missing xrefs whose
-//! saved paths name the same file get it in the same step.
+//! saved paths name the same file get it in the same step. A picked file can also be attached as a
+//! new xref (XATTACH's Attach without a disk to pick from).
 
 use cadcraft_doc::{Drawing, XrefStatus};
 use serde_json::{Value, json};
 
-use super::{echo_all, host, load, xrefs};
+use cadcraft_geom::Vec2;
+
+use super::{attach, describe, echo_all, host, insert_with, load, stem, xrefs};
 use crate::cmd::{bad, find_command};
 use crate::{EngineError, Result, Session};
 
@@ -21,6 +24,23 @@ impl Session {
         let spec = find_command("-xref").ok_or_else(|| EngineError::UnknownCommand("-xref".into()))?;
         let params = json!({ "option": "reload", "names": name, "file": file });
         self.execute_as("-xref", spec, &params, &mut |s, _| reload_picked(s, name, file, bytes))
+    }
+
+    /// Attach DWG or DXF file `file` (its contents `bytes`, picked by the user) to the active
+    /// drawing as a new attached xref named after the file, referenced once at the origin with
+    /// scale 1 and no rotation, as one XATTACH undo step. The saved path is the file name, which
+    /// the host drawing's folder resolves on the desktop. Nothing changes when it can't be loaded.
+    pub fn attach_xref_from_bytes(&mut self, file: &str, bytes: &[u8]) -> Result<Value> {
+        let spec = find_command("xattach").ok_or_else(|| EngineError::UnknownCommand("xattach".into()))?;
+        let params = json!({ "path": file });
+        self.execute_as("xattach", spec, &params, &mut |s, _| {
+            let key = attach(s, &stem(file), file, false, Some(bytes))?;
+            let h = insert_with(s, &key, Vec2::ZERO, Vec2::new(1.0, 1.0), 0.0, None, &serde_json::Map::new())?;
+            let host = host(s);
+            let d = s.doc()?;
+            let info = d.block(&key).map(|b| describe(d, b, host.as_deref()));
+            Ok(json!({ "name": key, "handle": h.hex(), "xref": info }))
+        })
     }
 }
 

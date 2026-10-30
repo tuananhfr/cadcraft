@@ -36,9 +36,15 @@ pub(crate) enum Control {
     Open,
 }
 
-/// The buttons above the list.
+/// The buttons above the list. Without a disk, Attach DWG... picks the file to attach.
 pub(crate) fn toolbar(host: Host) -> Vec<Control> {
-    if host.disk { vec![Control::AttachDwg, Control::ReloadAll] } else { Vec::new() }
+    if host.disk {
+        vec![Control::AttachDwg, Control::ReloadAll]
+    } else if host.can_pick {
+        vec![Control::AttachDwg]
+    } else {
+        Vec::new()
+    }
 }
 
 /// The selected xref's buttons, in order, for an xref with palette status `status`.
@@ -76,7 +82,7 @@ mod tests {
 
     #[test]
     fn the_web_palette_picks_files_instead_of_reading_saved_paths() {
-        assert!(toolbar(WEB).is_empty());
+        assert_eq!(toolbar(WEB), [AttachDwg]);
         for status in ["Not Found", "Unresolved"] {
             assert_eq!(row(WEB, status), [ChooseFile, Reload, Unload, Detach, Bind, Insert], "{status}");
         }
