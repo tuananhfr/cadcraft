@@ -1902,16 +1902,22 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
 fn edit_text_at(app: &mut CadApp, p: Vec2) -> bool {
     use cadcraft_engine::doc::EntityKind;
     // Text edits as text; a block reference with attributes to fill in edits its attribute values.
-    let command = cadcraft_engine::cmd::curves::pick_at(&app.session, p).and_then(|h| {
+    let picked = cadcraft_engine::cmd::curves::pick_at(&app.session, p).and_then(|h| {
         app.session.doc().ok()?.entity(h).and_then(|e| match &e.kind {
-            EntityKind::Text(_) | EntityKind::MText(_) | EntityKind::AttDef(_) => Some("textedit"),
-            EntityKind::Insert(i) if i.attribs.iter().any(|a| !a.constant) => Some("attedit"),
+            EntityKind::Text(_) | EntityKind::MText(_) | EntityKind::AttDef(_) => Some((h, "textedit")),
+            EntityKind::Insert(i) if i.attribs.iter().any(|a| !a.constant) => Some((h, "attedit")),
             _ => None,
         })
     });
-    let Some(command) = command else { return false };
+    let Some((h, command)) = picked else { return false };
+    if command == "attedit" {
+        // The Enhanced Attribute Editor opens on the selected block reference.
+        app.session.set_selection(vec![h]);
+    }
     app.start(command);
-    if let Err(e) = app.session.input(Input::Point(p)) {
+    if app.session.running.is_some()
+        && let Err(e) = app.session.input(Input::Point(p))
+    {
         app.session.echo(e.to_string());
     }
     true

@@ -3965,3 +3965,9 @@ echo	nested xref "{name}" not loaded: {saved}: the xrefs of a picked file are no
 	Multiline styles	Стилі мультиліній
 	Table styles	Стилі таблиць
 	Width	Ширина
+	Show commands without aliases	Показати команди без псевдонімів
+	Turned off	Вимкнено
+	Runs: {command}	Виконує: {command}
+echo	Not drawn on screen (kept in the drawing): {value1}	Не показано на екрані (залишається в кресленні): {value1}
+	Enhanced Attribute Editor	Розширений редактор атрибутів
+	Block: {name}	Блок: {name}

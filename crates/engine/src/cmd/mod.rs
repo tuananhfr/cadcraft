@@ -236,7 +236,7 @@ pub fn resolve_alias(name: &str) -> String {
         return l;
     }
     if let Some(id) = file::user_alias(&l) {
-        return id;
+        return if id.is_empty() { l } else { id };
     }
     command_specs().iter().find(|c| c.aliases.iter().any(|a| a.eq_ignore_ascii_case(&l))).map(|c| c.id.to_string()).unwrap_or(l)
 }

@@ -90,3 +90,17 @@ fn hostile_alias_files_never_panic() {
     assert!(s.execute("reinit", &json!({ "file": "/no/such/file.pgp" })).is_err());
     s.execute("aliasedit", &json!({ "clear": true })).unwrap();
 }
+
+#[test]
+fn a_profile_alias_with_no_command_turns_a_built_in_alias_off() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    use cadcraft_engine::cmd::file::pgp::set_aliases;
+    set_aliases(&[("L".into(), String::new()), ("ZZP".into(), "pline".into())]);
+    assert_eq!(resolve_alias("l"), "l", "a turned-off alias no longer runs LINE");
+    assert_eq!(resolve_alias("line"), "line");
+    assert_eq!(resolve_alias("zzp"), "pline");
+    assert_eq!(resolve_alias("c"), "circle");
+    assert!(Session::new().cmdline("l").is_err());
+    set_aliases(&[]);
+    assert_eq!(resolve_alias("l"), "line");
+}

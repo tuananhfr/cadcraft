@@ -363,7 +363,8 @@ fn read_bytes(bytes: &[u8], name: &str, path: Option<String>) -> Result<ReadFile
 }
 
 fn add_read(s: &mut Session, drawing: Drawing, binary_dxf: bool, name: &str, path: Option<String>) -> usize {
-    let notes = drawing.read_notes.clone();
+    let mut notes = drawing.read_notes.clone();
+    notes.extend(not_shown_message(&drawing));
     let i = s.open_drawing(drawing, &file_name(name), path);
     if let Some(st) = s.docs.get_mut(i) {
         // QSAVE keeps a binary DXF binary.
@@ -600,6 +601,33 @@ pub fn not_saved_message(lost: &std::collections::BTreeMap<String, usize>) -> Op
     }
     let list: Vec<String> = lost.iter().map(|(t, n)| format!("{n} {t}")).collect();
     Some(format!("Not saved in the DWG file (its writer can't write these object types yet; DXF keeps them): {}", list.join(", ")))
+}
+
+/// Entities in model space and layouts that the screen can't draw: object types CADCraft keeps but
+/// doesn't model (3DSOLID, OLE2FRAME, underlays, proxies…), counted by DXF type, plus raster
+/// images, which show as a crossed frame.
+pub fn not_shown(d: &Drawing) -> std::collections::BTreeMap<String, usize> {
+    let mut out: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for e in std::iter::once(&d.model).chain(d.layouts.iter().map(|l| &l.entities)).flat_map(|s| s.iter()) {
+        let kind = match &e.kind {
+            cadcraft_doc::EntityKind::Unknown(u) => u.dxf_type.clone(),
+            cadcraft_doc::EntityKind::Image(_) => "IMAGE".to_string(),
+            _ => continue,
+        };
+        let n = out.entry(kind).or_insert(0);
+        *n = n.saturating_add(1);
+    }
+    out
+}
+
+/// The note OPEN echoes for [`not_shown`] entities, so a missing part of a drawing is never a surprise.
+fn not_shown_message(d: &Drawing) -> Option<String> {
+    let hidden = not_shown(d);
+    if hidden.is_empty() {
+        return None;
+    }
+    let list: Vec<String> = hidden.iter().map(|(t, n)| if t == "IMAGE" { format!("{n} IMAGE (frame only)") } else { format!("{n} {t}") }).collect();
+    Some(format!("Not drawn on screen (kept in the drawing): {}", list.join(", ")))
 }
 
 /// Whether saving to `path` leaves out the entities [`not_saved`] counts: DWG does (the DWG

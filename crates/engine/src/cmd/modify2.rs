@@ -2197,6 +2197,10 @@ fn run_textedit(s: &mut Session, p: &Value) -> Result<Value> {
 #[derive(Default)]
 struct TextEditM {
     h: Option<(Handle, String)>,
+    /// The picked object when it is multiline text: the in-place editor edits it with its formats.
+    mtext: Option<cadcraft_doc::MText>,
+    /// The picked text or attribute definition, for the in-place text box.
+    text: Option<cadcraft_doc::Text>,
     /// Edits made in this run, newest last: each object as it was before (the Undo option).
     edits: Vec<(Handle, EntityKind)>,
     /// Single mode: end after one edit (the Mode option; Multiple by default).
@@ -2233,7 +2237,14 @@ impl Interactive for TextEditM {
         match (&self.h, i) {
             (None, Input::Point(p)) => {
                 let h = curves::pick_at(s, p).ok_or_else(|| other("*Invalid selection*"))?;
-                let old = text_of(&curves::entity(s, h)?.kind).ok_or_else(|| other("Select a text, mtext, attribute definition or dimension."))?;
+                let kind = curves::entity(s, h)?.kind;
+                let old = text_of(&kind).ok_or_else(|| other("Select a text, mtext, attribute definition or dimension."))?;
+                (self.mtext, self.text) = match kind {
+                    EntityKind::MText(m) => (Some(m), None),
+                    EntityKind::Text(t) => (None, Some(t)),
+                    EntityKind::AttDef(a) => (None, Some(a.text)),
+                    _ => (None, None),
+                };
                 self.h = Some((h, old));
                 Ok(Step::Continue)
             }
@@ -2243,10 +2254,12 @@ impl Interactive for TextEditM {
                 set_text(s, h, &t)?;
                 self.edits.push((h, before));
                 self.h = None;
+                (self.mtext, self.text) = (None, None);
                 Ok(if self.single { Step::Done } else { Step::Continue })
             }
             (Some(_), Input::Enter) => {
                 self.h = None;
+                (self.mtext, self.text) = (None, None);
                 Ok(if self.single { Step::Done } else { Step::Continue })
             }
             (None, Input::Enter) => Ok(Step::Done),
@@ -2263,6 +2276,12 @@ impl Interactive for TextEditM {
             }
             _ => Ok(Step::Continue),
         }
+    }
+    fn editing_mtext(&self) -> Option<cadcraft_doc::MText> {
+        self.h.as_ref().and(self.mtext.clone())
+    }
+    fn editing_text(&self) -> Option<cadcraft_doc::Text> {
+        self.h.as_ref().and(self.text.clone())
     }
 }
 

@@ -112,6 +112,7 @@ preview
 properties
 pspace
 publish
+purge.list
 qpmode
 qsave
 qselect

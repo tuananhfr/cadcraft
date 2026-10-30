@@ -66,7 +66,8 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     let t = Tokens::get();
     let (rect, scale) = app.canvas.xf.map_or((ctx.content_rect(), 20.0), |x| (x.rect, x.scale.max(1e-6)));
     let mut st = ctx.data_mut(|d| d.get_temp::<State>(state_id())).unwrap_or_else(|| {
-        let mut fmt = Formatted::default();
+        // TEXTEDIT on existing multiline text starts from its contents and formats.
+        let mut fmt = if mt.contents.is_empty() { Formatted::default() } else { Formatted::from_contents(&mt.contents) };
         if let Some(f) = app.session.doc().ok().and_then(|d| d.text_style(&mt.style).map(|s| s.font.clone())) {
             // A family name, not a font file (`txt.shx`, `arial.ttf`).
             if !f.is_empty() && !f.contains('.') {
@@ -122,16 +123,96 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         Done::Ok => {
             ctx.data_mut(|d| d.remove::<State>(state_id()));
             // The editor holds the whole contents: one input, then Enter ends MTEXT's text entry.
+            let creating = app.session.running.as_ref().is_some_and(|r| r.id == "mtext");
             if !st.fmt.is_empty() {
                 let contents = crate::i18n::fold::nfc(&st.fmt.to_contents()).into_owned();
                 let _ = app.session.input(cadcraft_engine::Input::Text(contents));
+            } else if !creating {
+                // Emptied existing text: TEXTEDIT keeps it as it was rather than leaving nothing.
+                let _ = app.session.input(cadcraft_engine::Input::Enter);
             }
-            if app.session.running.as_ref().is_some_and(|r| r.id == "mtext") {
+            if creating && app.session.running.as_ref().is_some_and(|r| r.id == "mtext") {
                 let _ = app.session.input(cadcraft_engine::Input::Enter);
             }
         }
         Done::Cancel => {
             ctx.data_mut(|d| d.remove::<State>(state_id()));
+            app.session.cancel();
+        }
+    }
+}
+
+/// The value being typed in the single-line box, keyed by the text it started from.
+#[derive(Clone)]
+struct TextBox {
+    from: String,
+    value: String,
+}
+
+fn text_box_id() -> egui::Id {
+    egui::Id::new("text_inplace_state")
+}
+
+/// While TEXTEDIT edits a single-line text or attribute definition, a text box on the canvas at
+/// the text, filled with its value: Enter keeps the new value, Escape ends the command.
+pub fn show_text(app: &mut CadApp, ctx: &egui::Context) {
+    let asking = app.session.current_prompt().is_some_and(|p| p.accept.text && !p.accept.point);
+    let (Some(text), true) = (app.session.editing_text(), asking) else {
+        ctx.data_mut(|d| d.remove::<TextBox>(text_box_id()));
+        return;
+    };
+    let t = Tokens::get();
+    let (rect, scale) = app.canvas.xf.map_or((ctx.content_rect(), 20.0), |x| (x.rect, x.scale.max(1e-6)));
+    let mut st = ctx
+        .data_mut(|d| d.get_temp::<TextBox>(text_box_id()))
+        .filter(|b| b.from == text.value)
+        .unwrap_or_else(|| TextBox { from: text.value.clone(), value: text.value.clone() });
+    let px = ((text.height * scale) as f32).clamp(MIN_PX, MAX_PX);
+    // The box sits on the text's baseline (rotation is ignored while editing).
+    let at = app.canvas.xf.map_or(rect.center(), |x| x.to_screen(text.insert.xy()));
+    let width = (st.value.chars().count() as f32 * px * 0.7 + 40.0).clamp(160.0, rect.width().max(160.0) * 0.8);
+    let pos = pos2(
+        at.x.clamp(rect.left(), (rect.right() - width - 8.0).max(rect.left())),
+        (at.y - px - 10.0).clamp(rect.top(), (rect.bottom() - px - 20.0).max(rect.top())),
+    );
+    let mut done = Done::No;
+    egui::Area::new(egui::Id::new("text_inplace_area")).order(egui::Order::Foreground).fixed_pos(pos).show(ctx, |ui| {
+        egui::Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.accent)).inner_margin(egui::Margin::same(2)).show(ui, |ui| {
+            let edit = egui::TextEdit::singleline(&mut st.value)
+                .id(egui::Id::new("text_inplace_edit"))
+                .font(FontId::proportional(px))
+                .desired_width(width)
+                .char_limit(4096);
+            let response = ui.add(edit);
+            if !response.has_focus() && !response.lost_focus() {
+                response.request_focus();
+            }
+            if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                done = Done::Ok;
+            }
+        });
+    });
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        done = Done::Cancel;
+    }
+    match done {
+        Done::No => {
+            ctx.data_mut(|d| d.insert_temp(text_box_id(), st));
+        }
+        Done::Ok => {
+            ctx.data_mut(|d| d.remove::<TextBox>(text_box_id()));
+            // An emptied box keeps the text as it was rather than leaving an empty object.
+            let input = if st.value.trim().is_empty() || st.value == st.from {
+                cadcraft_engine::Input::Enter
+            } else {
+                cadcraft_engine::Input::Text(crate::i18n::fold::nfc(&st.value).into_owned())
+            };
+            if let Err(e) = app.session.input(input) {
+                app.session.echo(e.to_string());
+            }
+        }
+        Done::Cancel => {
+            ctx.data_mut(|d| d.remove::<TextBox>(text_box_id()));
             app.session.cancel();
         }
     }

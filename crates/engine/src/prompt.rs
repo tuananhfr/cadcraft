@@ -275,6 +275,11 @@ pub trait Interactive: Send {
     fn editing_mtext(&self) -> Option<cadcraft_doc::MText> {
         None
     }
+    /// The single-line text being edited (TEXTEDIT on a text or attribute definition): where the
+    /// UI places its in-place text box, and the value it starts from.
+    fn editing_text(&self) -> Option<cadcraft_doc::Text> {
+        None
+    }
 }
 
 /// See [`Interactive::drag`].

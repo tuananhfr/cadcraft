@@ -59,20 +59,33 @@ pub fn check_alias(layout: &WorkspaceLayout, alias: &str, command: &str) -> Vec<
         issues.push(AliasIssue::IsCommandName { command: id });
     }
     let target = find_command(command).map_or(command, |spec| spec.id);
-    if let Some(spec) = command_specs().iter().find(|spec| spec.aliases.iter().any(|held| held.eq_ignore_ascii_case(alias)))
+    // A built-in alias the user turned off is free to reuse without asking.
+    let user = layout.aliases.iter().find(|(held, _)| held.eq_ignore_ascii_case(alias)).map(|(_, command)| command.as_str());
+    if let Some(spec) = builtin(alias)
+        && user.is_none()
         && !spec.id.eq_ignore_ascii_case(target)
     {
         issues.push(AliasIssue::OverridesBuiltin { command: spec.id });
     }
-    if let Some((_, held)) = layout.aliases.iter().find(|(held, _)| held.eq_ignore_ascii_case(alias))
+    if let Some(held) = user
+        && !held.is_empty()
         && !held.eq_ignore_ascii_case(target)
     {
-        issues.push(AliasIssue::DuplicateUser { command: held.clone() });
+        issues.push(AliasIssue::DuplicateUser { command: held.to_string() });
     }
     issues
 }
 
+/// The command that ships with `alias`, if any.
+fn builtin(alias: &str) -> Option<&'static cadcraft_engine::CommandSpec> {
+    command_specs().iter().find(|spec| spec.aliases.iter().any(|held| held.eq_ignore_ascii_case(alias)))
+}
+
 fn checked_command(layout: &WorkspaceLayout, alias: &str, command: &str, confirm: bool) -> Result<&'static str, String> {
+    // An empty command turns a built-in alias off (imported from an export of this tab).
+    if command.trim().is_empty() {
+        return builtin(alias).map(|_| "").ok_or_else(|| crate::tl!("Expected a command name").to_string());
+    }
     if let Some(issue) = check_alias(layout, alias, command).iter().find(|issue| !issue.needs_confirmation() || !confirm) {
         return Err(issue.message());
     }
@@ -117,13 +130,19 @@ fn set(app: &mut CadApp, params: &Value) -> Result<Value, String> {
     Ok(json!({"alias": alias.to_ascii_uppercase(), "command": command, "changed": changed}))
 }
 
+/// Removes a user alias; a built-in alias is turned off instead (Reset Aliases brings it back).
 fn remove(app: &mut CadApp, params: &Value) -> Result<Value, String> {
     let alias = required(params, "alias")?;
+    let off = builtin(alias).is_some();
     let changed = wsprofile::edit_layout(app, |layout| {
-        layout.aliases.retain(|held, _| !held.eq_ignore_ascii_case(alias));
-        Ok(())
+        if off {
+            insert(layout, alias, "")
+        } else {
+            layout.aliases.retain(|held, _| !held.eq_ignore_ascii_case(alias));
+            Ok(())
+        }
     })?;
-    Ok(json!({"changed": changed}))
+    Ok(json!({"changed": changed, "off": off}))
 }
 
 fn export(app: &mut CadApp, params: &Value) -> Result<Value, String> {
@@ -208,23 +227,50 @@ pub(super) struct State {
     text: String,
     pending: Option<(String, String)>,
     notice: Option<String>,
+    /// Lists commands that have no alias too, so one can be given.
+    all: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    BuiltIn,
+    User,
+    Off,
+    None,
+}
+
+/// One table row per alias (built-in, user or turned off), and with `all` one per command without an alias.
+fn rows(app: &CadApp, all: bool) -> Vec<(String, String, Source)> {
+    let mut rows: BTreeMap<String, (String, Source)> = command_specs()
+        .iter()
+        .flat_map(|spec| spec.aliases.iter().map(move |alias| (alias.to_ascii_uppercase(), (spec.id.to_string(), Source::BuiltIn))))
+        .collect();
+    for (alias, command) in app.ws.effective.layout.aliases.iter().take(MAX_ALIASES) {
+        let row = match (command.is_empty(), builtin(alias)) {
+            (true, Some(spec)) => (spec.id.to_string(), Source::Off),
+            (true, None) => continue,
+            (false, _) => (command.clone(), Source::User),
+        };
+        rows.insert(alias.to_ascii_uppercase(), row);
+    }
+    let mut rows: Vec<_> = rows.into_iter().map(|(alias, (command, source))| (alias, command, source)).collect();
+    if all {
+        let held: BTreeSet<String> = rows.iter().filter(|row| row.2 != Source::Off).map(|row| row.1.clone()).collect();
+        rows.extend(command_specs().iter().filter(|spec| !held.contains(spec.id)).map(|spec| (String::new(), spec.id.to_string(), Source::None)));
+    }
+    rows
 }
 
 pub(super) fn show(app: &mut CadApp, ui: &mut egui::Ui, state: &mut super::State) {
-    let index = crate::palette::index::SearchIndex::build(app.language(), &crate::shortcuts::active(app));
+    let index = crate::quick_access::cached_index(app);
     let matching: BTreeSet<_> =
         index.search(&state.aliases.query, &[], &[], 50).iter().filter_map(|hit| index.entry(hit).map(|entry| entry.id)).collect();
     let query = state.aliases.query.to_ascii_uppercase();
-    let mut rows: BTreeMap<String, (String, bool)> = command_specs()
-        .iter()
-        .flat_map(|spec| spec.aliases.iter().map(move |alias| (alias.to_ascii_uppercase(), (spec.id.to_string(), false))))
-        .collect();
-    for (alias, command) in app.ws.effective.layout.aliases.iter().take(MAX_ALIASES) {
-        rows.insert(alias.to_ascii_uppercase(), (command.clone(), true));
-    }
+    let rows = rows(app, state.aliases.all);
     ui.columns(2, |columns| {
         if let Some(ui) = columns.get_mut(0) {
             edit(ui, &mut state.aliases.query, crate::tl!("Filter aliases"));
+            ui.checkbox(&mut state.aliases.all, crate::tl!("Show commands without aliases"));
             egui::ScrollArea::vertical()
                 .id_salt("aliases_table")
                 .min_scrolled_height(state.list_height)
@@ -236,17 +282,27 @@ pub(super) fn show(app: &mut CadApp, ui: &mut egui::Ui, state: &mut super::State
                         ui.label(crate::tl!("Command"));
                         ui.label(crate::tl!("Source"));
                         ui.end_row();
-                        for (alias, (command, user)) in rows {
-                            if !query.is_empty() && !alias.contains(&query) && !matching.contains(command.as_str()) {
+                        for (alias, command, source) in rows {
+                            if !query.is_empty()
+                                && !(!alias.is_empty() && alias.contains(&query))
+                                && !matching.contains(command.as_str())
+                                && !command.to_ascii_uppercase().contains(&query)
+                            {
                                 continue;
                             }
-                            if super::row(ui, state.aliases.alias == alias, &alias) {
+                            let selected = state.aliases.alias == alias && state.aliases.command == command;
+                            if super::row(ui, selected, if alias.is_empty() { "—" } else { &alias }) {
                                 state.aliases.alias = alias;
                                 state.aliases.command = command.clone();
                             }
                             let label = find_command(&command).map_or(command.as_str(), |spec| spec.label);
                             ui.label(format!("{} ({command})", crate::i18n::t(label)));
-                            ui.label(if user { crate::tl!("User") } else { crate::tl!("Built-in") });
+                            ui.label(match source {
+                                Source::BuiltIn => crate::tl!("Built-in"),
+                                Source::User => crate::tl!("User"),
+                                Source::Off => crate::tl!("Turned off"),
+                                Source::None => "",
+                            });
                             ui.end_row();
                         }
                     });
@@ -255,6 +311,24 @@ pub(super) fn show(app: &mut CadApp, ui: &mut egui::Ui, state: &mut super::State
         if let Some(ui) = columns.get_mut(1) {
             let alias = edit(ui, &mut state.aliases.alias, crate::tl!("Alias"));
             let command = edit(ui, &mut state.aliases.command, crate::tl!("Alias command"));
+            // The command is picked from the catalog rather than trusted as typed.
+            match find_command(state.aliases.command.trim()) {
+                Some(spec) => {
+                    ui.label(crate::tf!("Runs: {command}", command = crate::i18n::t(spec.label)));
+                }
+                None => {
+                    for hit in index.search(&state.aliases.command, &[], &[], 8) {
+                        if let Some(entry) = index.entry(&hit)
+                            && find_command(entry.id).is_some()
+                            && ui
+                                .add(egui::Button::selectable(false, format!("{} ({})", crate::i18n::t(entry.label_en), entry.id)).truncate())
+                                .clicked()
+                        {
+                            state.aliases.command = entry.id.to_string();
+                        }
+                    }
+                }
+            }
             let enter = (alias.has_focus() || command.has_focus() || alias.lost_focus() || command.lost_focus())
                 && !state.ime_composing
                 && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));

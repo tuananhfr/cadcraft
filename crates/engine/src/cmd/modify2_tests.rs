@@ -627,6 +627,28 @@ fn textedit_json_and_command_line() {
 }
 
 #[test]
+fn textedit_hands_the_picked_text_to_the_in_place_editors() {
+    let mut s = Session::new();
+    let t = h(&s.execute("text", &json!({"at": [0, 0], "text": "old"})).unwrap());
+    let m = h(&s.execute("mtext", &json!({"at": [0, 20], "text": r"{\fArial|b1;bold}\Pnext"})).unwrap());
+    s.start("textedit").unwrap();
+    assert!(s.editing_text().is_none() && s.editing_mtext().is_none(), "nothing picked yet");
+    s.input(crate::Input::Point(Vec2::new(0.1, 0.05))).unwrap();
+    assert_eq!(s.editing_text().map(|x| x.value), Some("old".to_string()));
+    assert!(s.editing_mtext().is_none());
+    s.input(crate::Input::Text("new".into())).unwrap();
+    assert!(s.editing_text().is_none(), "the box closes after the edit");
+    assert!(matches!(kind(&s, &t), EntityKind::Text(x) if x.value == "new"));
+    let EntityKind::MText(held) = kind(&s, &m) else { panic!("not mtext") };
+    s.input(crate::Input::Point(Vec2::new(held.insert.x + 0.05, held.insert.y - 0.05))).unwrap();
+    let editing = s.editing_mtext().expect("existing mtext opens in the editor");
+    assert_eq!(editing.contents, held.contents, "with its formats");
+    s.input(crate::Input::Enter).unwrap();
+    assert!(s.editing_mtext().is_none());
+    assert!(matches!(kind(&s, &m), EntityKind::MText(x) if x.contents == held.contents), "Enter keeps it");
+}
+
+#[test]
 fn explode_polyline3d_keeps_elevations() {
     let mut s = Session::new();
     let p = h(&s.execute("3dpoly", &json!({"points": [[0, 0, 5], [1, 0, 6], [1, 1, 7]]})).unwrap());

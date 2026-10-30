@@ -43,9 +43,16 @@ pub fn aliases() -> Vec<(String, String)> {
 }
 
 /// Unknown targets stay in the profile until available; command names always keep their meaning.
+/// An empty target turns the alias off, so a built-in alias can be removed too.
 pub fn set_aliases(aliases: &[(String, String)]) {
-    let map: BTreeMap<String, String> =
-        aliases.iter().take(MAX_ALIASES).filter_map(|(alias, target)| Some((alias_name(alias).ok()?, command_id(target)?))).collect();
+    let map: BTreeMap<String, String> = aliases
+        .iter()
+        .take(MAX_ALIASES)
+        .filter_map(|(alias, target)| {
+            let id = if target.trim().is_empty() { String::new() } else { command_id(target)? };
+            Some((alias_name(alias).ok()?, id))
+        })
+        .collect();
     let mut st = store();
     if st.map != map {
         st.map = map;
@@ -53,7 +60,7 @@ pub fn set_aliases(aliases: &[(String, String)]) {
     }
 }
 
-/// The command a user alias stands for (`name` in lower case).
+/// The command a user alias stands for (`name` in lower case); empty when the user turned it off.
 pub(crate) fn user_alias(name: &str) -> Option<String> {
     store().map.get(name).cloned()
 }

@@ -35,7 +35,7 @@ Ký hiệu: **Đã sửa** = có trong đợt này · **Có sẵn** = tính năn
 | 9 | Phải gõ đúng tên lệnh (AutoCAD gõ H, HA, HAT…) | Đã sửa | Enter/Space chạy gợi ý đang sáng; ↑/↓ chọn gợi ý (`cmdline.rs`) |
 | 10 | OFFSET: có lúc phải gõ đủ OFFSET | Đã sửa (nguyên nhân khả dĩ) | Alias O luôn có; phím bị mất do tab giữ focus (mục 1) |
 | 11 | BL cho Block | Đã sửa | Thêm alias BL |
-| 12 | Edit Aliases hiện nhưng không dùng được | Chưa sửa | Bảng chỉ có lệnh đã có alias sẵn, ô lệnh là ô gõ tự do, alias sẵn không đổi/xoá được (`customize/alias_tab.rs`). Cần làm lại thành bảng toàn bộ lệnh |
+| 12 | Edit Aliases hiện nhưng không dùng được | Đã sửa (đợt 2) | Bảng có tuỳ chọn "Hiện cả lệnh chưa có lệnh tắt"; ô lệnh gợi ý lệnh từ danh mục và hiện "Chạy: …"; Remove Alias trên alias có sẵn là tắt nó (nguồn "Đã tắt", Reset Aliases bật lại); engine: alias hồ sơ có lệnh rỗng = tắt (`pgp::set_aliases`, `resolve_alias`) |
 | 13 | Lịch sử lệnh che ô nhập | Chưa tái hiện | Có test chống chồng lấn; nghi do cửa sổ lịch sử mở rộng + danh sách gợi ý. Cần ảnh/trình tự tái hiện |
 | 14 | TEXT: không thấy điểm bắt đầu chữ | Đã sửa | Vẽ con trỏ chữ cao bằng chữ tại điểm dòng đang gõ. Chữ đang gõ vẫn chỉ hiện ở dòng lệnh |
 | 15 | Không gõ được tiếng Việt có dấu khi nhập TEXT | Đã sửa (chưa thử tay) | Bật IME của hệ điều hành ở lời nhắc nhập chữ tự do. Cần thử với Telex của Windows và Unikey/EVKey |
@@ -43,7 +43,7 @@ Ký hiệu: **Đã sửa** = có trong đợt này · **Có sẵn** = tính năn
 | 17 | Click 1 lần rồi quét chọn không được, phải giữ chuột | Đã sửa | Nhấn rồi nhả trong 8 pt mở khung chọn kiểu click-click (`canvas.rs`) |
 | 18 | ESC thoát toàn màn hình | Đã sửa | ESC không bao giờ thoát toàn màn hình. Web: khoá phím Escape (Chrome/Edge); Firefox/Safari vẫn thoát do trình duyệt |
 | 19 | WBLOCK không dùng được | Đã sửa | Hỏi tên file, ghi phần chọn hoặc cả bản vẽ, giữ đơn vị, web tải file về |
-| 20 | Sửa text trên block (ATTEDIT) không được | Một phần | Nhấp đúp block có thuộc tính chạy ATTEDIT (hỏi giá trị ở dòng lệnh). Chưa có hộp thoại Enhanced Attribute Editor |
+| 20 | Sửa text trên block (ATTEDIT) không được | Đã sửa (đợt 2) | Nhấp đúp block có thuộc tính, chuột phải ▸ Edit Attributes..., hoặc gõ ATE/EATTEDIT khi đang chọn 1 block: hộp thoại Enhanced Attribute Editor (Tag, Prompt, Value; OK/Apply/Cancel, một bước undo qua ATTEDIT). Chưa có tab Text Options/Properties |
 | 21 | Không có lệnh tạo block động | Chưa có | Không có BPARAMETER/BACTION; BEDIT chỉ hiển thị block động |
 | 22 | Edit block in place | Có sẵn | REFEDIT (Tools ▸ Xref and Block In-place Editing, hoặc chuột phải block ▸ Edit Reference In-Place); kết thúc bằng REFCLOSE. Chưa có thanh Lưu/Huỷ |
 | 23 | BEDIT xong phần sửa tách khỏi block | Chưa tái hiện | Nghi ở block động (`*U…`): BSAVE chỉ ghi định nghĩa tên, các bản `*U` không dựng lại. Cần file mẫu |
@@ -52,9 +52,9 @@ Ký hiệu: **Đã sửa** = có trong đợt này · **Có sẵn** = tính năn
 | 26 | UCS chưa có | Chưa có | Không có lệnh UCS; biểu tượng UCS chỉ có World. Hạng mục lớn (nhập toạ độ, lưới, snap, hiển thị) |
 | 27 | TRIM không cắt được XLINE | Đã sửa | XLINE → hai tia; RAY → đoạn thẳng từ gốc và/hoặc tia |
 | 28 | STRETCH chưa dùng được | Chưa tái hiện | Lệnh có (S); nghi: lệnh xoá chọn trước, và spline/elip/hatch/text chỉ dời khi điểm grip đầu nằm trong khung |
-| 29 | Hatch không xem trước khi chọn vùng | Chưa sửa | Xem trước của HATCHPICK lấy mẫu từ biến HP* chứ không từ hộp thoại; hatch dày >20.000 nét không vẽ xem trước; hộp thoại không có Preview |
+| 29 | Hatch không xem trước khi chọn vùng | Đã sửa (đợt 2) | Khi hộp thoại ẩn để chọn vùng, xem trước dùng đúng mẫu/tỉ lệ/góc/gradient của hộp thoại (`Session::hatch_pick_style`) và hiện cả các vùng đã chọn trước. Chưa có nút Preview riêng; hatch rất dày vẫn có thể không vẽ xem trước |
 | 30 | FIELD diện tích/toạ độ tự cập nhật | Chưa có | Không có FIELD/UPDATEFIELD; tạm dùng AREA, ID |
-| 31 | Sửa chữ trực tiếp trên bản vẽ | Một phần | MTEXT mới có ô soạn tại chỗ; sửa chữ có sẵn hỏi ở dòng lệnh |
+| 31 | Sửa chữ trực tiếp trên bản vẽ | Đã sửa (đợt 2) | Nhấp đúp/TEXTEDIT trên MTEXT mở ô soạn tại chỗ với nội dung và định dạng cũ; trên TEXT/ATTDEF mở ô sửa một dòng ngay tại chữ (Enter lưu, Esc thoát). Xoay chữ bị bỏ qua khi sửa |
 | 32 | Chọn font cho text | Có sẵn | Format ▸ Text Style (ST) và Tools ▸ Fonts... |
 | 33 | Mview: không chỉnh tỉ lệ khung | Đã sửa | Properties của khung nhìn: Standard scale, Custom scale, Display locked. Thanh trạng thái vẫn có danh sách tỉ lệ khi chọn 1 khung |
 | 34 | Khó tạo khung MV trong layout | Có sẵn | MV trong tab layout (Fit, Polygonal, Object, 2/3/4); MV không chạy ở Model |
@@ -64,7 +64,7 @@ Ký hiệu: **Đã sửa** = có trong đợt này · **Có sẵn** = tính năn
 | 38 | Khổ giấy tuỳ chỉnh | Đã sửa | Khổ "Tùy chỉnh" + Rộng/Cao (mm) khi không chọn máy in |
 | 39 | Chỉnh nét in (plot style) theo ý | Đã sửa (đường vào) · Một phần | Nút "Plot Styles..." mở Plot Style Manager (màu → nét, kiểu nét, độ đậm). Chưa đọc được file .ctb/.stb nhị phân của AutoCAD |
 | 40 | Copy hình ảnh từ ngoài vào | Chưa có | Dán chỉ nhận văn bản; chưa có IMAGEATTACH và đối tượng ảnh nhúng |
-| 41 | Một số nét từ bản vẽ ngoài không hiện | Một phần | REGION, 3DSOLID, surface, MESH, SHAPE, ARC_DIMENSION, OLE, underlay PDF/DGN, proxy không vẽ; IMAGE chỉ vẽ khung. Nên báo danh sách loại không vẽ khi mở file |
+| 41 | Một số nét từ bản vẽ ngoài không hiện | Một phần · đã báo (đợt 2) | Mở file báo trên dòng lệnh "Không vẽ được trên màn hình (vẫn giữ trong bản vẽ): …" theo loại (3DSOLID, OLE2FRAME, proxy…; IMAGE chỉ vẽ khung). Vẫn chưa vẽ được các loại đó |
 
 ## 3. Đối chiếu Part 01–04
 

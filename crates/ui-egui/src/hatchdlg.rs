@@ -159,41 +159,59 @@ fn hexes(hs: &[Handle]) -> Value {
     json!(hs.iter().map(|h| h.hex()).collect::<Vec<_>>())
 }
 
+/// HATCH or GRADIENT params for the dialog's picks and settings (create mode).
+fn create_params(st: &HatchDlgState) -> serde_json::Map<String, Value> {
+    let f = &st.fill;
+    let mut p = serde_json::Map::new();
+    if !st.points.is_empty() {
+        p.insert("points".into(), json!(st.points));
+    }
+    if !st.handles.is_empty() {
+        p.insert("handles".into(), hexes(&st.handles));
+    }
+    if f.gradient {
+        p.insert("name".into(), json!(gradient_name(f)));
+        p.insert("color1".into(), json!(f.color1.name()));
+        p.insert("color2".into(), json!(f.color2.name()));
+        p.insert("centered".into(), json!(f.centered));
+    } else {
+        p.insert("pattern".into(), json!(f.pattern));
+        p.insert("scale".into(), json!(f.scale));
+    }
+    p.insert("angle".into(), json!(f.angle));
+    p.insert("associative".into(), json!(f.associative));
+    p.insert("separate".into(), json!(st.separate));
+    p.insert("style".into(), json!(style_name(f.style)));
+    match (f.specified, f.origin) {
+        (true, Some(o)) => p.insert("origin".into(), json!(o)),
+        (true, None) => p.insert("originMode".into(), json!(f.origin_mode)),
+        (false, _) => p.insert("originMode".into(), json!("current")),
+    };
+    p
+}
+
+/// The settings HATCHPICK previews while the dialog is hidden for a pick.
+fn preview_style(st: &HatchDlgState) -> Value {
+    let mut p = create_params(st);
+    if !st.edit.is_empty() {
+        p.remove("points");
+        p.remove("handles");
+    }
+    p.insert("gradient".into(), json!(st.fill.gradient));
+    Value::Object(p)
+}
+
 /// The command OK runs: HATCH or GRADIENT with the picks (create mode), or HATCHEDIT with what
 /// changed (edit mode). `None` when there is nothing to run.
 pub fn ok_call(st: &HatchDlgState) -> Option<(&'static str, Value)> {
     let f = &st.fill;
-    let mut p = serde_json::Map::new();
     if st.edit.is_empty() {
         if st.points.is_empty() && st.handles.is_empty() {
             return None;
         }
-        if !st.points.is_empty() {
-            p.insert("points".into(), json!(st.points));
-        }
-        if !st.handles.is_empty() {
-            p.insert("handles".into(), hexes(&st.handles));
-        }
-        if f.gradient {
-            p.insert("name".into(), json!(gradient_name(f)));
-            p.insert("color1".into(), json!(f.color1.name()));
-            p.insert("color2".into(), json!(f.color2.name()));
-            p.insert("centered".into(), json!(f.centered));
-        } else {
-            p.insert("pattern".into(), json!(f.pattern));
-            p.insert("scale".into(), json!(f.scale));
-        }
-        p.insert("angle".into(), json!(f.angle));
-        p.insert("associative".into(), json!(f.associative));
-        p.insert("separate".into(), json!(st.separate));
-        p.insert("style".into(), json!(style_name(f.style)));
-        match (f.specified, f.origin) {
-            (true, Some(o)) => p.insert("origin".into(), json!(o)),
-            (true, None) => p.insert("originMode".into(), json!(f.origin_mode)),
-            (false, _) => p.insert("originMode".into(), json!("current")),
-        };
-        return Some((if f.gradient { "gradient" } else { "hatch" }, Value::Object(p)));
+        return Some((if f.gradient { "gradient" } else { "hatch" }, Value::Object(create_params(st))));
     }
+    let mut p = serde_json::Map::new();
     let o = &st.opened;
     if f.gradient {
         let changed = !o.gradient
@@ -302,6 +320,7 @@ pub fn start_pick(app: &mut CadApp, mode: PickMode) {
     st.picking = Some(mode);
     st.error = None;
     app.session.hatch_picks = None;
+    app.session.hatch_pick_style = Some(preview_style(st));
     app.ui.dialog = None;
     app.start("hatchpick");
     let kw = match mode {
@@ -326,6 +345,7 @@ pub fn resume(app: &mut CadApp) {
         return;
     }
     let picks = app.session.hatch_picks.take();
+    app.session.hatch_pick_style = None;
     let here = app.session.state().ok().map(|s| (s.uid, s.edit_space()));
     let Some(mut st) = app.hatch_dlg.take() else { return };
     if here != Some((st.uid, st.space.clone())) {

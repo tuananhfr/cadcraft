@@ -30,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{points?: [[x,y]] (internal points), handles?: [hex] (closed objects)} (typed: Points, Objects, oRigin or Hatch, then the picks): the Hatch and Gradient dialog's picks, kept in the session; changes nothing")
             .enabled(has_doc)
             .noundo()
-            .interactive(|_| Ok(Box::new(pick::HatchPickM::default()))),
+            .interactive(|s| Ok(Box::new(pick::HatchPickM::new(s)))),
     ]
 }
 

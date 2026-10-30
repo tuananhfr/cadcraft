@@ -26,7 +26,7 @@ struct DragItem(String);
 
 /// The search index for the language, shortcuts and aliases in force. Building it walks every
 /// command and was done on every frame while a command name was typed, which made typing lag.
-fn cached_index(app: &CadApp) -> std::rc::Rc<crate::palette::index::SearchIndex> {
+pub(crate) fn cached_index(app: &CadApp) -> std::rc::Rc<crate::palette::index::SearchIndex> {
     type Key = (&'static str, std::collections::BTreeMap<String, String>, Vec<(String, String)>);
     thread_local! {
         static INDEX: std::cell::RefCell<Option<(Key, std::rc::Rc<crate::palette::index::SearchIndex>)>> = const { std::cell::RefCell::new(None) };

@@ -102,9 +102,28 @@ enum Pick {
 pub(super) struct HatchPickM {
     mode: Option<PickMode>,
     picks: Vec<Pick>,
+    /// The dialog's settings ([`Session::hatch_pick_style`]); HP* variables without a dialog.
+    style: Value,
+    gradient: bool,
+    /// Loops of the picks the dialog already holds, previewed with the new ones.
+    earlier: Vec<HatchLoop>,
 }
 
 impl HatchPickM {
+    pub(super) fn new(s: &Session) -> Self {
+        let style = s.hatch_pick_style.clone().unwrap_or(Value::Null);
+        let gradient = style.get("gradient").and_then(Value::as_bool).unwrap_or(false);
+        let mut earlier = Vec::new();
+        for q in points_param(&style, "points").unwrap_or_default().into_iter().take(MAX_PICKS) {
+            earlier.extend(loops_at(s, q).unwrap_or_default());
+        }
+        // Only the dialog's own objects: `targets` would fall back to the current selection.
+        let handles = if style.get("handles").is_some() { targets(s, &style).unwrap_or_default() } else { Vec::new() };
+        if !handles.is_empty() {
+            earlier.extend(loops_from_handles(s, &handles).unwrap_or_default());
+        }
+        HatchPickM { style, gradient, earlier, ..HatchPickM::default() }
+    }
     fn count(&self) -> usize {
         self.picks
             .iter()
@@ -209,16 +228,13 @@ impl Interactive for HatchPickM {
         }
     }
     fn preview(&self, s: &Session, _c: Vec2) -> Vec<EntityKind> {
-        let loops: Vec<HatchLoop> = self
-            .picks
-            .iter()
-            .flat_map(|p| match p {
-                Pick::Point(_, l) | Pick::Objects(_, l) => l.iter().cloned(),
-            })
-            .collect();
+        let picked = self.picks.iter().flat_map(|p| match p {
+            Pick::Point(_, l) | Pick::Objects(_, l) => l.iter().cloned(),
+        });
+        let loops: Vec<HatchLoop> = self.earlier.iter().cloned().chain(picked).collect();
         if loops.is_empty() {
             return Vec::new();
         }
-        vec![HatchSettings::from(s, &Value::Null, false).hatch(loops)]
+        vec![HatchSettings::from(s, &self.style, self.gradient).hatch(loops)]
     }
 }

@@ -82,3 +82,18 @@ fn solids_whose_geometry_the_data_store_keeps_are_not_reported_from_2013() {
     // Before 2013 a file has no data store: every solid loses its geometry.
     assert_eq!(not_saved_as(&d, Version::R2010), [("3DSOLID".to_string(), 2), ("REGION".to_string(), 1)].into_iter().collect());
 }
+
+#[test]
+fn not_shown_counts_what_the_screen_cannot_draw_in_model_and_layouts() {
+    let mut d = Drawing::new_imperial();
+    for k in ["3DSOLID", "OLE2FRAME", "3DSOLID"] {
+        d.add(&Space::Model, Common::default(), unknown(k)).unwrap();
+    }
+    d.add(&Space::Model, Common::default(), EntityKind::Image(Default::default())).unwrap();
+    let mut b = Block::new("Part");
+    let h = d.new_handle();
+    b.entities.push(cadcraft_engine::doc::Entity { handle: h, common: Common::default(), kind: unknown("REGION") });
+    d.blocks.insert("Part".into(), std::sync::Arc::new(b));
+    let hidden = cadcraft_engine::cmd::file::not_shown(&d);
+    assert_eq!(hidden.into_iter().collect::<Vec<_>>(), [("3DSOLID".into(), 2), ("IMAGE".into(), 1), ("OLE2FRAME".into(), 1)]);
+}

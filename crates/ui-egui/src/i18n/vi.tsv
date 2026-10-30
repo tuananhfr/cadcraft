@@ -4526,3 +4526,9 @@ echo	nested xref "{name}" not loaded: {saved}: the xrefs of a picked file are no
 	Multileader styles	Kiểu đường ghi chú nhiều nhánh
 	Multiline styles	Kiểu đa tuyến
 	Table styles	Kiểu bảng
+	Show commands without aliases	Hiện cả lệnh chưa có lệnh tắt
+	Turned off	Đã tắt
+	Runs: {command}	Chạy: {command}
+echo	Not drawn on screen (kept in the drawing): {value1}	Không vẽ được trên màn hình (vẫn giữ trong bản vẽ): {value1}
+	Enhanced Attribute Editor	Trình sửa thuộc tính khối
+	Block: {name}	Khối: {name}

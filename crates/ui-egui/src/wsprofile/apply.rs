@@ -413,7 +413,7 @@ fn report(layout: &WorkspaceLayout) -> ApplyReport {
         .chain(layout.favorites.iter())
         .chain(layout.toolsets.hidden_tools.iter())
         .chain(layout.shortcuts.keys())
-        .chain(layout.aliases.values());
+        .chain(layout.aliases.values().filter(|command| !command.is_empty()));
     let unknown_commands: BTreeSet<String> = named.filter(|id| !known(id)).cloned().collect();
     let mut unknown_panels: Vec<String> = Vec::new();
     for panel in &layout.panels {

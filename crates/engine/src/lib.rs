@@ -684,6 +684,9 @@ pub struct Session {
     lisp_last: Option<std::result::Result<lisp::value::Value, String>>,
     /// What the last HATCHPICK kept (the Hatch and Gradient dialog's picks).
     pub hatch_picks: Option<cmd::hatch::HatchPicks>,
+    /// The Hatch and Gradient dialog's settings for HATCHPICK's preview, as HATCH or GRADIENT
+    /// params (`gradient: true` for a gradient) with the dialog's earlier `points` and `handles`.
+    pub hatch_pick_style: Option<serde_json::Value>,
     pub(crate) edit_policy: Option<Box<dyn EditPolicy>>,
 }
 
@@ -737,6 +740,7 @@ impl Session {
             lisp: lisp::LispState::default(),
             lisp_last: None,
             hatch_picks: None,
+            hatch_pick_style: None,
             edit_policy: None,
         }
     }
@@ -1414,6 +1418,12 @@ impl Session {
     /// ([`Interactive::editing_mtext`]).
     pub fn editing_mtext(&self) -> Option<cadcraft_doc::MText> {
         self.running.as_ref().and_then(|r| r.machine.editing_mtext())
+    }
+
+    /// The single-line text the running command edits, for the in-place text box
+    /// ([`Interactive::editing_text`]).
+    pub fn editing_text(&self) -> Option<cadcraft_doc::Text> {
+        self.running.as_ref().and_then(|r| r.machine.editing_text())
     }
 
     pub fn current_prompt(&self) -> Option<Prompt> {

@@ -247,3 +247,26 @@ fn hpdlgmode_defaults_to_1_and_takes_0_or_1() {
     assert_eq!(cadcraft_engine::sysvars::get(&s, "HPDLGMODE"), Some(json!(0)));
     assert!(s.execute("setvar", &json!({ "name": "HPDLGMODE", "value": 2 })).is_err());
 }
+
+#[test]
+fn hatchpick_previews_the_dialog_pattern_with_its_earlier_picks() {
+    let mut s = Session::new();
+    rect(&mut s, [0.0, 0.0], [10.0, 10.0]);
+    rect(&mut s, [20.0, 0.0], [30.0, 10.0]);
+    let preview = |s: &Session| -> Vec<Hatch> {
+        s.preview(Vec2::new(0.0, 0.0)).into_iter().filter_map(|e| if let EntityKind::Hatch(h) = e.kind { Some(h) } else { None }).collect()
+    };
+    s.hatch_pick_style = Some(json!({ "pattern": "AR-CONC", "scale": 2.5, "angle": 45.0, "points": [[5.0, 5.0]], "gradient": false }));
+    s.start("hatchpick").unwrap();
+    s.input(Input::Keyword("Points".into())).unwrap();
+    let before = preview(&s);
+    assert_eq!(before.len(), 1, "the dialog's earlier pick is previewed before any new one");
+    assert_eq!(before[0].loops.len(), 1);
+    s.input(Input::Point(Vec2::new(25.0, 5.0))).unwrap();
+    let both = preview(&s);
+    assert_eq!(both[0].pattern, "AR-CONC", "the dialog's pattern, not HPNAME");
+    assert!((both[0].scale - 2.5).abs() < 1e-9);
+    assert_eq!(both[0].loops.len(), 2, "earlier and new picks together");
+    s.input(Input::Enter).unwrap();
+    assert_eq!(s.hatch_picks.clone().unwrap().points, vec![Vec2::new(25.0, 5.0)], "only new picks are handed back");
+}

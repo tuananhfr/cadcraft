@@ -14,6 +14,8 @@ use crate::CadApp;
 use crate::parametric::expr_field;
 use crate::theme::Tokens;
 
+/// The Enhanced Attribute Editor (EATTEDIT).
+mod attedit;
 /// The Block Attribute Manager (BATTMAN).
 mod battman;
 
@@ -32,6 +34,7 @@ pub fn route(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value,
         "mleaderstyle" | "mls" => "mleaderstyle",
         "dimstyle" | "dimstyle.dimension" | "d" | "dst" | "ddim" => "dimstyle",
         "purge" | "pu" => "purge",
+        "attedit" | "ate" | "eattedit" if attedit::open(app) => "eattedit",
         "pagesetup" => "pagesetup",
         "constraintsettings" | "csettings" => "csettings",
         "plot" | "print" => {
@@ -55,6 +58,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, name: &str, open: &mut bool
         "mleaderstyle" => mleader_style(app, ctx, open),
         "dimstyle" => dim_style(app, ctx, open),
         "purge" => purge(app, ctx, open),
+        "eattedit" => attedit::dialog(app, ctx, open),
         "pagesetup" => page_setup(app, ctx, open),
         "csettings" => constraint_settings(app, ctx, open),
         "plot" => plot(app, ctx, open),

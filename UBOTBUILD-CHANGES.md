@@ -331,3 +331,14 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - Plot and Page Setup: "Custom" paper with Width and Height (mm, up to `MAX_PAPER_MM`) when no device is chosen, and a Plot Styles... button that opens the Plot Style Manager.
 - TRIM trims XLINEs and RAYs: a cut XLINE leaves rays, a cut RAY a line from its base and/or a ray.
 - Not run locally: the Windows GNU toolchain on the build machine has no assembler for `dlltool`, so tests ran on the `wip/**` CI gate only. Interactive behaviour (IME, keyboard lock, click timing) has not been checked by hand.
+
+## V5.8.1 góp ý KTS/KC (đợt 2)
+
+2026-10-30 · Second batch; statuses in [docs/ubotcad-v5-8-1-g0-audit.md](docs/ubotcad-v5-8-1-g0-audit.md) (#12, #20, #29, #31, #41).
+
+- Edit Aliases: "Show commands without aliases", command suggestions from the catalog, and Remove Alias turns a built-in alias off (an empty command in the profile; Reset Aliases brings it back). The tab reuses the cached search index.
+- Enhanced Attribute Editor: double-clicking a block reference with attributes, Edit Attributes... or ATTEDIT/EATTEDIT with one such block selected opens a Tag/Prompt/Value table applied through ATTEDIT.
+- HATCHPICK previews the Hatch and Gradient dialog's pattern, scale, angle or gradient (`Session::hatch_pick_style`) together with the dialog's earlier picks.
+- TEXTEDIT edits text in place: existing MTEXT opens the in-place editor with its contents and formats, TEXT and ATTDEF a one-line box at the text (`Interactive::editing_text`).
+- OPEN echoes the entity types the screen can't draw (model space and layouts), and that images show as frames (`file::not_shown`).
+- `purge.list` is view-only for the licence gate.
