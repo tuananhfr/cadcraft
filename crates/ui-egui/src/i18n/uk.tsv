@@ -3971,3 +3971,14 @@ echo	nested xref "{name}" not loaded: {saved}: the xrefs of a picked file are no
 echo	Not drawn on screen (kept in the drawing): {value1}	Не показано на екрані (залишається в кресленні): {value1}
 	Enhanced Attribute Editor	Розширений редактор атрибутів
 	Block: {name}	Блок: {name}
+	Load a .ctb or .stb plot style table file	Завантажити файл таблиці стилів друку .ctb або .stb
+	Plot style table {name} loaded	Таблицю стилів друку {name} завантажено
+	{name}: the plot style table file is too large	{name}: файл таблиці стилів друку завеликий
+	Layout from Template...	Аркуш із шаблону...
+	Enter the template or drawing file to take layouts from	Введіть файл шаблону або креслення, з якого взяти аркуші
+	Requires a file name.	Потрібне ім’я файлу.
+echo	Layouts added from {name}: {value1}	Додано аркуші з {name}: {value1}
+	Remove from Working Set	Вилучити з робочого набору
+	Save Changes	Зберегти зміни
+	Discard Changes	Скасувати зміни
+	Write the edits into the block definition	Записати зміни у визначення блока

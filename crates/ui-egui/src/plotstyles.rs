@@ -89,6 +89,13 @@ fn window(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
             if ui.add_enabled(in_drawing, egui::Button::new(crate::tl!("Delete"))).clicked() {
                 action = Some(("stylesmanager", json!({ "action": "delete", "name": sel })));
             }
+            // AutoCAD .ctb/.stb files too. The browser reads the picked file in the background.
+            if (app.services.pick_open_kind.is_some() || app.services.pick_open.is_some())
+                && ui.button(crate::tl!("Import...")).on_hover_text(crate::tl!("Load a .ctb or .stb plot style table file")).clicked()
+                && let Some(path) = app.services.open_file(&crate::PLOT_STYLE_FILE)
+            {
+                action = Some(("stylesmanager", json!({ "action": "load", "path": path })));
+            }
         });
         if let Some((name, current, show)) = &layout {
             ui.horizontal(|ui| {

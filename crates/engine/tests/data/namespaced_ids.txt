@@ -240,6 +240,7 @@ layon	cad.other.layon
 layout	cad.other.layout
 layout.copy	cad.other.layout.copy
 layout.delete	cad.other.layout.delete
+layout.import	cad.insert.layout.import
 layout.list	cad.other.layout.list
 layout.new	cad.insert.layout.new
 layout.rename	cad.other.layout.rename

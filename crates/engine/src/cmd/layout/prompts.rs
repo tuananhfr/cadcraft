@@ -26,6 +26,7 @@ enum Stage {
     RenameTo(String),
     Set,
     List,
+    Template,
 }
 
 #[derive(Default)]
@@ -71,8 +72,9 @@ impl LayoutM {
             "Rename" => Stage::RenameFrom,
             "Set" => Stage::Set,
             "?" => Stage::List,
+            "Template" => Stage::Template,
             other => {
-                // Template, SAveas: report and end, leaving the next input to the command line.
+                // SAveas: report and end, leaving the next input to the command line.
                 s.echo(format!("LAYOUT {other} is not available yet."));
                 return Ok(Step::Done);
             }
@@ -132,6 +134,7 @@ impl Interactive for LayoutM {
                 Prompt::new("Enter layout to make current", Accept::TEXT).default(tab)
             }
             Stage::List => Prompt::new("Enter layout name(s) to list", Accept::TEXT).default("*"),
+            Stage::Template => Prompt::new("Enter the template or drawing file to take layouts from", Accept::TEXT),
         }
     }
     fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
@@ -201,6 +204,12 @@ impl Interactive for LayoutM {
             }
             Stage::List => {
                 Self::list(s, name.as_deref().unwrap_or("*"))?;
+                Ok(Step::Done)
+            }
+            Stage::Template => {
+                let path = name.ok_or_else(|| EngineError::Other("Requires a file name.".into()))?;
+                let path = path.trim_matches('"').to_string();
+                super::import::run_import(s, &json!({ "path": path })).map_err(retry)?;
                 Ok(Step::Done)
             }
         }

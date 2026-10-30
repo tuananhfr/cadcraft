@@ -947,6 +947,12 @@ pub fn now_ms() -> f64 {
 /// AutoLISP source, picked by Load Application where files have no path (the browser).
 pub const LISP_FILE: FileKind = FileKind { label: "AutoLISP (LSP)", extensions: &["lsp"] };
 
+/// A template or drawing whose layouts LAYOUT Template copies in.
+pub const LAYOUT_TEMPLATE_FILE: FileKind = FileKind { label: "Drawing templates (DWT, DWG, DXF)", extensions: &["dwt", "dwg", "dxf"] };
+
+/// A plot style table: AutoCAD's `.ctb`/`.stb` or our own JSON, imported by the Plot Style Manager.
+pub const PLOT_STYLE_FILE: FileKind = FileKind { label: "Plot style tables (CTB, STB)", extensions: &["ctb", "stb", "json"] };
+
 /// A LISP source file, by its name.
 pub fn is_lisp_file(name: &str) -> bool {
     std::path::Path::new(name).extension().is_some_and(|e| e.eq_ignore_ascii_case("lsp"))

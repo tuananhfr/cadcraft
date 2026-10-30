@@ -1,6 +1,7 @@
 //! The Block Editor on the canvas (BEDIT): a tint over the drawing area so the editor can't be
 //! mistaken for the drawing, the block's base point marked at the origin, and a bar with the
-//! block's name and Save Block, Save Block As and Close Block Editor.
+//! block's name and Save Block, Save Block As and Close Block Editor. Editing a reference in place
+//! (REFEDIT) gets a bar too: the block's name, Add/Remove (REFSET), Save Changes and Discard Changes.
 
 use cadcraft_engine::geom::Vec2;
 use egui::{Rect, RichText, Stroke, vec2};
@@ -18,6 +19,62 @@ fn id() -> egui::Id {
 fn editing(app: &CadApp) -> Option<(String, bool)> {
     let st = app.session.state().ok()?;
     st.block_editor().map(|n| (n.to_string(), st.block_unsaved()))
+}
+
+fn refedit_id() -> egui::Id {
+    egui::Id::new("cadcraft-refedit-bar")
+}
+
+/// The block whose reference REFEDIT is editing in place in the drawing shown.
+fn editing_reference(app: &CadApp) -> Option<String> {
+    app.session.doc().ok()?.refedit.as_ref().map(|r| r.block.clone())
+}
+
+/// The bar shown while a reference is edited in place: the edit can't be forgotten or ended blind.
+pub(super) fn refedit_bar(app: &mut CadApp, ctx: &egui::Context, rect: Rect) {
+    let Some(block) = editing_reference(app) else { return };
+    let t = Tokens::get();
+    let mut action: Option<(&str, Option<&str>)> = None;
+    egui::Area::new(refedit_id()).order(egui::Order::Foreground).pivot(egui::Align2::CENTER_TOP).fixed_pos(rect.center_top() + vec2(0.0, 8.0)).show(
+        ctx,
+        |ui| {
+            egui::Frame::new().fill(t.cmd_bg).stroke(Stroke::new(1.0, t.accent)).corner_radius(4.0).inner_margin(6.0).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(crate::tl!("Edit Reference In-Place")).color(t.accent).strong());
+                    ui.label(RichText::new(&block).color(t.text));
+                    ui.separator();
+                    if ui.button(crate::tl!("Add to Working Set")).clicked() {
+                        action = Some(("refset", Some("Add")));
+                    }
+                    if ui.button(crate::tl!("Remove from Working Set")).clicked() {
+                        action = Some(("refset", Some("Remove")));
+                    }
+                    ui.separator();
+                    if ui.button(crate::tl!("Save Changes")).on_hover_text(crate::tl!("Write the edits into the block definition")).clicked() {
+                        action = Some(("save", None));
+                    }
+                    if ui.button(crate::tl!("Discard Changes")).clicked() {
+                        action = Some(("discard", None));
+                    }
+                });
+            });
+        },
+    );
+    match action {
+        Some(("refset", Some(option))) => {
+            app.start("refset");
+            if app.session.running.is_some()
+                && let Err(e) = app.session.input(cadcraft_engine::Input::Text(option.into()))
+            {
+                app.session.echo(e.to_string());
+            }
+        }
+        Some((option, _)) => {
+            // Errors are echoed on the command line by `run`.
+            let _ = app.run("refclose", json!({ "option": option }));
+        }
+        None => {}
+    }
 }
 
 /// Tint the drawing area while the Block Editor is open (under the drawing).

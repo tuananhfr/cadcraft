@@ -45,7 +45,7 @@ Ký hiệu: **Đã sửa** = có trong đợt này · **Có sẵn** = tính năn
 | 19 | WBLOCK không dùng được | Đã sửa | Hỏi tên file, ghi phần chọn hoặc cả bản vẽ, giữ đơn vị, web tải file về |
 | 20 | Sửa text trên block (ATTEDIT) không được | Đã sửa (đợt 2) | Nhấp đúp block có thuộc tính, chuột phải ▸ Edit Attributes..., hoặc gõ ATE/EATTEDIT khi đang chọn 1 block: hộp thoại Enhanced Attribute Editor (Tag, Prompt, Value; OK/Apply/Cancel, một bước undo qua ATTEDIT). Chưa có tab Text Options/Properties |
 | 21 | Không có lệnh tạo block động | Chưa có | Không có BPARAMETER/BACTION; BEDIT chỉ hiển thị block động |
-| 22 | Edit block in place | Có sẵn | REFEDIT (Tools ▸ Xref and Block In-place Editing, hoặc chuột phải block ▸ Edit Reference In-Place); kết thúc bằng REFCLOSE. Chưa có thanh Lưu/Huỷ |
+| 22 | Edit block in place | Đã sửa | REFEDIT (Tools ▸ Xref and Block In-place Editing, hoặc chuột phải block ▸ Edit Reference In-Place). Trong lúc sửa có thanh trên khung vẽ: tên block, Add/Remove from Working Set (REFSET), Save Changes / Discard Changes (REFCLOSE) |
 | 23 | BEDIT xong phần sửa tách khỏi block | Chưa tái hiện | Nghi ở block động (`*U…`): BSAVE chỉ ghi định nghĩa tên, các bản `*U` không dựng lại. Cần file mẫu |
 | 24 | Không DIM được trong BEDIT | Chưa tái hiện | Mã không chặn DIM trong BEDIT; cần trình tự tái hiện |
 | 25 | XREF chưa có / không tìm thấy | Có sẵn (desktop) · Một phần (web) | Gõ XR hoặc Window ▸ Reference Manager; XA để gắn. Web không gắn xref mới được (không đọc đĩa), chỉ "Chọn file…" cho xref thiếu |
@@ -58,11 +58,11 @@ Ký hiệu: **Đã sửa** = có trong đợt này · **Có sẵn** = tính năn
 | 32 | Chọn font cho text | Có sẵn | Format ▸ Text Style (ST) và Tools ▸ Fonts... |
 | 33 | Mview: không chỉnh tỉ lệ khung | Đã sửa | Properties của khung nhìn: Standard scale, Custom scale, Display locked. Thanh trạng thái vẫn có danh sách tỉ lệ khi chọn 1 khung |
 | 34 | Khó tạo khung MV trong layout | Có sẵn | MV trong tab layout (Fit, Polygonal, Object, 2/3/4); MV không chạy ở Model |
-| 35 | Import layout từ bản vẽ khác | Chưa có | Chuột phải tab ▸ From Template… chỉ báo "not available yet" |
+| 35 | Import layout từ bản vẽ khác | Đã sửa | Insert ▸ Layout ▸ Layout from Template..., chuột phải tab ▸ From Template... hoặc LAYOUT T: chọn file DWT/DWG/DXF, chép mọi layout (viewport, khung tên, page setup) kèm block/lớp/kiểu đang dùng; trùng tên thì thành "X (2)"; một bước undo (`layout.import`) |
 | 36 | Chọn toàn bộ layout, in tự động, ghép trang | Có sẵn (khó tìm) | File ▸ Quick Plot… (UBP) ▸ Layout ▸ `*` ra một PDF ghép. PUBLISH ra từng file riêng |
 | 37 | Bảng in sơ sài: cửa sổ in theo khổ giấy | Một phần | Model có Extents/Display/Limits/Window; Layout chỉ in cả layout. UBPLOT Window/Block tự chọn khổ giấy |
 | 38 | Khổ giấy tuỳ chỉnh | Đã sửa | Khổ "Tùy chỉnh" + Rộng/Cao (mm) khi không chọn máy in |
-| 39 | Chỉnh nét in (plot style) theo ý | Đã sửa (đường vào) · Một phần | Nút "Plot Styles..." mở Plot Style Manager (màu → nét, kiểu nét, độ đậm). Chưa đọc được file .ctb/.stb nhị phân của AutoCAD |
+| 39 | Chỉnh nét in (plot style) theo ý | Đã sửa | Nút "Plot Styles..." mở Plot Style Manager (màu → nét, kiểu nét, độ đậm). Nút Import... đọc file .ctb/.stb của AutoCAD (màu, kiểu nét, độ đậm, đầu/nối nét, tô) hoặc JSON của ta |
 | 40 | Copy hình ảnh từ ngoài vào | Chưa có | Dán chỉ nhận văn bản; chưa có IMAGEATTACH và đối tượng ảnh nhúng |
 | 41 | Một số nét từ bản vẽ ngoài không hiện | Một phần · đã báo (đợt 2) | Mở file báo trên dòng lệnh "Không vẽ được trên màn hình (vẫn giữ trong bản vẽ): …" theo loại (3DSOLID, OLE2FRAME, proxy…; IMAGE chỉ vẽ khung). Vẫn chưa vẽ được các loại đó |
 

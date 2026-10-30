@@ -130,6 +130,19 @@ impl Inbox {
                     Err(error) => app.open_failed(error),
                 },
                 Ok((Purpose::Xref { doc, name: xref }, name, bytes)) => app.attach_xref_file(doc, &xref, &name, &bytes),
+                Ok((Purpose::LayoutTemplate, name, bytes)) => {
+                    // `layout.import` says on the command line which layouts it added.
+                    if let Err(error) = upload_route::route(&Purpose::LayoutTemplate, &name, &bytes).and_then(|(id, params)| app.run(&id, params)) {
+                        app.open_failed(error);
+                    }
+                }
+                Ok((Purpose::PlotStyle, name, bytes)) => {
+                    // The Plot Style Manager shows the loaded table; a refused file says why.
+                    match upload_route::route(&Purpose::PlotStyle, &name, &bytes).and_then(|(id, params)| app.run(&id, params)) {
+                        Ok(_) => app.set_status(cadcraft_ui_egui::tf!("Plot style table {name} loaded", name = name)),
+                        Err(error) => app.open_failed(error),
+                    }
+                }
                 Ok((Purpose::Workspace, name, bytes)) => match upload_route::route(&Purpose::Workspace, &name, &bytes) {
                     Ok((_, params)) => {
                         if let Some(text) = params.get("text").and_then(serde_json::Value::as_str) {

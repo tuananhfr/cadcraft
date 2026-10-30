@@ -25,6 +25,9 @@ pub fn route(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value,
     if !params.is_null() {
         return None;
     }
+    if id == "layout.import" && crate::shortcut_menus::pick_layout_template(app) {
+        return Some(Ok(Value::Null));
+    }
     let dialog = match id {
         "battman" => "battman",
         "linetype" | "lt" | "ltype" => "linetype",

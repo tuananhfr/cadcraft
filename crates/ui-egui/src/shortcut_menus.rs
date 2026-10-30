@@ -211,6 +211,8 @@ fn layout_action(app: &mut CadApp, op: &str, name: &str) {
             let _ = app.run("layout.set", json!({ "name": name }));
             activate(app, op);
         }
+        // From Template picks the file; without a file picker LAYOUT Template asks for its name.
+        "template" if pick_layout_template(app) => {}
         // LAYOUT's options, as typed: Template asks for the file, Rename and Copy for the new name.
         "template" | "delete" | "rename" | "copy" => {
             activate(app, "layout");
@@ -226,6 +228,19 @@ fn layout_action(app: &mut CadApp, op: &str, name: &str) {
         }
         _ => {}
     }
+}
+
+/// Pick a template or drawing and copy its layouts in (`layout.import`); false when the host has no
+/// file picker. The browser reads the picked file in the background and imports it then.
+pub(crate) fn pick_layout_template(app: &mut CadApp) -> bool {
+    if app.services.pick_open_kind.is_none() && app.services.pick_open.is_none() {
+        return false;
+    }
+    if let Some(path) = app.services.open_file(&crate::LAYOUT_TEMPLATE_FILE) {
+        // Errors are echoed on the command line by `run`.
+        let _ = app.run("layout.import", json!({ "path": path }));
+    }
+    true
 }
 
 /// Show `groups` as the context menu of `resp` and run the chosen item.

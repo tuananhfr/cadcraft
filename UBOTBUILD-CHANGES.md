@@ -343,3 +343,12 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - TEXTEDIT edits text in place: existing MTEXT opens the in-place editor with its contents and formats, TEXT and ATTDEF a one-line box at the text (`Interactive::editing_text`).
 - OPEN echoes the entity types the screen can't draw (model space and layouts), and that images show as frames (`file::not_shown`).
 - `purge.list` is view-only for the licence gate.
+
+## V5.8.1 góp ý KTS/KC (đợt 3)
+
+2026-10-30 · Third batch; statuses in [docs/ubotcad-v5-8-1-g0-audit.md](docs/ubotcad-v5-8-1-g0-audit.md) (#22, #35, #39).
+
+- Plot Style Manager: Import... reads AutoCAD `.ctb`/`.stb` files (`PIAFILEVERSION` + zlib; colour, linetype, lineweight, end/join, fill) or our JSON; `stylesmanager` `load` takes `data` (base64) with `name`. New dependency `miniz_oxide` in cadcraft-doc.
+- Layout from Template (`layout.import`, Insert ▸ Layout ▸ Layout from Template..., tab menu From Template..., LAYOUT T): copies a DWT/DWG/DXF's layouts with the blocks, layers and styles they use (`clipboard::transplant`, as PASTECLIP), free names "X (2)", the page's own plot style table; one undo step.
+- REFEDIT shows a bar on the canvas while a reference is edited in place: Add/Remove from Working Set, Save Changes, Discard Changes.
+- Web: uploads for plot style tables and layout templates (`Purpose::PlotStyle`, `Purpose::LayoutTemplate`).

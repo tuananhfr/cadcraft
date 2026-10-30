@@ -256,6 +256,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `layout` | `cad.other.layout` | Other | model, paper | available | edit | lo |
 | `layout.copy` | `cad.other.layout.copy` | Other | model, paper | available | edit |  |
 | `layout.delete` | `cad.other.layout.delete` | Other | model, paper | available | edit |  |
+| `layout.import` | `cad.insert.layout.import` | Insert | model, paper | available | edit |  |
 | `layout.list` | `cad.other.layout.list` | Other | model, paper | available | read |  |
 | `layout.new` | `cad.insert.layout.new` | Insert | model, paper | available | edit |  |
 | `layout.rename` | `cad.other.layout.rename` | Other | model, paper | available | edit |  |

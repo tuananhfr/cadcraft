@@ -13,6 +13,7 @@ use super::*;
 use crate::{Accept, Input, Interactive, Prompt, Result, Session, Step};
 use viewports::MviewM;
 
+mod import;
 mod plotstyle;
 mod prompts;
 mod viewports;
@@ -30,6 +31,10 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("layout.delete", "Delete Layout", run_delete).params("{name}"),
         CommandSpec::new("layout.rename", "Rename Layout", run_rename).params("{from?: current layout, to}"),
         CommandSpec::new("layout.copy", "Copy Layout", run_copy).params("{from, to?}"),
+        CommandSpec::new("layout.import", "Layout from Template...", import::run_import)
+            .menu(&["Insert", "Layout", "Layout from Template..."])
+            .enabled(has_doc)
+            .params("{path? | data?: base64 + name? (a DWT, DWG or DXF file), layouts?: [names] (default: all)} → {imported: [names]}: the file's layouts with what they use"),
         CommandSpec::new("layout.list", "List Layouts", run_list).params("→ [{name, tabOrder, page, viewports}]").noundo(),
         CommandSpec::new("mview", "Viewports", run_mview)
             .alias(&["mv"])

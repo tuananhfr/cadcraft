@@ -354,6 +354,10 @@ mod web {
                                 crate::upload_route::Purpose::Workspace
                             } else if kind.extensions == cadcraft_ui_egui::LISP_FILE.extensions {
                                 crate::upload_route::Purpose::Lisp
+                            } else if kind.extensions == cadcraft_ui_egui::PLOT_STYLE_FILE.extensions {
+                                crate::upload_route::Purpose::PlotStyle
+                            } else if kind.extensions == cadcraft_ui_egui::LAYOUT_TEMPLATE_FILE.extensions {
+                                crate::upload_route::Purpose::LayoutTemplate
                             } else {
                                 crate::upload_route::Purpose::Drawing
                             };

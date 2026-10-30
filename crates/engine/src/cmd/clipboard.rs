@@ -228,6 +228,21 @@ impl Used {
     }
 }
 
+/// `ents` of drawing `src` made at home in `d`: the layers, linetypes, styles and blocks they use
+/// added where `d` lacks them (a name `d` has keeps `d`'s definition), fresh handles, renamed
+/// generated blocks. LAYOUT Template brings whole layouts in this way.
+pub(crate) fn transplant(d: &mut Drawing, src: &Drawing, ents: &[Entity]) -> Vec<Entity> {
+    let defs = defs_for(src, ents);
+    let renames = merge(d, &defs);
+    ents.iter()
+        .map(|e| {
+            let e = adopt(d, e, &renames);
+            d.ensure_layer(&e.common.layer);
+            e
+        })
+        .collect()
+}
+
 /// The definitions `ents` need from `src`: the layers, linetypes, styles and blocks they (and the
 /// blocks they reference, nested ones too) use, and `src`'s header.
 fn defs_for(src: &Drawing, ents: &[Entity]) -> Drawing {

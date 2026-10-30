@@ -104,3 +104,19 @@ fn stylesmanager_creates_edits_saves_and_loads_tables() {
     // Undo takes a table edit back.
     s.execute("undo", &json!({})).unwrap();
 }
+
+/// A small AutoCAD colour-dependent table: Color_1 prints black at 0.35 mm.
+const ACAD_CTB: &str = "UElBRklMRVZFUlNJT05fMi4wLENUQlZFUjEsY29tcHJlc3MNCnBtemxpYmNvZGVjAAAAALcAAACWAAAAeJxFjU0KwjAQhfdzitC9krQWdTEr8QJS1yHGQQNpUppREendneDCxfB+eMN3peLnMHHICZuBCquJUgHng2V3iWTd04VYHQ6n8xGmmNkWfkf6gNJyKrmRsDnkmGdrJPvqcGX0Rpvdttu30sWQ6EXhdmesUZBECY3WoBZYwD8K59H+Vz92JaBey8hU6UG1ol0vH18cxTki";
+
+#[test]
+fn an_autocad_ctb_loads_from_its_bytes_under_its_file_name() {
+    let mut s = Session::new();
+    let r = s.execute("stylesmanager", &json!({"action": "load", "data": ACAD_CTB, "name": "Office.ctb"}));
+    assert!(r.is_ok(), "{r:?}");
+    let got = s.execute("stylesmanager", &json!({"action": "get", "name": "office.ctb"})).unwrap();
+    assert_eq!(got["inDrawing"], true);
+    let one = got["styles"].as_array().unwrap().iter().find(|v| v["name"] == "Color_1").unwrap().clone();
+    assert_eq!(one["color"], "#000000");
+    assert_eq!(one["lineweight"], 35);
+    assert!(s.execute("stylesmanager", &json!({"action": "load", "data": "UElBRklMRVZFUlNJT04=", "name": "bad.ctb"})).is_err());
+}

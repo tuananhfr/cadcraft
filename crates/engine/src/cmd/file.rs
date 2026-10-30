@@ -310,7 +310,7 @@ fn file_name(path: &str) -> String {
 /// needs no session, so a host can do it on a worker thread and hand the result to
 /// [`finish_open`] on the thread that owns the session.
 pub struct ReadFile {
-    drawing: Drawing,
+    pub(crate) drawing: Drawing,
     binary_dxf: bool,
     name: String,
     path: Option<String>,

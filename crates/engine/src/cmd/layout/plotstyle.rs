@@ -20,7 +20,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("stylesmanager", "Plot Style Manager...", run_stylesmanager)
             .menu(&["File", "Plot Styles..."])
             .params(
-                "{action?: list (default)|get|new|set|delete|load|save, name?: table (\"x.ctb\"/\"x.stb\"), kind?: colorDependent|named (new), from?: table to copy (new), description?, style?: {name, color?: \"#rrggbb\"|null, grayscale?, screening?: 0-100, linetype?: name|null, lineweight?: mm|null, end?, join?, fill?, description?} (set), removeStyle?: name (set, named tables), path? (load/save; save without one returns `text`), text? (load)}",
+                "{action?: list (default)|get|new|set|delete|load|save, name?: table (\"x.ctb\"/\"x.stb\"), kind?: colorDependent|named (new), from?: table to copy (new), description?, style?: {name, color?: \"#rrggbb\"|null, grayscale?, screening?: 0-100, linetype?: name|null, lineweight?: mm|null, end?, join?, fill?, description?} (set), removeStyle?: name (set, named tables), path? (load/save; save without one returns `text`), text? (load), data?: base64 file (load: AutoCAD .ctb/.stb or ours, `name` its file name)}",
             ),
     ]
 }
@@ -297,23 +297,34 @@ fn run_stylesmanager(s: &mut Session, p: &Value) -> Result<Value> {
             Ok(json!({ "deleted": name }))
         }
         "load" => {
-            let text = match (str_param(p, "text"), str_param(p, "path")) {
-                (Some(t), _) => t.to_string(),
-                (None, Some(_path)) => {
+            // AutoCAD's .ctb/.stb are binary: read as bytes, named after the file.
+            let file_name = |path: &str| std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let (bytes, file) = match (str_param(p, "text"), str_param(p, "data"), str_param(p, "path")) {
+                (Some(t), _, _) => (t.as_bytes().to_vec(), String::new()),
+                (None, Some(data), _) => {
+                    if data.len() > cadcraft_doc::MAX_TABLE_FILE / 3 * 4 + 4 {
+                        return Err(bad(cmd, "the plot style table file is too large"));
+                    }
+                    (
+                        crate::cmd::file::base64_decode(data).ok_or_else(|| bad(cmd, "`data` is not base64"))?,
+                        str_param(p, "name").map(file_name).unwrap_or_default(),
+                    )
+                }
+                (None, None, Some(_path)) => {
                     #[cfg(not(target_arch = "wasm32"))]
                     {
                         let meta = std::fs::metadata(_path).map_err(|e| bad(cmd, format!("{_path}: {e}")))?;
                         if meta.len() > cadcraft_doc::MAX_TABLE_FILE as u64 {
                             return Err(bad(cmd, format!("{_path}: the plot style table file is too large")));
                         }
-                        std::fs::read_to_string(_path).map_err(|e| bad(cmd, format!("{_path}: {e}")))?
+                        (std::fs::read(_path).map_err(|e| bad(cmd, format!("{_path}: {e}")))?, file_name(_path))
                     }
                     #[cfg(target_arch = "wasm32")]
-                    return Err(bad(cmd, "files can't be read here: pass `text`"));
+                    return Err(bad(cmd, "files can't be read here: pass `text` or `data`"));
                 }
-                (None, None) => return Err(bad(cmd, "`path` or `text` is required")),
+                (None, None, None) => return Err(bad(cmd, "`path`, `data` or `text` is required")),
             };
-            let mut t = PlotStyleTable::from_file_text(&text).map_err(|e| bad(cmd, e))?;
+            let mut t = PlotStyleTable::from_file_bytes(&file, &bytes).map_err(|e| bad(cmd, e))?;
             if let Some(n) = str_param(p, "name").map(str::trim).filter(|n| !n.is_empty()) {
                 t.name = n.chars().take(255).collect();
             }

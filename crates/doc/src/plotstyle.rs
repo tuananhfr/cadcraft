@@ -17,6 +17,9 @@
 use cadcraft_color::Rgb;
 use serde::{Deserialize, Serialize};
 
+/// AutoCAD `.ctb` / `.stb` files.
+mod acad;
+
 /// Built-in colour-dependent table that prints objects with their own properties.
 pub const DEFAULT_CTB: &str = "default.ctb";
 /// Built-in colour-dependent table that prints everything black.
@@ -354,6 +357,16 @@ impl PlotStyleTable {
             o.insert(FILE_MARKER.into(), FILE_VERSION.into());
         }
         serde_json::to_string_pretty(&v).unwrap_or_default()
+    }
+
+    /// Read a table file: AutoCAD's `.ctb`/`.stb` (named `name`, the file name) or our own JSON
+    /// format ([`PlotStyleTable::from_file_text`]).
+    pub fn from_file_bytes(name: &str, bytes: &[u8]) -> std::result::Result<PlotStyleTable, String> {
+        if bytes.starts_with(acad::MAGIC) {
+            return acad::read(name, bytes);
+        }
+        let text = std::str::from_utf8(bytes).map_err(|_| "not a plot style table (neither AutoCAD's nor CADCraft's format)".to_string())?;
+        PlotStyleTable::from_file_text(text)
     }
 
     /// Read a table file written by [`PlotStyleTable::to_file_text`] (sanitized).

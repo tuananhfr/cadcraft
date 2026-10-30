@@ -4532,3 +4532,14 @@ echo	nested xref "{name}" not loaded: {saved}: the xrefs of a picked file are no
 echo	Not drawn on screen (kept in the drawing): {value1}	Không vẽ được trên màn hình (vẫn giữ trong bản vẽ): {value1}
 	Enhanced Attribute Editor	Trình sửa thuộc tính khối
 	Block: {name}	Khối: {name}
+	Load a .ctb or .stb plot style table file	Nạp tệp bảng kiểu in .ctb hoặc .stb
+	Plot style table {name} loaded	Đã nạp bảng kiểu in {name}
+	{name}: the plot style table file is too large	{name}: tệp bảng kiểu in quá lớn
+	Layout from Template...	Bố cục in từ mẫu...
+	Enter the template or drawing file to take layouts from	Nhập tệp mẫu hoặc bản vẽ để lấy bố cục in
+	Requires a file name.	Cần nhập tên tệp.
+echo	Layouts added from {name}: {value1}	Đã thêm bố cục in từ {name}: {value1}
+	Remove from Working Set	Bỏ khỏi tập làm việc
+	Save Changes	Lưu thay đổi
+	Discard Changes	Hủy thay đổi
+	Write the edits into the block definition	Ghi các chỉnh sửa vào định nghĩa khối

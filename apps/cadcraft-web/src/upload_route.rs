@@ -16,6 +16,10 @@ pub enum Purpose {
         doc: u64,
         name: String,
     },
+    /// A plot style table (.ctb, .stb or ours) for the Plot Style Manager.
+    PlotStyle,
+    /// A template or drawing whose layouts LAYOUT Template copies in (not opened).
+    LayoutTemplate,
 }
 
 pub fn accept(purpose: &Purpose) -> &'static str {
@@ -24,14 +28,18 @@ pub fn accept(purpose: &Purpose) -> &'static str {
         Purpose::Workspace => ".json",
         Purpose::Lisp => ".lsp",
         Purpose::Xref { .. } => ".dwg,.dxf",
+        Purpose::PlotStyle => ".ctb,.stb,.json",
+        Purpose::LayoutTemplate => ".dwt,.dwg,.dxf",
     }
 }
 
 pub fn size_error(purpose: &Purpose, name: &str, len: u64) -> Option<String> {
     match purpose {
-        Purpose::Drawing | Purpose::Lisp | Purpose::Xref { .. } => CadApp::open_size_error(name, len),
+        Purpose::Drawing | Purpose::Lisp | Purpose::Xref { .. } | Purpose::LayoutTemplate => CadApp::open_size_error(name, len),
         Purpose::Workspace => (len > MAX_SET_BYTES as u64)
             .then(|| cadcraft_ui_egui::tf!("Workspace import: {name} is larger than {limit} bytes", name = name, limit = MAX_SET_BYTES)),
+        Purpose::PlotStyle => (len > cadcraft_engine::doc::MAX_TABLE_FILE as u64)
+            .then(|| cadcraft_ui_egui::tf!("{name}: the plot style table file is too large", name = name)),
     }
 }
 
@@ -48,6 +56,8 @@ pub fn route(purpose: &Purpose, name: &str, bytes: &[u8]) -> Result<(String, Val
         Purpose::Lisp => Ok(("appload".into(), json!({ "name": name }))),
         // The bytes go to `CadApp::attach_xref_file` as they are: no base64 copy of a large DWG.
         Purpose::Xref { doc, name: xref } => Ok(("xref.file".into(), json!({ "doc": doc, "xref": xref, "file": name }))),
+        Purpose::LayoutTemplate => Ok(("layout.import".into(), json!({ "name": name, "data": base64_encode(bytes) }))),
+        Purpose::PlotStyle => Ok(("stylesmanager".into(), json!({ "action": "load", "name": name, "data": base64_encode(bytes) }))),
         Purpose::Workspace => {
             let text = std::str::from_utf8(bytes).map_err(|_| cadcraft_ui_egui::tl!("Workspace import: the file is not UTF-8 text").to_string())?;
             Ok(("preview".into(), json!({ "text": text })))
@@ -102,6 +112,28 @@ mod tests {
             assert!(route(&Purpose::Lisp, name, b"(princ)").is_err(), "{name} is not loaded as LISP");
         }
         assert!(size_error(&Purpose::Lisp, "big.lsp", u64::MAX).is_some());
+    }
+
+    #[test]
+    fn plot_style_upload_loads_the_table_and_never_opens_a_drawing() {
+        assert_eq!(accept(&Purpose::PlotStyle), ".ctb,.stb,.json");
+        let bytes = b"PIAFILEVERSION_2.0,CTBVER1,compress\r\npmzlibcodec\0\xff";
+        let (id, params) = route(&Purpose::PlotStyle, "Office.ctb", bytes).unwrap();
+        assert_eq!(id, "stylesmanager");
+        assert_eq!(params["action"], "load");
+        assert_eq!(params["name"], "Office.ctb");
+        assert_eq!(base64_decode(params["data"].as_str().unwrap()).unwrap(), bytes);
+        assert!(size_error(&Purpose::PlotStyle, "big.ctb", u64::MAX).is_some());
+    }
+
+    #[test]
+    fn layout_template_upload_imports_layouts_and_never_opens_the_file() {
+        assert_eq!(accept(&Purpose::LayoutTemplate), ".dwt,.dwg,.dxf");
+        let (id, params) = route(&Purpose::LayoutTemplate, "Sheets.dwt", b"AC1032").unwrap();
+        assert_eq!(id, "layout.import");
+        assert_eq!(params["name"], "Sheets.dwt");
+        assert_eq!(base64_decode(params["data"].as_str().unwrap()).unwrap(), b"AC1032");
+        assert!(size_error(&Purpose::LayoutTemplate, "big.dwt", u64::MAX).is_some());
     }
 
     #[test]
