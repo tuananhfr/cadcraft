@@ -340,3 +340,33 @@ fn a_picked_file_that_cannot_be_attached_changes_nothing() {
     assert!(Arc::ptr_eq(&before, &s.state().unwrap().doc), "the drawing is unchanged");
     assert_eq!(s.state().unwrap().undo.len(), undo, "no undo step");
 }
+
+#[test]
+fn a_picked_file_goes_on_to_the_insertion_point_scale_and_rotation() {
+    let (mut s, _) = opened("attach-prompts", &Drawing::new_metric());
+    let undo = s.state().unwrap().undo.len();
+    s.start_xattach_from_bytes("Khung ten A3.dxf", &dxf(&site())).unwrap();
+    assert_eq!(s.running.as_ref().map(|r| r.id.as_str()), Some("xattach"));
+    assert_eq!(status(&s, "Khung ten A3"), Some(XrefStatus::Loaded), "attached before it is placed");
+    s.script("100,50\n2\n\n30\n").unwrap();
+    assert!(s.running.is_none(), "finished: {}", s.prompt_text());
+    let d = s.doc().unwrap();
+    let refs: Vec<_> = d.model.iter().filter(|e| matches!(&e.kind, EntityKind::Insert(i) if i.block == "Khung ten A3")).collect();
+    assert_eq!(refs.len(), 1);
+    let EntityKind::Insert(i) = &refs[0].kind else { unreachable!() };
+    assert_eq!((i.insert, i.scale), (Vec3::new(100.0, 50.0, 0.0), Vec3::new(2.0, 2.0, 2.0)));
+    assert!((i.rotation - 30f64.to_radians()).abs() < 1e-9, "{}", i.rotation);
+    assert_eq!(s.state().unwrap().undo.len(), undo + 1);
+    s.undo().unwrap();
+    assert_eq!(status(&s, "Khung ten A3"), None, "one Undo removes it");
+}
+
+#[test]
+fn a_picked_file_that_cannot_be_attached_ends_xattach() {
+    let (mut s, _) = opened("attach-prompts-bad", &Drawing::new_metric());
+    let before = Arc::clone(&s.state().unwrap().doc);
+    s.start_xattach_from_bytes("title.dxf", b"this is not a drawing").unwrap();
+    assert!(s.running.is_none(), "not left asking for a file name: {}", s.prompt_text());
+    assert!(s.log.iter().any(|l| l.contains("can't be attached")), "{:?}", s.log);
+    assert!(Arc::ptr_eq(&before, &s.state().unwrap().doc), "the drawing is unchanged");
+}

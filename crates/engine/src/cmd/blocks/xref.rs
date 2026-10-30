@@ -540,14 +540,16 @@ impl Interactive for XrefM {
             XStage::File { overlay } => {
                 let overlay = *overlay;
                 let Some(path) = text(&i) else { return Ok(Step::Continue) };
-                let key = match attach(s, &stem(&path), &path, overlay, None) {
+                let picked = s.xref_picked.take().filter(|(file, _)| *file == path);
+                let key = match attach(s, &stem(&path), &path, overlay, picked.as_ref().map(|(_, bytes)| bytes.as_slice())) {
                     Ok(k) => k,
                     Err(e) => {
                         s.echo(match e {
                             EngineError::BadParams { msg, .. } => msg,
                             other => other.to_string(),
                         });
-                        return Ok(Step::Continue);
+                        // A picked file can't be typed again: the command ends.
+                        return Ok(if picked.is_some() { Step::Done } else { Step::Continue });
                     }
                 };
                 self.stage = XStage::Insert(Box::new(InsertM { name: Some(key), stage: InsStage::Point, ..InsertM::default() }));
