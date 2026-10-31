@@ -170,6 +170,7 @@ explode	cad.modify.explode
 export	cad.file.export
 exportpdf	cad.file.exportpdf
 extend	cad.modify.extend
+field	cad.insert.field
 fillet	cad.modify.fillet
 find	cad.edit.find
 flatten	cad.modify.flatten
@@ -416,6 +417,7 @@ ungroup	cad.tools.ungroup
 union	cad.modify.union
 unisolateobjects	cad.tools.unisolateobjects
 units	cad.format.units
+updatefield	cad.tools.updatefield
 view	cad.view.view
 view.get	cad.other.view.get
 view.set	cad.other.view.set

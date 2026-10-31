@@ -661,6 +661,9 @@ pub struct Session {
     pub clipboard: Vec<Entity>,
     pub clipboard_base: Vec2,
     pub pending_window: Option<PendingWindow>,
+    /// Crossing windows that selected the current selection with no command running: STRETCH
+    /// stretches what they selected with them (see [`Session::idle_click`]).
+    pub preselect_crossings: Vec<Bounds2>,
     /// A selection mode typed at "Select objects" (W, C, F, WP, CP) collecting its points.
     pub select_mode: Option<select::SelectMode>,
     /// SIngle typed at "Select objects": the next selection ends the prompt.
@@ -728,6 +731,7 @@ impl Session {
             clipboard: Vec::new(),
             clipboard_base: Vec2::ZERO,
             pending_window: None,
+            preselect_crossings: Vec::new(),
             select_mode: None,
             select_single: false,
             select_remove_once: false,
@@ -827,6 +831,9 @@ impl Session {
         self.state().map(|s| s.selection.clone()).unwrap_or_default()
     }
     pub fn set_selection(&mut self, sel: Vec<Handle>) {
+        if sel.is_empty() {
+            self.preselect_crossings.clear();
+        }
         if let Ok(st) = self.state_mut() {
             let mut seen = std::collections::HashSet::new();
             st.selection = sel.into_iter().filter(|h| seen.insert(*h)).collect();
@@ -1730,13 +1737,20 @@ impl Session {
         let pickadd = self.settings.pickadd;
         if let Some(pw) = self.pending_window.take() {
             let crossing = p.x < pw.corner.x;
-            let hs = select::select_window(self.doc()?, &space, Bounds2::new(pw.corner, p), crossing);
+            let bx = Bounds2::new(pw.corner, p);
+            let hs = select::select_window(self.doc()?, &space, bx, crossing);
             let hs = cmd::groups::expand(self, hs);
             let mut sel = if pickadd || shift { self.selection() } else { Vec::new() };
+            if !(pickadd || shift) {
+                self.preselect_crossings.clear();
+            }
             if shift && pickadd {
                 sel.retain(|h| !hs.contains(h));
             } else {
                 sel.extend(hs);
+                if crossing && self.preselect_crossings.len() < 64 {
+                    self.preselect_crossings.push(bx);
+                }
             }
             self.set_selection(sel);
             return Ok(());

@@ -11,6 +11,7 @@ mod array;
 mod constraint;
 mod entity;
 mod extents;
+mod field;
 mod gdt;
 mod header;
 pub mod library;
@@ -30,6 +31,7 @@ pub use cadcraft_geom as geom;
 pub use constraint::*;
 pub use entity::*;
 pub use extents::{MAX_BLOCK_DEPTH, entity_bounds};
+pub use field::{Field, FieldProp, FieldValue};
 pub use gdt::*;
 pub use header::{HVal, Header};
 pub use plotstyle::*;
@@ -108,6 +110,8 @@ pub struct Drawing {
     pub ucss: Vec<Ucs>,
     pub layer_states: Vec<LayerState>,
     pub groups: Vec<Group>,
+    /// Fields (FIELD) by the handle of the TEXT or MTEXT showing them.
+    pub fields: BTreeMap<Handle, Field>,
     /// Plot style tables kept with the drawing (STYLESMANAGER); they shadow built-in tables of
     /// the same name.
     pub plot_style_tables: Vec<PlotStyleTable>,
@@ -178,6 +182,7 @@ impl Drawing {
             ucss: Vec::new(),
             layer_states: Vec::new(),
             groups: Vec::new(),
+            fields: BTreeMap::new(),
             plot_style_tables: Vec::new(),
             constraints: Vec::new(),
             parametric: Parametric::default(),

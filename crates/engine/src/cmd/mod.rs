@@ -13,6 +13,7 @@ mod draw2;
 mod draworder;
 mod edit;
 mod exchange;
+pub(crate) mod field;
 pub mod file;
 mod gripcmds;
 mod griphot;
@@ -207,6 +208,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(ubplot::specs());
         v.extend(props::specs());
         v.extend(inquiry::specs());
+        v.extend(field::specs());
         v.extend(settings::specs());
         v.extend(options::specs());
         v.extend(fonts::specs());

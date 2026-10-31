@@ -186,6 +186,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `export` | `cad.file.export` | File | model, paper | available | file | exp |
 | `exportpdf` | `cad.file.exportpdf` | File | model, paper | available | file |  |
 | `extend` | `cad.modify.extend` | Modify | model, paper | available | edit | ex |
+| `field` | `cad.insert.field` | Insert | model, paper | available | edit |  |
 | `fillet` | `cad.modify.fillet` | Modify | model, paper | available | edit | f |
 | `find` | `cad.edit.find` | Edit | model, paper | available | edit |  |
 | `flatten` | `cad.modify.flatten` | Modify | model, paper | available | edit |  |
@@ -432,6 +433,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `union` | `cad.modify.union` | Modify | model, paper | available | edit | uni |
 | `unisolateobjects` | `cad.tools.unisolateobjects` | Tools | model, paper | available | edit |  |
 | `units` | `cad.format.units` | Format | model, paper | available | edit | un |
+| `updatefield` | `cad.tools.updatefield` | Tools | model, paper | available | edit |  |
 | `view` | `cad.view.view` | View | model, paper | available | edit | v |
 | `view.get` | `cad.other.view.get` | Other | model, paper | available | read |  |
 | `view.set` | `cad.other.view.set` | Other | model, paper | available | read |  |

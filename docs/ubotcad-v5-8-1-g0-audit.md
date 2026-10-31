@@ -17,7 +17,7 @@ Ký hiệu: **Đã sửa** = có trong đợt này · **Có sẵn** = tính năn
 - "Bấm lệnh không nhận / gõ không ăn": click vào tab ribbon/tab bản vẽ/tab layout giữ focus bàn phím nên dòng lệnh
   không nhận phím đến lần click sau; egui bỏ qua click giữ quá 0,8 s; chỉ mục tìm lệnh dựng lại mỗi khung hình khi gõ.
   Đã sửa cả ba. Chưa đo P50/P95 trên máy Ryzen 5 2600/GT730 (Part 01 yêu cầu đo trước/sau).
-- Còn lớn, chưa làm: UCS, FIELD, block động (tạo), chèn ảnh từ clipboard, nhập layout từ bản vẽ khác, đọc CTB/STB
+- Còn lớn, chưa làm: UCS, block động (tạo), chèn ảnh từ clipboard, nhập layout từ bản vẽ khác, đọc CTB/STB
   nhị phân, sửa MTEXT tại chỗ, Options đủ tab như AutoCAD.
 
 ## 2. Bảng góp ý
@@ -51,9 +51,9 @@ Ký hiệu: **Đã sửa** = có trong đợt này · **Có sẵn** = tính năn
 | 25 | XREF chưa có / không tìm thấy | Có sẵn (desktop) · Một phần (web) | Gõ XR hoặc Window ▸ Reference Manager; XA để gắn. Web không gắn xref mới được (không đọc đĩa), chỉ "Chọn file…" cho xref thiếu |
 | 26 | UCS chưa có | Chưa có | Không có lệnh UCS; biểu tượng UCS chỉ có World. Hạng mục lớn (nhập toạ độ, lưới, snap, hiển thị) |
 | 27 | TRIM không cắt được XLINE | Đã sửa | XLINE → hai tia; RAY → đoạn thẳng từ gốc và/hoặc tia |
-| 28 | STRETCH chưa dùng được | Chưa tái hiện | Lệnh có (S); nghi: lệnh xoá chọn trước, và spline/elip/hatch/text chỉ dời khi điểm grip đầu nằm trong khung |
+| 28 | STRETCH chưa dùng được | Đã sửa (đợt 6) | Chọn trước bằng khung cắt rồi gõ S: kéo giãn theo khung đó (trước đây lệnh xoá chọn); cung giữ độ võng; hatch, spline, polyline 3D, leader, mline, wipeout dời đỉnh trong khung |
 | 29 | Hatch không xem trước khi chọn vùng | Đã sửa (đợt 2) | Khi hộp thoại ẩn để chọn vùng, xem trước dùng đúng mẫu/tỉ lệ/góc/gradient của hộp thoại (`Session::hatch_pick_style`) và hiện cả các vùng đã chọn trước. Chưa có nút Preview riêng; hatch rất dày vẫn có thể không vẽ xem trước |
-| 30 | FIELD diện tích/toạ độ tự cập nhật | Chưa có | Không có FIELD/UPDATEFIELD; tạm dùng AREA, ID |
+| 30 | FIELD diện tích/toạ độ tự cập nhật | Đã sửa (đợt 6) | FIELD (diện tích, chu vi, chiều dài, toạ độ, X, Y, bán kính, đường kính; hệ số đổi đơn vị, số lẻ, tiền tố/hậu tố) tự cập nhật sau mỗi lệnh, `####` khi đối tượng bị xoá; UPDATEFIELD; lưu trong DXF. Chưa đọc FIELD của AutoCAD |
 | 31 | Sửa chữ trực tiếp trên bản vẽ | Đã sửa (đợt 2) | Nhấp đúp/TEXTEDIT trên MTEXT mở ô soạn tại chỗ với nội dung và định dạng cũ; trên TEXT/ATTDEF mở ô sửa một dòng ngay tại chữ (Enter lưu, Esc thoát). Xoay chữ bị bỏ qua khi sửa |
 | 32 | Chọn font cho text | Có sẵn | Format ▸ Text Style (ST) và Tools ▸ Fonts... |
 | 33 | Mview: không chỉnh tỉ lệ khung | Đã sửa | Properties của khung nhìn: Standard scale, Custom scale, Display locked. Thanh trạng thái vẫn có danh sách tỉ lệ khi chọn 1 khung |

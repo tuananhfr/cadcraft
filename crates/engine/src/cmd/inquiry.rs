@@ -209,7 +209,12 @@ fn area_text(s: &Session, a: f64, per: f64) -> String {
 fn object_area(s: &Session, h: Handle) -> Result<(f64, f64)> {
     let d = s.doc()?;
     let e = d.entity(h).ok_or_else(|| bad("area", "no such object"))?;
-    Ok(match &e.kind {
+    kind_area(&e.kind).ok_or_else(|| bad("area", "object has no area"))
+}
+
+/// Area and perimeter of a closed object kind; `None` when it has no area.
+pub(crate) fn kind_area(k: &EntityKind) -> Option<(f64, f64)> {
+    Some(match k {
         EntityKind::Circle(c) => (c.radius * c.radius * cadcraft_geom::PI, c.radius * cadcraft_geom::TAU),
         EntityKind::LwPolyline(pl) => {
             let g = Polyline { vertices: pl.vertices.clone(), closed: true };
@@ -218,7 +223,7 @@ fn object_area(s: &Session, h: Handle) -> Result<(f64, f64)> {
         EntityKind::Ellipse(el) => {
             let arc = cadcraft_geom::Ellipse { center: el.center.xy(), major: el.major.xy(), ratio: el.ratio, start: el.start, end: el.end };
             if !arc.is_full() {
-                return Err(bad("area", "object has no area"));
+                return None;
             }
             let a = el.major.xy().len();
             let b = a * el.ratio;
@@ -238,7 +243,7 @@ fn object_area(s: &Session, h: Handle) -> Result<(f64, f64)> {
             total
         }
         EntityKind::Region(r) => (r.area(), r.perimeter()),
-        _ => return Err(bad("area", "object has no area")),
+        _ => return None,
     })
 }
 

@@ -6,13 +6,13 @@
 //!
 //! CADCraft's own data lives under the registered application `CADCRAFT` (xdata) and the
 //! named-object-dictionary entries `CADCRAFT_CONSTRAINTS`, `CADCRAFT_LAYERSTATES`,
-//! `CADCRAFT_PLOTSTYLES`, `CADCRAFT_HANDSEED` and `CADCRAFT_MLEADERSTYLE` (XRECORDs). Other
-//! readers keep or ignore them.
+//! `CADCRAFT_PLOTSTYLES`, `CADCRAFT_HANDSEED`, `CADCRAFT_MLEADERSTYLE` and `CADCRAFT_FIELDS`
+//! (XRECORDs). Other readers keep or ignore them.
 
 use std::collections::HashMap;
 
 use cadcraft_color::Color;
-use cadcraft_doc::{ArrayParams, AssocSnap, Constraint, DimAssoc, DimStyle, Handle, LayerState, Parametric, PlotStyleTable};
+use cadcraft_doc::{ArrayParams, AssocSnap, Constraint, DimAssoc, DimStyle, Field, Handle, LayerState, Parametric, PlotStyleTable};
 use cadcraft_dxf::{Tag, Version};
 use cadcraft_render::Arrowhead;
 use serde::{Deserialize, Serialize};
@@ -24,6 +24,9 @@ pub(crate) const APP: &str = "CADCRAFT";
 pub(crate) const CONSTRAINTS_KEY: &str = "CADCRAFT_CONSTRAINTS";
 /// Named-object-dictionary key of the saved layer states XRECORD.
 pub(crate) const LAYER_STATES_KEY: &str = "CADCRAFT_LAYERSTATES";
+/// Named-object-dictionary key of the fields XRECORD (texts showing another object's area,
+/// length or position).
+pub(crate) const FIELDS_KEY: &str = "CADCRAFT_FIELDS";
 /// Named-object-dictionary key of the drawing's plot style tables XRECORD.
 pub(crate) const PLOT_STYLES_KEY: &str = "CADCRAFT_PLOTSTYLES";
 /// Named-object-dictionary key of the annotative scaling XRECORD.
@@ -44,6 +47,7 @@ pub(crate) const MAX_XDATA_ITEMS: usize = 4096;
 pub(crate) const MAX_PAYLOAD: usize = 64 << 20;
 pub(crate) const MAX_CONSTRAINTS: usize = 1_000_000;
 pub(crate) const MAX_LAYER_STATES: usize = 100_000;
+pub(crate) const MAX_FIELDS: usize = 1_000_000;
 
 /// How a dimension variable is stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -713,6 +717,45 @@ pub(crate) fn layer_state_chunks(states: &[LayerState]) -> Option<Vec<String>> {
     }
     let json = serde_json::to_string(&LayerStatesPayload { version: 1, states: states.to_vec() }).ok()?;
     Some(json_chunks(&json))
+}
+
+/// A field and the text showing it.
+#[derive(Serialize, Deserialize)]
+struct FieldEntry {
+    text: Handle,
+    #[serde(flatten)]
+    field: Field,
+}
+
+#[derive(Serialize, Deserialize)]
+struct FieldsPayload {
+    version: u32,
+    #[serde(default)]
+    fields: Vec<FieldEntry>,
+}
+
+/// JSON chunks for the fields XRECORD: the fields whose text is still in the drawing; `None`
+/// when there are none.
+pub(crate) fn field_chunks(d: &cadcraft_doc::Drawing) -> Option<Vec<String>> {
+    let fields: Vec<FieldEntry> =
+        d.fields.iter().filter(|(t, _)| d.entity(**t).is_some()).map(|(t, f)| FieldEntry { text: *t, field: f.clone() }).collect();
+    if fields.is_empty() {
+        return None;
+    }
+    let json = serde_json::to_string(&FieldsPayload { version: 1, fields }).ok()?;
+    Some(json_chunks(&json))
+}
+
+/// Parse the fields XRECORD text; `None` when it is not a payload we understand.
+pub(crate) fn parse_fields(text: &str) -> Option<std::collections::BTreeMap<Handle, Field>> {
+    if text.len() > MAX_PAYLOAD {
+        return None;
+    }
+    let p: FieldsPayload = serde_json::from_str(text).ok()?;
+    if p.version != 1 || p.fields.len() > MAX_FIELDS {
+        return None;
+    }
+    Some(p.fields.into_iter().map(|e| (e.text, e.field)).collect())
 }
 
 /// Parse the layer states XRECORD text; `None` when it is not a payload we understand.

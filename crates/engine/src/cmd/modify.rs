@@ -219,13 +219,21 @@ impl StretchArea {
     }
 }
 
-/// Move the vertices of `e` that lie inside any of the areas `wins` by `d` (STRETCH).
+/// Move the vertices of `e` that lie inside any of the areas `wins` by `d` (STRETCH), as AutoCAD
+/// does: line, polyline, 3D polyline, leader, multiline, wipeout and hatch vertices and spline
+/// control or fit points move; an arc moves the ends inside and keeps its height; other objects
+/// (circles, ellipses, text, blocks…) move whole when their base point is inside.
 fn stretch_entity(e: &mut Entity, wins: &[StretchArea], d: Vec2) {
     let inside = |p: Vec2| wins.iter().any(|a| a.contains(p));
     let mv = |p: &mut cadcraft_geom::Vec3| {
         if inside(p.xy()) {
             p.x += d.x;
             p.y += d.y;
+        }
+    };
+    let mv2 = |p: &mut Vec2| {
+        if inside(*p) {
+            *p += d;
         }
     };
     match &mut e.kind {
@@ -235,16 +243,58 @@ fn stretch_entity(e: &mut Entity, wins: &[StretchArea], d: Vec2) {
         }
         EntityKind::LwPolyline(pl) => {
             for v in &mut pl.vertices {
-                if inside(v.p) {
-                    v.p += d;
+                mv2(&mut v.p);
+            }
+        }
+        EntityKind::Polyline3d(p) => p.points.iter_mut().for_each(mv),
+        EntityKind::Face3d(f) => f.corners.iter_mut().for_each(mv),
+        EntityKind::Leader(l) => l.vertices.iter_mut().for_each(mv),
+        EntityKind::MLine(m) => m.vertices.iter_mut().for_each(|v| mv(&mut v.p)),
+        EntityKind::Wipeout(w) => w.boundary.iter_mut().for_each(mv2),
+        EntityKind::Spline(sp) => {
+            if sp.fit.is_empty() {
+                sp.control.iter_mut().for_each(mv2);
+            } else {
+                // A spline drawn through fit points is fitted again through the moved ones.
+                let mut fit = sp.fit.clone();
+                fit.iter_mut().for_each(mv2);
+                if fit != sp.fit {
+                    *sp = sp.refit(&fit, sp.closed);
                 }
             }
         }
+        EntityKind::Hatch(h) => {
+            // Wholly inside, the hatch moves (its pattern too); else its boundary stretches.
+            if h.loops.iter().flat_map(|l| l.vertices.iter()).all(|v| inside(v.p)) {
+                e.kind.transform(&Mat3::translate(d));
+            } else {
+                h.loops.iter_mut().flat_map(|l| l.vertices.iter_mut()).for_each(|v| mv2(&mut v.p));
+            }
+        }
         EntityKind::Arc(a) => {
-            // Arcs keep their shape: move when the centre is inside.
-            if inside(a.center.xy()) {
-                a.center.x += d.x;
-                a.center.y += d.y;
+            let g = Arc::new(a.center.xy(), a.radius, a.start, a.end);
+            let (s0, e0) = (g.start_point(), g.end_point());
+            match (inside(s0), inside(e0)) {
+                (true, true) => {
+                    a.center.x += d.x;
+                    a.center.y += d.y;
+                }
+                (false, false) => {}
+                (si, ei) => {
+                    // The ends move; the arc keeps its height over the chord (its sagitta).
+                    let (ns, ne) = (if si { s0 + d } else { s0 }, if ei { e0 + d } else { e0 });
+                    let height = a.radius * (1.0 - (g.sweep() / 2.0).cos());
+                    let chord = ns.dist(ne);
+                    if chord > 1e-12
+                        && let Some((n, _)) = cadcraft_geom::bulge_to_arc(ns, ne, 2.0 * height / chord)
+                    {
+                        a.center.x = n.center.x;
+                        a.center.y = n.center.y;
+                        a.radius = n.radius;
+                        a.start = n.start;
+                        a.end = n.end;
+                    }
+                }
             }
         }
         EntityKind::Solid(so) | EntityKind::Trace(so) => so.corners.iter_mut().for_each(mv),
@@ -477,7 +527,23 @@ impl Interactive for StretchM {
         "STRETCH"
     }
     fn begin(&mut self, s: &mut Session) -> Result<Step> {
-        s.set_selection(Vec::new());
+        // Objects selected before the command (noun-verb): those a crossing window selected
+        // stretch with that window, those picked one at a time move whole.
+        let pre = s.selection();
+        if !pre.is_empty() {
+            let space = s.space();
+            let crossings = s.preselect_crossings.clone();
+            let d = s.doc()?;
+            let crossed: std::collections::HashSet<Handle> =
+                crossings.iter().flat_map(|bx| crate::select::select_window(d, &space, *bx, true)).collect();
+            self.whole = pre.iter().filter(|h| !crossed.contains(h)).copied().collect();
+            self.windows = crossings.into_iter().map(StretchArea::Box).collect();
+            self.objs = pre;
+            s.echo(format!("{} found", self.objs.len()));
+            s.remember_selection(&self.objs);
+            self.phase = StretchPhase::Base;
+            return Ok(Step::Continue);
+        }
         s.echo("Select objects to stretch by crossing-window or crossing-polygon...");
         Ok(Step::Continue)
     }

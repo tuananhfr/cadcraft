@@ -406,3 +406,11 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - ACIS edges (`cadcraft_doc::acis`): REGION, 3DSOLID and BODY draw their edges seen from above (2D wireframe) from SAT text (DXF/DWG up to 2010, groups 1/3) or SAB/ASM binary in the data store (2013 and later): straight, circular/elliptical and B-spline edges, placed by the body's transform.
 - ARC_DIMENSION and LARGE_RADIAL_DIMENSION draw their `*D` block, shifted by group 12 like a DIMENSION's (their proxy graphics are only a placeholder naming the class). DXF/DWG saving no longer drops those blocks.
 - These objects count in the extents and are drawn in plots; they are not selected, since commands can't change them. OPEN reports only objects that still draw nothing.
+
+## V5.8.1 góp ý KTS/KC (đợt 6)
+
+2026-10-31 · #28 "STRETCH doesn't work" and #30 "area and coordinate fields that update themselves"; status in [docs/ubotcad-v5-8-1-g0-audit.md](docs/ubotcad-v5-8-1-g0-audit.md).
+
+- STRETCH with objects selected first (a crossing window, then S) stretches them with that window, as AutoCAD does; it used to clear the selection and ask again. Objects picked one at a time move whole.
+- STRETCH moves the arc ends inside the window and keeps the arc's height over its chord; hatch boundaries, spline control or fit points, 3D polylines, leaders, multilines and wipeouts move the vertices inside (they used to move only when their first grip was inside). A hatch wholly inside moves.
+- FIELD: a multiline text (or an existing TEXT/MTEXT) shows the area, perimeter, length, position, X, Y, radius or diameter of an object, with a unit factor (e.g. 0.000001 for mm² to m²), decimals, prefix and suffix. It is worked out again after every command that changes the drawing and shows `####` when the object is erased. UPDATEFIELD updates on demand. Fields are kept in DXF/DWG (`CADCRAFT_FIELDS`); AutoCAD sees the last value as plain text, and AutoCAD's own fields are not yet read as live fields.

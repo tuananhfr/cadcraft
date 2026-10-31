@@ -2182,6 +2182,13 @@ impl Objects {
         if let Some(p) = self.xrecord_text(crate::dxf_ext::ANNOTATION_KEY).and_then(|t| crate::dxf_ext::parse_anno(&t)) {
             crate::dxf_ext::apply_anno(d, p);
         }
+        // Fields of texts still in the drawing.
+        if let Some(fields) = self.xrecord_text(crate::dxf_ext::FIELDS_KEY).and_then(|t| crate::dxf_ext::parse_fields(&t)) {
+            d.fields = fields
+                .into_iter()
+                .filter(|(t, _)| d.entity(*t).is_some_and(|e| matches!(e.kind, EntityKind::Text(_) | EntityKind::MText(_))))
+                .collect();
+        }
         // Saved layer states.
         if let Some(states) = self.xrecord_text(crate::dxf_ext::LAYER_STATES_KEY).and_then(|t| crate::dxf_ext::parse_layer_states(&t)) {
             d.layer_states = states;

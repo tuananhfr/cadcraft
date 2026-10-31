@@ -170,6 +170,7 @@ explode
 export
 exportpdf
 extend
+field
 fillet
 find
 flatten
@@ -416,6 +417,7 @@ ungroup
 union
 unisolateobjects
 units
+updatefield
 view
 view.get
 view.set

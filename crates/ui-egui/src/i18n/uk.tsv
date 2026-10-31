@@ -4148,3 +4148,7 @@ echo	Layouts added from {name}: {value1}	Додано аркуші з {name}: {v
 	The alternate font draws SHX fonts that can't be found; fallback fonts draw characters a font lacks.	Замінний шрифт малює SHX-шрифти, яких не знайдено; резервні шрифти малюють символи, яких бракує шрифту.
 	Trusted LISP files...	Довірені файли LISP...
 	Which fonts are drawn for the ones this computer lacks	Якими шрифтами замінювати відсутні на цьому комп'ютері
+	Enter property	Введіть властивість
+	Field...	Поле...
+	Update Fields	Оновити поля
+	Perimeter	Периметр
