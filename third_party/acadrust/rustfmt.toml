@@ -1,0 +1,3 @@
+# Upstream acadrust source, kept as published: CADCraft's `cargo fmt --all` (which also visits
+# path dependencies) must not reformat it.
+disable_all_formatting = true

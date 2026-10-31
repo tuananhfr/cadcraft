@@ -2083,6 +2083,22 @@ fn hatch_edges_keep_full_circles_splines_and_clockwise_ellipses() {
     near(hatch_edge_extents(&ellipse(1)), [-5.0, 0.0, 5.0, 2.5]);
 }
 
+/// Ellipse edge groups 50/51 are circular angles, not parameters. AutoCAD 2025 hatching the
+/// ellipse arc from parameter 0.5 to π − 0.5 (major (5,0), ratio 0.5) closed by a line writes this
+/// clockwise edge: 195.28° and 344.72° are the mirrored angles of the arc's ends at 15.28° and 164.72°.
+#[test]
+fn hatch_ellipse_edge_angles_are_circular() {
+    let (x, y) = (5.0 * 0.5f64.cos(), 2.5 * 0.5f64.sin());
+    let edges = format!(
+        "72\n1\n10\n{x}\n20\n{y}\n11\n{}\n21\n{y}\n72\n3\n10\n0\n20\n0\n11\n5\n21\n0\n40\n0.5\n\
+         50\n195.2777263449455\n51\n344.7222736550545\n73\n0\n",
+        -x
+    );
+    let b = hatch_edge_extents(&edges);
+    let got = [b.min.x, b.min.y, b.max.x, b.max.y];
+    assert!(got.iter().zip([-x, y, x, 2.5]).all(|(g, w)| (g - w).abs() < 1e-3), "extents {got:?}");
+}
+
 #[test]
 fn mirrored_text_extrusion_keeps_its_footprint() {
     // TEXT at OCS (-10,5) under extrusion (0,0,-1) starts at WCS (10,5) and runs towards -x (with
