@@ -31,7 +31,7 @@ pub use cadcraft_geom as geom;
 pub use constraint::*;
 pub use entity::*;
 pub use extents::{MAX_BLOCK_DEPTH, entity_bounds};
-pub use field::{Field, FieldProp, FieldValue};
+pub use field::{FIELD_INDEX, Field, FieldNode, FieldProp, FieldValue, MAX_FIELD_PRECISION, NumFormat, SELF, eval_expr, parse_number};
 pub use gdt::*;
 pub use header::{HVal, Header};
 pub use plotstyle::*;

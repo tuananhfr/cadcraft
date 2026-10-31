@@ -216,6 +216,7 @@ pub(crate) fn insert_with(
                 props: Default::default(),
                 multiline: ad.multiline.as_ref().map(|ml| ml.transformed(&m)),
                 modes: ad.modes.for_reference(),
+                field: None,
             });
         }
     }
@@ -290,6 +291,7 @@ fn attdef_kind(s: &Session, tag: &str, prompt: &str, default: &str, at: Vec2, he
         props: Default::default(),
         multiline: None,
         modes: Default::default(),
+        field: None,
     })
 }
 

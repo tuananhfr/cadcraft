@@ -356,6 +356,10 @@ pub struct Attrib {
     /// Its other modes: Verify, Preset and Lock position.
     #[serde(default, skip_serializing_if = "AttribModes::is_default")]
     pub modes: AttribModes,
+    /// A field the attribute's text shows (a level mark's height, a length…); copies of the
+    /// block keep it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<crate::Field>,
 }
 
 /// An attribute's modes beyond invisible and constant.

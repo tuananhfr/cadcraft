@@ -781,6 +781,7 @@ fn attrib(tag: &str) -> cadcraft_doc::Attrib {
         props: Default::default(),
         multiline: None,
         modes: Default::default(),
+        field: None,
     }
 }
 

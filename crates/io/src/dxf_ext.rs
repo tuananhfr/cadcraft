@@ -9,7 +9,7 @@
 //! `CADCRAFT_PLOTSTYLES`, `CADCRAFT_HANDSEED`, `CADCRAFT_MLEADERSTYLE` and `CADCRAFT_FIELDS`
 //! (XRECORDs). Other readers keep or ignore them.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use cadcraft_color::Color;
 use cadcraft_doc::{ArrayParams, AssocSnap, Constraint, DimAssoc, DimStyle, Field, Handle, LayerState, Parametric, PlotStyleTable};
@@ -723,7 +723,14 @@ pub(crate) fn layer_state_chunks(states: &[LayerState]) -> Option<Vec<String>> {
 #[derive(Serialize, Deserialize)]
 struct FieldEntry {
     text: Handle,
-    #[serde(flatten)]
+    field: Field,
+}
+
+/// A field of a block attribute.
+#[derive(Serialize, Deserialize)]
+struct AttribFieldEntry {
+    insert: Handle,
+    tag: String,
     field: Field,
 }
 
@@ -732,30 +739,100 @@ struct FieldsPayload {
     version: u32,
     #[serde(default)]
     fields: Vec<FieldEntry>,
+    #[serde(default)]
+    attribs: Vec<AttribFieldEntry>,
 }
 
-/// JSON chunks for the fields XRECORD: the fields whose text is still in the drawing; `None`
-/// when there are none.
+/// A field as version 1 stored it: one object property between a prefix and a suffix.
+#[derive(Deserialize)]
+struct FieldV1 {
+    text: Handle,
+    object: Handle,
+    prop: String,
+    #[serde(default)]
+    precision: Option<u8>,
+    #[serde(default = "one")]
+    factor: f64,
+    #[serde(default)]
+    prefix: String,
+    #[serde(default)]
+    suffix: String,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+#[derive(Deserialize)]
+struct FieldsPayloadV1 {
+    #[serde(default)]
+    fields: Vec<FieldV1>,
+}
+
+/// Fields read from a file: those of texts by handle, and those of block attributes by block
+/// reference handle and tag.
+pub(crate) type ReadFields = (BTreeMap<Handle, Field>, Vec<(Handle, String, Field)>);
+
+/// JSON chunks for the fields XRECORD: the fields of texts still in the drawing and of block
+/// attributes; `None` when there are none.
 pub(crate) fn field_chunks(d: &cadcraft_doc::Drawing) -> Option<Vec<String>> {
     let fields: Vec<FieldEntry> =
         d.fields.iter().filter(|(t, _)| d.entity(**t).is_some()).map(|(t, f)| FieldEntry { text: *t, field: f.clone() }).collect();
-    if fields.is_empty() {
+    let mut attribs = Vec::new();
+    for e in std::iter::once(&d.model).chain(d.layouts.iter().map(|l| &l.entities)).flat_map(|s| s.iter()) {
+        if let cadcraft_doc::EntityKind::Insert(i) = &e.kind {
+            for a in &i.attribs {
+                if let Some(f) = &a.field {
+                    attribs.push(AttribFieldEntry { insert: e.handle, tag: a.tag.clone(), field: f.clone() });
+                }
+            }
+        }
+    }
+    if fields.is_empty() && attribs.is_empty() {
         return None;
     }
-    let json = serde_json::to_string(&FieldsPayload { version: 1, fields }).ok()?;
+    let json = serde_json::to_string(&FieldsPayload { version: 2, fields, attribs }).ok()?;
     Some(json_chunks(&json))
 }
 
 /// Parse the fields XRECORD text; `None` when it is not a payload we understand.
-pub(crate) fn parse_fields(text: &str) -> Option<std::collections::BTreeMap<Handle, Field>> {
+pub(crate) fn parse_fields(text: &str) -> Option<ReadFields> {
     if text.len() > MAX_PAYLOAD {
         return None;
     }
+    let version = serde_json::from_str::<Value>(text).ok()?.get("version")?.as_u64()?;
+    if version == 1 {
+        let p: FieldsPayloadV1 = serde_json::from_str(text).ok()?;
+        if p.fields.len() > MAX_FIELDS {
+            return None;
+        }
+        let fields = p
+            .fields
+            .into_iter()
+            .filter_map(|f| {
+                let (prop, coords) = match f.prop.as_str() {
+                    "x" => (cadcraft_doc::FieldProp::Position, 1),
+                    "y" => (cadcraft_doc::FieldProp::Position, 2),
+                    other => (cadcraft_doc::FieldProp::parse(other)?, 3),
+                };
+                let format = cadcraft_doc::NumFormat {
+                    precision: f.precision,
+                    factor: f.factor,
+                    prefix: f.prefix,
+                    suffix: f.suffix,
+                    coords,
+                    ..Default::default()
+                };
+                Some((f.text, Field::simple(f.object, prop, format)))
+            })
+            .collect();
+        return Some((fields, Vec::new()));
+    }
     let p: FieldsPayload = serde_json::from_str(text).ok()?;
-    if p.version != 1 || p.fields.len() > MAX_FIELDS {
+    if version != 2 || p.fields.len() + p.attribs.len() > MAX_FIELDS {
         return None;
     }
-    Some(p.fields.into_iter().map(|e| (e.text, e.field)).collect())
+    Some((p.fields.into_iter().map(|e| (e.text, e.field)).collect(), p.attribs.into_iter().map(|e| (e.insert, e.tag, e.field)).collect()))
 }
 
 /// Parse the layer states XRECORD text; `None` when it is not a payload we understand.

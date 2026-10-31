@@ -20,7 +20,17 @@ fn attrib(tag: &str, modes: AttribModes) -> Attrib {
         halign: HAlign::Left,
         valign: VAlign::Baseline,
     };
-    Attrib { tag: tag.into(), text, invisible: false, constant: false, prompt: String::new(), props: Default::default(), multiline: None, modes }
+    Attrib {
+        tag: tag.into(),
+        text,
+        invisible: false,
+        constant: false,
+        prompt: String::new(),
+        props: Default::default(),
+        multiline: None,
+        modes,
+        field: None,
+    }
 }
 
 const ALL: AttribModes = AttribModes { verify: true, preset: true, lock_position: true };

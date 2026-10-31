@@ -60,6 +60,7 @@ pub fn place(s: &mut Session, name: &str, at: [f64; 2], scale: f64, rot_deg: f64
             props: Default::default(),
             multiline: None,
             modes: Default::default(),
+            field: None,
         })
         .collect();
     s.doc_mut()

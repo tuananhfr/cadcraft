@@ -4713,7 +4713,7 @@ echo	Layouts added from {name}: {value1}	Đã thêm bố cục in từ {name}: {
 	Update Fields	Cập nhật trường
 	Perimeter	Chu vi
 	`property` is required	cần có `property`
-	`property` must be area, perimeter, length, position, x, y, radius or diameter	`property` phải là area, perimeter, length, position, x, y, radius hoặc diameter
+	`property` must be area, perimeter, length, position, x, y, startPoint, endPoint, radius, diameter, measurement or textString	`property` phải là area, perimeter, length, position, x, y, startPoint, endPoint, radius, diameter, measurement hoặc textString
 	the object has no {property}	đối tượng không có {property}
 	`precision` must be 0 to 8	`precision` phải nằm trong 0 đến 8
 	`factor` must be a non-zero number	`factor` phải là số khác không
@@ -4721,3 +4721,8 @@ echo	Layouts added from {name}: {value1}	Đã thêm bố cục in từ {name}: {
 	The object has no area, length or position.	Đối tượng không có diện tích, chiều dài hay vị trí.
 echo	{count} field(s) updated.	Đã cập nhật {count} trường.
 echo	Field: {value}	Trường: {value}
+	`tag` is required with `insert`	cần có `tag` khi dùng `insert`
+	`insert` must be a block reference	`insert` phải là một block
+	the block has no attribute {tag}	block không có thuộc tính {tag}
+	End	Cuối
+	Measurement	Số đo

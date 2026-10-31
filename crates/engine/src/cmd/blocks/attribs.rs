@@ -107,6 +107,7 @@ pub(super) fn synced(blk: &Block, defs: &[&Attrib], ins: &Insert) -> Vec<Attrib>
                 props: Default::default(),
                 multiline: ad.multiline.as_ref().map(|ml| ml.transformed(&m)),
                 modes: ad.modes.for_reference(),
+                field: None,
             }
         })
         .collect()

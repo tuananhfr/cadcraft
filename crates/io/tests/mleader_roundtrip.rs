@@ -100,6 +100,7 @@ fn spline_leader_with_block_content_and_attributes() {
             props: Default::default(),
             multiline: None,
             modes: Default::default(),
+            field: None,
         }),
     ));
     d.blocks.insert(blk.name.clone(), std::sync::Arc::new(blk));
@@ -121,6 +122,7 @@ fn spline_leader_with_block_content_and_attributes() {
         props: Default::default(),
         multiline: None,
         modes: Default::default(),
+        field: None,
     });
     let m = MLeader {
         leaders: vec![vec![Vec3::new(0.0, 0.0, 0.0), Vec3::new(4.0, 5.0, 0.0), Vec3::new(8.0, 4.0, 0.0)]],

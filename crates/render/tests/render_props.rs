@@ -122,6 +122,7 @@ fn attdef(handle: u64, tag: &str, x: f64, common: Common) -> Entity {
         props: Default::default(),
         multiline: None,
         modes: Default::default(),
+        field: None,
     };
     Entity { common, ..Entity::new(Handle(handle), EntityKind::AttDef(a)) }
 }
@@ -157,6 +158,7 @@ fn attributes_draw_with_their_own_properties() {
             props: Default::default(),
             multiline: None,
             modes: Default::default(),
+            field: None,
         })
         .to_vec();
     let ins = Insert {

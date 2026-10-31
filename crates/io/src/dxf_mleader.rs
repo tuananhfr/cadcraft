@@ -446,6 +446,7 @@ fn attribs(d: &Drawing, ins: &Insert, values: &[(String, String)]) -> Vec<Attrib
             props: Default::default(),
             multiline: None,
             modes: Default::default(),
+            field: None,
         });
     }
     out

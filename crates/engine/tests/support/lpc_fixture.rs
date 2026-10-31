@@ -32,6 +32,7 @@ pub fn lpc_like_drawing() -> Drawing {
                     props: Default::default(),
                     multiline: None,
                     modes: Default::default(),
+                    field: None,
                 }),
             ));
         }

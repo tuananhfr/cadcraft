@@ -33,6 +33,7 @@ fn references_take_lock_position_from_the_definition() {
         props: Default::default(),
         multiline: None,
         modes,
+        field: None,
     };
     let mut b = Block::new("TAG");
     let h = d.new_handle();

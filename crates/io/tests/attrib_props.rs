@@ -33,6 +33,7 @@ fn attrib(tag: &str, x: f64, props: AttribProps) -> Attrib {
         props,
         multiline: None,
         modes: Default::default(),
+        field: None,
     }
 }
 

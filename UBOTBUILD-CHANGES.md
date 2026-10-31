@@ -414,3 +414,13 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - STRETCH with objects selected first (a crossing window, then S) stretches them with that window, as AutoCAD does; it used to clear the selection and ask again. Objects picked one at a time move whole.
 - STRETCH moves the arc ends inside the window and keeps the arc's height over its chord; hatch boundaries, spline control or fit points, 3D polylines, leaders, multilines and wipeouts move the vertices inside (they used to move only when their first grip was inside). A hatch wholly inside moves.
 - FIELD: a multiline text (or an existing TEXT/MTEXT) shows the area, perimeter, length, position, X, Y, radius or diameter of an object, with a unit factor (e.g. 0.000001 for mm² to m²), decimals, prefix and suffix. It is worked out again after every command that changes the drawing and shows `####` when the object is erased. UPDATEFIELD updates on demand. Fields are kept in DXF/DWG (`CADCRAFT_FIELDS`); AutoCAD sees the last value as plain text, and AutoCAD's own fields are not yet read as live fields.
+
+## V5.8.1 góp ý KTS/KC (đợt 7)
+
+2026-10-31 · #30 fields, continued: AutoCAD's own fields and level marks. In 12 customer DWGs from Downloads the fields were almost all on block attributes — level marks whose height is the block's own insertion point Y, or a formula (`AcExpr`) of a base level and line end points — not on plain texts.
+
+- A field is a template with values: an object property (area, perimeter, length, position, X/Y, start/end point, radius, diameter, a dimension's measurement, a text's text), another attribute's text, or a formula of these (`+ - * / ^`, parentheses). Numbers follow AutoCAD's format codes: decimals, unit factor, prefix/suffix, X/Y/Z of a point, zero suppression, decimal separator.
+- Block attributes can hold a field (`field` with `insert` + `tag`). A field reading its own block follows the block's copies: a copied level mark shows its own height.
+- AutoCAD fields on texts and block attributes that read object properties or formulas are read as live fields; on 128 such fields of 7 customer drawings CADCraft's values equal the ones AutoCAD saved. Fields CADCraft can't work out (system variables, sheet sets, fields inside block definitions) keep their last text.
+- A text or attribute edited by hand drops its field, as AutoCAD turns it into plain text.
+- Fields of attributes are saved in the `CADCRAFT_FIELDS` record too (version 2; version 1 is still read).

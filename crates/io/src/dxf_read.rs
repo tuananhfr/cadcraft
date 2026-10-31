@@ -385,6 +385,7 @@ fn entity(kind: &str, tags: &[Tag]) -> Option<(Common, EntityKind)> {
                 props: Default::default(),
                 multiline,
                 modes: attrib_modes(own.0),
+                field: None,
             })
         }
         "INSERT" => {
@@ -994,6 +995,13 @@ struct Rx {
     table_style_fix: Vec<(Handle, String)>,
     /// Table cells showing a FIELD and no text of their own: (table, row-major cell index, field handle).
     table_fields: Vec<(Handle, usize, String)>,
+    /// Extension dictionaries (upper-case handle) of texts and block attributes → what holds
+    /// them, for the FIELDs they keep.
+    field_hosts: HashMap<String, FieldHost>,
+    /// ATTRIB handles (upper case) → (block reference, tag), for fields showing an attribute.
+    attrib_owners: HashMap<String, (Handle, String)>,
+    /// The attributes of the block reference being read: (handle, extension dictionary, tag).
+    pending_attribs: Vec<(Option<String>, Option<String>, String)>,
     /// Multileaders' style handles and block attribute values, resolved with the objects.
     mleader_fix: Vec<(Handle, crate::dxf_mleader::Pending)>,
     /// Upper-case xref block name → the external drawing's path (BLOCK group 1).
@@ -1252,6 +1260,7 @@ fn parse_entities(recs: &[(String, Vec<Tag>)], d: &mut Drawing, rx: &mut Rx, ski
                             if let Some(m) = &multiline {
                                 text.value.clone_from(&m.read_as);
                             }
+                            rx.pending_attribs.push((own.s(5).map(|h| h.trim().to_ascii_uppercase()), xdict_of(own.0), own.s(2).unwrap_or_default()));
                             attribs.push(Attrib {
                                 tag: own.s(2).unwrap_or_default(),
                                 text,
@@ -1261,6 +1270,7 @@ fn parse_entities(recs: &[(String, Vec<Tag>)], d: &mut Drawing, rx: &mut Rx, ski
                                 props: attrib_props(&tt, &ins_layer),
                                 multiline,
                                 modes: attrib_modes(own.0),
+                                field: None,
                             });
                             i += 1;
                         } else {
@@ -1292,6 +1302,24 @@ fn parse_entities(recs: &[(String, Vec<Tag>)], d: &mut Drawing, rx: &mut Rx, ski
                 None => d.new_handle(),
             };
             entity_extras(kind, tags, h, &mut k, rx);
+            for (ah, xd, tag) in std::mem::take(&mut rx.pending_attribs) {
+                if let Some(ah) = ah
+                    && rx.attrib_owners.len() < MAX_FIELD_HOSTS
+                {
+                    rx.attrib_owners.insert(ah, (h, tag.clone()));
+                }
+                if let Some(xd) = xd
+                    && rx.field_hosts.len() < MAX_FIELD_HOSTS
+                {
+                    rx.field_hosts.insert(xd, FieldHost::Attrib(h, tag));
+                }
+            }
+            if matches!(kind.as_str(), "TEXT" | "MTEXT")
+                && rx.field_hosts.len() < MAX_FIELD_HOSTS
+                && let Some(xd) = xdict_of(tags)
+            {
+                rx.field_hosts.insert(xd, FieldHost::Text(h));
+            }
             let more: Vec<_> =
                 extra.into_iter().map(|f| (owner.clone(), paper, Entity { handle: d.new_handle(), common: c.clone(), kind: f })).collect();
             out.push((owner, paper, Entity { handle: h, common: c, kind: k }));
@@ -2021,6 +2049,44 @@ struct Objects {
     sortents: Vec<(String, HashMap<Handle, u64>)>,
     /// FIELD objects by handle (upper case), for the values table cells show.
     fields: HashMap<String, Vec<Tag>>,
+    /// DICTIONARY handle → its owner (upper case), to find the text a FIELD belongs to.
+    dict_owners: HashMap<String, String>,
+}
+
+/// What holds an extension dictionary with fields.
+enum FieldHost {
+    Text(Handle),
+    /// A block reference's attribute, by tag.
+    Attrib(Handle, String),
+}
+
+/// Most texts and attributes whose fields are looked for.
+const MAX_FIELD_HOSTS: usize = 1_000_000;
+
+/// The extension dictionary of an object (`102 {ACAD_XDICTIONARY` `360 <handle>`), upper case.
+fn xdict_of(tags: &[Tag]) -> Option<String> {
+    let i = tags.iter().position(|t| t.code == 102 && t.str().trim().eq_ignore_ascii_case("{ACAD_XDICTIONARY"))?;
+    tags.get(i + 1).filter(|t| t.code == 360).map(|t| t.str().trim().to_ascii_uppercase())
+}
+
+/// An object's owner: its first 330 group outside a 102 group, upper case.
+fn owner_of(tags: &[Tag]) -> Option<String> {
+    let mut inside = false;
+    for t in tags {
+        match t.code {
+            102 => inside = t.str().trim_start().starts_with('{'),
+            330 if !inside => return Some(t.str().trim().to_ascii_uppercase()),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The code of a FIELD object (groups 2 and 3) and its format (`\f "..."`).
+fn field_code(tags: &[Tag]) -> (String, NumFormat) {
+    let code: String = tags.iter().filter(|t| t.code == 2 || t.code == 3).map(Tag::str).collect();
+    let format = code.split_once("\\f \"").map(|(_, r)| NumFormat::from_acad(r.split('"').next().unwrap_or(""))).unwrap_or_default();
+    (code, format)
 }
 
 const MAX_OBJECTS: usize = 1_000_000;
@@ -2039,6 +2105,11 @@ impl Objects {
                 }
             }
             "DICTIONARY" => {
+                if let Some(o) = owner_of(tags)
+                    && self.dict_owners.len() < MAX_OBJECTS
+                {
+                    self.dict_owners.insert(h.clone(), o);
+                }
                 let mut name: Option<String> = None;
                 for t in tags {
                     match t.code {
@@ -2120,7 +2191,95 @@ impl Objects {
         Some(out)
     }
 
+    /// A FIELD node CADCraft can work out again: an object property (`AcObjProp`) or a formula
+    /// (`AcExpr`) of such; `None` for others (system variables, sheet sets…), whose text stays as
+    /// AutoCAD left it.
+    fn acad_node(&self, d: &Drawing, rx: &Rx, tags: &[Tag], host: Option<Handle>, depth: usize) -> Option<FieldNode> {
+        if depth > 8 {
+            return None;
+        }
+        let evaluator = T(tags).s(1)?.trim().to_string();
+        let (code, format) = field_code(tags);
+        if evaluator.starts_with("AcObjProp") {
+            let after = code.split_once(").")?.1;
+            let prop = FieldProp::parse(after.split([' ', '\\']).next()?)?;
+            let object = tags.iter().find(|t| t.code == 331)?.str().trim().to_ascii_uppercase();
+            let own = |h: Handle| if Some(h) == host { cadcraft_doc::SELF } else { h };
+            if prop == FieldProp::TextString
+                && let Some((insert, tag)) = rx.attrib_owners.get(&object)
+            {
+                return Some(FieldNode::Attrib { insert: own(*insert), tag: tag.clone() });
+            }
+            let h = Handle::parse_hex(&object)?;
+            d.entity(h)?;
+            return Some(FieldNode::Prop { object: own(h), prop, format });
+        }
+        if evaluator == "AcExpr" {
+            let expr = code.strip_prefix("\\AcExpr")?.split(" \\f ").next()?.trim().to_string();
+            let nodes = self.acad_children(d, rx, tags, host, depth + 1)?;
+            return Some(FieldNode::Expr { expr, nodes, format });
+        }
+        None
+    }
+
+    fn acad_children(&self, d: &Drawing, rx: &Rx, tags: &[Tag], host: Option<Handle>, depth: usize) -> Option<Vec<FieldNode>> {
+        tags.iter()
+            .filter(|t| t.code == 360)
+            .map(|t| self.acad_node(d, rx, self.fields.get(&t.str().trim().to_ascii_uppercase())?, host, depth))
+            .collect()
+    }
+
+    /// AutoCAD's fields on texts and block attributes, made live: they follow their objects as
+    /// CADCraft edits them. Fields CADCraft can't work out keep their last text.
+    fn acad_fields(&self, d: &mut Drawing, rx: &Rx) {
+        if rx.field_hosts.is_empty() {
+            return;
+        }
+        let mut found: Vec<(&FieldHost, Field)> = Vec::new();
+        for tags in self.fields.values() {
+            if T(tags).s(1).as_deref().map(str::trim) != Some("_text") {
+                continue;
+            }
+            let Some(host) = owner_of(tags).and_then(|list| self.dict_owners.get(&list)).and_then(|x| rx.field_hosts.get(x)) else { continue };
+            let insert = match host {
+                FieldHost::Attrib(i, _) => Some(*i),
+                FieldHost::Text(_) => None,
+            };
+            let Some(nodes) = self.acad_children(d, rx, tags, insert, 0) else { continue };
+            if nodes.is_empty() {
+                continue;
+            }
+            found.push((host, Field { template: field_code(tags).0, nodes, shown: String::new() }));
+        }
+        for (host, mut f) in found {
+            match host {
+                FieldHost::Text(t) => {
+                    let Some(text) = d.entity(*t).and_then(|e| match &e.kind {
+                        EntityKind::Text(x) => Some(x.value.clone()),
+                        EntityKind::MText(m) => Some(m.contents.clone()),
+                        _ => None,
+                    }) else {
+                        continue;
+                    };
+                    f.shown = text;
+                    d.fields.entry(*t).or_insert(f);
+                }
+                FieldHost::Attrib(i, tag) => {
+                    let _ = d.modify_entity(*i, |e| {
+                        if let EntityKind::Insert(ins) = &mut e.kind
+                            && let Some(a) = ins.attribs.iter_mut().find(|a| a.tag.eq_ignore_ascii_case(tag) && a.field.is_none())
+                        {
+                            f.shown.clone_from(&a.text.value);
+                            a.field = Some(f);
+                        }
+                    });
+                }
+            }
+        }
+    }
+
     fn apply(self, d: &mut Drawing, rx: &Rx) {
+        self.acad_fields(d, rx);
         // Table cells showing a field: the field's value as their text.
         for (h, cell, field) in &rx.table_fields {
             let Some(text) = self.field_text(field, 0).filter(|t| !t.is_empty()) else { continue };
@@ -2182,12 +2341,29 @@ impl Objects {
         if let Some(p) = self.xrecord_text(crate::dxf_ext::ANNOTATION_KEY).and_then(|t| crate::dxf_ext::parse_anno(&t)) {
             crate::dxf_ext::apply_anno(d, p);
         }
-        // Fields of texts still in the drawing.
-        if let Some(fields) = self.xrecord_text(crate::dxf_ext::FIELDS_KEY).and_then(|t| crate::dxf_ext::parse_fields(&t)) {
-            d.fields = fields
-                .into_iter()
-                .filter(|(t, _)| d.entity(*t).is_some_and(|e| matches!(e.kind, EntityKind::Text(_) | EntityKind::MText(_))))
-                .collect();
+        // CADCraft's fields of texts and block attributes still in the drawing.
+        if let Some((texts, attribs)) = self.xrecord_text(crate::dxf_ext::FIELDS_KEY).and_then(|t| crate::dxf_ext::parse_fields(&t)) {
+            for (t, mut f) in texts {
+                let Some(text) = d.entity(t).and_then(|e| match &e.kind {
+                    EntityKind::Text(x) => Some(x.value.clone()),
+                    EntityKind::MText(m) => Some(m.contents.clone()),
+                    _ => None,
+                }) else {
+                    continue;
+                };
+                f.shown = text;
+                d.fields.insert(t, f);
+            }
+            for (i, tag, mut f) in attribs {
+                let _ = d.modify_entity(i, |e| {
+                    if let EntityKind::Insert(ins) = &mut e.kind
+                        && let Some(a) = ins.attribs.iter_mut().find(|a| a.tag.eq_ignore_ascii_case(&tag))
+                    {
+                        f.shown.clone_from(&a.text.value);
+                        a.field = Some(f);
+                    }
+                });
+            }
         }
         // Saved layer states.
         if let Some(states) = self.xrecord_text(crate::dxf_ext::LAYER_STATES_KEY).and_then(|t| crate::dxf_ext::parse_layer_states(&t)) {

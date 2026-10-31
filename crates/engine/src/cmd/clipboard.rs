@@ -352,7 +352,8 @@ fn block_names(d: &Drawing, defs: &Drawing) -> BTreeMap<String, String> {
 }
 
 /// A copy of a clipboard object for `d`: a fresh handle, block references renamed, and links to
-/// objects of the source drawing (associative dimension points) dropped.
+/// objects of the source drawing (associative dimension points, attribute fields reading other
+/// objects) dropped.
 fn adopt(d: &mut Drawing, e: &Entity, renames: &BTreeMap<String, String>) -> Entity {
     let mut e = e.clone();
     e.handle = d.new_handle();
@@ -360,6 +361,11 @@ fn adopt(d: &mut Drawing, e: &Entity, renames: &BTreeMap<String, String>) -> Ent
         EntityKind::Insert(i) => {
             if let Some(n) = renames.get(&i.block) {
                 i.block = n.clone();
+            }
+            for a in &mut i.attribs {
+                if a.field.as_ref().is_some_and(|f| !f.reads_only_self()) {
+                    a.field = None;
+                }
             }
         }
         EntityKind::Dimension(dm) => {
