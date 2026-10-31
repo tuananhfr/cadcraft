@@ -51,6 +51,9 @@ pub const PROFILE_VARS: &[&str] = &[
     "PICKFIRST",
     "PICKADD",
     "MAXARRAY",
+    "ZOOMFACTOR",
+    "PLOTTRANSPARENCYOVERRIDE",
+    "ACADLSPASDOC",
 ];
 
 /// The most profile entries [`restore`] reads (a saved profile is untrusted input).

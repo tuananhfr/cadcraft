@@ -136,6 +136,7 @@ dimstyle.delete	cad.other.dimstyle.delete
 dimstyle.dimension	cad.dimension.dimstyle.dimension
 dimstyle.list	cad.other.dimstyle.list
 dimstyle.override	cad.other.dimstyle.override
+dimstyle.overrides	cad.other.dimstyle.overrides
 dimstyle.rename	cad.other.dimstyle.rename
 dimstyle.update	cad.dimension.dimstyle.update
 dimtedit	cad.other.dimtedit

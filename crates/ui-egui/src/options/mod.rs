@@ -142,6 +142,7 @@ struct UiChanges {
     save_version: Option<crate::SaveVersion>,
     savetime: Option<u32>,
     savefilepath: Option<String>,
+    qnew_template: Option<String>,
     time_sensitive_right_click: Option<bool>,
 }
 
@@ -197,6 +198,10 @@ fn parse_ui(key: &str, v: &Value, c: &mut UiChanges) -> Result<bool, String> {
             let p = v.as_str().map(str::trim).filter(|p| p.chars().count() <= MAX_PATH_CHARS && !p.chars().any(char::is_control));
             c.savefilepath = Some(p.ok_or(crate::tl!("SAVEFILEPATH must be a folder path"))?.to_string());
         }
+        k if k.eq_ignore_ascii_case("QNEWTEMPLATE") => {
+            let p = v.as_str().map(str::trim).filter(|p| p.chars().count() <= MAX_PATH_CHARS && !p.chars().any(char::is_control));
+            c.qnew_template = Some(p.ok_or(crate::tl!("QNEWTEMPLATE must be a template file path"))?.to_string());
+        }
         _ => return Ok(false),
     }
     Ok(true)
@@ -220,6 +225,7 @@ fn ui_json(app: &CadApp) -> Map<String, Value> {
     m.insert("saveVersion".into(), json!(app.ui.save_version));
     m.insert("SAVETIME".into(), json!(cadcraft_engine::autosave::savetime()));
     m.insert("SAVEFILEPATH".into(), json!(cadcraft_engine::autosave::savefilepath()));
+    m.insert("QNEWTEMPLATE".into(), json!(cadcraft_engine::cmd::file::qnew_template()));
     m.insert("timeSensitiveRightClick".into(), json!(o.time_sensitive_right_click));
     m
 }
@@ -292,6 +298,9 @@ fn run_json(app: &mut CadApp, params: &Value) -> Result<Value, String> {
     if let Some(p) = &ui.savefilepath {
         cadcraft_engine::autosave::set_savefilepath(p);
     }
+    if let Some(p) = &ui.qnew_template {
+        cadcraft_engine::cmd::file::set_qnew_template(p);
+    }
     if let Some(b) = ui.time_sensitive_right_click {
         app.options.time_sensitive_right_click = b;
     }
@@ -320,6 +329,7 @@ impl CadApp {
             "version": 1,
             "sysvars": cadcraft_engine::cmd::options::profile(&self.session),
             "fonts": cadcraft_engine::cmd::fonts::profile(),
+            "qnewTemplate": cadcraft_engine::cmd::file::qnew_template(),
             "lispApproved": cadcraft_engine::lisp::trust::approved(),
             "systemCursor": self.ui.system_cursor,
             "modelBackground": color_json(self.options.model_background),
@@ -343,6 +353,9 @@ impl CadApp {
         }
         if let Some(fonts) = v.get("fonts") {
             cadcraft_engine::cmd::fonts::restore(fonts);
+        }
+        if let Some(template) = v.get("qnewTemplate").and_then(Value::as_str).filter(|t| t.chars().count() <= MAX_PATH_CHARS) {
+            cadcraft_engine::cmd::file::set_qnew_template(template);
         }
         if let Some(list) = v.get("lispApproved").and_then(Value::as_array) {
             cadcraft_engine::lisp::trust::set_approved(

@@ -107,8 +107,12 @@ pub struct PdfOptions {
     /// Flate-compress the content stream.
     pub compress: bool,
     pub title: String,
-    /// Model space only: plot this rectangle (drawing units) instead of the extents. Ignored for layouts.
+    /// Plot this rectangle (drawing units) instead of the extents: in model space, and in a layout
+    /// (paper units) when [`PdfOptions::layout_window`] is set.
     pub window: Option<Bounds2>,
+    /// A layout plots [`PdfOptions::window`] instead of its whole sheet (PLOT's `plotArea` window or
+    /// extents in a layout).
+    pub layout_window: bool,
     /// Rotate the display list into this frame before placing its local rectangle.
     pub frame: Option<PlotFrame>,
     /// Page label, replacing the space name.
@@ -157,6 +161,7 @@ impl Default for PdfOptions {
             compress: false,
             title: String::new(),
             window: None,
+            layout_window: false,
             frame: None,
             label: None,
             seams: None,
@@ -204,6 +209,7 @@ impl PdfOptions {
             compress: v.get("compress").and_then(Value::as_bool).unwrap_or(true),
             title: v.get("title").and_then(Value::as_str).unwrap_or("").to_string(),
             window: window(v.get("window")),
+            layout_window: v.get("plotArea").and_then(Value::as_str).is_some_and(|a| !a.eq_ignore_ascii_case("layout")),
             frame: v.get("outline").and_then(|v| PlotFrame::from_outline(v).ok()),
             label: v.get("label").and_then(Value::as_str).map(str::to_string),
             seams: v.get("seams").and_then(|value| {
@@ -586,7 +592,7 @@ fn sheet(d: &Drawing, space: &Space, o: &PdfOptions, links_to: &[(Handle, String
     let user_unit = (media_pt.x.max(media_pt.y) / 14400.0).ceil().max(1.0);
     let k = unit_mm * PT_PER_MM / user_unit;
     let frame_bounds = o.frame.map(PlotFrame::bounds).transpose()?;
-    let window = frame_bounds.or_else(|| o.window.filter(|w| matches!(space, Space::Model) && !w.is_empty()));
+    let window = frame_bounds.or_else(|| o.window.filter(|w| (matches!(space, Space::Model) || o.layout_window) && !w.is_empty()));
     let fit = o.fit.unwrap_or(o.scale.is_none() && (window.is_some() || matches!(space, Space::Model)));
     // Chord tolerance: about 0.05 mm on paper.
     let est = plot_scale(&window.unwrap_or_else(|| d.extents(space)), &sheet, fit, o.scale);
@@ -602,7 +608,7 @@ fn sheet(d: &Drawing, space: &Space, o: &PdfOptions, links_to: &[(Handle, String
     }
     let b = window.unwrap_or(list.bounds);
     let s = plot_scale(&b, &sheet, fit, o.scale);
-    if let Some(window) = window.filter(|_| matches!(space, Space::Model)) {
+    if let Some(window) = window.filter(|_| matches!(space, Space::Model) || (o.layout_window && frame_bounds.is_none())) {
         cull_window(&mut list, window, s * unit_mm);
     }
     if o.max_prims.is_some_and(|limit| list.prims.len() > limit) {

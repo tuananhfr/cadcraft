@@ -384,3 +384,11 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - Text styles named by their TrueType family alone (`3` empty, family in `ACAD` xdata, e.g. `.VnTime`) are written back with no font file instead of the family as a file name AutoCAD looks for and substitutes.
 - Saving DWG before 2013 no longer reports 3D solids, regions and bodies as not saved when they carry their ACIS data: the DWG writer writes it in their records (G05: 22 regions reported, all 22 reopened in AutoCAD).
 - Tests: `crates/io/tests/autocad_drawing_fidelity.rs` (each fails without its fix), `crates/engine/tests/save_reports_not_saved.rs`.
+
+## V5.8.1 góp ý KTS/KC (đợt 4)
+
+2026-10-31 · Fourth batch; statuses in [docs/ubotcad-v5-8-1-g0-audit.md](docs/ubotcad-v5-8-1-g0-audit.md) (#2, #4, #37).
+
+- PLOT in a layout: `plotArea` layout | extents | window (paper units). `PdfOptions::layout_window` lets PDF, PNG and SVG plot a window of a sheet only when asked; a stray `window` on a whole-sheet plot is dropped. The Plot dialog offers the areas and "Window <" picks the corners on the sheet (PLOTWINDOW works in paper space).
+- Dimension Style Manager (`managers/dimstyle.rs`): New, Modify, Override, Compare and Delete with AutoCAD's seven tabs. New engine command `dimstyle.overrides` sets or clears the current style's overrides (header DIM* variables) in one undo step.
+- Options: Files, Plot and Publish and System tabs. ZOOMFACTOR, PLOTTRANSPARENCYOVERRIDE and ACADLSPASDOC are profile variables; QNEWTEMPLATE is kept in the profile (`qnewTemplate`).

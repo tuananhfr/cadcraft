@@ -29,6 +29,11 @@ fn options_json_reports_sets_and_resets_the_profile() {
     let now = s.execute("options", &json!({})).unwrap();
     assert_eq!((now["PICKBOX"].clone(), now["APERTURE"].clone()), (json!(6.0), json!(10.0)));
 
+    // The Options dialog's System and Plot and Publish settings are profile settings too.
+    let r = s.execute("options", &json!({"ZOOMFACTOR": 40, "PLOTTRANSPARENCYOVERRIDE": 2, "ACADLSPASDOC": 1})).unwrap();
+    assert_eq!((r["ZOOMFACTOR"].clone(), r["PLOTTRANSPARENCYOVERRIDE"].clone(), r["ACADLSPASDOC"].clone()), (json!(40), json!(2), json!(1)));
+    assert!(s.execute("options", &json!({"ZOOMFACTOR": 1000})).is_err());
+
     // Reset, then apply in the same call.
     let r = s.execute("options", &json!({"reset": true, "APERTURE": 15})).unwrap();
     assert_eq!((r["PICKBOX"].clone(), r["GRIPSIZE"].clone(), r["APERTURE"].clone()), (json!(3.0), json!(5.0), json!(15.0)));

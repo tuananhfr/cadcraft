@@ -33,7 +33,7 @@ const VIEW_ONLY_IDS: &[&str] = &[
     "hatch.patterns", "constraints.inspect", "constraints.dof", "selectsimilar",
     "isolateobjects", "hideobjects", "unisolateobjects", "annovisible.current", "annovisible.all", "annovisible.toggle", "attdisp",
     "constraintbar", "constraintbar.showall", "constraintbar.hideall", "dcdisplay", "dcdisplay.showall", "dcdisplay.hideall",
-    "constraintsettings", "constraintinfer", "pickstyle", "color", "lweight", "style.current", "dimstyle.current",
+    "constraintsettings", "constraintinfer", "pickstyle", "color", "lweight", "style.current", "dimstyle.current", "dimstyle.overrides",
     "lisptrust", "lispsandbox",
 ];
 

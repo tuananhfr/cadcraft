@@ -50,6 +50,9 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("dimstyle.rename", "Rename Dimension Style", run_dimstyle_rename).params("{from, to}"),
         CommandSpec::new("dimstyle.delete", "Delete Dimension Style", run_dimstyle_delete).params("{name} (not Standard, the current style or one in use)"),
         CommandSpec::new("dimstyle.current", "Set Current Dimension Style", run_dimstyle_current).params("{name}"),
+        CommandSpec::new("dimstyle.overrides", "Dimension Style Overrides", run_dimstyle_overrides).params(
+            "{<style fields or DIM* variables>: values, clear?: bool} → current, overrides (the current style's overrides, as SETVAR sets them; new dimensions take them)",
+        ),
         CommandSpec::new("dimstyle.override", "Dimension Style Override", dim_override)
             .params("{handles?, <style fields or DIM* variables: values>, clear?: bool} (per-dimension overrides)"),
         CommandSpec::new("tablestyle", "Table Style...", run_tablestyle)
@@ -709,6 +712,52 @@ fn run_dimstyle(s: &mut Session, p: &Value) -> Result<Value> {
         o.insert("ignored".into(), json!(rejected));
     }
     Ok(out)
+}
+
+/// The Dimension Style Manager's Override: DIM* variables set in the header over the current
+/// style, as SETVAR sets them, in one undo step. `clear` first drops the existing overrides.
+fn run_dimstyle_overrides(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "dimstyle.overrides";
+    let fields: serde_json::Map<String, Value> =
+        p.as_object().map(|o| o.iter().filter(|(k, _)| k.as_str() != "clear").map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+    // Each name must be a DIM* variable (or its field): `annotative` and `name` have none.
+    let var_of = |k: &str| {
+        let field = cadcraft_doc::DimStyle::field_name(k)?;
+        cadcraft_doc::DIMVARS.iter().find(|(_, f)| *f == field).map(|(v, f)| (*v, *f))
+    };
+    let unknown: Vec<&str> = fields.keys().map(String::as_str).filter(|k| var_of(k).is_none()).collect();
+    if !unknown.is_empty() {
+        return Err(bad(CMD, format!("not dimension variables: {}", unknown.join(", "))));
+    }
+    let d = s.doc_mut()?;
+    if bool_or(p, "clear", false) {
+        d.sync_dim_vars();
+    }
+    if !fields.is_empty() {
+        let mut st = d.dim_style(&d.header.str("DIMSTYLE", "Standard")).cloned().unwrap_or_default();
+        let rejected = st.apply_fields(&fields);
+        if !rejected.is_empty() {
+            return Err(bad(CMD, format!("unusable values for {}", rejected.join(", "))));
+        }
+        let v = serde_json::to_value(&st).unwrap_or_default();
+        for k in fields.keys() {
+            let Some((var, field)) = var_of(k) else { continue };
+            let h = match v.get(field) {
+                Some(Value::Bool(b)) => cadcraft_doc::HVal::Int(i64::from(*b)),
+                Some(Value::Number(n)) if n.is_i64() || n.is_u64() => cadcraft_doc::HVal::Int(n.as_i64().unwrap_or(0)),
+                Some(Value::Number(n)) => cadcraft_doc::HVal::Real(n.as_f64().unwrap_or(0.0)),
+                Some(Value::String(t)) => cadcraft_doc::HVal::Str(t.clone()),
+                // Colours as ACI numbers, as the DIMCLR* variables hold them.
+                Some(c @ Value::Object(_)) => match serde_json::from_value::<Color>(c.clone()) {
+                    Ok(c) => cadcraft_doc::HVal::Int(i64::from(c.to_aci())),
+                    Err(_) => continue,
+                },
+                _ => continue,
+            };
+            d.header.set(var, h);
+        }
+    }
+    Ok(json!({ "current": d.header.str("DIMSTYLE", "Standard"), "overrides": d.dim_overrides() }))
 }
 
 fn run_dimstyle_list(s: &mut Session, p: &Value) -> Result<Value> {

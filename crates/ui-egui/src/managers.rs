@@ -18,6 +18,7 @@ use crate::theme::Tokens;
 mod attedit;
 /// The Block Attribute Manager (BATTMAN).
 mod battman;
+mod dimstyle;
 
 /// Open the dialog for a typed or menu-invoked command. `None` if `id` has no dialog here or the
 /// call carries parameters.
@@ -59,7 +60,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, name: &str, open: &mut bool
         "textstyle" => text_style(app, ctx, open),
         "tablestyle" => table_style(app, ctx, open),
         "mleaderstyle" => mleader_style(app, ctx, open),
-        "dimstyle" => dim_style(app, ctx, open),
+        "dimstyle" => dimstyle::dialog(app, ctx, open),
         "purge" => purge(app, ctx, open),
         "eattedit" => attedit::dialog(app, ctx, open),
         "pagesetup" => page_setup(app, ctx, open),
@@ -410,47 +411,6 @@ fn mleader_style(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Acti
     }
     let current = d.header.str("CMLEADERSTYLE", "Standard");
     style_manager(ctx, open, "Multileader Style", "mleaderstyle", &current, &styles)
-}
-
-/// The Dimension Style Manager: the styles, Set Current and New, and the selected style's main
-/// variables (lines, symbols, text, fit, primary units, tolerances) by their DIM* names.
-fn dim_style(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
-    let Ok(d) = app.session.doc() else {
-        no_drawing(ctx, "Dimension Style Manager", open);
-        return None;
-    };
-    let text_styles: Vec<String> = d.text_styles.iter().map(|s| s.name.clone()).collect();
-    let mut styles: Vec<Style> = d
-        .dim_styles
-        .iter()
-        .map(|s| Style {
-            name: s.name.clone(),
-            fields: vec![
-                Field::Num("scale", crate::tl!("Overall scale (DIMSCALE)"), s.scale),
-                Field::Num("textHeight", crate::tl!("Text height (DIMTXT)"), s.text_height),
-                Field::Num("arrowSize", crate::tl!("Arrowhead size (DIMASZ)"), s.arrow_size),
-                Field::Num("extOffset", crate::tl!("Offset from origin (DIMEXO)"), s.ext_offset),
-                Field::Num("extExtend", crate::tl!("Extend beyond dimension lines (DIMEXE)"), s.ext_extend),
-                Field::Num("textGap", crate::tl!("Offset from dimension line (DIMGAP)"), s.text_gap),
-                Field::Num("baselineSpacing", crate::tl!("Baseline spacing (DIMDLI)"), s.baseline_spacing),
-                Field::Num("centerMark", crate::tl!("Center mark size (DIMCEN)"), s.center_mark),
-                Field::Num("textAbove", crate::tl!("Text vertical position (DIMTAD)"), f64::from(s.text_above)),
-                Field::Choice("textStyle", crate::tl!("Text style"), s.text_style.clone(), text_styles.clone()),
-                Field::Num("decimals", crate::tl!("Precision (DIMDEC)"), f64::from(s.decimals)),
-                Field::Num("linearFactor", crate::tl!("Measurement scale factor (DIMLFAC)"), s.linear_factor),
-                Field::Num("zeroSuppression", crate::tl!("Zero suppression (DIMZIN)"), f64::from(s.zero_suppression)),
-                Field::Bool("tolerance", crate::tl!("Tolerances (DIMTOL)"), s.tolerance),
-                Field::Num("tolPlus", crate::tl!("Upper tolerance (DIMTP)"), s.tol_plus),
-                Field::Num("tolMinus", crate::tl!("Lower tolerance (DIMTM)"), s.tol_minus),
-            ],
-        })
-        .collect();
-    if styles.is_empty() {
-        let s = cadcraft_doc::DimStyle::default();
-        styles.push(Style { name: s.name, fields: Vec::new() });
-    }
-    let current = d.header.str("DIMSTYLE", "Standard");
-    style_manager(ctx, open, "Dimension Style Manager", "dimstyle", &current, &styles)
 }
 
 /// The kinds the Purge dialog lists: `purge.list` key, label.
@@ -1012,8 +972,32 @@ pub(crate) fn set_flag(ctx: &egui::Context, id: &str, on: bool) {
     set_temp(ctx, id, on);
 }
 
-/// Plot areas for model space (a layout always plots its sheet).
+/// Plot areas for model space.
 const MODEL_AREAS: &[&str] = &["extents", "display", "limits", "window"];
+/// Plot areas for a layout: its sheet, what is drawn on it, or a window of it (paper units).
+const LAYOUT_AREAS: &[&str] = &["layout", "extents", "window"];
+
+/// The Plot dialog's starting window for `target`: what is drawn there, else its sheet (a layout)
+/// or 12 × 9 units (Model).
+fn target_window(d: &cadcraft_doc::Drawing, target: &str) -> [f64; 4] {
+    let layout = d.layouts.iter().find(|l| l.name == target);
+    let space = match layout {
+        Some(l) => cadcraft_doc::Space::Paper(l.name.clone()),
+        None => cadcraft_doc::Space::Model,
+    };
+    let ext = d.extents(&space);
+    if !ext.is_empty() {
+        return [ext.min.x, ext.min.y, ext.max.x, ext.max.y];
+    }
+    match layout {
+        Some(l) => {
+            let unit = cadcraft_render::paper::paper_unit_mm(d).max(1e-9);
+            let (w, h) = if l.page.landscape { (l.page.height_mm, l.page.width_mm) } else { (l.page.width_mm, l.page.height_mm) };
+            [0.0, 0.0, w / unit, h / unit]
+        }
+        None => [0.0, 0.0, 12.0, 9.0],
+    }
+}
 
 /// The Plot dialog's settings until OK.
 #[derive(Clone)]
@@ -1104,6 +1088,13 @@ fn plot_params(st: &PlotState, preview_dpi: Option<f64>) -> Value {
                 let [x1, y1, x2, y2] = st.window;
                 o.insert("window".into(), json!([[x1, y1], [x2, y2]]));
             }
+        } else if page.plot_area != "layout" {
+            // A layout's extents or a window of its sheet, fitted or at 1:1 like the sheet.
+            o.insert("plotArea".into(), json!(page.plot_area));
+            if page.plot_area == "window" {
+                let [x1, y1, x2, y2] = st.window;
+                o.insert("window".into(), json!([[x1, y1], [x2, y2]]));
+            }
         }
     }
     p
@@ -1157,18 +1148,7 @@ fn plot(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
     let generation = PLOT_GEN.load(Ordering::Relaxed);
     let mut st = temp::<PlotState>(ctx, "plot_state").filter(|s| s.generation == generation && targets.contains(&s.target)).unwrap_or_else(|| {
         let target = app.session.layout_space().tab_name().to_string();
-        let mut ext = d.extents(&cadcraft_doc::Space::Model);
-        if ext.is_empty() {
-            ext = cadcraft_geom::Bounds2::new(cadcraft_geom::Vec2::ZERO, cadcraft_geom::Vec2::new(12.0, 9.0));
-        }
-        PlotState {
-            generation,
-            page: plot_page(d, &target),
-            target,
-            window: [ext.min.x, ext.min.y, ext.max.x, ext.max.y],
-            center: true,
-            offset_mm: [0.0, 0.0],
-        }
+        PlotState { generation, page: plot_page(d, &target), window: target_window(d, &target), target, center: true, offset_mm: [0.0, 0.0] }
     });
     let model = st.target == "Model";
     let choices = PageChoices::new(ctx, d);
@@ -1196,6 +1176,7 @@ fn plot(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
                         let label = if n == "Model" { crate::tl!("Model") } else { n.as_str() };
                         if ui.selectable_label(*n == st.target, label).clicked() && *n != st.target {
                             st.page = plot_page(d, n);
+                            st.window = target_window(d, n);
                             st.target = n.clone();
                         }
                     }
@@ -1208,7 +1189,7 @@ fn plot(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
                     let rows = if model {
                         PageRows { areas: MODEL_AREAS, scale: true, center: false }
                     } else {
-                        PageRows { areas: &["layout"], scale: false, center: false }
+                        PageRows { areas: LAYOUT_AREAS, scale: false, center: false }
                     };
                     let placement = model.then_some((&mut st.center, &mut st.offset_mm, offset_supported));
                     if let Some((k, v)) = page_rows(ui, egui::Id::new(("plot", st.target.as_str())), &st.page, &rows, &choices, placement) {
@@ -1218,7 +1199,7 @@ fn plot(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
                             apply_page_change(&mut st.page, k, &v);
                         }
                     }
-                    if model && st.page.plot_area == "window" {
+                    if st.page.plot_area == "window" {
                         for (i, label) in [(0, crate::tl!("First corner")), (2, crate::tl!("Opposite corner"))] {
                             ui.label(label);
                             ui.horizontal(|ui| {
@@ -1265,6 +1246,15 @@ fn plot(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
         // The dialog comes back with these settings and the picked window (`plot_window_resume`).
         set_temp(ctx, PICKING_WINDOW, true);
         *open = false;
+        // A layout's window is picked on its sheet, in paper units.
+        if !model {
+            if app.session.layout_space().tab_name() != st.target {
+                let _ = app.run("layout.set", json!({ "name": st.target }));
+            }
+            if app.session.space() != app.session.layout_space() {
+                let _ = app.run("pspace", json!({}));
+            }
+        }
         app.start("plotwindow");
         return action;
     }
