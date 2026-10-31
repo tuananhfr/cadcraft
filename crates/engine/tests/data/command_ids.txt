@@ -136,6 +136,7 @@ dimstyle.delete
 dimstyle.dimension
 dimstyle.list
 dimstyle.override
+dimstyle.overrides
 dimstyle.rename
 dimstyle.update
 dimtedit

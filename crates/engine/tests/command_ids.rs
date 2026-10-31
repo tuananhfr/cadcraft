@@ -282,7 +282,7 @@ fn registry_contexts_status_version() {
     assert_eq!(meta("vpclip").contexts, ["paper"]);
     assert_eq!(meta("viewport.set").contexts, ["model", "paper"]);
     assert_eq!(meta("vplayer").contexts, ["paper"]);
-    assert_eq!(meta("plotwindow").contexts, ["model"]);
+    assert_eq!(meta("plotwindow").contexts, ["model", "paper"]);
     for id in ["-vports", "vports", "vports.1", "vports.2", "vports.3", "vports.4"] {
         assert_eq!(meta(id).contexts, ["model", "paper"], "{id}");
     }

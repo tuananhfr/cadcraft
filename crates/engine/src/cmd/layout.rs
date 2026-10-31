@@ -85,7 +85,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["File", "Print..."])
             .key("Cmd+P")
             .alias(&["print"])
-            .params("{path? (else returns base64 `data`), layout?: current|\"Model\", paper?, landscape?, fit?: bool, scale?: number | \"1:50\", scaleMode?: \"real\" (physical ratio using INSUNITS; default: paper units per drawing unit), center?: bool (Model, default true), offset?: [x,y] mm (Model, when center is false; each within ±100000), lineweights?: bool, plotTransparency?: bool (default: the page setup's; PLOTTRANSPARENCYOVERRIDE 0/2 overrides it), plotArea?: extents|display|limits|window (Model) | layout, window?: [[x1,y1],[x2,y2]]} (typed or from the menu: the Plot dialog)")
+            .params("{path? (else returns base64 `data`), layout?: current|\"Model\", paper?, landscape?, fit?: bool, scale?: number | \"1:50\", scaleMode?: \"real\" (physical ratio using INSUNITS; default: paper units per drawing unit), center?: bool (Model, default true), offset?: [x,y] mm (Model, when center is false; each within ±100000), lineweights?: bool, plotTransparency?: bool (default: the page setup's; PLOTTRANSPARENCYOVERRIDE 0/2 overrides it), plotArea?: extents|display|limits|window (Model) | layout|extents|window (layouts), window?: [[x1,y1],[x2,y2]] (drawing units; paper units in a layout)} (typed or from the menu: the Plot dialog)")
             .noundo(),
         CommandSpec::new("exportpdf", "Export to PDF...", |s, p| run_plot(s, p, "exportpdf"))
             .menu(&["File", "Export to PDF..."])
@@ -834,8 +834,15 @@ fn run_plot(s: &mut Session, p: &Value, cmd: &str) -> Result<Value> {
             };
             o.insert("scale".into(), json!(k));
         }
-        if let Some(w) = plot_window(s, p, cmd, &space)? {
-            o.insert("window".into(), json!([[w.min.x, w.min.y], [w.max.x, w.max.y]]));
+        match plot_window(s, p, cmd, &space)? {
+            Some(w) => {
+                o.insert("window".into(), json!([[w.min.x, w.min.y], [w.max.x, w.max.y]]));
+            }
+            // A layout plotting its whole sheet ignores any `window` passed along.
+            None if space.is_paper() => {
+                o.remove("window");
+            }
+            None => {}
         }
         // Without one, the plotter uses each sheet's page setup.
         match super::plotters::plot_transparency(s, p) {
@@ -873,14 +880,15 @@ fn run_plot(s: &mut Session, p: &Value, cmd: &str) -> Result<Value> {
     Ok(result)
 }
 
-/// The model-space rectangle a plot of `plotArea` covers: `extents` (default) plots everything,
+/// The rectangle a plot of `plotArea` covers. Model space: `extents` (default) plots everything,
 /// `display` the current model view, `limits` the drawing limits, `window` the `window` corners.
-/// Layouts plot their sheet (`layout`).
+/// A layout plots its sheet (`layout`, default), what is drawn on it (`extents`), or the `window`
+/// corners in paper units.
 fn plot_window(s: &Session, p: &Value, cmd: &str, space: &Space) -> Result<Option<Bounds2>> {
     let area = str_param(p, "plotArea").map(str::to_ascii_lowercase);
     let w = match (space, area.as_deref()) {
         (_, None) | (Space::Model, Some("extents")) | (Space::Paper(_), Some("layout")) => return Ok(None),
-        (Space::Paper(_), Some(_)) => return Err(bad(cmd, "a layout plots its whole sheet: `plotArea` must be layout")),
+        (Space::Paper(_), Some("extents")) => s.doc()?.extents(space),
         (Space::Model, Some("display")) => {
             let st = s.state()?;
             let v = st.views.iter().find(|(sp, _)| *sp == Space::Model).map(|(_, v)| *v).unwrap_or_default();
@@ -895,7 +903,7 @@ fn plot_window(s: &Session, p: &Value, cmd: &str, space: &Space) -> Result<Optio
             let hi = d.header.point("LIMMAX").map(|p| p.xy()).unwrap_or(Vec2::new(12.0, 9.0));
             Bounds2::new(lo, hi)
         }
-        (Space::Model, Some("window")) => {
+        (_, Some("window")) => {
             let corners = p.get("window").and_then(Value::as_array);
             let a = corners.and_then(|c| c.first()).and_then(point_value);
             let b = corners.and_then(|c| c.get(1)).and_then(point_value);
@@ -905,6 +913,7 @@ fn plot_window(s: &Session, p: &Value, cmd: &str, space: &Space) -> Result<Optio
             Bounds2::new(a, b)
         }
         (Space::Model, Some(_)) => return Err(bad(cmd, "`plotArea` must be extents, display, limits or window (layouts: layout)")),
+        (Space::Paper(_), Some(_)) => return Err(bad(cmd, "a layout plots its sheet: `plotArea` must be layout, extents or window")),
     };
     let ok = w.min.is_finite() && w.max.is_finite() && w.width() > 1e-9 && w.height() > 1e-9;
     if ok { Ok(Some(w)) } else { Err(bad(cmd, "the plot area is empty")) }
@@ -1152,6 +1161,16 @@ mod tests {
         assert!(opts(s.execute("plot", &json!({"layout": "Model", "plotArea": "limits"})).unwrap()).contains(r#""window":[[0.0,0.0],"#));
         assert!(s.execute("plot", &json!({"layout": "Model", "plotArea": "window"})).is_err(), "window needs corners");
         assert!(s.execute("plot", &json!({"layout": "Layout1", "plotArea": "display"})).is_err(), "layouts plot their sheet");
+        // A layout plots a window of its sheet, or what is drawn on it.
+        let w = opts(s.execute("plot", &json!({"layout": "Layout1", "plotArea": "window", "window": [[10, 20], [110, 90]]})).unwrap());
+        assert!(w.contains(r#""window":[[10.0,20.0],[110.0,90.0]]"#), "{w}");
+        assert!(!opts(s.execute("plot", &json!({"layout": "Layout1", "window": [[0, 0], [5, 5]]})).unwrap()).contains("window"), "the whole sheet");
+        assert!(s.execute("plot", &json!({"layout": "Layout1", "plotArea": "extents"})).is_err(), "nothing drawn on it");
+        s.execute("layout.set", &json!({"name": "Layout1"})).unwrap();
+        s.cmdline("line 5,5 50,40").unwrap();
+        s.cmdline("").unwrap();
+        let e = opts(s.execute("plot", &json!({"layout": "Layout1", "plotArea": "extents"})).unwrap());
+        assert!(e.contains(r#""window":[[5.0,5.0],[50.0,40.0]]"#), "{e}");
         assert!(s.execute("plot", &json!({"layout": "Model", "scale": -1})).is_err());
         #[cfg(not(target_arch = "wasm32"))]
         {

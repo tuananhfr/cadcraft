@@ -83,7 +83,7 @@ fn png(d: &Drawing, space: &Space, opts: &Value) -> Result<Vec<u8>> {
     let (width, height) = (px(sheet.size.x), px(sheet.size.y));
     let lineweights = o.lineweights.unwrap_or(if space.is_paper() { page.lineweights } else { true });
     let table = cadcraft_doc::plot_style_table(d, &page.plot_style_table).map(Arc::new);
-    let window = o.window.filter(|w| matches!(space, Space::Model) && !w.is_empty());
+    let window = o.window.filter(|w| (matches!(space, Space::Model) || o.layout_window) && !w.is_empty());
     let fit = o.fit.unwrap_or(o.scale.is_none() && (window.is_some() || matches!(space, Space::Model)));
     let est = pdf::plot_scale(&window.unwrap_or_else(|| d.extents(space)), &sheet, fit, o.scale);
     // Chord tolerance: a fifth of a pixel.
@@ -105,8 +105,8 @@ fn png(d: &Drawing, space: &Space, opts: &Value) -> Result<Vec<u8>> {
     // Plot style ends, joins and fill patterns at the plot scale, as PDF draws them (a layout's
     // are already drawn).
     cadcraft_render::pen::apply(&mut list, s * sheet.unit_mm);
-    let view = if fit || matches!(space, Space::Model) {
-        let (from, to) = pdf::placement(space, &b, fit, &sheet, &o);
+    let view = if fit || window.is_some() || matches!(space, Space::Model) {
+        let (from, to) = pdf::placement(space, &b, fit || window.is_some(), &sheet, &o);
         // The world point at the image centre, mapped through the same paper origin as PDF.
         let center = from + (half - to) / s;
         raster::View { center, scale: k * s, width, height }
@@ -123,7 +123,8 @@ fn svg(d: &Drawing, space: &Space, opts: &Value) -> Result<Vec<u8>> {
     let Space::Model = space else {
         let (sheet, page) = sheet(d, space, &o)?;
         let transparency = o.plot_transparency.unwrap_or(page.plot_transparency);
-        return Ok(crate::svg::export_window_with(d, space, Some(sheet.bounds()), transparency).into_bytes());
+        let window = o.window.filter(|w| o.layout_window && !w.is_empty()).unwrap_or_else(|| sheet.bounds());
+        return Ok(crate::svg::export_window_with(d, space, Some(window), transparency).into_bytes());
     };
     // Model space as plotted: the plot style table, lineweights, and the table's ends, joins and
     // fills at the scale that fits the window (or the extents) on the device's paper.
@@ -186,6 +187,20 @@ mod tests {
         assert!(plot(&d, &layout, &json!({"output": "png", "resolution": f64::NAN, "margins": [1, 2, 3]})).is_ok());
         assert!(plot(&d, &Space::Model, &json!({"output": "dwf"})).is_err());
         assert!(plot(&d, &Space::Model, &json!({})).unwrap().starts_with(b"%PDF"));
+    }
+
+    #[test]
+    fn a_layout_plots_a_window_of_its_sheet_only_when_asked() {
+        let mut d = drawing();
+        let layout = Space::Paper(d.layouts[0].name.clone());
+        d.add(&layout, Common::default(), EntityKind::Line(Line { a: Vec3::new(10.0, 10.0, 0.0), b: Vec3::new(20.0, 20.0, 0.0) })).unwrap();
+        for output in ["png", "svg", "pdf"] {
+            let whole = plot(&d, &layout, &json!({"output": output, "resolution": 50})).unwrap();
+            let stray = json!({"output": output, "resolution": 50, "window": [[10, 10], [20, 20]]});
+            assert_eq!(whole, plot(&d, &layout, &stray).unwrap(), "{output}: a window alone leaves the sheet whole");
+            let window = json!({"output": output, "resolution": 50, "plotArea": "window", "window": [[10, 10], [20, 20]]});
+            assert_ne!(whole, plot(&d, &layout, &window).unwrap(), "{output}: plotArea window plots the window");
+        }
     }
 
     #[test]

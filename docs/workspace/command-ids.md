@@ -152,6 +152,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `dimstyle.dimension` | `cad.dimension.dimstyle.dimension` | Dimension | model, paper | available | edit |  |
 | `dimstyle.list` | `cad.other.dimstyle.list` | Other | model, paper | available | read |  |
 | `dimstyle.override` | `cad.other.dimstyle.override` | Other | model, paper | available | edit |  |
+| `dimstyle.overrides` | `cad.other.dimstyle.overrides` | Other | model, paper | available | edit |  |
 | `dimstyle.rename` | `cad.other.dimstyle.rename` | Other | model, paper | available | edit |  |
 | `dimstyle.update` | `cad.dimension.dimstyle.update` | Dimension | model, paper | available | edit |  |
 | `dimtedit` | `cad.other.dimtedit` | Other | model, paper | available | edit | dimted |
@@ -325,7 +326,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `plot` | `cad.file.plot` | File | model, paper | available | file | print |
 | `plotstyle` | `cad.format.plotstyle` | Format | model, paper | available | edit |  |
 | `plottermanager` | `cad.file.plottermanager` | File | model, paper | available | read |  |
-| `plotwindow` | `cad.other.plotwindow` | Other | model | available | read |  |
+| `plotwindow` | `cad.other.plotwindow` | Other | model, paper | available | read |  |
 | `point` | `cad.draw.point` | Draw | model, paper | available | edit | po |
 | `point.multiple` | `cad.draw.point.multiple` | Draw | model, paper | available | edit |  |
 | `polar` | `cad.other.polar` | Other | model, paper | available | read |  |

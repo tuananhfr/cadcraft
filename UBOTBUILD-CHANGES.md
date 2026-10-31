@@ -352,3 +352,11 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - Layout from Template (`layout.import`, Insert ▸ Layout ▸ Layout from Template..., tab menu From Template..., LAYOUT T): copies a DWT/DWG/DXF's layouts with the blocks, layers and styles they use (`clipboard::transplant`, as PASTECLIP), free names "X (2)", the page's own plot style table; one undo step.
 - REFEDIT shows a bar on the canvas while a reference is edited in place: Add/Remove from Working Set, Save Changes, Discard Changes.
 - Web: uploads for plot style tables and layout templates (`Purpose::PlotStyle`, `Purpose::LayoutTemplate`).
+
+## V5.8.1 góp ý KTS/KC (đợt 4)
+
+2026-10-31 · Fourth batch; statuses in [docs/ubotcad-v5-8-1-g0-audit.md](docs/ubotcad-v5-8-1-g0-audit.md) (#2, #4, #37).
+
+- PLOT in a layout: `plotArea` layout | extents | window (paper units). `PdfOptions::layout_window` lets PDF, PNG and SVG plot a window of a sheet only when asked; a stray `window` on a whole-sheet plot is dropped. The Plot dialog offers the areas and "Window <" picks the corners on the sheet (PLOTWINDOW works in paper space).
+- Dimension Style Manager (`managers/dimstyle.rs`): New, Modify, Override, Compare and Delete with AutoCAD's seven tabs. New engine command `dimstyle.overrides` sets or clears the current style's overrides (header DIM* variables) in one undo step.
+- Options: Files, Plot and Publish and System tabs. ZOOMFACTOR, PLOTTRANSPARENCYOVERRIDE and ACADLSPASDOC are profile variables; QNEWTEMPLATE is kept in the profile (`qnewTemplate`).

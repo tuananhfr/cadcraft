@@ -280,3 +280,22 @@ fn leaders_use_the_leader_arrow() {
     }
     assert_eq!(tris(&s), 72, "a dot: 24 triangles");
 }
+
+#[test]
+fn the_style_manager_sets_and_clears_overrides_in_one_step() {
+    let mut s = Session::new();
+    let r = s.execute("dimstyle.overrides", &json!({ "DIMTXT": 5.0, "DIMCLRD": 1, "textInside": true, "DIMDEC": 1 })).unwrap();
+    let o = &r["overrides"];
+    assert_eq!(o["textHeight"], json!(5.0), "{o}");
+    assert_eq!(o["textInside"], json!(true));
+    assert_eq!(o["decimals"], json!(1));
+    assert!(o.get("dimLineColor").is_some(), "{o}");
+    assert_eq!(Value::Object(s.doc().unwrap().dim_overrides()), *o, "as SETVAR leaves them");
+    assert!(s.execute("dimstyle.overrides", &json!({ "nope": 1 })).is_err());
+    assert!(s.execute("dimstyle.overrides", &json!({ "annotative": true })).is_err(), "no variable");
+    assert!(s.execute("dimstyle.overrides", &json!({ "DIMTXT": -1 })).is_err());
+    let r = s.execute("dimstyle.overrides", &json!({ "clear": true })).unwrap();
+    assert!(r["overrides"].as_object().unwrap().is_empty(), "{r}");
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(s.doc().unwrap().dim_overrides().len(), 4);
+}

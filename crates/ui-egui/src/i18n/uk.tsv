@@ -3982,3 +3982,169 @@ echo	Layouts added from {name}: {value1}	Додано аркуші з {name}: {v
 	Save Changes	Зберегти зміни
 	Discard Changes	Скасувати зміни
 	Write the edits into the block definition	Записати зміни у визначення блока
+
+	(default)	(типово)
+	'.' (Period)	'.' (Крапка)
+	',' (Comma)	',' (Кома)
+	' ' (Space)	' ' (Пробіл)
+	<style overrides>	<перевизначення стилю>
+	Above	Над
+	Above dimension text	Над розмірним текстом
+	All properties of {style}	Усі властивості {style}
+	Alternate Units	Альтернативні одиниці
+	Always keep text between ext lines (DIMTIX)	Завжди розміщувати текст між виносними лініями (DIMTIX)
+	Angular dimensions	Кутові розміри
+	Annotative	Анотативний
+	Arc length symbol	Символ довжини дуги
+	Arc length symbol (DIMARCSYM)	Символ довжини дуги (DIMARCSYM)
+	Architectural Stacked	Архітектурні (дріб у стовпчик)
+	Architectural tick	Архітектурна засічка
+	Arrowheads	Стрілки
+	Arrows	Стрілки
+	At Ext Line 1	Біля виносної лінії 1
+	At Ext Line 2	Біля виносної лінії 2
+	Below	Під
+	Beside the dimension line	Поруч із розмірною лінією
+	Both ends (DIMBLK)	Обидва кінці (DIMBLK)
+	Both text and arrows	І текст, і стрілки
+	Box filled	Зафарбований квадрат
+	Center marks	Позначки центра
+	Closed blank	Замкнена порожня
+	Closed filled	Замкнена зафарбована
+	Color (DIMCLRD)	Колір (DIMCLRD)
+	Color (DIMCLRE)	Колір (DIMCLRE)
+	Compare	Порівняти
+	Compare Dimension Styles	Порівняння розмірних стилів
+	Compare...	Порівняти...
+	Copy of {style}	Копія {style}
+	Current dimension style: {current}	Поточний розмірний стиль: {current}
+	Datum triangle	Базовий трикутник
+	Datum triangle filled	Зафарбований базовий трикутник
+	Decimal separator (DIMDSEP)	Десятковий роздільник (DIMDSEP)
+	Degrees Minutes Seconds	Градуси Хвилини Секунди
+	Diagonal	Діагональний
+	Dimension lines	Розмірні лінії
+	Display alternate units (DIMALT)	Показувати альтернативні одиниці (DIMALT)
+	Dot	Крапка
+	Dot blank	Порожня крапка
+	Dot small	Мала крапка
+	Draw dim line between ext lines (DIMTOFL)	Креслити розмірну лінію між виносними (DIMTOFL)
+	Either text or arrows (best fit)	Текст або стрілки (найкраще припасування)
+	Extend beyond ticks (DIMDLE)	Подовження за засічки (DIMDLE)
+	Extension lines	Виносні лінії
+	Fine tuning	Точне налаштування
+	First (DIMBLK1)	Перша (DIMBLK1)
+	Fit	Розміщення
+	Fit options	Параметри розміщення
+	Fixed length extension lines (DIMFXLON)	Виносні лінії фіксованої довжини (DIMFXLON)
+	Fraction format (DIMFRAC)	Формат дробу (DIMFRAC)
+	Fractional Stacked	Дробові (у стовпчик)
+	Gradians	Гради
+	Horizontal (DIMJUST)	По горизонталі (DIMJUST)
+	Horizontal inside the extension lines (DIMTIH)	Горизонтально між виносними лініями (DIMTIH)
+	Horizontal outside the extension lines (DIMTOH)	Горизонтально поза виносними лініями (DIMTOH)
+	Integral	Інтеграл
+	JIS	JIS
+	Leader (DIMLDRBLK)	Виноска (DIMLDRBLK)
+	Leading	Початкові
+	Length (DIMFXL)	Довжина (DIMFXL)
+	Limits (DIMLIM)	Межі (DIMLIM)
+	Linear dimensions	Лінійні розміри
+	Lines	Лінії
+	Linetype (DIMLTYPE)	Тип лінії (DIMLTYPE)
+	Linetype ext line 1 (DIMLTEX1)	Тип виносної лінії 1 (DIMLTEX1)
+	Linetype ext line 2 (DIMLTEX2)	Тип виносної лінії 2 (DIMLTEX2)
+	Lineweight (DIMLWD)	Товщина лінії (DIMLWD)
+	Lineweight (DIMLWE)	Товщина лінії (DIMLWE)
+	Middle	Посередині
+	Modify Dimension Style: {name}	Змінення розмірного стилю: {name}
+	Modify...	Змінити...
+	Move outside when there is no room (DIMATFIT)	Виносити назовні, коли бракує місця (DIMATFIT)
+	Multiplier for alt units (DIMALTF)	Множник альтернативних одиниць (DIMALTF)
+	New Dimension Style: {name}	Новий розмірний стиль: {name}
+	New...	Новий...
+	Not applied (unusable values): {names}	Не застосовано (непридатні значення): {names}
+	Not stacked	Не в стовпчик
+	Only the current style can be overridden	Перевизначити можна лише поточний стиль
+	Open 30	Відкрита 30
+	Origin indicator	Позначка початку
+	Origin indicator 2	Позначка початку 2
+	Outside	Зовні
+	Over Ext Line 1	Над виносною лінією 1
+	Over Ext Line 2	Над виносною лінією 2
+	Over dimension line, with leader	Над розмірною лінією, з виноскою
+	Over dimension line, without leader	Над розмірною лінією, без виноски
+	Override Current Style: {name}	Перевизначення поточного стилю: {name}
+	Override...	Перевизначити...
+	Preceding dimension text	Перед розмірним текстом
+	Precision (DIMADEC)	Точність (DIMADEC)
+	Precision (DIMALTD)	Точність (DIMALTD)
+	Precision (DIMTDEC)	Точність (DIMTDEC)
+	Prefix	Префікс
+	Prefix / suffix	Префікс / суфікс
+	Primary Units	Основні одиниці
+	Radius jog angle (DIMJOGANG)	Кут зламу радіуса (DIMJOGANG)
+	Right angle	Прямий кут
+	Round distances to (DIMALTRND)	Округлювати відстані до (DIMALTRND)
+	Round off (DIMRND)	Округлення (DIMRND)
+	Same as both ends	Як для обох кінців
+	Scale for dimension features	Масштаб елементів розміру
+	Scaling for height (DIMTFAC)	Масштаб висоти (DIMTFAC)
+	Second (DIMBLK2)	Друга (DIMBLK2)
+	Small	Мала
+	Start with	На основі
+	Suffix	Суфікс
+	Suppress arrows if they don't fit inside (DIMSOXD)	Приховати стрілки, якщо вони не вміщуються (DIMSOXD)
+	Suppress dimension line 1 (DIMSD1)	Приховати розмірну лінію 1 (DIMSD1)
+	Suppress dimension line 2 (DIMSD2)	Приховати розмірну лінію 2 (DIMSD2)
+	Suppress extension line 1 (DIMSE1)	Приховати виносну лінію 1 (DIMSE1)
+	Suppress extension line 2 (DIMSE2)	Приховати виносну лінію 2 (DIMSE2)
+	Symbols and Arrows	Символи і стрілки
+	Text alignment	Вирівнювання тексту
+	Text appearance	Вигляд тексту
+	Text color (DIMCLRT)	Колір тексту (DIMCLRT)
+	Text placement	Розташування тексту
+	Text placement (DIMTMOVE)	Розташування тексту при переміщенні (DIMTMOVE)
+	The two styles set every variable the same.	Обидва стилі мають однакові значення всіх змінних.
+	Tick size (DIMTSZ)	Розмір засічки (DIMTSZ)
+	Tolerances	Допуски
+	Trailing	Кінцеві
+	Unit format (DIMALTU)	Формат одиниць (DIMALTU)
+	Unit format (DIMLUNIT)	Формат одиниць (DIMLUNIT)
+	Units format (DIMAUNIT)	Формат кутових одиниць (DIMAUNIT)
+	Variable	Змінна
+	Vertical (DIMTAD)	По вертикалі (DIMTAD)
+	Vertical position (DIMTOLJ)	Положення по вертикалі (DIMTOLJ)
+	Vertical position (DIMTVP)	Положення по вертикалі (DIMTVP)
+	Windows Desktop	Windows Desktop
+	With	З
+	Zero suppression (DIMALTZ)	Придушення нулів (DIMALTZ)
+	Zero suppression (DIMAZIN)	Придушення нулів (DIMAZIN)
+	Zero suppression (DIMTZIN)	Придушення нулів (DIMTZIN)
+	{count} changed	Змін: {count}
+	{count} differences	Відмінностей: {count}
+	{style} + overrides:	{style} + перевизначення:
+	A plot uses its layout's page setup: the device, paper, plot style table and scale.	Друк використовує параметри аркуша макета: пристрій, папір, таблицю стилів друку і масштаб.
+	Alternate font (FONTALT)	Замінний шрифт (FONTALT)
+	As each page setup says	Як у параметрах кожного аркуша
+	Browse...	Огляд...
+	Default template for QNEW	Типовий шаблон для QNEW
+	Drawing recovery	Відновлення креслень
+	Fallback fonts (FONTFALLBACK)	Резервні шрифти (FONTFALLBACK)
+	Files	Файли
+	Font Mapping...	Відповідність шрифтів...
+	LISP security	Безпека LISP
+	Load acad.lsp with every drawing (ACADLSPASDOC)	Завантажувати acad.lsp з кожним кресленням (ACADLSPASDOC)
+	Mouse wheel zoom factor (ZOOMFACTOR)	Коефіцієнт масштабування коліщатком (ZOOMFACTOR)
+	Never	Ніколи
+	Page setups	Параметри аркушів
+	Plot Style Table Settings...	Параметри таблиць стилів друку...
+	Plot and Publish	Друк і публікація
+	Plot style tables	Таблиці стилів друку
+	Plot transparency (PLOTTRANSPARENCYOVERRIDE)	Друк прозорості (PLOTTRANSPARENCYOVERRIDE)
+	Plotters	Плотери
+	QNEWTEMPLATE must be a template file path	QNEWTEMPLATE має бути шляхом до файлу шаблону
+	System	Система
+	The alternate font draws SHX fonts that can't be found; fallback fonts draw characters a font lacks.	Замінний шрифт малює SHX-шрифти, яких не знайдено; резервні шрифти малюють символи, яких бракує шрифту.
+	Trusted LISP files...	Довірені файли LISP...
+	Which fonts are drawn for the ones this computer lacks	Якими шрифтами замінювати відсутні на цьому комп'ютері

@@ -38,6 +38,7 @@ dcdisplay.hideall
 dcdisplay.showall
 dimstyle.current
 dimstyle.list
+dimstyle.overrides
 dist
 document.bytes
 document.switch

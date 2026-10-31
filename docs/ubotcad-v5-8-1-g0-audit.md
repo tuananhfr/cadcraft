@@ -25,9 +25,9 @@ Ký hiệu: **Đã sửa** = có trong đợt này · **Có sẵn** = tính năn
 | # | Góp ý | Trạng thái | Ghi chú / vị trí mã |
 |---|---|---|---|
 | 1 | OS gõ được nhưng không hiện bảng | Đã sửa | Gõ OS/OSNAP/DDOSNAP mở Drafting Settings; F3 vẫn bật/tắt (`ui-egui/src/lib.rs` `cmdline`) |
-| 2 | DIMSTYLE không hiện bảng, Dim sơ sài | Đã sửa (cơ bản) | Dimension Style Manager: Set Current, New, 16 biến DIM*. Chưa có Modify/Override/Compare dạng tab như AutoCAD (`managers.rs` `dim_style`) |
+| 2 | DIMSTYLE không hiện bảng, Dim sơ sài | Đã sửa (đợt 4) | Dimension Style Manager như AutoCAD: Set Current, New..., Modify..., Override..., Compare..., Delete; trình sửa 7 tab (Lines, Symbols and Arrows, Text, Fit, Primary Units, Alternate Units, Tolerances) với ~65 biến DIM*; Override ghi đè kiểu hiện hành trong một bước undo (`dimstyle.overrides`). Chưa có hình xem trước |
 | 3 | PU không hiện bảng | Đã sửa | Hộp thoại Purge + `purge.list`, `types`, `nested` (`cmd/blocks/purge.rs`) |
-| 4 | OP bảng sơ sài | Một phần | Có 6 tab (Display, Open and Save, Drafting, Selection, User Preferences, Profiles); thiếu Files, Plot and Publish, System |
+| 4 | OP bảng sơ sài | Đã sửa (đợt 4) | 9 tab: thêm Files (mẫu QNEW, FONTALT, FONTFALLBACK, Font Mapping), Plot and Publish (PLOTTRANSPARENCYOVERRIDE, Plotter/Plot Style/Page Setup Manager), System (ZOOMFACTOR, ACADLSPASDOC, Drawing Recovery, LISP tin cậy); các biến này được lưu trong profile |
 | 5 | Properties: không đổi được linetype (nét đứt), không nạp linetype ngoài | Đã sửa | Menu Linetype liệt kê linetype thư viện chưa nạp (chọn là nạp + áp), "Nạp..." mở Linetype Manager (có Từ tệp...) |
 | 6 | Properties: không chỉnh độ dày nét | Có sẵn | Ô Lineweight sửa được; nét chỉ hiện khi bật LWT ở thanh trạng thái (LWDISPLAY mặc định tắt) |
 | 7 | Không ẩn/tắt được Properties, Layer, XR | Đã sửa | Chuột phải thanh công cụ/ribbon ▸ Palettes ▸ bỏ tick. Trước đó chỉ có chuột phải trên tab palette ▸ Close. Chưa có nút × trên tab (nằm ở craft-libs) |
@@ -60,10 +60,10 @@ Ký hiệu: **Đã sửa** = có trong đợt này · **Có sẵn** = tính năn
 | 34 | Khó tạo khung MV trong layout | Có sẵn | MV trong tab layout (Fit, Polygonal, Object, 2/3/4); MV không chạy ở Model |
 | 35 | Import layout từ bản vẽ khác | Đã sửa | Insert ▸ Layout ▸ Layout from Template..., chuột phải tab ▸ From Template... hoặc LAYOUT T: chọn file DWT/DWG/DXF, chép mọi layout (viewport, khung tên, page setup) kèm block/lớp/kiểu đang dùng; trùng tên thì thành "X (2)"; một bước undo (`layout.import`) |
 | 36 | Chọn toàn bộ layout, in tự động, ghép trang | Có sẵn (khó tìm) | File ▸ Quick Plot… (UBP) ▸ Layout ▸ `*` ra một PDF ghép. PUBLISH ra từng file riêng |
-| 37 | Bảng in sơ sài: cửa sổ in theo khổ giấy | Một phần | Model có Extents/Display/Limits/Window; Layout chỉ in cả layout. UBPLOT Window/Block tự chọn khổ giấy |
+| 37 | Bảng in sơ sài: cửa sổ in theo khổ giấy | Đã sửa (đợt 4) | Model có Extents/Display/Limits/Window; Layout có Layout/Extents/Window (nhập toạ độ hoặc "Window <" chọn trên tờ giấy), Fit to paper hoặc 1:1; PDF, PNG (xem trước), SVG. UBPLOT Window/Block tự chọn khổ giấy |
 | 38 | Khổ giấy tuỳ chỉnh | Đã sửa | Khổ "Tùy chỉnh" + Rộng/Cao (mm) khi không chọn máy in |
 | 39 | Chỉnh nét in (plot style) theo ý | Đã sửa | Nút "Plot Styles..." mở Plot Style Manager (màu → nét, kiểu nét, độ đậm). Nút Import... đọc file .ctb/.stb của AutoCAD (màu, kiểu nét, độ đậm, đầu/nối nét, tô) hoặc JSON của ta |
-| 40 | Copy hình ảnh từ ngoài vào | Chưa có | Dán chỉ nhận văn bản; chưa có IMAGEATTACH và đối tượng ảnh nhúng |
+| 40 | Copy hình ảnh từ ngoài vào | Chưa có | Dán chỉ nhận văn bản; chưa có IMAGEATTACH và đối tượng ảnh nhúng. Cần: đối tượng ảnh, vẽ ảnh trên GPU, ảnh trong PDF, lưu DXF/DWG — việc lớn, để đợt riêng |
 | 41 | Một số nét từ bản vẽ ngoài không hiện | Một phần · đã báo (đợt 2) | Mở file báo trên dòng lệnh "Không vẽ được trên màn hình (vẫn giữ trong bản vẽ): …" theo loại (3DSOLID, OLE2FRAME, proxy…; IMAGE chỉ vẽ khung). Vẫn chưa vẽ được các loại đó |
 
 ## 3. Đối chiếu Part 01–04

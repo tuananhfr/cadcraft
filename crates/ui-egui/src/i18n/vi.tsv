@@ -4543,3 +4543,168 @@ echo	Layouts added from {name}: {value1}	Đã thêm bố cục in từ {name}: {
 	Save Changes	Lưu thay đổi
 	Discard Changes	Hủy thay đổi
 	Write the edits into the block definition	Ghi các chỉnh sửa vào định nghĩa khối
+	(default)	(mặc định)
+	'.' (Period)	'.' (Dấu chấm)
+	',' (Comma)	',' (Dấu phẩy)
+	' ' (Space)	' ' (Dấu cách)
+	<style overrides>	<ghi đè kiểu>
+	Above	Phía trên
+	Above dimension text	Phía trên chữ kích thước
+	All properties of {style}	Mọi thuộc tính của {style}
+	Alternate Units	Đơn vị thay thế
+	Always keep text between ext lines (DIMTIX)	Luôn đặt chữ giữa hai đường gióng (DIMTIX)
+	Angular dimensions	Kích thước góc
+	Annotative	Chú thích (Annotative)
+	Arc length symbol	Ký hiệu chiều dài cung
+	Arc length symbol (DIMARCSYM)	Ký hiệu chiều dài cung (DIMARCSYM)
+	Architectural Stacked	Kiến trúc (xếp chồng)
+	Architectural tick	Gạch kiến trúc
+	Arrowheads	Đầu mũi tên
+	Arrows	Mũi tên
+	At Ext Line 1	Sát đường gióng 1
+	At Ext Line 2	Sát đường gióng 2
+	Below	Phía dưới
+	Beside the dimension line	Cạnh đường kích thước
+	Both ends (DIMBLK)	Hai đầu (DIMBLK)
+	Both text and arrows	Cả chữ và mũi tên
+	Box filled	Hình vuông đặc
+	Center marks	Dấu tâm
+	Closed blank	Khép kín rỗng
+	Closed filled	Khép kín đặc
+	Color (DIMCLRD)	Màu (DIMCLRD)
+	Color (DIMCLRE)	Màu (DIMCLRE)
+	Compare	So sánh
+	Compare Dimension Styles	So sánh kiểu kích thước
+	Compare...	So sánh...
+	Copy of {style}	Bản sao của {style}
+	Current dimension style: {current}	Kiểu kích thước hiện hành: {current}
+	Datum triangle	Tam giác chuẩn rỗng
+	Datum triangle filled	Tam giác chuẩn đặc
+	Decimal separator (DIMDSEP)	Dấu thập phân (DIMDSEP)
+	Degrees Minutes Seconds	Độ Phút Giây
+	Diagonal	Chéo
+	Dimension lines	Đường kích thước
+	Display alternate units (DIMALT)	Hiện đơn vị thay thế (DIMALT)
+	Dot	Chấm
+	Dot blank	Chấm rỗng
+	Dot small	Chấm nhỏ
+	Draw dim line between ext lines (DIMTOFL)	Vẽ đường kích thước giữa hai đường gióng (DIMTOFL)
+	Either text or arrows (best fit)	Chữ hoặc mũi tên (vừa nhất)
+	Extend beyond ticks (DIMDLE)	Kéo dài qua gạch (DIMDLE)
+	Extension lines	Đường gióng
+	Fine tuning	Tinh chỉnh
+	First (DIMBLK1)	Đầu thứ nhất (DIMBLK1)
+	Fit	Bố trí
+	Fit options	Tùy chọn bố trí
+	Fixed length extension lines (DIMFXLON)	Đường gióng dài cố định (DIMFXLON)
+	Fraction format (DIMFRAC)	Dạng phân số (DIMFRAC)
+	Fractional Stacked	Phân số (xếp chồng)
+	Gradians	Grad
+	Horizontal (DIMJUST)	Ngang (DIMJUST)
+	Horizontal inside the extension lines (DIMTIH)	Nằm ngang khi ở giữa đường gióng (DIMTIH)
+	Horizontal outside the extension lines (DIMTOH)	Nằm ngang khi ở ngoài đường gióng (DIMTOH)
+	Integral	Tích phân
+	JIS	JIS
+	Leader (DIMLDRBLK)	Đường ghi chú (DIMLDRBLK)
+	Leading	Đầu
+	Length (DIMFXL)	Chiều dài (DIMFXL)
+	Limits (DIMLIM)	Giới hạn (DIMLIM)
+	Linear dimensions	Kích thước dài
+	Lines	Đường
+	Linetype (DIMLTYPE)	Kiểu đường (DIMLTYPE)
+	Linetype ext line 1 (DIMLTEX1)	Kiểu đường gióng 1 (DIMLTEX1)
+	Linetype ext line 2 (DIMLTEX2)	Kiểu đường gióng 2 (DIMLTEX2)
+	Lineweight (DIMLWD)	Độ dày nét (DIMLWD)
+	Lineweight (DIMLWE)	Độ dày nét (DIMLWE)
+	Middle	Giữa
+	Modify Dimension Style: {name}	Hiệu chỉnh kiểu kích thước: {name}
+	Modify...	Hiệu chỉnh...
+	Move outside when there is no room (DIMATFIT)	Đưa ra ngoài khi không đủ chỗ (DIMATFIT)
+	Multiplier for alt units (DIMALTF)	Hệ số nhân đơn vị thay thế (DIMALTF)
+	New Dimension Style: {name}	Kiểu kích thước mới: {name}
+	New...	Mới...
+	Not applied (unusable values): {names}	Chưa áp dụng (giá trị không dùng được): {names}
+	Not stacked	Không xếp chồng
+	Only the current style can be overridden	Chỉ ghi đè được kiểu hiện hành
+	Open 30	Mở 30
+	Origin indicator	Dấu gốc
+	Origin indicator 2	Dấu gốc 2
+	Outside	Bên ngoài
+	Over Ext Line 1	Trên đường gióng 1
+	Over Ext Line 2	Trên đường gióng 2
+	Over dimension line, with leader	Trên đường kích thước, có đường dẫn
+	Over dimension line, without leader	Trên đường kích thước, không đường dẫn
+	Override Current Style: {name}	Ghi đè kiểu hiện hành: {name}
+	Override...	Ghi đè...
+	Preceding dimension text	Trước chữ kích thước
+	Precision (DIMADEC)	Độ chính xác (DIMADEC)
+	Precision (DIMALTD)	Độ chính xác (DIMALTD)
+	Precision (DIMTDEC)	Độ chính xác (DIMTDEC)
+	Prefix	Tiền tố
+	Prefix / suffix	Tiền tố / hậu tố
+	Primary Units	Đơn vị chính
+	Radius jog angle (DIMJOGANG)	Góc gấp bán kính (DIMJOGANG)
+	Right angle	Góc vuông
+	Round distances to (DIMALTRND)	Làm tròn khoảng cách tới (DIMALTRND)
+	Round off (DIMRND)	Làm tròn (DIMRND)
+	Same as both ends	Như hai đầu
+	Scale for dimension features	Tỉ lệ các thành phần kích thước
+	Scaling for height (DIMTFAC)	Tỉ lệ chiều cao (DIMTFAC)
+	Second (DIMBLK2)	Đầu thứ hai (DIMBLK2)
+	Small	Nhỏ
+	Start with	Bắt đầu từ
+	Suffix	Hậu tố
+	Suppress arrows if they don't fit inside (DIMSOXD)	Bỏ mũi tên nếu không vừa bên trong (DIMSOXD)
+	Suppress dimension line 1 (DIMSD1)	Ẩn đường kích thước 1 (DIMSD1)
+	Suppress dimension line 2 (DIMSD2)	Ẩn đường kích thước 2 (DIMSD2)
+	Suppress extension line 1 (DIMSE1)	Ẩn đường gióng 1 (DIMSE1)
+	Suppress extension line 2 (DIMSE2)	Ẩn đường gióng 2 (DIMSE2)
+	Symbols and Arrows	Ký hiệu và mũi tên
+	Text alignment	Hướng chữ
+	Text appearance	Hình thức chữ
+	Text color (DIMCLRT)	Màu chữ (DIMCLRT)
+	Text placement	Vị trí chữ
+	Text placement (DIMTMOVE)	Vị trí chữ khi dời (DIMTMOVE)
+	The two styles set every variable the same.	Hai kiểu đặt mọi biến giống nhau.
+	Tick size (DIMTSZ)	Kích thước gạch (DIMTSZ)
+	Tolerances	Dung sai
+	Trailing	Cuối
+	Unit format (DIMALTU)	Dạng đơn vị (DIMALTU)
+	Unit format (DIMLUNIT)	Dạng đơn vị (DIMLUNIT)
+	Units format (DIMAUNIT)	Dạng đơn vị góc (DIMAUNIT)
+	Variable	Biến
+	Vertical (DIMTAD)	Dọc (DIMTAD)
+	Vertical position (DIMTOLJ)	Vị trí dọc (DIMTOLJ)
+	Vertical position (DIMTVP)	Vị trí dọc (DIMTVP)
+	Windows Desktop	Windows Desktop
+	With	Với
+	Zero suppression (DIMALTZ)	Ẩn số không (DIMALTZ)
+	Zero suppression (DIMAZIN)	Ẩn số không (DIMAZIN)
+	Zero suppression (DIMTZIN)	Ẩn số không (DIMTZIN)
+	{count} changed	{count} thay đổi
+	{count} differences	{count} khác biệt
+	{style} + overrides:	{style} + ghi đè:
+	A plot uses its layout's page setup: the device, paper, plot style table and scale.	Bản in dùng thiết lập trang của bố cục in: thiết bị, khổ giấy, bảng kiểu in và tỉ lệ.
+	Alternate font (FONTALT)	Phông thay thế (FONTALT)
+	As each page setup says	Theo từng thiết lập trang
+	Browse...	Duyệt...
+	Default template for QNEW	Mẫu mặc định cho QNEW
+	Drawing recovery	Khôi phục bản vẽ
+	Fallback fonts (FONTFALLBACK)	Phông dự phòng (FONTFALLBACK)
+	Files	Tệp
+	Font Mapping...	Ánh xạ phông...
+	LISP security	Bảo mật LISP
+	Load acad.lsp with every drawing (ACADLSPASDOC)	Nạp acad.lsp với mọi bản vẽ (ACADLSPASDOC)
+	Mouse wheel zoom factor (ZOOMFACTOR)	Hệ số thu phóng con lăn chuột (ZOOMFACTOR)
+	Never	Không bao giờ
+	Page setups	Thiết lập trang
+	Plot Style Table Settings...	Cài đặt bảng kiểu in...
+	Plot and Publish	In và xuất bản
+	Plot style tables	Bảng kiểu in
+	Plot transparency (PLOTTRANSPARENCYOVERRIDE)	In độ trong suốt (PLOTTRANSPARENCYOVERRIDE)
+	Plotters	Máy in
+	QNEWTEMPLATE must be a template file path	QNEWTEMPLATE phải là đường dẫn tệp mẫu
+	System	Hệ thống
+	The alternate font draws SHX fonts that can't be found; fallback fonts draw characters a font lacks.	Phông thay thế vẽ các phông SHX không tìm thấy; phông dự phòng vẽ các ký tự mà phông thiếu.
+	Trusted LISP files...	Tệp LISP tin cậy...
+	Which fonts are drawn for the ones this computer lacks	Phông nào được vẽ thay cho phông máy này không có
