@@ -27,6 +27,8 @@ pub(crate) const LAYER_STATES_KEY: &str = "CADCRAFT_LAYERSTATES";
 /// Named-object-dictionary key of the fields XRECORD (texts showing another object's area,
 /// length or position).
 pub(crate) const FIELDS_KEY: &str = "CADCRAFT_FIELDS";
+/// Named-object-dictionary key of the XRECORD holding the pixels of images kept in the drawing.
+pub(crate) const IMAGES_KEY: &str = "CADCRAFT_IMAGES";
 /// Named-object-dictionary key of the drawing's plot style tables XRECORD.
 pub(crate) const PLOT_STYLES_KEY: &str = "CADCRAFT_PLOTSTYLES";
 /// Named-object-dictionary key of the annotative scaling XRECORD.
@@ -767,6 +769,90 @@ fn one() -> f64 {
 struct FieldsPayloadV1 {
     #[serde(default)]
     fields: Vec<FieldV1>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ImagesPayload {
+    version: u32,
+    images: Vec<ImageEntry>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ImageEntry {
+    path: String,
+    /// The file's bytes in base64.
+    data: String,
+}
+
+/// JSON chunks for the images XRECORD: the kept image files that images of the drawing still
+/// show; `None` when there are none. AutoCAD reads the images from their files (`path`).
+pub(crate) fn image_chunks(d: &cadcraft_doc::Drawing) -> Option<Vec<String>> {
+    if d.images.is_empty() {
+        return None;
+    }
+    let spaces = std::iter::once(&d.model).chain(d.layouts.iter().map(|l| &l.entities)).chain(d.blocks.values().map(|b| &b.entities));
+    let used: std::collections::BTreeSet<&str> = spaces
+        .flat_map(|s| s.iter())
+        .filter_map(|e| if let cadcraft_doc::EntityKind::Image(i) = &e.kind { Some(i.path.as_str()) } else { None })
+        .collect();
+    let images: Vec<ImageEntry> =
+        d.images.iter().filter(|(p, _)| used.contains(p.as_str())).map(|(p, b)| ImageEntry { path: p.clone(), data: base64(b) }).collect();
+    if images.is_empty() {
+        return None;
+    }
+    let json = serde_json::to_string(&ImagesPayload { version: 1, images }).ok()?;
+    Some(json_chunks(&json))
+}
+
+/// Parse the images XRECORD text: (path, file bytes) of each PNG or JPEG it holds.
+pub(crate) fn parse_images(text: &str) -> Option<Vec<(String, Vec<u8>)>> {
+    if text.len() > MAX_PAYLOAD {
+        return None;
+    }
+    let p: ImagesPayload = serde_json::from_str(text).ok()?;
+    if p.version != 1 {
+        return None;
+    }
+    Some(
+        p.images
+            .into_iter()
+            .filter_map(|i| unbase64(&i.data).filter(|b| cadcraft_doc::raster_info(b).is_some()).map(|b| (i.path, b)))
+            .filter(|(p, _)| !p.is_empty())
+            .collect(),
+    )
+}
+
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn base64(data: &[u8]) -> String {
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
+        for k in 0..4 {
+            if k <= c.len() {
+                out.push(char::from(B64[((n >> (18 - 6 * k)) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+fn unbase64(s: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(s.len() / 4 * 3);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in s.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=') {
+        let v = B64.iter().position(|b| *b == c)? as u32;
+        acc = (acc << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
 }
 
 /// Fields read from a file: those of texts by handle, and those of block attributes by block

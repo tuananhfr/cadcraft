@@ -21,7 +21,8 @@ serde_json = { workspace = true }
 serde = { workspace = true }
 miniz_oxide = "0.8"
 quick-xml = { workspace = true }
+# PNG pixels of raster images kept in the drawing, for PDF plots (render uses it already).
+tiny-skia = { workspace = true }
 
 [dev-dependencies]
 sha2 = { workspace = true }
-tiny-skia = { workspace = true }

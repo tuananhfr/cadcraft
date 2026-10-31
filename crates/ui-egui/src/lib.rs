@@ -35,6 +35,7 @@ pub mod hatchdlg;
 mod mtext_editor;
 pub mod spacemouse;
 // The External References palette.
+pub mod image_attach;
 mod xref_controls;
 mod xref_pick;
 pub mod xrefs;
@@ -543,6 +544,10 @@ impl CadApp {
     /// "Opening ..." card shows ([`opening`]); [`Self::finish_opening`] adds it when ready. On the
     /// web it opens at once.
     pub fn open_path(&mut self, path: &str) {
+        // A picture (dropped on the window): placed with IMAGEATTACH.
+        if image_attach::is_image_name(path) {
+            return self.attach_image_path(path);
+        }
         // A LISP file (dropped on the window): loaded as APPLOAD loads it.
         if is_lisp_file(path) {
             match cadcraft_engine::lisp::builtins::read_text_file(path) {
@@ -624,6 +629,9 @@ impl CadApp {
     /// picker, a dropped file). Runs OPEN with `{data, name}` as [`Self::open_path`] runs it with
     /// `{path}`; failures show on the command line and in the status bar.
     pub fn open_bytes(&mut self, name: &str, bytes: &[u8]) {
+        if image_attach::is_image_name(name) {
+            return self.attach_image_bytes(name, bytes.to_vec());
+        }
         if let Some(e) = Self::size_error(name, bytes.len() as u64, is_dwg_name(name) || is_dwg_content(bytes)) {
             return self.open_failed(e);
         }

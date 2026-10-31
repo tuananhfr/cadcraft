@@ -343,6 +343,7 @@ mod web {
                         // No paths on the web: OPEN asks the browser's file picker, which reads the
                         // chosen file in the background (`upload.rs`), so the picker returns none.
                         let inbox = crate::upload::Inbox::new(&cc.egui_ctx);
+                        inbox.listen_paste();
                         let picker = inbox.clone();
                         app.services.pick_open = Some(Box::new(move || {
                             picker.pick();
@@ -358,6 +359,8 @@ mod web {
                                 crate::upload_route::Purpose::PlotStyle
                             } else if kind.extensions == cadcraft_ui_egui::LAYOUT_TEMPLATE_FILE.extensions {
                                 crate::upload_route::Purpose::LayoutTemplate
+                            } else if kind.extensions == cadcraft_ui_egui::image_attach::IMAGE_FILE.extensions {
+                                crate::upload_route::Purpose::Image
                             } else {
                                 crate::upload_route::Purpose::Drawing
                             };

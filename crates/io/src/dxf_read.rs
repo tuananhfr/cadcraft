@@ -2341,6 +2341,12 @@ impl Objects {
         if let Some(p) = self.xrecord_text(crate::dxf_ext::ANNOTATION_KEY).and_then(|t| crate::dxf_ext::parse_anno(&t)) {
             crate::dxf_ext::apply_anno(d, p);
         }
+        // Image files kept in the drawing.
+        if let Some(images) = self.xrecord_text(crate::dxf_ext::IMAGES_KEY).and_then(|t| crate::dxf_ext::parse_images(&t)) {
+            for (path, bytes) in images {
+                d.images.insert(path, std::sync::Arc::new(bytes));
+            }
+        }
         // CADCraft's fields of texts and block attributes still in the drawing.
         if let Some((texts, attribs)) = self.xrecord_text(crate::dxf_ext::FIELDS_KEY).and_then(|t| crate::dxf_ext::parse_fields(&t)) {
             for (t, mut f) in texts {

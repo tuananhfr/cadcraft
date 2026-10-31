@@ -435,3 +435,11 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - Typed points (`x,y`, `@dx,dy`, `d<a`), Dynamic Input, ortho, polar and object snap tracking, the grid and grid snap (SNAPBASE/SNAPANG are in the UCS), ID and the status bar coordinates are measured in the current UCS. `*x,y`, `*@dx,dy` and `@*dx,dy` stay world coordinates.
 - The UCS icon turns with the UCS and loses its World square; the icon and the ViewCube's pill open a menu with World, the named UCSs, New UCS and UCS Previous. The pill shows the UCS's name.
 - The current UCS is kept in the drawing (UCSORG, UCSXDIR, UCSYDIR, UCSNAME; PUCS… for paper space) and named ones in the UCS table, in DXF and DWG (a DWG doesn't keep the current UCS's name yet); UCS changes are undone with U.
+
+## V5.8.1 góp ý KTS/KC (đợt 9)
+
+2026-10-31 · #40 "copy a picture in from outside"; status in [docs/ubotcad-v5-8-1-g0-audit.md](docs/ubotcad-v5-8-1-g0-audit.md).
+
+- IMAGEATTACH (IAT, Insert ▸ Raster Image Reference…) puts a PNG or JPEG into the drawing: the file is picked, dropped on the window, or pasted (Ctrl+V of a screenshot or a copied picture, on the web), then placed with an insertion point and a width (default four tenths of the view's width; the UCS's angle).
+- The drawing keeps the image file's bytes (`Drawing::images`), so the picture shows wherever the drawing opens: on the canvas with its pixels under the lines (fade honoured), in PDF plots (JPEG as it is, PNG with its transparency), through copy and paste between drawings, and in DXF/DWG (`CADCRAFT_IMAGES` record). AutoCAD reads the IMAGE and looks for the file by its name beside the drawing.
+- Images whose files aren't kept (from AutoCAD drawings) still show their crossed frame. Not yet: pasting pictures in the desktop app, model space pictures seen through layout viewports in plots, IMAGECLIP.

@@ -81,6 +81,8 @@ pub struct CanvasState {
     vp_hover: VpHighlight,
     /// Model space seen through the active MSPACE viewport (see [`VpContent`]).
     vp: VpContent,
+    /// Decoded raster images (see [`images`]).
+    images: images::ImageCache,
     /// Indices of infinite-line primitives in `list` (drawn on the CPU in GPU mode).
     infinite: Vec<usize>,
     /// Milliseconds spent converting the display list to vertex data (last rebuild).
@@ -1687,6 +1689,10 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     // The active viewport's contents, drawn apart from the layout's list, under its own objects.
     // `masked`: its outline is in the stencil buffer this frame.
     let mut masked = false;
+    // Raster images with their pixels, under the drawing's lines.
+    if let Ok(st) = app.session.state() {
+        images::draw(&mut app.canvas.images, &painter, &xf_paper, &st.doc, &st.space);
+    }
     if let Some(f) = ensure_vp_content(app, &xf_paper, ui.ctx()) {
         let gpu = app.canvas.gpu.is_some();
         let clipped = painter.with_clip_rect(f.on_screen.intersect(rect));
@@ -2685,6 +2691,8 @@ pub(crate) mod tests {
 mod blockedit;
 /// The COMPARE overlay.
 mod compare;
+/// The pixels of raster images kept in the drawing.
+mod images;
 
 /// Background rebuilds of the display list for a new view.
 mod rebuild;

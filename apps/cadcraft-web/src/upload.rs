@@ -70,11 +70,45 @@ impl Inbox {
         Ok(())
     }
 
+    /// Pictures pasted on the page (Ctrl+V of a screenshot or a copied image): read and placed
+    /// with IMAGEATTACH. eframe hands only pasted text to the app, so the page listens itself,
+    /// before eframe (capture), and takes the first image of the clipboard.
+    pub fn listen_paste(&self) {
+        let Some(document) = web_sys::window().and_then(|w| w.document()) else { return };
+        let inbox = self.clone();
+        let on_paste = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::ClipboardEvent)>::new(move |e: web_sys::ClipboardEvent| {
+            let Some(files) = e.clipboard_data().and_then(|d| d.files()) else { return };
+            for i in 0..files.length() {
+                let Some(file) = files.get(i) else { continue };
+                let kind = file.type_();
+                if !kind.starts_with("image/") {
+                    continue;
+                }
+                e.prevent_default();
+                let name = file.name();
+                if cadcraft_ui_egui::image_attach::is_image_name(&name) {
+                    inbox.read(Purpose::Image, file);
+                } else {
+                    // A pasted screenshot may come unnamed; anything but PNG/JPEG is refused by
+                    // IMAGEATTACH with the reason.
+                    let ext = if kind == "image/jpeg" { "jpg" } else { "png" };
+                    let file_name = if name.is_empty() { format!("image.{ext}") } else { format!("{name}.{ext}") };
+                    inbox.read_as(Purpose::Image, file, file_name);
+                }
+                return;
+            }
+        });
+        let _ = document.add_event_listener_with_callback_and_bool("paste", on_paste.as_ref().unchecked_ref(), true);
+        on_paste.forget();
+    }
+
     /// Read the files dropped on the page this frame (eframe hands them over unread on the web).
     pub fn take_dropped(&self, ctx: &egui::Context) {
         for f in ctx.input(|i| i.raw.dropped_files.clone()) {
             if let Some(file) = f.web_file() {
-                self.read(Purpose::Drawing, file.clone());
+                // A dropped picture is placed with IMAGEATTACH, a drawing opened.
+                let purpose = if cadcraft_ui_egui::image_attach::is_image_name(&file.name()) { Purpose::Image } else { Purpose::Drawing };
+                self.read(purpose, file.clone());
             }
         }
     }
@@ -83,6 +117,11 @@ impl Inbox {
     /// open is refused before it is read.
     fn read(&self, purpose: Purpose, file: web_sys::File) {
         let name = file.name();
+        self.read_as(purpose, file, name);
+    }
+
+    /// [`Self::read`] with the file known as `name`.
+    fn read_as(&self, purpose: Purpose, file: web_sys::File, name: String) {
         // `File.size` is a whole number of bytes; anything else counts as too large.
         let size = file.size();
         let len = if size.is_finite() && size >= 0.0 { size as u64 } else { u64::MAX };
@@ -130,6 +169,7 @@ impl Inbox {
                     Err(error) => app.open_failed(error),
                 },
                 Ok((Purpose::Xref { doc, name: xref }, name, bytes)) => app.attach_xref_file(doc, &xref, &name, &bytes),
+                Ok((Purpose::Image, name, bytes)) => app.attach_image_bytes(&name, bytes),
                 Ok((Purpose::LayoutTemplate, name, bytes)) => {
                     // `layout.import` says on the command line which layouts it added.
                     if let Err(error) = upload_route::route(&Purpose::LayoutTemplate, &name, &bytes).and_then(|(id, params)| app.run(&id, params)) {

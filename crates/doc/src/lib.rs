@@ -18,6 +18,7 @@ pub mod library;
 mod plotstyle;
 mod plotter;
 mod proxy;
+mod raster;
 mod refedit;
 mod store;
 mod tables;
@@ -37,6 +38,7 @@ pub use header::{HVal, Header};
 pub use plotstyle::*;
 pub use plotter::*;
 pub use proxy::{ProxyItem, ProxyPart, foreign_block, foreign_picture, has_proxy_graphics, proxy_graphics};
+pub use raster::{MAX_RASTER_SIDE, RasterKind, raster_info};
 pub use refedit::{RefEdit, WorkItem};
 pub use store::EntityStore;
 pub use tables::*;
@@ -112,6 +114,9 @@ pub struct Drawing {
     pub groups: Vec<Group>,
     /// Fields (FIELD) by the handle of the TEXT or MTEXT showing them.
     pub fields: BTreeMap<Handle, Field>,
+    /// The pixels of raster images kept in the drawing (pasted, or attached where there are no
+    /// files to link to): the image file's bytes (PNG or JPEG) by the path its images name.
+    pub images: BTreeMap<String, std::sync::Arc<Vec<u8>>>,
     /// Plot style tables kept with the drawing (STYLESMANAGER); they shadow built-in tables of
     /// the same name.
     pub plot_style_tables: Vec<PlotStyleTable>,
@@ -183,6 +188,7 @@ impl Drawing {
             layer_states: Vec::new(),
             groups: Vec::new(),
             fields: BTreeMap::new(),
+            images: BTreeMap::new(),
             plot_style_tables: Vec::new(),
             constraints: Vec::new(),
             parametric: Parametric::default(),

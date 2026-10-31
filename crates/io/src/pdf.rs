@@ -24,6 +24,7 @@ use serde_json::Value;
 use crate::{IoError, Result};
 
 mod fonts;
+mod images;
 mod path;
 
 /// PDF points per millimetre.
@@ -553,6 +554,8 @@ struct SheetPage {
     links: Vec<(Bounds2, String)>,
     /// Page label: the layout name.
     label: String,
+    /// Raster images with kept pixels, drawn under the lines.
+    images: Vec<images::Placed>,
     seams: Option<[bool; 4]>,
     seam_overlap_mm: f64,
 }
@@ -643,6 +646,7 @@ fn sheet(d: &Drawing, space: &Space, o: &PdfOptions, links_to: &[(Handle, String
         }
     }
     let links = links(&list, &map, &clip_pt, links_to, user_unit);
+    let images = images::placed(d, space, o.frame.map(|f| (f.center, -f.rotation)), &map);
     Ok(SheetPage {
         media,
         user_unit,
@@ -652,6 +656,7 @@ fn sheet(d: &Drawing, space: &Space, o: &PdfOptions, links_to: &[(Handle, String
         layers,
         links,
         label: o.label.clone().unwrap_or_else(|| sheet_name(space)),
+        images,
         seams: o.seams,
         seam_overlap_mm: o.seam_overlap_mm.unwrap_or(20.0),
     })
@@ -864,6 +869,7 @@ fn content_stream(
     layers: &[u32],
     texts: &std::collections::HashMap<u32, (usize, &cadcraft_render::PlotText)>,
     user_unit: f64,
+    images: &str,
 ) -> (String, Vec<u8>) {
     let marked: std::collections::HashSet<u32> = layers.iter().copied().collect();
     let white = Rgb(255, 255, 255);
@@ -876,6 +882,7 @@ fn content_stream(
     c.push(' ');
     num(&mut c, clip_pt.height());
     c.push_str(" re W n\n");
+    c.push_str(images);
     let mut stroke: Option<Rgb> = None;
     let mut fill: Option<Rgb> = None;
     let mut width: Option<f64> = None;
@@ -1220,6 +1227,8 @@ fn assemble(d: &Drawing, pages: impl ExactSizeIterator<Item = Result<SheetPage>>
     let mut kids = Vec::new();
     // Page dictionaries are completed once the fonts are written: (page, its fonts, the rest).
     let mut page_dicts: Vec<(usize, Vec<usize>, String, String, String)> = Vec::new();
+    // Image XObjects shared by all pages, by the address of the image file's bytes: (name, object).
+    let mut image_ids: std::collections::HashMap<usize, (usize, usize)> = std::collections::HashMap::new();
     for (index, plotted) in pages.enumerate() {
         let p = plotted?;
         if index == 0 && title.is_empty() {
@@ -1230,7 +1239,26 @@ fn assemble(d: &Drawing, pages: impl ExactSizeIterator<Item = Result<SheetPage>>
         }
         let page = objs.reserve();
         let texts = fonts.texts(&p.list);
-        let (mut marks, alphas) = content_stream(&p.list, &p.map, &p.clip_pt, &p.layers, &texts, p.user_unit);
+        let mut xobjects = String::new();
+        let mut names = std::collections::HashMap::new();
+        for img in &p.images {
+            let key = Arc::as_ptr(&img.bytes) as usize;
+            let entry = match image_ids.get(&key) {
+                Some(e) => Some(*e),
+                None => images::xobject(&mut objs, &img.bytes, o.compress).map(|id| {
+                    let e = (image_ids.len(), id);
+                    image_ids.insert(key, e);
+                    e
+                }),
+            };
+            if let Some((n, id)) = entry
+                && names.insert(key, n).is_none()
+            {
+                let _ = write!(xobjects, " /Im{n} {id} 0 R");
+            }
+        }
+        let image_marks = images::marks(&p.images, &names);
+        let (mut marks, alphas) = content_stream(&p.list, &p.map, &p.clip_pt, &p.layers, &texts, p.user_unit, &image_marks);
         seam_marks(&mut marks, &p);
         let content = objs.add(stream(marks.as_bytes(), o.compress, ""));
         drop(marks);
@@ -1269,7 +1297,8 @@ fn assemble(d: &Drawing, pages: impl ExactSizeIterator<Item = Result<SheetPage>>
             String::new()
         };
         let annots = if annots.is_empty() { String::new() } else { format!(" /Annots [{}]", refs(annots)) };
-        page_dicts.push((page, used, props, ext_gstates(&alphas), format!("/MediaBox [0 0 {mb}]{user_unit} /Contents {content} 0 R{annots}")));
+        let gstates = ext_gstates(&alphas) + &if xobjects.is_empty() { String::new() } else { format!(" /XObject <<{xobjects} >>") };
+        page_dicts.push((page, used, props, gstates, format!("/MediaBox [0 0 {mb}]{user_unit} /Contents {content} 0 R{annots}")));
         kids.push(page);
         labels.push(format!("{index} << /P {} >>", pdf_string(&p.label)));
         check_pdf_size(objs.bytes, index + 1)?;

@@ -209,6 +209,7 @@ hatchtoback	cad.tools.hatchtoback
 helix	cad.draw.helix
 hideobjects	cad.tools.hideobjects
 id	cad.tools.id
+imageattach	cad.insert.imageattach
 import	cad.file.import
 insert	cad.insert.insert
 intersect	cad.modify.intersect

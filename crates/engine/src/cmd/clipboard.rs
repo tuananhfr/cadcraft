@@ -288,6 +288,15 @@ fn defs_for(src: &Drawing, ents: &[Entity]) -> Drawing {
     d.table_styles = pick(&src.table_styles, &used.table_styles, |t| &t.name);
     d.blocks = src.blocks.iter().filter(|(k, _)| used.blocks.contains(&up(k))).map(|(k, b)| (k.clone(), b.clone())).collect();
     d.layouts.clear();
+    // The pixels of the images copied (also inside the blocks).
+    let images = ents.iter().chain(d.blocks.values().flat_map(|b| b.entities.iter().map(|e| &**e)));
+    for e in images {
+        if let EntityKind::Image(i) = &e.kind
+            && let Some(b) = src.images.get(&i.path)
+        {
+            d.images.insert(i.path.clone(), b.clone());
+        }
+    }
     d
 }
 
@@ -307,6 +316,9 @@ fn merge(d: &mut Drawing, defs: &Drawing) -> BTreeMap<String, String> {
     add(&mut d.dim_styles, &defs.dim_styles, |t| &t.name);
     add(&mut d.mleader_styles, &defs.mleader_styles, |t| &t.name);
     add(&mut d.table_styles, &defs.table_styles, |t| &t.name);
+    for (path, bytes) in &defs.images {
+        d.images.entry(path.clone()).or_insert_with(|| bytes.clone());
+    }
     let renames = block_names(d, defs);
     for (from, to) in &renames {
         let Some(b) = defs.blocks.get(from) else { continue };

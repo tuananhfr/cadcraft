@@ -4178,3 +4178,15 @@ echo	Invalid UCS name "{name}".	Неправильна назва ПСК "{name}
 echo	Cannot find UCS "{name}".	Не вдається знайти ПСК "{name}".
 echo	Deleted {count} UCS(s).	Видалено ПСК: {count}.
 echo	{name}  Origin = <{value1}, {value2}>, X Axis angle = {value3}	{name}  Початок = <{value1}, {value2}>, кут осі X = {value3}
+	Attach Image	Вставити зображення
+	Raster Image Reference...	Растрове зображення...
+	Not a PNG or JPEG image.	Це не зображення PNG або JPEG.
+	Enter image file name (PNG or JPEG)	Введіть ім'я файлу зображення (PNG або JPEG)
+	Specify width	Вкажіть ширину
+	Requires a positive number or a point.	Потрібне додатне число або точка.
+	Images (PNG, JPEG)	Зображення (PNG, JPEG)
+echo	{name}: not a PNG or JPEG image.	{name}: це не зображення PNG або JPEG.
+echo	Cannot read {path}: {error}	Не вдається прочитати {path}: {error}
+echo	Cannot read {path}: pick the file with Insert > Raster Image Reference, or paste the picture.	Не вдається прочитати {path}: виберіть файл через Вставка > Растрове зображення або вставте зображення.
+	{name}: the image file is larger than 32 MB	{name}: файл зображення більший за 32 МБ
+	Can't read {path}: {error}	Не вдається прочитати {path}: {error}

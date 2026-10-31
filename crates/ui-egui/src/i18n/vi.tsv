@@ -4749,3 +4749,14 @@ echo	Invalid UCS name "{name}".	Tên UCS "{name}" không hợp lệ.
 echo	Cannot find UCS "{name}".	Không tìm thấy UCS "{name}".
 echo	Deleted {count} UCS(s).	Đã xóa {count} UCS.
 echo	{name}  Origin = <{value1}, {value2}>, X Axis angle = {value3}	{name}  Gốc = <{value1}, {value2}>, góc trục X = {value3}
+	Attach Image	Chèn ảnh
+	Raster Image Reference...	Ảnh raster...
+	Not a PNG or JPEG image.	Không phải ảnh PNG hoặc JPEG.
+	Enter image file name (PNG or JPEG)	Nhập tên file ảnh (PNG hoặc JPEG)
+	Requires a positive number or a point.	Cần một số dương hoặc một điểm.
+	Images (PNG, JPEG)	Ảnh (PNG, JPEG)
+echo	{name}: not a PNG or JPEG image.	{name}: không phải ảnh PNG hoặc JPEG.
+echo	Cannot read {path}: {error}	Không đọc được {path}: {error}
+echo	Cannot read {path}: pick the file with Insert > Raster Image Reference, or paste the picture.	Không đọc được {path}: chọn file bằng Insert > Ảnh raster, hoặc dán ảnh vào.
+	{name}: the image file is larger than 32 MB	{name}: file ảnh lớn hơn 32 MB
+	Can't read {path}: {error}	Không đọc được {path}: {error}

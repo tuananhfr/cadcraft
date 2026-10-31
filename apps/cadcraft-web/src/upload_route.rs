@@ -20,6 +20,8 @@ pub enum Purpose {
     PlotStyle,
     /// A template or drawing whose layouts LAYOUT Template copies in (not opened).
     LayoutTemplate,
+    /// A PNG or JPEG picture IMAGEATTACH places (picked or pasted).
+    Image,
 }
 
 pub fn accept(purpose: &Purpose) -> &'static str {
@@ -30,6 +32,7 @@ pub fn accept(purpose: &Purpose) -> &'static str {
         Purpose::Xref { .. } => ".dwg,.dxf",
         Purpose::PlotStyle => ".ctb,.stb,.json",
         Purpose::LayoutTemplate => ".dwt,.dwg,.dxf",
+        Purpose::Image => ".png,.jpg,.jpeg",
     }
 }
 
@@ -40,6 +43,7 @@ pub fn size_error(purpose: &Purpose, name: &str, len: u64) -> Option<String> {
             .then(|| cadcraft_ui_egui::tf!("Workspace import: {name} is larger than {limit} bytes", name = name, limit = MAX_SET_BYTES)),
         Purpose::PlotStyle => (len > cadcraft_engine::doc::MAX_TABLE_FILE as u64)
             .then(|| cadcraft_ui_egui::tf!("{name}: the plot style table file is too large", name = name)),
+        Purpose::Image => cadcraft_ui_egui::image_attach::size_error(name, len),
     }
 }
 
@@ -58,6 +62,8 @@ pub fn route(purpose: &Purpose, name: &str, bytes: &[u8]) -> Result<(String, Val
         Purpose::Xref { doc, name: xref } => Ok(("xref.file".into(), json!({ "doc": doc, "xref": xref, "file": name }))),
         Purpose::LayoutTemplate => Ok(("layout.import".into(), json!({ "name": name, "data": base64_encode(bytes) }))),
         Purpose::PlotStyle => Ok(("stylesmanager".into(), json!({ "action": "load", "name": name, "data": base64_encode(bytes) }))),
+        // The bytes go to `CadApp::attach_image_bytes` as they are.
+        Purpose::Image => Ok(("imageattach".into(), json!({ "name": name }))),
         Purpose::Workspace => {
             let text = std::str::from_utf8(bytes).map_err(|_| cadcraft_ui_egui::tl!("Workspace import: the file is not UTF-8 text").to_string())?;
             Ok(("preview".into(), json!({ "text": text })))
@@ -112,6 +118,15 @@ mod tests {
             assert!(route(&Purpose::Lisp, name, b"(princ)").is_err(), "{name} is not loaded as LISP");
         }
         assert!(size_error(&Purpose::Lisp, "big.lsp", u64::MAX).is_some());
+    }
+
+    #[test]
+    fn image_upload_is_placed_not_opened() {
+        assert_eq!(accept(&Purpose::Image), ".png,.jpg,.jpeg");
+        let (id, params) = route(&Purpose::Image, "image.png", b"\x89PNG").unwrap();
+        assert_eq!(id, "imageattach");
+        assert_eq!(params, json!({ "name": "image.png" }));
+        assert!(size_error(&Purpose::Image, "big.png", 33 << 20).is_some());
     }
 
     #[test]

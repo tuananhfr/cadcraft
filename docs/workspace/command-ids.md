@@ -225,6 +225,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `helix` | `cad.draw.helix` | Draw | model, paper | available | edit |  |
 | `hideobjects` | `cad.tools.hideobjects` | Tools | model, paper | available | edit |  |
 | `id` | `cad.tools.id` | Tools | model, paper | available | read |  |
+| `imageattach` | `cad.insert.imageattach` | Insert | model, paper | available | edit | IAT |
 | `import` | `cad.file.import` | File | model, paper | available | file | imp |
 | `insert` | `cad.insert.insert` | Insert | model, paper | available | edit | i, -insert, ddinsert |
 | `intersect` | `cad.modify.intersect` | Modify | model, paper | available | edit | in |

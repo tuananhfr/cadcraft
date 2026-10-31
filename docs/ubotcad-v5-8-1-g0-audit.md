@@ -63,7 +63,7 @@ Ký hiệu: **Đã sửa** = có trong đợt này · **Có sẵn** = tính năn
 | 37 | Bảng in sơ sài: cửa sổ in theo khổ giấy | Đã sửa (đợt 4) | Model có Extents/Display/Limits/Window; Layout có Layout/Extents/Window (nhập toạ độ hoặc "Window <" chọn trên tờ giấy), Fit to paper hoặc 1:1; PDF, PNG (xem trước), SVG. UBPLOT Window/Block tự chọn khổ giấy |
 | 38 | Khổ giấy tuỳ chỉnh | Đã sửa | Khổ "Tùy chỉnh" + Rộng/Cao (mm) khi không chọn máy in |
 | 39 | Chỉnh nét in (plot style) theo ý | Đã sửa | Nút "Plot Styles..." mở Plot Style Manager (màu → nét, kiểu nét, độ đậm). Nút Import... đọc file .ctb/.stb của AutoCAD (màu, kiểu nét, độ đậm, đầu/nối nét, tô) hoặc JSON của ta |
-| 40 | Copy hình ảnh từ ngoài vào | Chưa có | Dán chỉ nhận văn bản; chưa có IMAGEATTACH và đối tượng ảnh nhúng. Cần: đối tượng ảnh, vẽ ảnh trên GPU, ảnh trong PDF, lưu DXF/DWG — việc lớn, để đợt riêng |
+| 40 | Copy hình ảnh từ ngoài vào | Đã có (đợt 9) | Web: Ctrl+V ảnh chụp/ảnh đã copy, kéo thả hoặc Insert ▸ Ảnh raster (IAT) chọn file PNG/JPEG → chỉ định điểm chèn và chiều rộng. Ảnh nhúng trong bản vẽ, hiện điểm ảnh trên canvas, in PDF, lưu DXF/DWG (AutoCAD tìm file ảnh cùng tên cạnh bản vẽ). Chưa có: dán ảnh từ clipboard ở bản desktop, ảnh model hiện qua viewport layout khi in, cắt ảnh (IMAGECLIP) |
 | 41 | Một số nét từ bản vẽ ngoài không hiện | Đã sửa (đợt 5) | Khảo sát 82 bản vẽ khách: nét thiếu là REGION, ARC_DIMENSION/LARGE_RADIAL_DIMENSION, OLE2FRAME, 3DSOLID. Nay vẽ: proxy graphics của đối tượng lạ; cạnh ACIS (SAT ≤2010, SAB 2013+) của REGION/3DSOLID/BODY nhìn từ trên; block `*D` của kích thước cung/bán kính gấp (dời theo mã 12, lưu không mất block); OLE vẽ khung. Không chọn được (lệnh không sửa được). 3DSOLID không có dữ liệu ACIS vẫn được báo khi mở |
 
 ## 3. Đối chiếu Part 01–04

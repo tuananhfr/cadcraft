@@ -19,6 +19,7 @@ mod gripcmds;
 mod griphot;
 pub(crate) mod groups;
 pub(crate) mod hatch;
+pub(crate) mod image;
 mod inquiry;
 mod layer;
 mod layout;
@@ -211,6 +212,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(inquiry::specs());
         v.extend(field::specs());
         v.extend(ucs::specs());
+        v.extend(image::specs());
         v.extend(settings::specs());
         v.extend(options::specs());
         v.extend(fonts::specs());
