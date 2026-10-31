@@ -1,5 +1,6 @@
 //! HATCH ellipse edges keep their extent through the bridge. DWG stores an ellipse edge's start
-//! and end parameters in radians and DXF (groups 50/51) in degrees, as for arc edges.
+//! and end parameters in radians and DXF (groups 50/51) in degrees, as for arc edges; acadrust
+//! converts between them since 0.6.7 (the bridge did it for 0.6.4).
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::f64::consts::PI;
@@ -49,7 +50,7 @@ fn near(got: &[(f64, f64)], want: (f64, f64)) -> bool {
 
 /// A DWG whose ellipse edge runs from 0 to π radians, as AutoCAD writes it.
 fn dwg_in_radians() -> Vec<u8> {
-    let text = dxf("0", &PI.to_string());
+    let text = dxf("0", "180");
     let doc = acadrust::DxfReader::from_reader(Cursor::new(text.into_bytes())).and_then(|r| r.read()).unwrap();
     assert!(near(&ellipse_edges(&doc), (0.0, PI)), "acadrust holds radians: {:?}", ellipse_edges(&doc));
     acadrust::DwgWriter::write_to_vec(&doc).unwrap()

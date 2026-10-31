@@ -605,6 +605,16 @@ fn acad_table(tags: &[Tag]) -> Table {
     t
 }
 
+/// The parameter of the point at circular angle `angle` (radians, from the major axis) on an
+/// ellipse with minor/major `ratio`, in the same turn as `angle` so that 0 to 2π stays a full turn.
+fn ellipse_param_of_angle(ratio: f64, angle: f64) -> f64 {
+    if !(ratio > 0.0 && ratio.is_finite() && angle.is_finite()) {
+        return angle;
+    }
+    let base = (angle.sin() / ratio).atan2(angle.cos());
+    base + std::f64::consts::TAU * ((angle - base) / std::f64::consts::TAU).round()
+}
+
 fn hatch(tags: &[Tag], t: &T) -> Option<EntityKind> {
     let (origin, background) = hatch_xdata(tags);
     let pattern = t.s(2).unwrap_or_else(|| "SOLID".into());
@@ -698,8 +708,11 @@ fn hatch(tags: &[Tag], t: &T) -> Option<EntityKind> {
                         let c = Vec2::new(f(i), f(i + 1));
                         let m = Vec2::new(f(i + 2), f(i + 3));
                         let ratio = f(i + 4);
-                        let sa = f(i + 5).to_radians();
-                        let ea = f(i + 6).to_radians();
+                        // Groups 50/51 are circular angles (what AutoCAD writes), not ellipse
+                        // parameters; they differ unless the ratio is 1 or the angle is a multiple
+                        // of 90°.
+                        let sa = ellipse_param_of_angle(ratio, f(i + 5).to_radians());
+                        let ea = ellipse_param_of_angle(ratio, f(i + 6).to_radians());
                         let ccw = get(i + 7).filter(|t| t.code == 73).map(Tag::i64).unwrap_or(1) != 0;
                         i += 8;
                         // A clockwise edge stores its parameters mirrored, as an arc edge does: it

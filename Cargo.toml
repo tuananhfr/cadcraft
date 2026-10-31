@@ -1,8 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
-# Patched third-party crates (see [patch.crates-io] below), built as dependencies only.
-exclude = ["vendor/*"]
+# Patched third-party crates (see [patch.crates-io] below), built as dependencies only, and the vendored,
+# modified acadrust (MPL-2.0) used by crates/dwg; not members, so their own lints and formatting are upstream's.
+exclude = ["vendor/*", "third_party/acadrust"]
 # default-members
 
 [workspace.package]
