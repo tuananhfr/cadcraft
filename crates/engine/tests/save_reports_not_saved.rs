@@ -97,3 +97,25 @@ fn not_shown_counts_what_the_screen_cannot_draw_in_model_and_layouts() {
     let hidden = cadcraft_engine::cmd::file::not_shown(&d);
     assert_eq!(hidden.into_iter().collect::<Vec<_>>(), [("3DSOLID".into(), 2), ("IMAGE".into(), 1), ("OLE2FRAME".into(), 1)]);
 }
+
+#[test]
+fn regions_carrying_their_acis_data_are_kept_before_2013() {
+    // Before 2013 a region's ACIS data is in its own record (DXF `1` groups), which the DWG writer
+    // writes: G05 of the UbotBuild interop run saved 22 regions AutoCAD reopened, yet was told
+    // they were not saved.
+    use cadcraft_engine::cmd::file::{Version, not_saved_as};
+    let mut d = Drawing::new_imperial();
+    let acis = |kind: &str| {
+        EntityKind::Unknown(Unknown {
+            dxf_type: kind.into(),
+            tags: vec![RawTag { code: 70, value: "1".into() }, RawTag { code: 1, value: "mnmoo kf m o".into() }],
+        })
+    };
+    d.add(&Space::Model, Common::default(), acis("REGION")).unwrap();
+    d.add(&Space::Model, Common::default(), unknown("REGION")).unwrap();
+    d.add(&Space::Model, Common::default(), unknown("MLINE")).unwrap();
+    let lost = not_saved_as(&d, Version::R2007);
+    assert_eq!(lost.into_iter().collect::<Vec<_>>(), [("MLINE".to_string(), 1), ("REGION".to_string(), 1)]);
+    // From 2013 the data goes in the data store, which only a read file's records fill.
+    assert_eq!(not_saved_as(&d, Version::R2013).get("REGION"), Some(&2));
+}

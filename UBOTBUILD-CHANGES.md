@@ -372,3 +372,15 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - Data links are read and written in AutoCAD's layout: linked objects as handles only, then the data map (an Excel link's connection string, source date and update options), flagged in DWG by bit 8 of the option.
 - Measured with `run-cad01.ps1` on the five drawings: AutoCAD opens 5/5 DWG files UbotCAD writes (1/5 before these fixes). One has no difference; one only the xref-dependent layers (as AutoCAD's own control); one the text style fonts UbotCAD fills in; two the dimension arrow block and the extents already seen in DXF.
 - Tests: `crates/dwg/tests/xdata_null_handle.rs`, `cif_escapes.rs`, `render_settings_version.rs`, `datalink.rs`.
+
+## Customer drawings as AutoCAD draws them
+
+2026-10-31 · Differences left after AutoCAD opened UbotCAD's DWG and DXF of five customer drawings (UbotBuild `docs/interop/run-2026-10-30.md`): a missing arrowhead block on two, extents moved on two, font files on one, and a warning about regions that were in fact saved.
+
+- Leader arrowheads: a standard arrowhead block nothing inserts is made by the writer, and was made only for dimension styles and dimension overrides. A LEADER whose DSTYLE xdata names one (DIMLDRBLK, `341`, e.g. `_DOTSMALL`) got a null handle and drew AutoCAD's default arrow; the writer now makes those too.
+- Dimension blocks: AutoCAD draws a dimension's `*D` block moved by the dimension's group 12 (a dimension copied into a block keeps its old geometry and that shift). The reader ignored it, so such dimensions drew far from their points, in UbotCAD and in the files it wrote; the block's geometry is now moved there on reading (when every dimension using the block agrees on the shift).
+- Extents: attribute definitions inside a block, and attributes with no value, no longer count in a reference's extents, as in AutoCAD (a title block of empty attributes far off moved ZOOM Extents).
+- Clockwise hatch arc edges read from DWG: acadrust took the angles DWG stores (360° minus each, as DXF) as the true ones, so the arc came out as its complement; fixed in `third_party/acadrust` (its `UBOTCAD-CHANGES.md`).
+- Text styles named by their TrueType family alone (`3` empty, family in `ACAD` xdata, e.g. `.VnTime`) are written back with no font file instead of the family as a file name AutoCAD looks for and substitutes.
+- Saving DWG before 2013 no longer reports 3D solids, regions and bodies as not saved when they carry their ACIS data: the DWG writer writes it in their records (G05: 22 regions reported, all 22 reopened in AutoCAD).
+- Tests: `crates/io/tests/autocad_drawing_fidelity.rs` (each fails without its fix), `crates/engine/tests/save_reports_not_saved.rs`.

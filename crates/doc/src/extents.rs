@@ -115,7 +115,8 @@ fn bounds_in<'a>(d: &'a Drawing, e: &Entity, depth: usize, blocks: &mut HashMap<
                     Some(b) => *b,
                     None => {
                         let mut inner = Bounds2::EMPTY;
-                        for be in blk.entities.iter().filter(|be| in_block_visible(d, be)) {
+                        // A reference shows its attributes, not the definitions' tags (as AutoCAD measures it).
+                        for be in blk.entities.iter().filter(|be| in_block_visible(d, be) && !matches!(be.kind, EntityKind::AttDef(_))) {
                             inner = inner.union(&bounds_in(d, be, depth + 1, blocks));
                         }
                         blocks.insert((blk.name.as_str(), depth), inner);
@@ -131,7 +132,8 @@ fn bounds_in<'a>(d: &'a Drawing, e: &Entity, depth: usize, blocks: &mut HashMap<
                 }
             }
             for a in &ins.attribs {
-                if !a.invisible {
+                // An empty value draws nothing, as an empty TEXT doesn't.
+                if !a.invisible && !blank(&a.text.value) {
                     b = b.union(&match a.multiline_text() {
                         Some(m) => mtext_box(&m),
                         None => text_box(&a.text, a.text.value.chars().count()),

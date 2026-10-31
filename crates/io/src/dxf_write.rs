@@ -1674,6 +1674,17 @@ fn tags_for(d: &Drawing, version: Version, target: Version) -> Vec<Tag> {
                 }
             }
         }
+        // Kept xdata naming a standard arrowhead block by handle (a LEADER's DSTYLE override of
+        // DIMLDRBLK): the read left that block for us to make, so it is made here, or the
+        // reference would turn null and the leader would draw the default arrow.
+        for t in e.common.xdata.iter().filter(|t| t.code == 1005) {
+            if let Some((kind, name)) = Handle::parse_hex(&t.value).and_then(|h| d.foreign.targets.get(&h))
+                && kind == "BLOCK_RECORD"
+                && dxf_ext::is_standard_arrow(name)
+            {
+                arrow_names.push(name.clone());
+            }
+        }
     }
     let mut arrow_defs: Vec<(String, String, Vec<Entity>)> = Vec::new();
     for name in arrow_names {
@@ -1949,12 +1960,16 @@ fn tags_for(d: &Drawing, version: Version, target: Version) -> Vec<Tag> {
         // The built-in font goes out as `txt`, which every reader has; CADCraft's own name
         // travels in `CADCRAFT` xdata (`1000 FONT`, name) so the style reopens with it.
         let file = if s.font == cadcraft_fonts_name() { "txt" } else { s.font.as_str() };
+        // A style named by its TrueType family alone (`ACAD` xdata, kept with the record) had no
+        // font file: written back without one, as AutoCAD does, rather than with the family as a
+        // file name AutoCAD would look for and substitute.
+        let file = if !s.family.is_empty() && s.font == s.family { "" } else { file };
         w.s(3, file);
         w.s(4, &s.big_font);
         if s.annotative {
             annotative_xdata(&mut w);
         }
-        if file != s.font {
+        if file != s.font && !file.is_empty() {
             w.s(1001, dxf_ext::APP);
             w.s(1000, "FONT");
             w.s(1000, dxf_ext::xdata_str(&s.font));

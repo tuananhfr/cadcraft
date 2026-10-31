@@ -2159,8 +2159,14 @@ impl<'a> DwgObjectWriter<'a> {
                         self.writer.write_byte(2);
                         self.writer.write_2raw_double(ca.center);
                         self.writer.write_bit_double(ca.radius);
-                        self.writer.write_bit_double(ca.start_angle);
-                        self.writer.write_bit_double(ca.end_angle);
+                        // Clockwise: 360° minus each, as AutoCAD stores it (and the reader undoes).
+                        let (start, end) = if ca.counter_clockwise {
+                            (ca.start_angle, ca.end_angle)
+                        } else {
+                            (std::f64::consts::TAU - ca.start_angle, std::f64::consts::TAU - ca.end_angle)
+                        };
+                        self.writer.write_bit_double(start);
+                        self.writer.write_bit_double(end);
                         self.writer.write_bit(ca.counter_clockwise);
                     }
                     BoundaryEdge::EllipticArc(ea) => {

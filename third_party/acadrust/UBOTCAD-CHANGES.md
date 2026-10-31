@@ -61,3 +61,19 @@ The preset's record was then identical bit for bit to AutoCAD's but for the clas
 was decoded from AutoCAD's DWG records against the DXF AutoCAD exports for them; all three links of
 that drawing are now written bit for bit as in AutoCAD's DWG. Regression tests: CADCraft
 `crates/dwg/tests/render_settings_version.rs`, `crates/dwg/tests/datalink.rs`.
+
+2026-10-31 · Clockwise hatch arc edges from DWG. A boundary arc that runs clockwise came out of a DWG as
+its complement: a 0.004° arc of a large circle as almost the whole circle, and a 73° arc as 287°.
+The hatch drew over a different region, and the drawing's extents grew by its size.
+
+| Fault | Fix | File |
+|---|---|---|
+| DWG stores a clockwise arc edge's angles as DXF does, 360° minus each (AutoCAD 2025 writes the same numbers to both). The model holds the true angles (the DXF reader and writer convert, and explode and hatch sampling expect them), but the DWG reader took the stored ones as true and the DWG writer wrote the true ones | the DWG reader and writer convert as the DXF reader and writer do | `src/io/dwg/dwg_document_builder.rs`, `src/io/dwg/dwg_stream_writers/object_writer/entities.rs` |
+
+Still inconsistent upstream, not used by UbotCAD: `src/io/dxf/writer/r12.rs` and
+`src/entities/modification/transform.rs` treat a clockwise edge's angles as the stored (mirrored) ones.
+
+How it was found: a customer drawing's extents in UbotCAD went far past AutoCAD's (ZOOM Extents); the
+hatches doing it had arcs with bulges of −3 and −57 075 after reading, and the DXF AutoCAD exported
+for the same hatch had 270.0016°/270.0056° where acadrust's had 89.998°/89.994°. After the fix the
+drawing's extents match AutoCAD's to the unit (UbotBuild interop G02).

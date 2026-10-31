@@ -93,11 +93,18 @@ fn boundary_path_from_dwg(path: entities::HatchBoundaryPath) -> crate::entities:
                 end: value.end,
             })),
             entities::HatchEdge::Arc(value) => {
+                // DWG stores a clockwise edge's angles as DXF does, 360° minus each;
+                // the model holds the true angles (see the DXF reader and writer).
+                let (start_angle, end_angle) = if value.ccw {
+                    (value.start_angle, value.end_angle)
+                } else {
+                    (std::f64::consts::TAU - value.start_angle, std::f64::consts::TAU - value.end_angle)
+                };
                 result.add_edge(BoundaryEdge::CircularArc(CircularArcEdge {
                     center: value.center,
                     radius: value.radius,
-                    start_angle: value.start_angle,
-                    end_angle: value.end_angle,
+                    start_angle,
+                    end_angle,
                     counter_clockwise: value.ccw,
                 }))
             }

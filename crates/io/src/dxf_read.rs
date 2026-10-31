@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use cadcraft_color::{Color, Rgb};
 use cadcraft_doc::*;
 use cadcraft_dxf::{Tag, records, sections};
-use cadcraft_geom::{PolyVertex, Spline, Vec2, Vec3};
+use cadcraft_geom::{Mat3, PolyVertex, Spline, Vec2, Vec3};
 
 use crate::{IoError, Result};
 
@@ -986,6 +986,10 @@ struct Rx {
     table_blocks: std::collections::HashSet<String>,
     /// Upper-case block names used by INSERTs.
     inserted: std::collections::HashSet<String>,
+    /// Upper-case name of a dimension's block → where the dimension inserts it (group 12): AutoCAD
+    /// draws the block moved there, and a dimension copied into a block keeps its old geometry and
+    /// a shift (group 12) back to its points. None when dimensions that share the block disagree.
+    dim_shifts: HashMap<String, Option<Vec3>>,
     /// Tables whose style is known only by TABLESTYLE handle: (table, style handle).
     table_style_fix: Vec<(Handle, String)>,
     /// Multileaders' style handles and block attribute values, resolved with the objects.
@@ -1066,6 +1070,15 @@ fn entity_extras(kind: &str, tags: &[Tag], h: Handle, k: &mut EntityKind, rx: &m
                 dm.p15 = center;
             }
             dm.marks = crate::dxf_ext::read_marks(tags);
+            if let Some(b) = &dm.block {
+                let t = T(tags);
+                // Only a dimension in the world's plane: group 12 is in its OCS.
+                let shift = if t.fd(230, 1.0) > 0.0 { t.p(12) } else { Vec3::ZERO };
+                let e = rx.dim_shifts.entry(b.to_ascii_uppercase()).or_insert(Some(shift));
+                if e.is_some_and(|s| s != shift) {
+                    *e = None;
+                }
+            }
             // Group 52: the extension lines' angle relative to the dimension line (DIMEDIT Oblique).
             let base = match dm.kind {
                 DimKind::Linear { rotation } => Some(rotation),
@@ -1820,7 +1833,13 @@ pub fn read_tags(tags: Vec<Tag>) -> Result<Drawing> {
             b.xref_path = Some(String::new());
             b.xref_overlay = xref & 8 != 0;
         } else {
-            for (_, _, e) in ents {
+            // A dimension's block drawn where the dimension inserts it, so that the drawing and
+            // what is written (always at 0,0) show it where AutoCAD does.
+            let shift = rx.dim_shifts.get(&up).copied().flatten().map(|s| s.xy()).filter(|s| *s != Vec2::ZERO).map(Mat3::translate);
+            for (_, _, mut e) in ents {
+                if let Some(m) = &shift {
+                    e.kind.transform(m);
+                }
                 b.entities.push(e);
             }
         }
