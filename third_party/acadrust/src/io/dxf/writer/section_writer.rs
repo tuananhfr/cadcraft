@@ -8389,7 +8389,12 @@ impl<'a, W: DxfStreamWriter> SectionWriter<'a, W> {
 
     /// Helper to write table cell style
     fn write_table_cell_style(&mut self, style: &crate::objects::RowCellStyle) -> Result<()> {
-        self.writer.write_string(7, &style.text_style_name)?;
+        // A style read from DWG names its text style by handle only (UbotCAD).
+        let text_style = style
+            .text_style_handle
+            .and_then(|h| self.text_style_names.get(&h).cloned())
+            .unwrap_or_else(|| style.text_style_name.clone());
+        self.writer.write_string(7, &text_style)?;
         self.writer.write_double(140, style.text_height)?;
         self.writer.write_i16(170, style.alignment as i16)?;
         self.write_color_i16(62, style.text_color)?;

@@ -265,3 +265,164 @@ fn a_style_named_by_its_truetype_family_alone_keeps_no_font_file() {
     let back = cadcraft_io::read_dxf(out.as_bytes()).unwrap();
     assert_eq!(back.text_styles.iter().find(|s| s.name == "Vn Time").map(|s| s.font.as_str()), Some(".VnTime"));
 }
+
+#[test]
+fn a_table_block_is_in_the_tables_own_axes() {
+    // AutoCAD draws a table's `*T` block at the table's insertion point: geometry written in the
+    // WCS put a table far from the origin twice as far in the DWG (G02's ZOOM Extents).
+    let mut d = cadcraft_doc::Drawing::new_metric();
+    let cell = |s: &str| cadcraft_doc::TableCell { text: s.into(), ..Default::default() };
+    let t = cadcraft_doc::Table {
+        insert: cadcraft_geom::Vec3::new(500_000.0, 1_000_000.0, 0.0),
+        col_widths: vec![900.0, 2200.0],
+        row_heights: vec![800.0, 800.0],
+        cells: vec![vec![cell("A"), cell("B")], vec![cell("1"), cell("2")]],
+        ..cadcraft_doc::Table::default()
+    };
+    d.add(&Space::Model, cadcraft_doc::Common::default(), EntityKind::Table(t)).unwrap();
+    let out = cadcraft_io::write_dxf(&d);
+    let lines: Vec<&str> = out.lines().map(str::trim).collect();
+    let pairs: Vec<(&str, &str)> = lines.chunks(2).filter(|c| c.len() == 2).map(|c| (c[0], c[1])).collect();
+    let start = (0..pairs.len())
+        .find(|&i| pairs[i] == ("0", "BLOCK") && pairs[i + 1..].iter().take_while(|p| p.0 != "0").any(|p| *p == ("2", "*T1")))
+        .expect("the table's block is written");
+    let end = start + pairs[start..].iter().position(|p| *p == ("0", "ENDBLK")).unwrap();
+    let ys: Vec<f64> = pairs[start..end].iter().filter(|p| p.0 == "20" || p.0 == "21").filter_map(|p| p.1.parse().ok()).collect();
+    assert!(!ys.is_empty());
+    assert!(ys.iter().all(|y| y.abs() <= 1600.0), "{ys:?}");
+}
+
+#[test]
+fn a_table_from_autocad_shows_its_title_style_fixed_heights_and_fields() {
+    // G02's schedule: its style's cell types come data, title, header; its text styles fix the
+    // height (250, 500) over the style's 0.18; and a cell shows a formula field's value.
+    let text = dxf(&[
+        (0, "SECTION"),
+        (2, "TABLES"),
+        (0, "TABLE"),
+        (2, "STYLE"),
+        (70, "2"),
+        (0, "STYLE"),
+        (5, "40"),
+        (100, "AcDbSymbolTableRecord"),
+        (100, "AcDbTextStyleTableRecord"),
+        (2, "Small"),
+        (70, "0"),
+        (40, "250"),
+        (41, "1"),
+        (3, "txt"),
+        (0, "STYLE"),
+        (5, "41"),
+        (100, "AcDbSymbolTableRecord"),
+        (100, "AcDbTextStyleTableRecord"),
+        (2, "Big"),
+        (70, "0"),
+        (40, "500"),
+        (41, "1"),
+        (3, "txt"),
+        (0, "ENDTAB"),
+        (0, "ENDSEC"),
+        (0, "SECTION"),
+        (2, "ENTITIES"),
+        (0, "ACAD_TABLE"),
+        (5, "90"),
+        (8, "0"),
+        (100, "AcDbEntity"),
+        (100, "AcDbBlockReference"),
+        (2, "*T9"),
+        (10, "0"),
+        (20, "0"),
+        (30, "0"),
+        (100, "AcDbTable"),
+        (342, "A1"),
+        (91, "2"),
+        (92, "2"),
+        (141, "800"),
+        (141, "800"),
+        (142, "3000"),
+        (142, "3000"),
+        (171, "1"),
+        (175, "2"),
+        (176, "1"),
+        (1, "Schedule"),
+        (171, "1"),
+        (175, "1"),
+        (176, "1"),
+        (171, "1"),
+        (175, "1"),
+        (176, "1"),
+        (1, "Mass"),
+        (171, "1"),
+        (175, "1"),
+        (176, "1"),
+        (344, "B1"),
+        (0, "ENDSEC"),
+        (0, "SECTION"),
+        (2, "OBJECTS"),
+        (0, "DICTIONARY"),
+        (5, "C"),
+        (100, "AcDbDictionary"),
+        (3, "ACAD_TABLESTYLE"),
+        (350, "D"),
+        (0, "DICTIONARY"),
+        (5, "D"),
+        (100, "AcDbDictionary"),
+        (3, "Standard"),
+        (350, "A1"),
+        (0, "TABLESTYLE"),
+        (5, "A1"),
+        (100, "AcDbTableStyle"),
+        (3, "Standard"),
+        (40, "60"),
+        (41, "60"),
+        (280, "0"),
+        (281, "0"),
+        (7, "Small"),
+        (140, "0.18"),
+        (7, "Big"),
+        (140, "0.25"),
+        (7, "Small"),
+        (140, "0.18"),
+        (0, "FIELD"),
+        (5, "B1"),
+        (100, "AcDbField"),
+        (1, "_text"),
+        (2, r"%<\_FldIdx 0>%"),
+        (90, "1"),
+        (360, "B2"),
+        (301, ""),
+        (0, "FIELD"),
+        (5, "B2"),
+        (100, "AcDbField"),
+        (1, "AcExpr"),
+        (2, r"\AcExpr (2*2.417)"),
+        (301, "4.834"),
+        (0, "ENDSEC"),
+        (0, "EOF"),
+    ]);
+    let d = cadcraft_io::read_dxf(text.as_bytes()).unwrap();
+    let out = cadcraft_io::write_dxf(&d);
+    let lines: Vec<&str> = out.lines().map(str::trim).collect();
+    let pairs: Vec<(&str, &str)> = lines.chunks(2).filter(|c| c.len() == 2).map(|c| (c[0], c[1])).collect();
+    // Each MTEXT of the table's block: (contents, height, style).
+    let mut texts = Vec::new();
+    let mut in_table = false;
+    for (i, p) in pairs.iter().enumerate() {
+        if *p == ("0", "BLOCK") {
+            in_table = pairs[i + 1..].iter().take_while(|p| p.0 != "0").any(|p| p.0 == "2" && p.1.starts_with("*T"));
+        } else if *p == ("0", "MTEXT") && in_table {
+            let rec: Vec<&(&str, &str)> = pairs[i + 1..].iter().take_while(|p| p.0 != "0").collect();
+            let get = |code: &str| rec.iter().find(|p| p.0 == code).map(|p| p.1.to_string()).unwrap_or_default();
+            texts.push((get("1"), get("40").parse::<f64>().unwrap_or(0.0), get("7")));
+        }
+    }
+    texts.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        texts,
+        [
+            ("4.834".to_string(), 250.0, "Small".to_string()),
+            ("Mass".to_string(), 250.0, "Small".to_string()),
+            ("Schedule".to_string(), 500.0, "Big".to_string())
+        ]
+    );
+}

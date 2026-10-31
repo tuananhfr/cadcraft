@@ -20,8 +20,9 @@ pub(crate) const CELLSTYLES: &str = "CELLSTYLES";
 pub(crate) const TABLEX: &str = "TABLEX";
 /// Largest JSON payload read back.
 const MAX_PAYLOAD: usize = 8 << 20;
-/// The documented cell types of a TABLESTYLE, in file order.
-pub(crate) const CELL_TYPES: [&str; 3] = [CellStyle::DATA, CellStyle::HEADER, CellStyle::TITLE];
+/// The cell types of a TABLESTYLE, in file order: data, title, header, as AutoCAD writes them
+/// (its Standard style's second block has the title's 0.25 height).
+pub(crate) const CELL_TYPES: [&str; 3] = [CellStyle::DATA, CellStyle::TITLE, CellStyle::HEADER];
 
 /// `text` cut into xdata strings of at most 250 bytes (at character boundaries).
 pub(crate) fn chunks(text: &str) -> Vec<String> {

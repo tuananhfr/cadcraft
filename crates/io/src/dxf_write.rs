@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use cadcraft_color::Color;
 use cadcraft_doc::*;
 use cadcraft_dxf::{Tag, Version};
-use cadcraft_geom::{Bounds2, Vec2, Vec3};
+use cadcraft_geom::{Bounds2, Mat3, Vec2, Vec3};
 
 use crate::dxf_ext::{self, DimVal, K};
 
@@ -1373,6 +1373,12 @@ fn table_block_entities(d: &Drawing, t: &Table, layer: &str) -> Vec<Entity> {
         }
     }
     out.extend(texts);
+    // A table's block is in the table's own axes, its insertion point at the origin: AutoCAD
+    // draws it moved there (in the WCS, a DWG table came out twice as far from the origin).
+    let to_origin = Mat3::translate(-t.insert.xy());
+    for e in &mut out {
+        e.kind.transform(&to_origin);
+    }
     out
 }
 

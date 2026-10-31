@@ -201,6 +201,10 @@ fn layout(d: &Drawing, t: &Table) -> TableGeom {
         }
         let mut cs = st.cell_style(name);
         cs.text_height *= k;
+        // A text style of fixed height sets the height of its cells' text, as in AutoCAD.
+        if let Some(h) = fixed_height(d, &cs.text_style) {
+            cs.text_height = h;
+        }
         cs.margin_h *= k;
         cs.margin_v *= k;
         styles.push(cs);
@@ -314,13 +318,20 @@ fn layout(d: &Drawing, t: &Table) -> TableGeom {
             col: a.col,
             at: p(x, y),
             attach,
-            height: cell.text_height.filter(|h| h.is_finite() && *h > 0.0).map_or(cs.text_height, |h| h * k),
+            height: fixed_height(d, &cs.text_style)
+                .or_else(|| cell.text_height.filter(|h| h.is_finite() && *h > 0.0).map(|h| h * k))
+                .unwrap_or(cs.text_height),
             color: cs.text_color,
             style: cs.text_style.clone(),
             text: cell.text.clone(),
         });
     }
     g
+}
+
+/// The height text style `name` fixes its text at, if it fixes one.
+fn fixed_height(d: &Drawing, name: &str) -> Option<f64> {
+    d.text_style(name).map(|s| s.height).filter(|h| h.is_finite() && *h > 0.0)
 }
 
 /// A cell style colour as drawn: ByBlock / ByLayer take the table's colour.

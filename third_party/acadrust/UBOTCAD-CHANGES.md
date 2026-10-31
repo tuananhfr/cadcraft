@@ -77,3 +77,9 @@ How it was found: a customer drawing's extents in UbotCAD went far past AutoCAD'
 hatches doing it had arcs with bulges of −3 and −57 075 after reading, and the DXF AutoCAD exported
 for the same hatch had 270.0016°/270.0056° where acadrust's had 89.998°/89.994°. After the fix the
 drawing's extents match AutoCAD's to the unit (UbotBuild interop G02).
+
+## 2026-10-31 (2): table style text styles in DXF
+
+- `src/io/dxf/writer/section_writer.rs` (`write_table_cell_style`): a TABLESTYLE read from DWG names each cell type's text
+  style by handle only; the DXF writer wrote the default `Standard` name instead. It now writes the name of the text style
+  the handle refers to (G02: `ketcau-2` / `ketcau-1`, text styles of fixed height 250 / 500).

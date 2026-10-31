@@ -992,6 +992,8 @@ struct Rx {
     dim_shifts: HashMap<String, Option<Vec3>>,
     /// Tables whose style is known only by TABLESTYLE handle: (table, style handle).
     table_style_fix: Vec<(Handle, String)>,
+    /// Table cells showing a FIELD and no text of their own: (table, row-major cell index, field handle).
+    table_fields: Vec<(Handle, usize, String)>,
     /// Multileaders' style handles and block attribute values, resolved with the objects.
     mleader_fix: Vec<(Handle, crate::dxf_mleader::Pending)>,
     /// Upper-case xref block name → the external drawing's path (BLOCK group 1).
@@ -1097,6 +1099,28 @@ fn entity_extras(kind: &str, tags: &[Tag], h: Handle, k: &mut EntityKind, rx: &m
             let ours = crate::dxf_ext::xdata(tags, crate::dxf_ext::APP).iter().any(|t| t.code == 1000 && t.str() == "TABLE");
             if !ours {
                 rx.table_style_fix.push((h, t.s(342).map(|sh| sh.trim().to_ascii_uppercase()).unwrap_or_default()));
+            }
+            // Cells (each from a 171 group) whose text is a FIELD's (344): AutoCAD keeps the shown
+            // value in the field, not in the cell.
+            let start = tags.iter().position(|x| x.code == 100 && x.str() == "AcDbTable").unwrap_or(0);
+            let body = tags.get(start..).unwrap_or(&[]);
+            let body = body.get(..body.iter().position(|x| x.code >= 1000).unwrap_or(body.len())).unwrap_or(&[]);
+            let mut cell = None;
+            let mut has_text = false;
+            for x in body {
+                match x.code {
+                    171 => {
+                        cell = Some(cell.map_or(0, |c: usize| c + 1));
+                        has_text = false;
+                    }
+                    1..=3 if !x.str().is_empty() => has_text = true,
+                    344 if !has_text && rx.table_fields.len() < MAX_TABLE_FIELDS => {
+                        if let Some(c) = cell {
+                            rx.table_fields.push((h, c, x.str().trim().to_ascii_uppercase()));
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
         ("INSERT", EntityKind::Insert(ins)) => {
@@ -1978,9 +2002,13 @@ struct Objects {
     layout_views: Vec<(String, (Vec2, f64))>,
     /// SORTENTSTABLE objects: (owning block record handle, entity handle → sort handle).
     sortents: Vec<(String, HashMap<Handle, u64>)>,
+    /// FIELD objects by handle (upper case), for the values table cells show.
+    fields: HashMap<String, Vec<Tag>>,
 }
 
 const MAX_OBJECTS: usize = 1_000_000;
+/// Most table cells read for the FIELD they show.
+const MAX_TABLE_FIELDS: usize = 1_000_000;
 
 impl Objects {
     fn add(&mut self, kind: &str, tags: &[Tag]) {
@@ -2016,6 +2044,9 @@ impl Objects {
             "DIMASSOC" if self.dimassocs.len() < MAX_OBJECTS => self.dimassocs.push(tags.to_vec()),
             "MLEADERSTYLE" if self.mleader_styles.len() < MAX_OBJECTS => self.mleader_styles.push((h, tags.to_vec())),
             "GROUP" if self.groups.len() < MAX_OBJECTS => self.groups.push((h, tags.to_vec())),
+            "FIELD" if self.fields.len() < MAX_OBJECTS => {
+                self.fields.insert(h, tags.to_vec());
+            }
             "SORTENTSTABLE" if self.sortents.len() < MAX_OBJECTS => {
                 if let Some(t) = sortents_table(tags) {
                     self.sortents.push(t);
@@ -2045,7 +2076,48 @@ impl Objects {
         Some(text)
     }
 
+    /// The text FIELD `h` shows: its evaluated value (301), else its code with each
+    /// `%<\_FldIdx n>%` replaced by what its n-th child field shows.
+    fn field_text(&self, h: &str, depth: usize) -> Option<String> {
+        let tags = self.fields.get(h)?;
+        if let Some(v) = tags.iter().rev().find(|t| t.code == 301).map(Tag::str).filter(|v| !v.is_empty()) {
+            return Some(v);
+        }
+        if depth > 8 {
+            return None;
+        }
+        let code: String = tags.iter().filter(|t| t.code == 2 || t.code == 3).map(Tag::str).collect();
+        let children: Vec<String> = tags.iter().filter(|t| t.code == 360).map(|t| t.str().trim().to_ascii_uppercase()).collect();
+        let mut out = String::new();
+        let mut rest = code.as_str();
+        const INDEX: &str = "%<\\_FldIdx ";
+        while let Some(at) = rest.find(INDEX) {
+            out.push_str(&rest[..at]);
+            let after = &rest[at + INDEX.len()..];
+            let end = after.find(">%")?;
+            let n: usize = after[..end].trim().parse().ok()?;
+            out.push_str(&self.field_text(children.get(n)?, depth + 1)?);
+            rest = &after[end + 2..];
+        }
+        out.push_str(rest);
+        Some(out)
+    }
+
     fn apply(self, d: &mut Drawing, rx: &Rx) {
+        // Table cells showing a field: the field's value as their text.
+        for (h, cell, field) in &rx.table_fields {
+            let Some(text) = self.field_text(field, 0).filter(|t| !t.is_empty()) else { continue };
+            let _ = d.modify_entity(*h, |e| {
+                if let EntityKind::Table(t) = &mut e.kind {
+                    let cols = t.col_widths.len().max(1);
+                    if let Some(c) = t.cells.get_mut(cell / cols).and_then(|r| r.get_mut(cell % cols))
+                        && c.text.is_empty()
+                    {
+                        c.text = text;
+                    }
+                }
+            });
+        }
         if let Some(style) = self.xrecord_text(crate::dxf_ext::MLEADER_STYLE_KEY).filter(|s| !s.trim().is_empty()) {
             d.header.set_str("CMLEADERSTYLE", &style);
         }

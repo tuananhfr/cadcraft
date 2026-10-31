@@ -384,6 +384,11 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - Text styles named by their TrueType family alone (`3` empty, family in `ACAD` xdata, e.g. `.VnTime`) are written back with no font file instead of the family as a file name AutoCAD looks for and substitutes.
 - Saving DWG before 2013 no longer reports 3D solids, regions and bodies as not saved when they carry their ACIS data: the DWG writer writes it in their records (G05: 22 regions reported, all 22 reopened in AutoCAD).
 - Tests: `crates/io/tests/autocad_drawing_fidelity.rs` (each fails without its fix), `crates/engine/tests/save_reports_not_saved.rs`.
+- Tables (G02's schedule, 2026-10-31 later): a table's `*T` block is written in the table's own axes (insertion point at the origin), as AutoCAD writes and draws it; in the WCS a DWG table far from the origin drew twice as far and moved ZOOM Extents.
+- TABLESTYLE cell types come data, title, header in a file (AutoCAD's Standard style: the second has the title's 0.25); read in the order data, header, title, the title row took the header's style.
+- A text style of fixed height sets the height of the table text that uses it, as in AutoCAD (G02: 250 and 500 over the style's 0.18).
+- A cell that shows a FIELD (344) and no text of its own shows the field's value (its `301`, or its code with each `%<\_FldIdx n>%` filled from its child fields): G02's 21 formula cells.
+- acadrust: a TABLESTYLE read from DWG writes its text styles' names to DXF (`third_party/acadrust/UBOTCAD-CHANGES.md`).
 
 ## V5.8.1 góp ý KTS/KC (đợt 4)
 
