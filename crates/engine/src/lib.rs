@@ -31,6 +31,7 @@ pub mod sheetplan;
 pub mod snap;
 pub mod spatial;
 pub mod sysvars;
+pub mod ucs;
 pub mod undoctl;
 pub mod units;
 
@@ -151,6 +152,8 @@ pub struct DocState {
     /// The Block Editor (BEDIT), when it is open: `doc` is then the editor's drawing, and the
     /// drawing itself waits in it ([`DocState::drawing`]).
     pub block_edit: Option<blockedit::BlockEdit>,
+    /// The coordinate systems UCS Previous goes back to, newest last, with the space each was in.
+    pub ucs_previous: Vec<(Space, ucs::Frame, String)>,
 }
 
 static NEXT_UID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -177,6 +180,7 @@ impl DocState {
             uid: NEXT_UID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             binary_dxf: false,
             block_edit: None,
+            ucs_previous: Vec::new(),
         }
     }
     /// The drawing has changes not saved to its file, or the Block Editor has changes not yet
@@ -412,6 +416,10 @@ pub struct Settings {
     pub isodraft: bool,
     /// SNAPISOPAIR: the current isometric plane (ISOPLANE, F5).
     pub isoplane: snap::iso::IsoPlane,
+    /// Which way ortho runs (radians from world +X): the UCS's X axis turned by SNAPANG, as the
+    /// grid. Filled in a drafting settings snapshot; not a setting of its own.
+    #[serde(skip)]
+    pub ortho_angle: f64,
     pub annoallvisible: bool,
     pub annoautoscale: bool,
     /// QPMODE: show the Quick Properties palette when objects are selected.
@@ -492,6 +500,7 @@ impl Default for Settings {
             maxarray: 100_000,
             isodraft: false,
             isoplane: snap::iso::IsoPlane::Left,
+            ortho_angle: 0.0,
             annoallvisible: true,
             annoautoscale: false,
             qpmode: false,
@@ -816,6 +825,7 @@ impl Session {
         if let Ok(d) = self.doc() {
             settings.snapunit = d.header.snap_unit();
             settings.gridunit = d.header.grid_unit();
+            settings.ortho_angle = snap::grid_frame(d, &self.space()).1;
         }
         settings
     }
@@ -1633,7 +1643,7 @@ impl Session {
             return self.input(Input::Keyword(k));
         }
         if prompt.accept.point {
-            if let Some(p) = prompt::parse_point_with(tt, self.last_point, &self.angle_settings()) {
+            if let Some(p) = prompt::parse_point_ucs(tt, self.last_point, &self.angle_settings(), &self.ucs()) {
                 self.last_polar = prompt::parse_polar_text(tt, &self.angle_settings());
                 return self.input(Input::Point(p));
             }

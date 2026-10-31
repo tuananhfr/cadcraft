@@ -32,6 +32,7 @@ mod overkill;
 mod pline_opts;
 pub mod plotters;
 mod props;
+pub(crate) mod ucs;
 pub use props::MatchProps;
 mod qselect;
 mod selecttools;
@@ -209,6 +210,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(props::specs());
         v.extend(inquiry::specs());
         v.extend(field::specs());
+        v.extend(ucs::specs());
         v.extend(settings::specs());
         v.extend(options::specs());
         v.extend(fonts::specs());

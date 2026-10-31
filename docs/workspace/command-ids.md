@@ -428,6 +428,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `ubplot.report` | `cad.other.ubplot.report` | Other | model, paper | available | file |  |
 | `ubplot.scan` | `cad.other.ubplot.scan` | Other | model, paper | available | read |  |
 | `ubplot.templates` | `cad.other.ubplot.templates` | Other | model, paper | available | read |  |
+| `ucs` | `cad.tools.ucs` | Tools | model, paper | available | edit |  |
 | `undo` | `cad.other.undo` | Other | model, paper | available | edit |  |
 | `ungroup` | `cad.tools.ungroup` | Tools | model, paper | available | edit |  |
 | `union` | `cad.modify.union` | Modify | model, paper | available | edit | uni |

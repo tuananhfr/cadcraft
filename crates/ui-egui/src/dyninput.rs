@@ -48,6 +48,8 @@ pub struct Frame {
     pub cartesian: bool,
     /// DYNPICOORDS = 1: second and next points are absolute instead of relative.
     pub absolute: bool,
+    /// The current UCS: values are measured along its axes, absolute ones from its origin.
+    pub ucs: cadcraft_engine::ucs::Frame,
 }
 
 impl Frame {
@@ -59,7 +61,7 @@ impl Frame {
     pub fn origin(&self) -> Vec2 {
         match self.base {
             Some(b) if !self.absolute => b,
-            _ => Vec2::ZERO,
+            _ => self.ucs.origin,
         }
     }
     /// Whether values are offsets from the last point.
@@ -69,7 +71,7 @@ impl Frame {
 
     /// The live (X, Y) or (distance, angle in radians) of `cursor`.
     pub fn live(&self, format: Format, cursor: Vec2) -> (f64, f64) {
-        let d = cursor - self.origin();
+        let d = (cursor - self.origin()).rotate(-self.ucs.angle);
         match format {
             Format::Cartesian => (d.x, d.y),
             Format::Polar => (d.len(), d.y.atan2(d.x)),
@@ -145,18 +147,18 @@ pub fn can_lock_second(text: &str, frame: &Frame) -> bool {
 /// when Tab has locked the second one too (`second_locked`), which pins the cursor to the point.
 pub fn constrain(entry: &Entry<'_>, frame: &Frame, p: Vec2, second_locked: bool) -> Vec2 {
     let Some(v) = entry.first_locked() else { return p };
-    let o = frame.origin();
+    let (o, a) = (frame.origin(), frame.ucs.angle);
     if second_locked && let Some(w) = entry.second_value() {
         let q = match entry.format {
-            Format::Cartesian => o + Vec2::new(v, w),
-            Format::Polar => o + Vec2::from_angle(w) * v,
+            Format::Cartesian => o + Vec2::new(v, w).rotate(a),
+            Format::Polar => o + Vec2::from_angle(w + a) * v,
         };
         if q.is_finite() {
             return q;
         }
     }
     match entry.format {
-        Format::Cartesian => Vec2::new(o.x + v, p.y),
+        Format::Cartesian => o + Vec2::new(v, (p - o).rotate(-a).y).rotate(a),
         Format::Polar => {
             let d = p - o;
             let l = d.len();
@@ -185,11 +187,14 @@ pub fn complete(entry: &Entry<'_>, frame: &Frame, cursor: Vec2, last: Vec2) -> O
             Format::Polar => format!("@{first}<<{}", second.to_degrees()),
         });
     }
-    let p = match entry.format {
-        Format::Cartesian => frame.origin() + Vec2::new(first, second),
-        Format::Polar => frame.origin() + Vec2::from_angle(second) * first,
+    let local = match entry.format {
+        Format::Cartesian => Vec2::new(first, second),
+        Format::Polar => Vec2::from_angle(second) * first,
     };
-    p.is_finite().then(|| format!("#{},{}", p.x, p.y))
+    let p = frame.origin() + local.rotate(frame.ucs.angle);
+    // `*`: world coordinates, whatever the UCS (`#` reads the same with no UCS).
+    let mark = if frame.ucs.is_world() { '#' } else { '*' };
+    p.is_finite().then(|| format!("{mark}{},{}", p.x, p.y))
 }
 
 /// The Dynamic Input options menu (DYNPROMPT): Down Arrow at a prompt with keywords lists them
@@ -230,7 +235,7 @@ mod tests {
     use super::*;
 
     fn second_point(base: Vec2) -> Frame {
-        Frame { base: Some(base), cartesian: false, absolute: false }
+        Frame { base: Some(base), cartesian: false, absolute: false, ucs: Default::default() }
     }
 
     fn sent(text: &str, frame: &Frame, cursor: Vec2, last: Vec2) -> Option<Vec2> {
@@ -276,7 +281,7 @@ mod tests {
 
     #[test]
     fn absolute_setting_measures_from_the_origin() {
-        let f = Frame { base: Some(Vec2::new(5.0, 5.0)), cartesian: true, absolute: true };
+        let f = Frame { base: Some(Vec2::new(5.0, 5.0)), cartesian: true, absolute: true, ucs: Default::default() };
         assert!(close(sent("40,100", &f, Vec2::ZERO, Vec2::new(5.0, 5.0)), Vec2::new(40.0, 100.0)));
     }
 

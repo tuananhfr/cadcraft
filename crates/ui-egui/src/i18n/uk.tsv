@@ -1797,7 +1797,6 @@
 	US Survey Mile	Геодезична миля США
 	US Survey Yard	Геодезичний ярд США
 	UbotCAD did not close normally. These drawings were autosaved:	UbotCAD завершив роботу некоректно. Ці креслення було автоматично збережено:
-	UbotCAD draws in the World Coordinate System; user coordinate systems aren't available yet.	UbotCAD креслить у світовій системі координат; користувацькі системи координат ще недоступні.
 	UbotCAD — based on CADCraft by the ArtCraft team.	UbotCAD — на основі CADCraft від команди ArtCraft.
 	Unitless	Безрозмірні
 	Units to scale inserted content	Одиниці масштабування вставленого вмісту
@@ -4154,3 +4153,28 @@ echo	Layouts added from {name}: {value1}	Додано аркуші з {name}: {v
 	Perimeter	Периметр
 	End	Кінець
 	Measurement	Вимір
+
+	New UCS	Нова ПСК
+	UCS Previous	Попередня ПСК
+	Unnamed	Без назви
+	Pick the origin and a point on the X axis, or choose an option.	Вкажіть початок і точку на осі X або виберіть параметр.
+	UCS icon: User Coordinate System	Піктограма ПСК: користувацька система координат
+	Specify origin of UCS	Вкажіть початок ПСК
+	Specify point on X-axis or <Accept>	Вкажіть точку на осі X або <Прийняти>
+	Enter name of UCS to restore	Введіть назву ПСК для відновлення
+	Enter name to save current UCS	Введіть назву для збереження поточної ПСК
+	Enter UCS name(s) to delete <none>	Введіть назви ПСК для видалення <немає>
+	Select object to align UCS	Виберіть об'єкт для вирівнювання ПСК
+	Specify rotation angle about Z axis	Вкажіть кут повороту навколо осі Z
+	World	Світова
+	No previous UCS.	Немає попередньої ПСК.
+	No named UCSs.	Немає іменованих ПСК.
+	The coordinate system can't be set there.	Тут не можна встановити систему координат.
+	Can't line the UCS up with that object.	Не вдається вирівняти ПСК за цим об'єктом.
+	The X axis point must differ from the origin.	Точка на осі X має відрізнятися від початку.
+echo	Current ucs name:  {name}	Поточна ПСК:  {name}
+echo	Current UCS name:  {name}	Поточна ПСК:  {name}
+echo	Invalid UCS name "{name}".	Неправильна назва ПСК "{name}".
+echo	Cannot find UCS "{name}".	Не вдається знайти ПСК "{name}".
+echo	Deleted {count} UCS(s).	Видалено ПСК: {count}.
+echo	{name}  Origin = <{value1}, {value2}>, X Axis angle = {value3}	{name}  Початок = <{value1}, {value2}>, кут осі X = {value3}

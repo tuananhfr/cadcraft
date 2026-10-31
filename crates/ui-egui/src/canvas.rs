@@ -669,8 +669,19 @@ fn draw_grid(app: &CadApp, p: &egui::Painter, xf: &Xf) {
     let t = Tokens::get();
     let s = app.session.drafting_settings();
     let wb = xf.world_bounds();
+    let space = app.session.space();
+    let (origin, angle) = app.session.doc().map(|d| cadcraft_engine::snap::grid_frame(d, &space)).unwrap_or((Vec2::ZERO, 0.0));
+    let turned = angle != 0.0 || origin != Vec2::ZERO;
     if s.gridmode && s.isodraft {
         draw_iso_grid(app, p, xf);
+    } else if s.gridmode && turned {
+        // A UCS or SNAPANG turns or moves the grid: lines along its axes.
+        let unit = if s.gridunit.x == 0.0 { s.snapunit.x } else { s.gridunit.x };
+        let minor = adaptive(unit, xf.scale, 8.0);
+        let lines = cadcraft_engine::snap::iso::rect_grid_lines(wb, Vec2::new(minor, minor), origin, angle, s.gridmajor);
+        p.extend(lines.into_iter().map(|l| {
+            Shape::line_segment([xf.to_screen(l.a), xf.to_screen(l.b)], Stroke::new(1.0, if l.major { t.grid_major } else { t.grid_minor }))
+        }));
     } else if s.gridmode {
         let major_n = f64::from(s.gridmajor.max(1));
         let unit = if s.gridunit.x == 0.0 { s.snapunit.x } else { s.gridunit.x };
@@ -703,7 +714,17 @@ fn draw_grid(app: &CadApp, p: &egui::Painter, xf: &Xf) {
         }
         p.extend(lines);
     }
-    // Axes through the origin.
+    // Axes through the origin: the UCS's when it isn't the World.
+    let ucs = app.session.ucs();
+    if !ucs.is_world() {
+        let [x, y] = ucs.axes();
+        for (dir, color) in [(x, t.axis_x), (y, t.axis_y)] {
+            if let Some(seg) = clip_infinite(xf, ucs.origin, dir, false) {
+                p.line_segment(seg, Stroke::new(1.0, color));
+            }
+        }
+        return;
+    }
     let o = xf.to_screen(Vec2::ZERO);
     if xf.rect.y_range().contains(o.y) {
         p.line_segment([pos2(xf.rect.left(), o.y), pos2(xf.rect.right(), o.y)], Stroke::new(1.0, t.axis_x));
@@ -726,7 +747,8 @@ fn draw_iso_grid(app: &CadApp, p: &egui::Painter, xf: &Xf) {
         }
         d *= 5.0;
     }
-    let (origin, angle) = app.session.doc().map(cadcraft_engine::snap::grid_frame).unwrap_or((Vec2::ZERO, 0.0));
+    let space = app.session.space();
+    let (origin, angle) = app.session.doc().map(|d| cadcraft_engine::snap::grid_frame(d, &space)).unwrap_or((Vec2::ZERO, 0.0));
     let lines = iso::grid_lines(xf.world_bounds(), d, origin, angle, s.gridmajor);
     p.extend(
         lines.into_iter().map(|l| {
@@ -1863,7 +1885,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     draw_tiles(app, ui, &tiles);
     // UCS icon, ViewCube and viewport label.
     if app.ui.show_ucs_icon {
-        draw_ucs_icon(&painter, rect);
+        draw_ucs_icon(&painter, rect, app.session.ucs());
         crate::viewcube::ucs_icon(app, ui, rect);
     }
     if app.ui.show_viewcube && sheet.is_none() {
@@ -2288,16 +2310,21 @@ fn draw_lock(p: &egui::Painter, c: Pos2, color: Color32) {
     ));
 }
 
-fn draw_ucs_icon(p: &egui::Painter, rect: Rect) {
+/// The UCS icon at the lower-left corner, its arms along the UCS's axes; the square at the corner
+/// marks the World, as in AutoCAD.
+fn draw_ucs_icon(p: &egui::Painter, rect: Rect, ucs: cadcraft_engine::ucs::Frame) {
     let t = Tokens::get();
     let o = pos2(rect.left() + 36.0, rect.bottom() - 34.0);
     let st = Stroke::new(1.0, t.canvas_ink);
-    p.line_segment([o, o + vec2(60.0, 0.0)], st);
-    p.line_segment([o, o + vec2(0.0, -60.0)], st);
-    p.rect_stroke(Rect::from_center_size(o, vec2(9.0, 9.0)), 0.0, st, egui::StrokeKind::Middle);
+    let [ax, ay] = crate::viewcube::icon_axes(ucs.angle);
+    p.line_segment([o, o + ax * 60.0], st);
+    p.line_segment([o, o + ay * 60.0], st);
+    if ucs.is_world() {
+        p.rect_stroke(Rect::from_center_size(o, vec2(9.0, 9.0)), 0.0, st, egui::StrokeKind::Middle);
+    }
     let f = egui::FontId::proportional(13.0);
-    p.text(o + vec2(70.0, 0.0), egui::Align2::LEFT_CENTER, crate::tl!("X"), f.clone(), t.canvas_ink);
-    p.text(o + vec2(0.0, -70.0), egui::Align2::CENTER_BOTTOM, crate::tl!("Y"), f, t.canvas_ink);
+    p.text(o + ax * 70.0, egui::Align2::CENTER_CENTER, crate::tl!("X"), f.clone(), t.canvas_ink);
+    p.text(o + ay * 70.0, egui::Align2::CENTER_CENTER, crate::tl!("Y"), f, t.canvas_ink);
 }
 
 fn viewport_label(p: &egui::Painter, rect: Rect) {
@@ -2314,7 +2341,16 @@ fn draw_viewcube(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     // WCS pill.
     let pill = Rect::from_center_size(c + vec2(0.0, ring + 26.0), vec2(56.0, 16.0));
     p.rect_filled(pill, 8.0, Color32::from_rgb(0x48, 0x50, 0x5c));
-    p.text(pill.center(), egui::Align2::CENTER_CENTER, crate::tl!("WCS ⌄"), crate::theme::small(), Tokens::DARK.canvas_ink);
+    let space = app.session.space();
+    let name = app.session.doc().map(|d| cadcraft_engine::ucs::current_name(d, &space)).unwrap_or_default();
+    let label = if app.session.ucs().is_world() {
+        crate::tl!("WCS ⌄").to_owned()
+    } else if name.is_empty() {
+        format!("{} ⌄", crate::tl!("Unnamed"))
+    } else {
+        format!("{name} ⌄")
+    };
+    p.text(pill.center(), egui::Align2::CENTER_CENTER, label, crate::theme::small(), Tokens::DARK.canvas_ink);
 }
 
 /// A click on grip `g` (idle): Shift+click makes it hot or cold again; a plain click starts

@@ -424,3 +424,14 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - AutoCAD fields on texts and block attributes that read object properties or formulas are read as live fields; on 128 such fields of 7 customer drawings CADCraft's values equal the ones AutoCAD saved. Fields CADCraft can't work out (system variables, sheet sets, fields inside block definitions) keep their last text.
 - A text or attribute edited by hand drops its field, as AutoCAD turns it into plain text.
 - Fields of attributes are saved in the `CADCRAFT_FIELDS` record too (version 2; version 1 is still read).
+
+## V5.8.1 góp ý KTS/KC (đợt 8)
+
+2026-10-31 · #23 "a block edited in BEDIT comes apart", #24 "can't dimension in BEDIT" and #26 "no UCS"; status in [docs/ubotcad-v5-8-1-g0-audit.md](docs/ubotcad-v5-8-1-g0-audit.md).
+
+- #23: a dynamic block reference whose grips were dragged shows an anonymous block (`*U…`). Saving the block in the Block Editor now rebuilds each of those from the edited block with that reference's own values (`cadcraft_doc::dynblock::rebuild_references`); they used to keep the old geometry, so the edit seemed to come apart from some references.
+- #24: not reproduced. DIMLINEAR, DIMALIGNED and QDIM in the Block Editor go into the block and stay after a DXF round trip; a test keeps it so.
+- #26 UCS (in the plan): the UCS command sets World, a new origin and X axis, a rotation about Z, an object's (line, polyline, arc, circle, text, block), Previous, and named coordinate systems (save, restore, delete, list). The 3D options are left out.
+- Typed points (`x,y`, `@dx,dy`, `d<a`), Dynamic Input, ortho, polar and object snap tracking, the grid and grid snap (SNAPBASE/SNAPANG are in the UCS), ID and the status bar coordinates are measured in the current UCS. `*x,y`, `*@dx,dy` and `@*dx,dy` stay world coordinates.
+- The UCS icon turns with the UCS and loses its World square; the icon and the ViewCube's pill open a menu with World, the named UCSs, New UCS and UCS Previous. The pill shows the UCS's name.
+- The current UCS is kept in the drawing (UCSORG, UCSXDIR, UCSYDIR, UCSNAME; PUCS… for paper space) and named ones in the UCS table, in DXF and DWG (a DWG doesn't keep the current UCS's name yet); UCS changes are undone with U.

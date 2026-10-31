@@ -84,10 +84,10 @@ fn hatches_snap_only_with_osnaphatch() {
 #[test]
 fn grid_snap_follows_snapbase_and_snapang() {
     let mut s = Session::new();
-    assert_eq!(snap::grid_frame(s.doc().unwrap()), (Vec2::ZERO, 0.0));
+    assert_eq!(snap::grid_frame(s.doc().unwrap(), &Space::Model), (Vec2::ZERO, 0.0));
     s.cmdline("setvar snapbase 0.5,0.25").unwrap();
     s.cmdline("setvar snapang 30").unwrap();
-    let (origin, angle) = snap::grid_frame(s.doc().unwrap());
+    let (origin, angle) = snap::grid_frame(s.doc().unwrap(), &Space::Model);
     assert_eq!(origin, Vec2::new(0.5, 0.25));
     assert!((angle - 30f64.to_radians()).abs() < 1e-12);
     // Two units along the turned x axis and one along its y axis, nudged off the grid.

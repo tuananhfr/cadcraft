@@ -3,7 +3,7 @@
 //! typed distance. The drawing is the synthetic DOOR block of the io tests, with grips added.
 
 use cadcraft_engine::doc::dynblock::GripPart;
-use cadcraft_engine::doc::{Handle, Space};
+use cadcraft_engine::doc::{EntityKind, Handle, Space};
 use cadcraft_engine::geom::Vec2;
 use cadcraft_engine::{Input, Session};
 use serde_json::{Value, json};
@@ -87,4 +87,34 @@ fn a_grip_drag_previews_the_reference_and_takes_a_point_or_a_distance() {
     // A list grip offers its choices instead; a grip that isn't there is refused.
     assert!(s.start_dyn_grip(h, 1, GripPart::At).is_err());
     assert!(s.start_dyn_grip(h, 2, GripPart::Base).is_err());
+}
+
+/// The lines (ends) and the number of circles of the block reference `h` shows.
+fn shapes(s: &Session, h: Handle) -> (Vec<[f64; 4]>, usize) {
+    let d = s.doc().unwrap();
+    let Some(EntityKind::Insert(i)) = d.entity(h).map(|e| &e.kind) else { panic!("not a reference") };
+    let b = d.block(&i.block).unwrap();
+    let lines = b.entities.iter().filter_map(|e| if let EntityKind::Line(l) = &e.kind { Some([l.a.x, l.a.y, l.b.x, l.b.y]) } else { None }).collect();
+    (lines, b.entities.iter().filter(|e| matches!(e.kind, EntityKind::Circle(_))).count())
+}
+
+#[test]
+fn a_dynamic_block_edited_in_the_block_editor_shows_on_references_with_values_of_their_own() {
+    // UbotCAD V5.8.1 #23: a reference with a width of its own shows an anonymous block; saving the
+    // block in the Block Editor used to leave it showing the old block, so the edit appeared on
+    // some references only.
+    let (mut s, h) = session();
+    s.execute("blocks.reference.grip", &json!({ "handle": h.hex(), "node": 2, "part": "end", "to": [130.4, 7] })).unwrap();
+    let (before, circles) = shapes(&s, h);
+    assert_eq!(circles, 0);
+    s.execute("bedit", &json!({ "name": "Door" })).unwrap();
+    s.execute("circle", &json!({ "center": [0, 0], "radius": 5 })).unwrap();
+    s.execute("bclose", &json!({})).unwrap();
+    let (after, circles) = shapes(&s, h);
+    assert_eq!(circles, 1, "the new circle shows on the reference");
+    assert_eq!(after, before, "its width stays stretched");
+    assert_eq!(width(&mut s, h), "30.0000");
+    // One undo step back to before the save.
+    s.undo().unwrap();
+    assert_eq!(shapes(&s, h), (before, 0));
 }

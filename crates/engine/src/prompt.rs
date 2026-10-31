@@ -295,8 +295,7 @@ pub struct Drag {
 }
 
 /// Parse a typed point: `x,y[,z]`, `@dx,dy`, `@dist<angle`, `dist<angle`, `#x,y` (absolute),
-/// `*x,y` and `*@dx,dy`/`@*dx,dy` (world coordinates: the same as the plain forms, as there is no
-/// UCS yet).
+/// `*x,y` and `*@dx,dy`/`@*dx,dy` (world coordinates whatever the UCS; [`parse_point_ucs`]).
 /// Relative forms use `last`. Polar angles read the default angle settings (degrees from +X,
 /// counterclockwise); `parse_point_with` reads a drawing's.
 pub fn parse_point(text: &str, last: Vec2) -> Option<Vec2> {
@@ -306,13 +305,23 @@ pub fn parse_point(text: &str, last: Vec2) -> Option<Vec2> {
 /// `parse_point` with polar angles read per `angles` (AUNITS, ANGBASE, ANGDIR); `d<<a` and
 /// `d<<<a` measure from +X counterclockwise (in degrees and in AUNITS).
 pub fn parse_point_with(text: &str, last: Vec2, angles: &crate::units::AngleSettings) -> Option<Vec2> {
+    parse_point_ucs(text, last, angles, &crate::ucs::Frame::WORLD)
+}
+
+/// `parse_point_with` for a drawing whose current UCS is `ucs`: coordinates, offsets and polar
+/// angles are measured in the UCS (`x,y` from its origin along its axes), and the point comes
+/// back in world coordinates. A `*` in front (`*x,y`, `*@dx,dy`, `@*dx,dy`) gives world
+/// coordinates instead, as in AutoCAD.
+pub fn parse_point_ucs(text: &str, last: Vec2, angles: &crate::units::AngleSettings, ucs: &crate::ucs::Frame) -> Option<Vec2> {
     let t = text.trim();
     if t.is_empty() {
         return None;
     }
+    let mut world = t.starts_with('*');
     let t = t.strip_prefix('*').map_or(t, str::trim_start);
     let (rel, body) = if let Some(b) = t.strip_prefix('@') {
         let b = b.trim();
+        world |= b.starts_with('*');
         (true, b.strip_prefix('*').map_or(b, str::trim_start))
     } else if let Some(b) = t.strip_prefix('#') {
         (false, b.trim())
@@ -339,7 +348,8 @@ pub fn parse_point_with(text: &str, last: Vec2, angles: &crate::units::AngleSett
         }
         Vec2::new(x, y)
     };
-    let r = if rel { last + p } else { p };
+    let f = if world { crate::ucs::Frame::WORLD } else { *ucs };
+    let r = if rel { last + p.rotate(f.angle) } else { f.to_world(p) };
     r.is_finite().then_some(r)
 }
 
@@ -364,6 +374,22 @@ mod tests {
         assert_eq!(parse_point("1", last), None);
         assert_eq!(parse_point("a,b", last), None);
         assert_eq!(parse_point("1,2,3,4", last), None);
+    }
+
+    #[test]
+    fn points_in_a_ucs() {
+        let ucs = crate::ucs::Frame { origin: Vec2::new(100.0, 50.0), angle: std::f64::consts::FRAC_PI_2 };
+        let a = crate::units::AngleSettings::default();
+        let last = Vec2::new(10.0, 10.0);
+        let p = |t: &str| parse_point_ucs(t, last, &a, &ucs).unwrap();
+        assert!(p("3,4").near(Vec2::new(96.0, 53.0), 1e-9));
+        assert!(p("#3,4").near(Vec2::new(96.0, 53.0), 1e-9));
+        assert!(p("@5,0").near(Vec2::new(10.0, 15.0), 1e-9));
+        assert!(p("@5<90").near(Vec2::new(5.0, 10.0), 1e-9));
+        assert!(p("*3,4").near(Vec2::new(3.0, 4.0), 1e-9));
+        assert!(p("*@5,0").near(Vec2::new(15.0, 10.0), 1e-9));
+        assert!(p("@*5,0").near(Vec2::new(15.0, 10.0), 1e-9));
+        assert_eq!(parse_point_ucs("@", last, &a, &ucs), Some(last));
     }
 
     #[test]

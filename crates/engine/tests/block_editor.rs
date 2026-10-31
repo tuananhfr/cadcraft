@@ -370,3 +370,21 @@ fn the_current_drawing_opens_in_the_block_editor() {
     s.undo().unwrap();
     assert_eq!(s.doc().unwrap().model.len(), 1);
 }
+
+#[test]
+fn dimensions_drawn_in_the_block_editor_go_into_the_block() {
+    // UbotCAD V5.8.1 #24 "can't DIM in BEDIT": every dimension command works in the editor and
+    // the dimension is saved with the block, drawn on its references and kept in files.
+    for script in ["DIMLINEAR\n0,0\n2,0\n1,1\n", "DLI\n0,0\n2,0\n1,1\n", "DIMALIGNED\n0,0\n2,0\n1,1\n", "QDIM\nL\n\n1,1\n"] {
+        let mut s = Session::new();
+        door(&mut s);
+        s.execute("bedit", &json!({ "name": "Door" })).unwrap();
+        s.script(script).unwrap();
+        s.execute("bclose", &json!({})).unwrap();
+        let d = s.doc().unwrap();
+        let dims = d.block("Door").unwrap().entities.iter().filter(|e| matches!(e.kind, EntityKind::Dimension(_))).count();
+        assert_eq!(dims, 1, "{script}");
+        let back = cadcraft_io::read_dxf(&cadcraft_io::write(d, "x.dxf").unwrap()).unwrap();
+        assert_eq!(back.block("Door").unwrap().entities.iter().filter(|e| matches!(e.kind, EntityKind::Dimension(_))).count(), 1, "{script}");
+    }
+}

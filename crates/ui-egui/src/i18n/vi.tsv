@@ -1142,7 +1142,6 @@ menu	Help	Trợ giúp
 	US Survey Mile	US Survey Mile
 	US Survey Yard	US Survey Yard
 	UbotCAD did not close normally. These drawings were autosaved:	UbotCAD đã không đóng bình thường. Các bản vẽ này đã được tự động lưu:
-	UbotCAD draws in the World Coordinate System; user coordinate systems aren't available yet.	UbotCAD vẽ trong hệ tọa độ thế giới; chưa hỗ trợ hệ tọa độ người dùng.
 	UbotCAD keeps these preferences, object snap modes and drafting toggles for your user account and restores them when it starts.	UbotCAD giữ các tùy chọn này, chế độ truy bắt điểm và chế độ vẽ cho tài khoản người dùng của bạn và khôi phục khi khởi động.
 	UbotCAD — based on CADCraft by the ArtCraft team.	UbotCAD — dựa trên CADCraft của nhóm ArtCraft.
 	Underline	Gạch dưới
@@ -4726,3 +4725,27 @@ echo	Field: {value}	Trường: {value}
 	the block has no attribute {tag}	block không có thuộc tính {tag}
 	End	Cuối
 	Measurement	Số đo
+	New UCS	UCS mới
+	UCS Previous	UCS trước
+	Unnamed	Chưa đặt tên
+	Pick the origin and a point on the X axis, or choose an option.	Chọn gốc và một điểm trên trục X, hoặc chọn một tùy chọn.
+	UCS icon: User Coordinate System	Biểu tượng UCS: Hệ tọa độ người dùng
+	Specify origin of UCS	Chỉ định gốc UCS
+	Specify point on X-axis or <Accept>	Chỉ định điểm trên trục X hoặc <Chấp nhận>
+	Enter name of UCS to restore	Nhập tên UCS cần khôi phục
+	Enter name to save current UCS	Nhập tên để lưu UCS hiện tại
+	Enter UCS name(s) to delete <none>	Nhập tên UCS cần xóa <không>
+	Select object to align UCS	Chọn đối tượng để căn UCS
+	Specify rotation angle about Z axis	Chỉ định góc xoay quanh trục Z
+	World	Thế giới
+	No previous UCS.	Không có UCS trước đó.
+	No named UCSs.	Chưa có UCS nào được đặt tên.
+	The coordinate system can't be set there.	Không thể đặt hệ tọa độ tại đó.
+	Can't line the UCS up with that object.	Không thể căn UCS theo đối tượng đó.
+	The X axis point must differ from the origin.	Điểm trên trục X phải khác gốc.
+echo	Current ucs name:  {name}	Tên UCS hiện tại:  {name}
+echo	Current UCS name:  {name}	Tên UCS hiện tại:  {name}
+echo	Invalid UCS name "{name}".	Tên UCS "{name}" không hợp lệ.
+echo	Cannot find UCS "{name}".	Không tìm thấy UCS "{name}".
+echo	Deleted {count} UCS(s).	Đã xóa {count} UCS.
+echo	{name}  Origin = <{value1}, {value2}>, X Axis angle = {value3}	{name}  Gốc = <{value1}, {value2}>, góc trục X = {value3}

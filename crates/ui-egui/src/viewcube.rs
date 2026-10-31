@@ -153,6 +153,12 @@ fn paint_home(p: &egui::Painter, r: Rect, hot: bool) {
     p.line_segment([c + vec2(-1.2, 2.5), c + vec2(1.2, 2.5)], st);
 }
 
+/// The screen directions of the UCS icon's X and Y arms for a UCS turned by `angle` (radians).
+pub fn icon_axes(angle: f64) -> [egui::Vec2; 2] {
+    let (s, c) = (angle.sin() as f32, angle.cos() as f32);
+    [vec2(c, -s), vec2(-s, -c)]
+}
+
 /// The UCS icon's arms (as drawn by the canvas at the lower-left corner): the X arm and the Y arm.
 pub fn ucs_arms(canvas: Rect) -> [Rect; 2] {
     let o = pos2(canvas.left() + 36.0, canvas.bottom() - 34.0);
@@ -166,33 +172,67 @@ pub fn ucs_icon(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect) {
     let [x, y] = ucs_arms(canvas);
     let rx = ui.interact(x, ui.id().with("ucs_x"), Sense::click_and_drag());
     let ry = ui.interact(y, ui.id().with("ucs_y"), Sense::click_and_drag());
-    let resp = (rx | ry).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(crate::tl!("UCS icon: World Coordinate System"));
+    let ucs = app.session.ucs();
+    let tip = if ucs.is_world() { crate::tl!("UCS icon: World Coordinate System") } else { crate::tl!("UCS icon: User Coordinate System") };
+    let resp = (rx | ry).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip);
     if resp.hovered() {
         let o = pos2(x.left() + 8.0, x.center().y);
         let st = Stroke::new(2.0, t.hover);
         let p = ui.painter_at(canvas);
-        p.line_segment([o, o + vec2(60.0, 0.0)], st);
-        p.line_segment([o, o + vec2(0.0, -60.0)], st);
+        let [ax, ay] = icon_axes(ucs.angle);
+        p.line_segment([o, o + ax * 60.0], st);
+        p.line_segment([o, o + ay * 60.0], st);
     }
     // Opened with `Bool(true)`: a pointer-anchored popup records its position only then.
     let open = (resp.clicked() || resp.secondary_clicked()).then_some(egui::SetOpenCommand::Bool(true));
     ucs_menu(app, egui::Popup::menu(&resp).open_memory(open).at_pointer_fixed());
 }
 
-/// The coordinate-system menu: the WCS (the only coordinate system so far) and the icon switch.
+/// The coordinate-system menu: the World, the named coordinate systems (a click restores one),
+/// a new UCS, the previous one, and the icon switch.
 fn ucs_menu(app: &mut CadApp, popup: egui::Popup<'_>) {
-    let mut hide = false;
+    let world = app.session.ucs().is_world();
+    let space = app.session.space();
+    let (current, named) = app
+        .session
+        .doc()
+        .map(|d| (cadcraft_engine::ucs::current_name(d, &space), d.ucss.iter().map(|u| u.name.clone()).collect::<Vec<_>>()))
+        .unwrap_or_default();
+    let mut action: Option<(&str, serde_json::Value)> = None;
+    let mut new_ucs = false;
     popup.show(|ui| {
-        ui.radio(true, crate::tl!("World (WCS)"))
-            .on_hover_text(crate::tl!("UbotCAD draws in the World Coordinate System; user coordinate systems aren't available yet."));
+        if ui.radio(world, crate::tl!("World (WCS)")).clicked() {
+            action = Some(("ucs", json!({"option": "world"})));
+            ui.close();
+        }
+        for n in &named {
+            if ui.radio(!world && current.eq_ignore_ascii_case(n), n.as_str()).clicked() {
+                action = Some(("ucs", json!({"option": "restore", "name": n})));
+                ui.close();
+            }
+        }
+        ui.separator();
+        if ui.button(crate::tl!("New UCS")).on_hover_text(crate::tl!("Pick the origin and a point on the X axis, or choose an option.")).clicked() {
+            new_ucs = true;
+            ui.close();
+        }
+        if ui.button(crate::tl!("UCS Previous")).clicked() {
+            action = Some(("ucs", json!({"option": "previous"})));
+            ui.close();
+        }
         ui.separator();
         if ui.button(crate::tl!("Hide UCS Icon")).clicked() {
-            hide = true;
+            action = Some(("ui.toggle.ucsicon", json!({"on": false})));
             ui.close();
         }
     });
-    if hide {
-        let _ = app.run("ui.toggle.ucsicon", json!({"on": false}));
+    if let Some((id, params)) = action
+        && let Err(e) = app.run(id, params)
+    {
+        app.session.echo(e);
+    }
+    if new_ucs {
+        app.start("ucs");
     }
 }
 

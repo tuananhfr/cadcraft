@@ -118,11 +118,11 @@ pub fn lattice_snap(p: Vec2, d: f64, origin: Vec2, angle: f64) -> Vec2 {
 /// isometric lattice, and the settings with grid snap off so the rectangular grid leaves it be.
 /// Otherwise both unchanged, also when PolarSnap (SNAPTYPE 1) is the snap type: snap mode then
 /// steps along the tracking paths instead.
-pub(crate) fn grid_snap(doc: &cadcraft_doc::Drawing, mut s: Settings, p: Vec2) -> (Vec2, Settings) {
+pub(crate) fn grid_snap(doc: &cadcraft_doc::Drawing, space: &cadcraft_doc::Space, mut s: Settings, p: Vec2) -> (Vec2, Settings) {
     if !(s.snapmode && s.isodraft) || s.polarsnap {
         return (p, s);
     }
-    let (origin, angle) = super::grid_frame(doc);
+    let (origin, angle) = super::grid_frame(doc, space);
     s.snapmode = false;
     (lattice_snap(p, s.snapunit.y, origin, angle), s)
 }
@@ -145,7 +145,7 @@ fn nearest_axis(plane: IsoPlane, d: Vec2) -> Vec2 {
 /// isometric plane (or to horizontal/vertical when isometric drafting is off).
 pub fn constrain(s: &Settings, base: Vec2, p: Vec2) -> Vec2 {
     if !s.isodraft {
-        return super::ortho(base, p);
+        return super::ortho_at(base, p, s.ortho_angle);
     }
     let dir = nearest_axis(s.isoplane, p - base);
     let r = base + dir * (p - base).dot(dir);
@@ -218,32 +218,59 @@ pub fn grid_lines(view: Bounds2, d: f64, origin: Vec2, angle: f64, major_every: 
     if !(view.min.is_finite() && view.max.is_finite() && origin.is_finite()) {
         return Vec::new();
     }
-    let corners = [view.min, Vec2::new(view.max.x, view.min.y), view.max, Vec2::new(view.min.x, view.max.y)];
     // Neighbouring lines of a family are d·cos 30° apart.
     let gap = d * COS30;
-    let major_every = i64::from(major_every.max(1));
     let mut out = Vec::new();
     for deg in [30.0f64, 90.0, 150.0] {
-        let dir = Vec2::from_angle(deg.to_radians() + angle);
-        let n = dir.perp();
-        let off = origin.dot(n);
-        let (lo, hi) = corners.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), c| {
-            let k = (c.dot(n) - off) / gap;
-            (lo.min(k), hi.max(k))
-        });
-        let (k0, k1) = (lo.floor(), hi.ceil());
-        if !(k0.is_finite() && k1.is_finite()) || k1 - k0 > MAX_GRID_LINES as f64 {
+        if !family(view, origin, deg.to_radians() + angle, gap, major_every, &mut out) {
             return Vec::new();
-        }
-        let (k0, k1) = (k0 as i64, k1 as i64);
-        for k in k0..=k1 {
-            let p0 = n * (off + k as f64 * gap);
-            if let Some((a, b)) = clip(view, p0, dir) {
-                out.push(GridLine { a, b, major: k.rem_euclid(major_every) == 0 });
-            }
         }
     }
     out
+}
+
+/// The rectangular grid lines (`unit.x` apart across X, `unit.y` across Y, through `origin` and
+/// turned by `angle`: a UCS's or SNAPANG's) that cross `view`, every `major_every`th a major line.
+/// Empty when a family would need more than [`MAX_GRID_LINES`] lines.
+pub fn rect_grid_lines(view: Bounds2, unit: Vec2, origin: Vec2, angle: f64, major_every: u32) -> Vec<GridLine> {
+    let (Some(dx), Some(dy)) = (spacing(unit.x), spacing(unit.y)) else { return Vec::new() };
+    let angle = if angle.is_finite() { angle } else { 0.0 };
+    if !(view.min.is_finite() && view.max.is_finite() && origin.is_finite()) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    if family(view, origin, angle, dy, major_every, &mut out) && family(view, origin, angle + std::f64::consts::FRAC_PI_2, dx, major_every, &mut out)
+    {
+        out
+    } else {
+        Vec::new()
+    }
+}
+
+/// Add the lines along direction `angle`, `gap` apart through `origin`, that cross `view`;
+/// `false` when there would be more than [`MAX_GRID_LINES`].
+fn family(view: Bounds2, origin: Vec2, angle: f64, gap: f64, major_every: u32, out: &mut Vec<GridLine>) -> bool {
+    let corners = [view.min, Vec2::new(view.max.x, view.min.y), view.max, Vec2::new(view.min.x, view.max.y)];
+    let major_every = i64::from(major_every.max(1));
+    let dir = Vec2::from_angle(angle);
+    let n = dir.perp();
+    let off = origin.dot(n);
+    let (lo, hi) = corners.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), c| {
+        let k = (c.dot(n) - off) / gap;
+        (lo.min(k), hi.max(k))
+    });
+    let (k0, k1) = (lo.floor(), hi.ceil());
+    if !(k0.is_finite() && k1.is_finite()) || k1 - k0 > MAX_GRID_LINES as f64 {
+        return false;
+    }
+    let (k0, k1) = (k0 as i64, k1 as i64);
+    for k in k0..=k1 {
+        let p0 = n * (off + k as f64 * gap);
+        if let Some((a, b)) = clip(view, p0, dir) {
+            out.push(GridLine { a, b, major: k.rem_euclid(major_every) == 0 });
+        }
+    }
+    true
 }
 
 /// The part of the line through `p` along unit `dir` inside `view` (Liang–Barsky).

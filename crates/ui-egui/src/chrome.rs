@@ -362,7 +362,9 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
         let size = 20.0;
         let mut rx = r.right() - 8.0 - toggles.len() as f32 * (size + 4.0);
         // Coordinates.
+        // In the current UCS, as AutoCAD's status bar.
         let coord = app.canvas.cursor.filter(|_| status_item_visible(app, "coordinates")).map(|c| {
+            let c = app.session.ucs().to_local(c);
             let (lu, lp) = app.session.doc().map(|d| (d.header.i64("LUNITS", 2), d.header.i64("LUPREC", 4))).unwrap_or((2, 4));
             format!(
                 "{}, {}, {}",

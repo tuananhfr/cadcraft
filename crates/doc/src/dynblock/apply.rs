@@ -303,6 +303,60 @@ pub fn set_property(d: &mut Drawing, insert: Handle, name: &str, value: &str) ->
     apply(d, insert, &r.definition, &r.values, &plan.set, p.node)
 }
 
+/// After dynamic block `definition` is redefined (BEDIT), rebuild the anonymous block of each
+/// reference to it that has values of its own (`*U12`): the block as it is now with the
+/// reference's values applied, as AutoCAD replays its references over a redefined block. Without
+/// this, those references kept showing the old block and an edit appeared on some references
+/// only (UbotCAD V5.8.1 #23). A reference left with the block's own values shows the block
+/// itself. Its attributes stay where they are (they already follow its values). Returns the
+/// number of references rebuilt; one whose values can't be applied keeps its block.
+pub fn rebuild_references(d: &mut Drawing, definition: &str) -> usize {
+    let Some(m) = dynamic_block(d, definition) else { return 0 };
+    let Some(def_name) = d.block(definition).map(|b| b.name.clone()) else { return 0 };
+    let refs: Vec<Handle> = std::iter::once(&d.model)
+        .chain(d.layouts.iter().map(|l| &l.entities))
+        .flat_map(|s| s.iter())
+        .filter(|e| matches!(&e.kind, EntityKind::Insert(i) if i.block.starts_with('*')))
+        .filter(|e| reference(d, e.handle).is_some_and(|r| r.definition.eq_ignore_ascii_case(&def_name)))
+        .map(|e| e.handle)
+        .collect();
+    let defaults = BTreeMap::new();
+    let mut n = 0;
+    for h in refs {
+        let Some(r) = reference(d, h) else { continue };
+        let Some(EntityKind::Insert(ins)) = d.entity(h).map(|e| e.kind.clone()) else { continue };
+        let set: BTreeMap<i32, Val> = m
+            .parameters
+            .iter()
+            .filter_map(|p| {
+                let v = current(&m, &r.values, p.node)?;
+                (Some(&v) != current(&m, &defaults, p.node).as_ref()).then_some((p.node, v))
+            })
+            .collect();
+        let old = ins.block.clone();
+        let restore = |d: &mut Drawing, block: &str| {
+            let _ = d.modify_entity(h, |e| {
+                if let EntityKind::Insert(i) = &mut e.kind {
+                    i.block = block.to_string();
+                    i.attribs.clone_from(&ins.attribs);
+                }
+            });
+        };
+        // Start from the block itself, at its own values.
+        restore(d, &def_name);
+        if !set.is_empty() && apply(d, h, &def_name, &defaults, &set, i32::MIN).is_err() {
+            restore(d, &old);
+            continue;
+        }
+        if let Some(EntityKind::Insert(now)) = d.entity(h).map(|e| e.kind.clone()) {
+            restore(d, &now.block);
+        }
+        drop_if_unused(d, &old);
+        n += 1;
+    }
+    n
+}
+
 /// Drag grip `part` of parameter `node` of dynamic block reference `insert` to `to` (drawing
 /// coordinates), as AutoCAD's dynamic grips do: a distance's end grip (or base grip) changes the
 /// distance by the drag along the parameter, snapped to its value set (both ends move when the

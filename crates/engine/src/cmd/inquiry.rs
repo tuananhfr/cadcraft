@@ -93,7 +93,9 @@ fn run_dist(s: &mut Session, p: &Value) -> Result<Value> {
 fn run_id(s: &mut Session, p: &Value) -> Result<Value> {
     let a = point_req("id", p, "at")?;
     s.last_point = a;
-    Ok(json!({ "x": a.x, "y": a.y, "message": format!("X = {}     Y = {}     Z = {}", fmt_d(s, a.x), fmt_d(s, a.y), fmt_d(s, 0.0)) }))
+    // The coordinates shown are the current UCS's, as AutoCAD; `x`/`y` stay world.
+    let u = s.ucs().to_local(a);
+    Ok(json!({ "x": a.x, "y": a.y, "message": format!("X = {}     Y = {}     Z = {}", fmt_d(s, u.x), fmt_d(s, u.y), fmt_d(s, 0.0)) }))
 }
 
 fn list_text(s: &Session, h: Handle) -> String {

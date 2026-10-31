@@ -268,7 +268,9 @@ impl DocState {
     pub fn save_block_editor(&mut self, as_name: Option<&str>) -> Result<()> {
         let Some(be) = &self.block_edit else { return Err(EngineError::Other("The Block Editor is not open.".into())) };
         let name = as_name.unwrap_or(&be.name).to_string();
-        let d = be.compose(&self.doc, &name)?;
+        let mut d = be.compose(&self.doc, &name)?;
+        // References to a dynamic block that show values of their own take the change too.
+        cadcraft_doc::dynblock::rebuild_references(&mut d, &name);
         let original = d.block(&name).map(|b| b.entities.clone()).unwrap_or_default();
         let name = d.block(&name).map(|b| b.name.clone()).unwrap_or(name);
         let editor = self.doc.clone();
