@@ -64,7 +64,7 @@ Ký hiệu: **Đã sửa** = có trong đợt này · **Có sẵn** = tính năn
 | 38 | Khổ giấy tuỳ chỉnh | Đã sửa | Khổ "Tùy chỉnh" + Rộng/Cao (mm) khi không chọn máy in |
 | 39 | Chỉnh nét in (plot style) theo ý | Đã sửa | Nút "Plot Styles..." mở Plot Style Manager (màu → nét, kiểu nét, độ đậm). Nút Import... đọc file .ctb/.stb của AutoCAD (màu, kiểu nét, độ đậm, đầu/nối nét, tô) hoặc JSON của ta |
 | 40 | Copy hình ảnh từ ngoài vào | Chưa có | Dán chỉ nhận văn bản; chưa có IMAGEATTACH và đối tượng ảnh nhúng. Cần: đối tượng ảnh, vẽ ảnh trên GPU, ảnh trong PDF, lưu DXF/DWG — việc lớn, để đợt riêng |
-| 41 | Một số nét từ bản vẽ ngoài không hiện | Một phần · đã báo (đợt 2) | Mở file báo trên dòng lệnh "Không vẽ được trên màn hình (vẫn giữ trong bản vẽ): …" theo loại (3DSOLID, OLE2FRAME, proxy…; IMAGE chỉ vẽ khung). Vẫn chưa vẽ được các loại đó |
+| 41 | Một số nét từ bản vẽ ngoài không hiện | Đã sửa (đợt 5) | Khảo sát 82 bản vẽ khách: nét thiếu là REGION, ARC_DIMENSION/LARGE_RADIAL_DIMENSION, OLE2FRAME, 3DSOLID. Nay vẽ: proxy graphics của đối tượng lạ; cạnh ACIS (SAT ≤2010, SAB 2013+) của REGION/3DSOLID/BODY nhìn từ trên; block `*D` của kích thước cung/bán kính gấp (dời theo mã 12, lưu không mất block); OLE vẽ khung. Không chọn được (lệnh không sửa được). 3DSOLID không có dữ liệu ACIS vẫn được báo khi mở |
 
 ## 3. Đối chiếu Part 01–04
 

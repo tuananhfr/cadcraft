@@ -6,6 +6,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+mod acis;
 mod array;
 mod constraint;
 mod entity;
@@ -15,12 +16,14 @@ mod header;
 pub mod library;
 mod plotstyle;
 mod plotter;
+mod proxy;
 mod refedit;
 mod store;
 mod tables;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+pub use acis::MODELER_TYPES;
 pub use array::*;
 pub use cadcraft_color as color;
 pub use cadcraft_geom as geom;
@@ -31,6 +34,7 @@ pub use gdt::*;
 pub use header::{HVal, Header};
 pub use plotstyle::*;
 pub use plotter::*;
+pub use proxy::{ProxyItem, ProxyPart, foreign_block, foreign_picture, has_proxy_graphics, proxy_graphics};
 pub use refedit::{RefEdit, WorkItem};
 pub use store::EntityStore;
 pub use tables::*;

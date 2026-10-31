@@ -606,12 +606,22 @@ pub fn not_saved_message(lost: &std::collections::BTreeMap<String, usize>) -> Op
 }
 
 /// Entities in model space and layouts that the screen can't draw: object types CADCraft keeps but
-/// doesn't model (3DSOLID, OLE2FRAME, underlays, proxies…), counted by DXF type, plus raster
-/// images, which show as a crossed frame.
+/// doesn't model (underlays…) and that carry no picture of themselves (proxy graphics) nor ACIS
+/// edges CADCraft can read, counted by DXF type, plus raster images and OLE objects without a
+/// picture, which show as a frame.
 pub fn not_shown(d: &Drawing) -> std::collections::BTreeMap<String, usize> {
     let mut out: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     for e in std::iter::once(&d.model).chain(d.layouts.iter().map(|l| &l.entities)).flat_map(|s| s.iter()) {
         let kind = match &e.kind {
+            // An OLE object without a picture shows its frame only.
+            cadcraft_doc::EntityKind::Unknown(u) if u.dxf_type.eq_ignore_ascii_case("OLE2FRAME") && !cadcraft_doc::has_proxy_graphics(u) => {
+                "OLE2FRAME".to_string()
+            }
+            cadcraft_doc::EntityKind::Unknown(u)
+                if cadcraft_doc::foreign_block(u).is_some_and(|b| d.block(b).is_some()) || !cadcraft_doc::foreign_picture(d, e).is_empty() =>
+            {
+                continue;
+            }
             cadcraft_doc::EntityKind::Unknown(u) => u.dxf_type.clone(),
             cadcraft_doc::EntityKind::Image(_) => "IMAGE".to_string(),
             _ => continue,
@@ -628,7 +638,8 @@ fn not_shown_message(d: &Drawing) -> Option<String> {
     if hidden.is_empty() {
         return None;
     }
-    let list: Vec<String> = hidden.iter().map(|(t, n)| if t == "IMAGE" { format!("{n} IMAGE (frame only)") } else { format!("{n} {t}") }).collect();
+    let list: Vec<String> =
+        hidden.iter().map(|(t, n)| if t == "IMAGE" || t == "OLE2FRAME" { format!("{n} {t} (frame only)") } else { format!("{n} {t}") }).collect();
     Some(format!("Not drawn on screen (kept in the drawing): {}", list.join(", ")))
 }
 

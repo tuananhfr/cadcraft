@@ -1062,6 +1062,23 @@ fn entity_plot_style(tags: &[Tag], rx: &Rx) -> Option<String> {
 /// needs the file's handle maps.
 fn entity_extras(kind: &str, tags: &[Tag], h: Handle, k: &mut EntityKind, rx: &mut Rx) {
     match (kind, k) {
+        // A dimension type CADCraft keeps as read (ARC_DIMENSION…) draws its block, shifted like a
+        // DIMENSION's; the shift then moves into the block, so it is zero in the object too.
+        (_, EntityKind::Unknown(u)) if cadcraft_doc::foreign_block(u).is_some() => {
+            let t = T(tags);
+            let shift = if t.fd(230, 1.0) > 0.0 { t.p(12) } else { Vec3::ZERO };
+            let b = cadcraft_doc::foreign_block(u).unwrap_or_default().to_ascii_uppercase();
+            let e = rx.dim_shifts.entry(b).or_insert(Some(shift));
+            if e.is_some_and(|s| s != shift) {
+                *e = None;
+            }
+            if shift != Vec3::ZERO {
+                let from = u.tags.iter().position(|t| t.code == 100 && t.value == "AcDbDimension").unwrap_or_default();
+                for tag in u.tags.iter_mut().skip(from + 1).take_while(|t| t.code != 100).filter(|t| matches!(t.code, 12 | 22 | 32)) {
+                    tag.value = "0.0".into();
+                }
+            }
+        }
         ("DIMENSION", EntityKind::Dimension(dm)) => {
             dm.overrides = crate::dxf_ext::read_dstyle(tags, &rx.styles, &rx.brs, &rx.ltypes);
             dm.assoc = crate::dxf_ext::read_assoc(tags);

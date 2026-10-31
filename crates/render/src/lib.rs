@@ -1329,6 +1329,54 @@ fn entity_parts(b: &mut Builder, ctx: &Ctx, e: &Entity) {
                 b.polyline(ctx, rgb, lw, &pts);
             }
         }
+        // Objects of other programs draw the picture they carry (proxy graphics), as in AutoCAD.
+        EntityKind::Unknown(u) => {
+            // A dimension type CADCraft doesn't model draws its block, as a DIMENSION does.
+            if let Some(blk) = cadcraft_doc::foreign_block(u).and_then(|n| ctx.d.block(n))
+                && ctx.depth < cadcraft_doc::MAX_BLOCK_DEPTH
+            {
+                let sub = Ctx { block_pstyle: b.named, block_transparency: b.transparency, ..sub_ctx(ctx, e, Mat3::IDENTITY) };
+                for be in blk.entities.iter() {
+                    if !b.expand() {
+                        break;
+                    }
+                    entity(b, &sub, be);
+                }
+                return;
+            }
+            for item in cadcraft_doc::foreign_picture(ctx.d, e) {
+                let color = item.color.map_or(rgb, |c| ink(c, Color::Index(7), Color::Index(7)));
+                match &item.part {
+                    cadcraft_doc::ProxyPart::Polyline(pts) => b.polyline(ctx, color, lw, pts),
+                    cadcraft_doc::ProxyPart::Text(t) => {
+                        if b.opts.text {
+                            let (sh, _) = place_text_entity(ctx.d, t, &t.value);
+                            b.shaped(ctx, color, lw, &sh);
+                        }
+                    }
+                    cadcraft_doc::ProxyPart::Prim(Prim::Fill(pts)) => {
+                        if b.opts.fill && ctx.d.header.i64("FILLMODE", 1) != 0 {
+                            b.tris(ctx, color, &fill::triangulate_evenodd(std::slice::from_ref(pts)));
+                        } else {
+                            let mut pts = pts.clone();
+                            if let Some(f) = pts.first().copied() {
+                                pts.push(f);
+                            }
+                            b.polyline(ctx, color, lw, &pts);
+                        }
+                    }
+                    cadcraft_doc::ProxyPart::Prim(p) => {
+                        let mut pts = Vec::new();
+                        match p {
+                            Prim::Seg(s) => s.tessellate(tol, &mut pts),
+                            Prim::Circle(c) => c.tessellate(tol, &mut pts),
+                            _ => {}
+                        }
+                        b.polyline(ctx, color, lw, &pts);
+                    }
+                }
+            }
+        }
         EntityKind::Image(i) => {
             let o = i.insert.xy();
             let u = i.u.xy() * i.size.x;

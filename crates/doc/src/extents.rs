@@ -201,27 +201,44 @@ fn bounds_in<'a>(d: &'a Drawing, e: &Entity, depth: usize, blocks: &mut HashMap<
             Bounds2::from_points([o, o + u, o + v, o + u + v])
         }
         EntityKind::LwPolyline(p) => lwpolyline_bounds(p),
+        // Objects of other programs measure by what they draw: a dimension's block, else the
+        // picture they carry.
+        EntityKind::Unknown(u) => match crate::foreign_block(u).and_then(|n| d.block(n)).filter(|_| depth < MAX_BLOCK_DEPTH) {
+            Some(blk) => {
+                blk.entities.iter().filter(|be| in_block_visible(d, be)).fold(Bounds2::EMPTY, |b, be| b.union(&bounds_in(d, be, depth + 1, blocks)))
+            }
+            None => crate::foreign_picture(d, e).iter().fold(Bounds2::EMPTY, |b, i| {
+                b.union(&match &i.part {
+                    crate::ProxyPart::Polyline(pts) => Bounds2::from_points(pts.iter().copied()),
+                    crate::ProxyPart::Prim(p) => prim_bounds(p),
+                    crate::ProxyPart::Text(t) => {
+                        if blank(&t.value) {
+                            Bounds2::EMPTY
+                        } else {
+                            text_box(t, t.value.chars().count())
+                        }
+                    }
+                })
+            }),
+        },
         // Not through prims(): that copies every loop into segments, which dominated hover picks
         // over blocks with large solid fills.
         EntityKind::Hatch(h) => h.loops.iter().fold(Bounds2::EMPTY, |b, l| b.union(&loop_bounds(&l.vertices))),
-        kind => {
-            let mut b = Bounds2::EMPTY;
-            for p in kind.prims() {
-                let pb = match p {
-                    Prim::Seg(s) => s.bounds(),
-                    Prim::Circle(c) => c.bounds(),
-                    Prim::Ellipse(e) => e.bounds(),
-                    Prim::Spline(s) => s.bounds(),
-                    Prim::Point(p) => Bounds2::from_points([p]),
-                    // Infinite lines don't contribute to extents, rays included (as in ZOOM Extents;
-                    // real drawings carry stray rays millions of units away).
-                    Prim::Infinite { .. } => Bounds2::EMPTY,
-                    Prim::Fill(pts) => Bounds2::from_points(pts),
-                };
-                b = b.union(&pb);
-            }
-            b
-        }
+        kind => kind.prims().iter().fold(Bounds2::EMPTY, |b, p| b.union(&prim_bounds(p))),
+    }
+}
+
+fn prim_bounds(p: &Prim) -> Bounds2 {
+    match p {
+        Prim::Seg(s) => s.bounds(),
+        Prim::Circle(c) => c.bounds(),
+        Prim::Ellipse(e) => e.bounds(),
+        Prim::Spline(s) => s.bounds(),
+        Prim::Point(p) => Bounds2::from_points([*p]),
+        // Infinite lines don't contribute to extents, rays included (as in ZOOM Extents;
+        // real drawings carry stray rays millions of units away).
+        Prim::Infinite { .. } => Bounds2::EMPTY,
+        Prim::Fill(pts) => Bounds2::from_points(pts.iter().copied()),
     }
 }
 
