@@ -397,3 +397,12 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - PLOT in a layout: `plotArea` layout | extents | window (paper units). `PdfOptions::layout_window` lets PDF, PNG and SVG plot a window of a sheet only when asked; a stray `window` on a whole-sheet plot is dropped. The Plot dialog offers the areas and "Window <" picks the corners on the sheet (PLOTWINDOW works in paper space).
 - Dimension Style Manager (`managers/dimstyle.rs`): New, Modify, Override, Compare and Delete with AutoCAD's seven tabs. New engine command `dimstyle.overrides` sets or clears the current style's overrides (header DIM* variables) in one undo step.
 - Options: Files, Plot and Publish and System tabs. ZOOMFACTOR, PLOTTRANSPARENCYOVERRIDE and ACADLSPASDOC are profile variables; QNEWTEMPLATE is kept in the profile (`qnewTemplate`).
+
+## V5.8.1 góp ý KTS/KC (đợt 5)
+
+2026-10-31 · #41 "some lines of an outside drawing don't show"; status in [docs/ubotcad-v5-8-1-g0-audit.md](docs/ubotcad-v5-8-1-g0-audit.md). Measured on 82 customer DWGs from Downloads: the objects that didn't draw were REGIONs (SAT and SAB), ARC_DIMENSION / LARGE_RADIAL_DIMENSION, OLE2FRAME and a few 3DSOLIDs.
+
+- Proxy graphics (`cadcraft_doc::proxy_graphics`): objects of types CADCraft keeps as read draw the picture they carry (DXF 92/160 + 310; lines, polygons, circles, arcs, meshes, shells, text, colours, model transforms), as AutoCAD does. An OLE object without one shows its frame.
+- ACIS edges (`cadcraft_doc::acis`): REGION, 3DSOLID and BODY draw their edges seen from above (2D wireframe) from SAT text (DXF/DWG up to 2010, groups 1/3) or SAB/ASM binary in the data store (2013 and later): straight, circular/elliptical and B-spline edges, placed by the body's transform.
+- ARC_DIMENSION and LARGE_RADIAL_DIMENSION draw their `*D` block, shifted by group 12 like a DIMENSION's (their proxy graphics are only a placeholder naming the class). DXF/DWG saving no longer drops those blocks.
+- These objects count in the extents and are drawn in plots; they are not selected, since commands can't change them. OPEN reports only objects that still draw nothing.

@@ -162,8 +162,10 @@ fn in_box(pts: impl Iterator<Item = Vec2>, angle: f64, p: Vec2) -> bool {
     !b.is_empty() && b.contains(turn(p))
 }
 
+/// Objects of other programs (proxies…) show their picture but aren't selected: commands can't
+/// change them, and would leave them as they are.
 fn selectable(d: &Drawing, e: &Entity) -> bool {
-    d.is_visible(e)
+    d.is_visible(e) && !matches!(e.kind, EntityKind::Unknown(_))
 }
 
 /// Entities to test, in the order to test them, each with its bounds when already known.
