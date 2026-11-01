@@ -288,6 +288,8 @@ fn defs_for(src: &Drawing, ents: &[Entity]) -> Drawing {
     d.table_styles = pick(&src.table_styles, &used.table_styles, |t| &t.name);
     d.blocks = src.blocks.iter().filter(|(k, _)| used.blocks.contains(&up(k))).map(|(k, b)| (k.clone(), b.clone())).collect();
     d.layouts.clear();
+    // Dynamic blocks' parameters and actions (kept data, shared: copied blocks pick theirs out).
+    d.foreign = src.foreign.clone();
     // The pixels of the images copied (also inside the blocks).
     let images = ents.iter().chain(d.blocks.values().flat_map(|b| b.entities.iter().map(|e| &**e)));
     for e in images {
@@ -325,12 +327,16 @@ fn merge(d: &mut Drawing, defs: &Drawing) -> BTreeMap<String, String> {
         let mut nb = (**b).clone();
         nb.name = to.clone();
         nb.entities = Default::default();
+        let mut handles = std::collections::HashMap::new();
         for e in b.entities.iter() {
-            let e = adopt(d, e, &renames);
-            d.ensure_layer(&e.common.layer);
-            nb.entities.push(e);
+            let n = adopt(d, e, &renames);
+            handles.insert(e.handle, n.handle);
+            d.ensure_layer(&n.common.layer);
+            nb.entities.push(n);
         }
         d.blocks.insert(to.clone(), Arc::new(nb));
+        // A dynamic block stays dynamic.
+        cadcraft_doc::dynblock::author::copy(defs, from, d, to, &handles);
     }
     renames
 }

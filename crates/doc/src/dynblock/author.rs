@@ -642,3 +642,79 @@ pub fn finish(d: &mut Drawing, block: &str) {
         d.blocks.insert(key, std::sync::Arc::new(nb));
     }
 }
+
+/// Most objects one block's dynamic data is copied with.
+const MAX_COPIED: usize = 20_000;
+
+fn is_pointer(code: i32) -> bool {
+    matches!(code, 320..=369 | 390..=399 | 480..=481 | 1005)
+}
+
+/// Copy block `from`'s dynamic data (its parameters, actions, grips and visibility states) from
+/// drawing `src` to block `to` of `d`, whose objects are copies of `from`'s (`entities`: their
+/// handles in `src` → in `d`), so a dynamic block copied between drawings stays dynamic. The
+/// objects get handles of `d`; references to anything not copied become null. Nothing is copied
+/// when `to` already has dynamic data.
+pub fn copy(src: &Drawing, from: &str, d: &mut Drawing, to: &str, entities: &std::collections::HashMap<Handle, Handle>) {
+    let Some((xdict, _)) = graph(src, from) else { return };
+    if graph(d, to).is_some() || d.foreign.records.get(&record_key(to)).and_then(|x| x.xdict).is_some() {
+        return;
+    }
+    // The extension dictionary and every object it owns, down the graph.
+    let objects: std::collections::HashMap<Handle, &ForeignObject> = src.foreign.objects.iter().map(|o| (o.handle, o)).collect();
+    let mut todo = vec![xdict];
+    let mut order: Vec<Handle> = Vec::new();
+    let mut seen = HashSet::new();
+    while let Some(h) = todo.pop() {
+        if order.len() >= MAX_COPIED || !seen.insert(h) {
+            continue;
+        }
+        let Some(o) = objects.get(&h) else { continue };
+        order.push(h);
+        todo.extend(o.tags.iter().filter(|t| t.code == 350 || t.code == 360).filter_map(|t| Handle::parse_hex(&t.value)));
+    }
+    let key = record_key(to);
+    let record = d.foreign.targets.iter().find(|(_, k)| **k == key).map(|(h, _)| *h);
+    let record = record.unwrap_or_else(|| {
+        let h = d.new_handle();
+        std::sync::Arc::make_mut(&mut d.foreign).targets.insert(h, key.clone());
+        h
+    });
+    let src_record = src.foreign.targets.iter().find(|(_, k)| **k == record_key(from)).map(|(h, _)| *h);
+    let mut map: std::collections::HashMap<Handle, Handle> = entities.clone();
+    for h in &order {
+        map.insert(*h, d.new_handle());
+    }
+    if let Some(r) = src_record {
+        map.insert(r, record);
+    }
+    let mut kinds = Vec::new();
+    let f = std::sync::Arc::make_mut(&mut d.foreign);
+    for h in &order {
+        let Some(o) = objects.get(h) else { continue };
+        let tags = o
+            .tags
+            .iter()
+            .map(|t| {
+                if t.code == 5 || is_pointer(t.code) {
+                    let v = Handle::parse_hex(t.value.trim()).and_then(|x| map.get(&x)).map_or_else(|| "0".to_string(), |x| x.hex());
+                    tag(t.code, v)
+                } else {
+                    t.clone()
+                }
+            })
+            .collect();
+        kinds.push(o.kind.to_ascii_uppercase());
+        f.objects.push(ForeignObject { handle: map[h], kind: o.kind.clone(), tags });
+    }
+    f.records.entry(key).or_default().xdict = map.get(&xdict).copied();
+    // The CLASS records of the copied object types.
+    for k in kinds {
+        if f.classes.iter().any(|c| c.iter().any(|t| t.code == 1 && t.value.eq_ignore_ascii_case(&k))) {
+            continue;
+        }
+        if let Some(c) = src.foreign.classes.iter().find(|c| c.iter().any(|t| t.code == 1 && t.value.eq_ignore_ascii_case(&k))) {
+            f.classes.push(c.clone());
+        }
+    }
+}

@@ -181,3 +181,38 @@ fn the_commands_prompt_in_the_block_editor_only() {
     // Only the side line was selected: it moves, the leaf stays.
     assert_eq!(shown(&s, r), [[10.0, 10.0, 40.0, 10.0], [50.0, 10.0, 50.0, 15.0]]);
 }
+
+#[test]
+fn a_dynamic_block_stays_dynamic_when_copied_to_another_drawing() {
+    cadcraft_engine::cmd::file::set_io(cadcraft_engine::cmd::file::IoHooks {
+        read: |b, n| cadcraft_io::read(b, n).map_err(|e| e.to_string()),
+        write: |d, n| cadcraft_io::write(d, n).map_err(|e| e.to_string()),
+        plot: None,
+    });
+    let mut s = Session::new();
+    let (leaf, side, _) = door(&mut s);
+    s.execute("bparameter", &json!({ "type": "linear", "base": [0, -4], "end": [30, -4], "label": "Width" })).unwrap();
+    s.execute("baction", &json!({ "type": "stretch", "parameter": "Width", "frame": [[28, -10], [40, 10]], "handles": [leaf.hex(), side.hex()] }))
+        .unwrap();
+    s.execute("bclose", &json!({ "save": true })).unwrap();
+    let r = h(&s.execute("insert", &json!({ "name": "Door", "at": [0, 0] })).unwrap()["handle"]);
+    s.execute("copyclip", &json!({ "handles": [r.hex()] })).unwrap();
+    // As UbotCAD writes it to the system clipboard (DXF), and pasted in a new drawing.
+    let text = cadcraft_engine::cmd::clipboard::system_text(&s).expect("clipboard text");
+    assert!(text.contains("BLOCKLINEARPARAMETER") && text.contains("BLOCKSTRETCHACTION"));
+    for system in [false, true] {
+        s.new_drawing(true);
+        if system {
+            assert!(cadcraft_engine::cmd::clipboard::load_system_text(&mut s, &text));
+        }
+        let pasted = s.execute("pasteclip", &json!({ "at": [50, 50] })).unwrap();
+        let p = s.selection()[0];
+        let m = dynamic_block(s.doc().unwrap(), "Door").unwrap_or_else(|| panic!("system {system}: {pasted}"));
+        let ActionKind::Stretch { vertices, .. } = &m.actions[0].kind else { panic!() };
+        // The action names the pasted block's own objects.
+        let b = s.doc().unwrap().block("Door").unwrap().clone();
+        assert!(vertices.iter().all(|(v, _)| b.entities.get(*v).is_some()), "system {system}");
+        s.execute("blocks.reference.set", &json!({ "handle": p.hex(), "name": "Width", "value": "40" })).unwrap();
+        assert!(shown(&s, p).contains(&[40.0, 0.0, 40.0, 5.0]), "system {system}: {:?}", shown(&s, p));
+    }
+}
