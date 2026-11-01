@@ -2303,7 +2303,6 @@ ribbon	Fonts	Phông chữ
 	Performing global editing of attribute values.	Đang sửa toàn bộ các giá trị thuộc tính khối.
 	Requires the string to change.	Cần nhập chuỗi cần thay đổi.
 	Requires a positive number.	Cần nhập số dương.
-	This is a dynamic block: its parameters and actions are kept but can't be edited in UbotCAD yet.	Đây là khối động: các tham số và thao tác được giữ lại nhưng chưa thể sửa trong UbotCAD.
 	Requires a point.	Cần chỉ định một điểm.
 	No xrefs are attached.	Chưa đính kèm tham chiếu ngoài nào.
 	Invalid block name.	Tên khối không hợp lệ.
@@ -4760,3 +4759,49 @@ echo	Cannot read {path}: {error}	Không đọc được {path}: {error}
 echo	Cannot read {path}: pick the file with Insert > Raster Image Reference, or paste the picture.	Không đọc được {path}: chọn file bằng Insert > Ảnh raster, hoặc dán ảnh vào.
 	{name}: the image file is larger than 32 MB	{name}: file ảnh lớn hơn 32 MB
 	Can't read {path}: {error}	Không đọc được {path}: {error}
+	Block Authoring	Tạo khối động
+	Parameter	Tham số
+	Action	Hành động
+	Visibility States	Trạng thái hiển thị
+	Make Invisible	Ẩn trong trạng thái
+	Make Visible	Hiện trong trạng thái
+	Add a linear, point or visibility parameter	Thêm tham số Linear (khoảng cách), Point (vị trí) hoặc Visibility (hiển thị)
+	Add a stretch or move action	Thêm hành động Stretch (kéo giãn) hoặc Move (di chuyển)
+	Enter parameter type	Nhập loại tham số
+	Specify endpoint	Chỉ định điểm cuối
+	Specify parameter location	Chỉ định vị trí tham số
+	Enter parameter name	Nhập tên tham số
+	Enter value set type	Nhập kiểu tập giá trị
+	Enter distance values separated by commas	Nhập các giá trị khoảng cách, cách nhau bằng dấu phẩy
+	Enter distance increment	Nhập bước tăng khoảng cách
+	Enter minimum distance	Nhập khoảng cách nhỏ nhất
+	Enter maximum distance	Nhập khoảng cách lớn nhất
+	Enter action type	Nhập loại hành động
+	Enter the parameter it follows ({names})	Nhập tham số mà hành động đi theo ({names})
+	Specify parameter point to associate with action	Chỉ định điểm của tham số gắn với hành động
+	Specify first corner of stretch frame	Chỉ định góc thứ nhất của khung kéo giãn
+	Enter new state name	Nhập tên trạng thái mới
+	Objects in the new state	Đối tượng trong trạng thái mới
+	Enter state name	Nhập tên trạng thái
+	Enter new name	Nhập tên mới
+	Visibility	Visibility
+	Increment	Bước tăng
+	Show all	Hiện tất cả
+	Hide all	Ẩn tất cả
+echo	This is a dynamic block: BPARAMETER, BACTION and BVSTATE add to its parameters, actions and visibility states.	Đây là khối động: dùng BPARAMETER, BACTION và BVSTATE để thêm tham số, hành động và trạng thái hiển thị.
+echo	Parameter "{label}" added to block "{block}".	Đã thêm tham số "{label}" vào khối "{block}".
+echo	Action "{name}" added: {count} object(s) follow "{parameter}".	Đã thêm hành động "{name}": {count} đối tượng đi theo "{parameter}".
+echo	Visibility states: {states} (current: {current})	Trạng thái hiển thị: {states} (hiện tại: {current})
+echo	No parameter "{name}" for actions. Enter one of: {names}	Không có tham số "{name}" cho hành động. Nhập một trong: {names}
+echo	Enter Linear, Point or Visibility.	Nhập Linear, Point hoặc Visibility.
+echo	Enter Stretch or Move.	Nhập Stretch hoặc Move.
+echo	Enter New, Set, Rename or Delete.	Nhập New, Set, Rename hoặc Delete.
+echo	Enter positive distances separated by commas.	Nhập các khoảng cách dương, cách nhau bằng dấu phẩy.
+	The block has no linear or point parameter; add one with BPARAMETER first.	Khối chưa có tham số Linear hoặc Point; hãy thêm bằng BPARAMETER trước.
+	The block has no visibility parameter; add one with BPARAMETER Visibility.	Khối chưa có tham số hiển thị; hãy thêm bằng BPARAMETER Visibility.
+	Open a block in the Block Editor (BEDIT) to add parameters and actions.	Mở một khối trong Trình sửa khối (BEDIT) để thêm tham số và hành động.
+	Parameters and actions are added to a block: open one in the Block Editor (BEDIT).	Tham số và hành động được thêm vào một khối: hãy mở khối trong Trình sửa khối (BEDIT).
+	The block already has a visibility parameter; add states to it with BVSTATE.	Khối đã có tham số hiển thị; thêm trạng thái bằng BVSTATE.
+	No objects are inside the stretch frame.	Không có đối tượng nào nằm trong khung kéo giãn.
+	The parameter's two points must differ.	Hai điểm của tham số phải khác nhau.
+	Stretch and move actions follow a linear or point parameter.	Hành động Stretch và Move đi theo tham số Linear hoặc Point.

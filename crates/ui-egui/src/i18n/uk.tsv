@@ -4190,3 +4190,49 @@ echo	Cannot read {path}: {error}	Не вдається прочитати {path}
 echo	Cannot read {path}: pick the file with Insert > Raster Image Reference, or paste the picture.	Не вдається прочитати {path}: виберіть файл через Вставка > Растрове зображення або вставте зображення.
 	{name}: the image file is larger than 32 MB	{name}: файл зображення більший за 32 МБ
 	Can't read {path}: {error}	Не вдається прочитати {path}: {error}
+	Block Authoring	Створення динамічних блоків
+	Parameter	Параметр
+	Action	Дія
+	Visibility States	Стани видимості
+	Make Invisible	Зробити невидимим
+	Make Visible	Зробити видимим
+	Add a linear, point or visibility parameter	Додати лінійний, точковий параметр або параметр видимості
+	Add a stretch or move action	Додати дію розтягування або переміщення
+	Enter parameter type	Введіть тип параметра
+	Specify endpoint	Вкажіть кінцеву точку
+	Specify parameter location	Вкажіть розташування параметра
+	Enter parameter name	Введіть ім'я параметра
+	Enter value set type	Введіть тип набору значень
+	Enter distance values separated by commas	Введіть значення відстані через кому
+	Enter distance increment	Введіть крок відстані
+	Enter minimum distance	Введіть мінімальну відстань
+	Enter maximum distance	Введіть максимальну відстань
+	Enter action type	Введіть тип дії
+	Enter the parameter it follows ({names})	Введіть параметр, за яким слідує дія ({names})
+	Specify parameter point to associate with action	Вкажіть точку параметра, пов'язану з дією
+	Specify first corner of stretch frame	Вкажіть перший кут рамки розтягування
+	Enter new state name	Введіть ім'я нового стану
+	Objects in the new state	Об'єкти в новому стані
+	Enter state name	Введіть ім'я стану
+	Enter new name	Введіть нове ім'я
+	Increment	Крок
+	Show all	Показати все
+	Hide all	Сховати все
+echo	This is a dynamic block: BPARAMETER, BACTION and BVSTATE add to its parameters, actions and visibility states.	Це динамічний блок: BPARAMETER, BACTION і BVSTATE додають до нього параметри, дії та стани видимості.
+echo	Parameter "{label}" added to block "{block}".	Параметр "{label}" додано до блоку "{block}".
+echo	Action "{name}" added: {count} object(s) follow "{parameter}".	Дію "{name}" додано: {count} об'єкт(ів) слідують за "{parameter}".
+echo	Visibility states: {states} (current: {current})	Стани видимості: {states} (поточний: {current})
+echo	No parameter "{name}" for actions. Enter one of: {names}	Немає параметра "{name}" для дій. Введіть один із: {names}
+echo	Enter Linear, Point or Visibility.	Введіть Linear, Point або Visibility.
+echo	Enter Stretch or Move.	Введіть Stretch або Move.
+echo	Enter New, Set, Rename or Delete.	Введіть New, Set, Rename або Delete.
+echo	Enter positive distances separated by commas.	Введіть додатні відстані через кому.
+echo	Requires a number.	Потрібне число.
+	The block has no linear or point parameter; add one with BPARAMETER first.	Блок не має лінійного чи точкового параметра; спершу додайте його через BPARAMETER.
+	The block has no visibility parameter; add one with BPARAMETER Visibility.	Блок не має параметра видимості; додайте його через BPARAMETER Visibility.
+	Open a block in the Block Editor (BEDIT) to add parameters and actions.	Відкрийте блок у редакторі блоків (BEDIT), щоб додати параметри й дії.
+	Parameters and actions are added to a block: open one in the Block Editor (BEDIT).	Параметри й дії додаються до блоку: відкрийте його в редакторі блоків (BEDIT).
+	The block already has a visibility parameter; add states to it with BVSTATE.	Блок уже має параметр видимості; додайте стани через BVSTATE.
+	No objects are inside the stretch frame.	У рамці розтягування немає об'єктів.
+	The parameter's two points must differ.	Дві точки параметра мають відрізнятися.
+	Stretch and move actions follow a linear or point parameter.	Дії розтягування й переміщення слідують за лінійним або точковим параметром.

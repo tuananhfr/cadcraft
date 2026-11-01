@@ -44,6 +44,7 @@ attedit	cad.modify.attedit
 attsync	cad.modify.attsync
 audit	cad.file.audit
 autoconstrain	cad.tools.autoconstrain
+baction	cad.tools.baction
 base	cad.draw.base
 battman	cad.modify.battman
 bclose	cad.other.bclose
@@ -58,10 +59,14 @@ blocks.reference.grip	cad.other.blocks.reference.grip
 blocks.reference.grips	cad.other.blocks.reference.grips
 blocks.reference.set	cad.other.blocks.reference.set
 boundary	cad.draw.boundary
+bparameter	cad.tools.bparameter
 break	cad.modify.break
 breakatpoint	cad.modify.breakatpoint
 bsave	cad.other.bsave
 bsaveas	cad.other.bsaveas
+bvhide	cad.tools.bvhide
+bvshow	cad.tools.bvshow
+bvstate	cad.tools.bvstate
 cal	cad.tools.cal
 centerline	cad.draw.centerline
 centermark	cad.draw.centermark

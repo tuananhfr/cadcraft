@@ -60,6 +60,9 @@ pub struct BlockEdit {
     base: Vec2,
     /// The editor is open on the drawing itself ([`CURRENT_DRAWING`]).
     pub current: bool,
+    /// The visibility state the editor shows (BVSTATE), when the block has visibility states;
+    /// `None` is the first.
+    pub vis_state: Option<String>,
 }
 
 /// Why a block can't be opened in the Block Editor, if it can't.
@@ -103,6 +106,12 @@ fn refers_to(d: &Drawing, store: &EntityStore, name: &str) -> bool {
 }
 
 impl BlockEdit {
+    /// The block's base point, at the editor's origin: a point in the editor plus this is the
+    /// point in the block.
+    pub fn base(&self) -> Vec2 {
+        self.base
+    }
+
     /// The editor's objects in block coordinates, ready to be the block's: unchanged objects are
     /// the block's own, the others are moved back from the editor's origin to the base point.
     fn block_objects(&self, editor: &Drawing) -> EntityStore {
@@ -220,6 +229,7 @@ impl DocState {
                 original: EntityStore::new(),
                 base: Vec2::ZERO,
                 current: true,
+                vis_state: None,
             });
             return Ok(());
         }
@@ -242,7 +252,15 @@ impl DocState {
         let host = Box::new(self.clone());
         let editor = Arc::new(d);
         self.doc = editor.clone();
-        self.enter_block_editor(BlockEdit { name: block.name.clone(), host, saved: editor, original: block.entities.clone(), base, current: false });
+        self.enter_block_editor(BlockEdit {
+            name: block.name.clone(),
+            host,
+            saved: editor,
+            original: block.entities.clone(),
+            base,
+            current: false,
+            vis_state: None,
+        });
         Ok(())
     }
 
@@ -269,6 +287,10 @@ impl DocState {
         let Some(be) = &self.block_edit else { return Err(EngineError::Other("The Block Editor is not open.".into())) };
         let name = as_name.unwrap_or(&be.name).to_string();
         let mut d = be.compose(&self.doc, &name)?;
+        // Made dynamic in the editor: its objects shown as its first visibility state has them.
+        if !be.current {
+            cadcraft_doc::dynblock::author::finish(&mut d, &name);
+        }
         // References to a dynamic block that show values of their own take the change too.
         cadcraft_doc::dynblock::rebuild_references(&mut d, &name);
         let original = d.block(&name).map(|b| b.entities.clone()).unwrap_or_default();

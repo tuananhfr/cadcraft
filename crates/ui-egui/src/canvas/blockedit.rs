@@ -2,6 +2,7 @@
 //! mistaken for the drawing, the block's base point marked at the origin, and a bar with the
 //! block's name and Save Block, Save Block As and Close Block Editor. Editing a reference in place
 //! (REFEDIT) gets a bar too: the block's name, Add/Remove (REFSET), Save Changes and Discard Changes.
+//! Editing a block, the bar also adds parameters and actions and picks the visibility state shown.
 
 use cadcraft_engine::geom::Vec2;
 use egui::{Rect, RichText, Stroke, vec2};
@@ -96,6 +97,16 @@ pub(super) fn paint(app: &mut CadApp, ctx: &egui::Context, p: &egui::Painter, xf
         p.line_segment([o - vec2(12.0, 0.0), o + vec2(12.0, 0.0)], st);
         p.line_segment([o - vec2(0.0, 12.0), o + vec2(0.0, 12.0)], st);
     }
+    super::authoring::paint(app, p, xf);
+    // The block's visibility states and the one shown, when it has them.
+    let states = app.session.state().ok().and_then(|st| {
+        let be = st.block_edit.as_ref().filter(|b| !b.current)?;
+        let (_, _, states) = cadcraft_engine::doc::dynblock::author::visibility(&st.doc, &be.name)?;
+        let names: Vec<String> = states.into_iter().map(|s| s.name).collect();
+        let current = be.vis_state.clone().or_else(|| names.first().cloned()).unwrap_or_default();
+        Some((names, current))
+    });
+    let mut set_state: Option<String> = None;
     let mut action: Option<(&str, bool)> = None;
     egui::Area::new(id()).order(egui::Order::Foreground).pivot(egui::Align2::CENTER_TOP).fixed_pos(rect.center_top() + vec2(0.0, 8.0)).show(
         ctx,
@@ -119,10 +130,41 @@ pub(super) fn paint(app: &mut CadApp, ctx: &egui::Context, p: &egui::Painter, xf
                     if ui.button(crate::tl!("Close Block Editor")).clicked() {
                         action = Some(("bclose", true));
                     }
+                    if current {
+                        return;
+                    }
+                    ui.separator();
+                    if ui.button(crate::tl!("Parameter")).on_hover_text(crate::tl!("Add a linear, point or visibility parameter")).clicked() {
+                        action = Some(("bparameter", true));
+                    }
+                    if ui.button(crate::tl!("Action")).on_hover_text(crate::tl!("Add a stretch or move action")).clicked() {
+                        action = Some(("baction", true));
+                    }
+                    let Some((names, shown)) = &states else { return };
+                    ui.separator();
+                    egui::ComboBox::from_id_salt("cadcraft-block-editor-state").selected_text(shown.as_str()).show_ui(ui, |ui| {
+                        for n in names {
+                            if ui.selectable_label(n == shown, n).clicked() && n != shown {
+                                set_state = Some(n.clone());
+                            }
+                        }
+                    });
+                    if ui.button(crate::tl!("Visibility States")).clicked() {
+                        action = Some(("bvstate", true));
+                    }
+                    if ui.button(crate::tl!("Make Invisible")).clicked() {
+                        action = Some(("bvhide", true));
+                    }
+                    if ui.button(crate::tl!("Make Visible")).clicked() {
+                        action = Some(("bvshow", true));
+                    }
                 });
             });
         },
     );
+    if let Some(name) = set_state {
+        let _ = app.run("bvstate", json!({ "op": "set", "name": name }));
+    }
     match action {
         // Prompting commands start like a menu item; BSAVE needs no answer.
         Some((id, true)) => app.start(id),

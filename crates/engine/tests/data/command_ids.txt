@@ -44,6 +44,7 @@ attedit
 attsync
 audit
 autoconstrain
+baction
 base
 battman
 bclose
@@ -58,10 +59,14 @@ blocks.reference.grip
 blocks.reference.grips
 blocks.reference.set
 boundary
+bparameter
 break
 breakatpoint
 bsave
 bsaveas
+bvhide
+bvshow
+bvstate
 cal
 centerline
 centermark

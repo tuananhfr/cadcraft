@@ -1,0 +1,183 @@
+//! Making a dynamic block in the Block Editor (UbotCAD V5.8.1 #21): BPARAMETER, BACTION, BVSTATE,
+//! BVHIDE and BVSHOW write the block's parameters, actions and visibility states; after BSAVE a
+//! reference to the block has its custom properties and grips, and changing them stretches,
+//! moves and shows its objects. The block survives DXF and DWG.
+
+use cadcraft_engine::doc::dynblock::{ActionKind, ParameterKind, dynamic_block};
+use cadcraft_engine::doc::{EntityKind, Handle};
+use cadcraft_engine::geom::Vec2;
+use cadcraft_engine::{Input, Session};
+use serde_json::{Value, json};
+
+fn h(v: &Value) -> Handle {
+    Handle::parse_hex(v.as_str().unwrap()).unwrap()
+}
+
+/// Block "Door" (base point (100, 100)) open in the Block Editor: a leaf line (0,0)–(30,0), a
+/// side line (30,0)–(30,5) and a swing arc line (0,0)–(0,30), in the editor.
+fn door(s: &mut Session) -> (Handle, Handle, Handle) {
+    s.execute("bedit", &json!({ "name": "Door", "create": true })).unwrap();
+    let mut line = |a: [f64; 2], b: [f64; 2]| h(&s.execute("line", &json!({ "points": [a, b] })).unwrap()["handles"][0]);
+    let (leaf, side, swing) = (line([0.0, 0.0], [30.0, 0.0]), line([30.0, 0.0], [30.0, 5.0]), line([0.0, 0.0], [0.0, 30.0]));
+    s.execute("bsave", &json!({})).unwrap();
+    s.execute("bclose", &json!({})).unwrap();
+    s.execute("bedit", &json!({ "name": "Door" })).unwrap();
+    (leaf, side, swing)
+}
+
+/// The lines of the block reference `r` shows: [ax, ay, bx, by] in the block, visible ones only.
+fn shown(s: &Session, r: Handle) -> Vec<[f64; 4]> {
+    let d = s.doc().unwrap();
+    let Some(EntityKind::Insert(i)) = d.entity(r).map(|e| &e.kind) else { panic!("not a reference") };
+    let b = d.block(&i.block).unwrap();
+    let mut out: Vec<[f64; 4]> = b
+        .entities
+        .iter()
+        .filter(|e| e.common.visible)
+        .filter_map(|e| if let EntityKind::Line(l) = &e.kind { Some([l.a.x, l.a.y, l.b.x, l.b.y].map(|v| (v * 1e6).round() / 1e6)) } else { None })
+        .collect();
+    out.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    out
+}
+
+fn property(s: &mut Session, r: Handle, name: &str) -> Value {
+    let p = s.execute("blocks.reference", &json!({ "handle": r.hex() })).unwrap();
+    p["properties"].as_array().unwrap().iter().find(|p| p["name"] == name).cloned().unwrap_or(Value::Null)
+}
+
+#[test]
+fn a_linear_parameter_and_stretch_action_make_a_door_width_references_change() {
+    let mut s = Session::new();
+    let (leaf, side, swing) = door(&mut s);
+    // Not outside the Block Editor, and only parameters actions can follow.
+    let p = s.execute("bparameter", &json!({ "type": "linear", "base": [0, -4], "end": [30, -4], "label": "Width", "list": [24, 30, 36] })).unwrap();
+    assert_eq!(p["label"], "Width");
+    let r = s
+        .execute(
+            "baction",
+            &json!({ "type": "stretch", "parameter": "width", "frame": [[28, -10], [40, 10]], "handles": [leaf.hex(), side.hex(), swing.hex()] }),
+        )
+        .unwrap();
+    // The leaf is stretched (its end in the frame), the side moves whole, the swing stays out.
+    assert_eq!((r["name"].as_str(), r["objects"].as_u64()), (Some("Stretch"), Some(2)));
+
+    let m = dynamic_block(s.doc().unwrap(), "Door").unwrap();
+    let ParameterKind::Linear { base, end, values, label, .. } = &m.parameters[0].kind else { panic!("{:?}", m.parameters) };
+    // Block coordinates: the editor's origin is the base point (0, 0) here.
+    assert_eq!((base.x, base.y, end.x, end.y, label.as_str()), (0.0, -4.0, 30.0, -4.0, "Width"));
+    assert_eq!(values.list, [24.0, 30.0, 36.0]);
+    assert_eq!(m.parameters[0].grips.len(), 2);
+    let ActionKind::Stretch { vertices, frame, .. } = &m.actions[0].kind else { panic!("{:?}", m.actions) };
+    assert_eq!(vertices, &[(leaf, vec![1])]);
+    assert_eq!(frame.len(), 2);
+    assert_eq!(m.actions[0].connections, [(1, "EndXDelta".to_string()), (1, "EndYDelta".to_string())]);
+
+    s.execute("bclose", &json!({ "save": true })).unwrap();
+    let r = h(&s.execute("insert", &json!({ "name": "Door", "at": [100, 0] })).unwrap()["handle"]);
+    let w = property(&mut s, r, "Width");
+    assert_eq!(w["value"], "30.0000");
+    assert_eq!(w["choices"], json!(["24.0000", "30.0000", "36.0000"]));
+    s.execute("blocks.reference.set", &json!({ "handle": r.hex(), "name": "Width", "value": "36" })).unwrap();
+    assert_eq!(shown(&s, r), [[0.0, 0.0, 0.0, 30.0], [0.0, 0.0, 36.0, 0.0], [36.0, 0.0, 36.0, 5.0]]);
+    // The end grip drags it, snapped to the list.
+    let g = s.execute("blocks.reference.grips", &json!({ "handle": r.hex() })).unwrap();
+    let parts: Vec<&str> = g.as_array().unwrap().iter().map(|g| g["part"].as_str().unwrap()).collect();
+    assert_eq!(parts, ["base", "end"]);
+    s.execute("blocks.reference.grip", &json!({ "handle": r.hex(), "node": 1, "part": "end", "to": [125, 3] })).unwrap();
+    assert_eq!(property(&mut s, r, "Width")["value"], "24.0000");
+
+    // Kept through DXF and DWG: the parameter, its values and the action.
+    for name in ["x.dxf", "x.dwg"] {
+        let bytes = cadcraft_io::write(s.doc().unwrap(), name).unwrap();
+        let back = cadcraft_io::read(&bytes, name).unwrap();
+        let m2 = dynamic_block(&back, "Door").unwrap_or_else(|| panic!("{name}: no dynamic block"));
+        assert_eq!(m2.parameters.len(), 1, "{name}");
+        assert_eq!(m2.actions.len(), 1, "{name}");
+        let ParameterKind::Linear { values, .. } = &m2.parameters[0].kind else { panic!("{name}") };
+        assert_eq!(values.list, [24.0, 30.0, 36.0], "{name}");
+        let mut s2 = Session::empty();
+        s2.open_drawing(back, "x", None);
+        let r2 = h(&s2.execute("insert", &json!({ "name": "Door", "at": [0, 0] })).unwrap()["handle"]);
+        s2.execute("blocks.reference.set", &json!({ "handle": r2.hex(), "name": "Width", "value": "36" })).unwrap();
+        assert!(shown(&s2, r2).contains(&[36.0, 0.0, 36.0, 5.0]), "{name}: {:?}", shown(&s2, r2));
+    }
+}
+
+#[test]
+fn visibility_states_show_their_objects_on_references() {
+    let mut s = Session::new();
+    let (leaf, _side, swing) = door(&mut s);
+    s.execute("bparameter", &json!({ "type": "visibility", "at": [-5, 35] })).unwrap();
+    assert_eq!(s.execute("bvstate", &json!({})).unwrap(), json!({ "states": ["VisibilityState0"], "current": "VisibilityState0" }));
+    s.execute("bvstate", &json!({ "op": "rename", "newName": "Open" })).unwrap();
+    s.execute("bvstate", &json!({ "op": "new", "name": "Closed" })).unwrap();
+    // The new state is current: hide the swing in it.
+    s.execute("bvhide", &json!({ "handles": [swing.hex()] })).unwrap();
+    assert!(!s.doc().unwrap().model.get(swing).unwrap().common.visible);
+    s.execute("bvstate", &json!({ "op": "set", "name": "Open" })).unwrap();
+    assert!(s.doc().unwrap().model.get(swing).unwrap().common.visible);
+    assert!(s.execute("bvstate", &json!({ "op": "new", "name": "open" })).is_err());
+    // Point parameter and move action are active in every state.
+    s.execute("bparameter", &json!({ "type": "point", "at": [30, 0] })).unwrap();
+    s.execute("baction", &json!({ "type": "move", "parameter": "Position1", "handles": [leaf.hex()] })).unwrap();
+    s.execute("bclose", &json!({ "save": true })).unwrap();
+
+    let r = h(&s.execute("insert", &json!({ "name": "Door", "at": [0, 0] })).unwrap()["handle"]);
+    let v = property(&mut s, r, "Visibility1");
+    assert_eq!((v["value"].as_str(), v["choices"].clone()), (Some("Open"), json!(["Open", "Closed"])));
+    assert_eq!(shown(&s, r).len(), 3);
+    s.execute("blocks.reference.set", &json!({ "handle": r.hex(), "name": "Visibility1", "value": "Closed" })).unwrap();
+    assert_eq!(shown(&s, r), [[0.0, 0.0, 30.0, 0.0], [30.0, 0.0, 30.0, 5.0]]);
+    let g = s.execute("blocks.reference.grips", &json!({ "handle": r.hex() })).unwrap();
+    assert_eq!(g.as_array().unwrap().len(), 2, "{g}");
+    s.execute("blocks.reference.set", &json!({ "handle": r.hex(), "name": "Position1 X", "value": "35" })).unwrap();
+    assert!(shown(&s, r).contains(&[5.0, 0.0, 35.0, 0.0]), "{:?}", shown(&s, r));
+
+    // Deleting the visibility parameter's last state is refused; deleting a parameter takes its
+    // actions with it, and the last one makes the block plain again.
+    s.execute("bedit", &json!({ "name": "Door" })).unwrap();
+    s.execute("bvstate", &json!({ "op": "delete", "name": "Closed" })).unwrap();
+    assert!(s.execute("bvstate", &json!({ "op": "delete" })).is_err());
+    let gone = s.execute("bparameter", &json!({ "type": "delete", "name": "Position1" })).unwrap();
+    assert_eq!(gone["removed"].as_array().unwrap().len(), 3, "{gone}");
+    assert!(dynamic_block(s.doc().unwrap(), "Door").unwrap().actions.is_empty());
+    s.execute("bparameter", &json!({ "type": "delete", "name": "Visibility1" })).unwrap();
+    assert!(dynamic_block(s.doc().unwrap(), "Door").is_none());
+    assert!(s.doc().unwrap().model.iter().all(|e| e.common.visible));
+}
+
+#[test]
+fn the_commands_prompt_in_the_block_editor_only() {
+    let mut s = Session::new();
+    assert!(s.execute("bparameter", &json!({ "type": "point", "at": [0, 0] })).is_err());
+    // Base point (10, 10): points typed in the editor (the base point at its origin) are moved
+    // onto the block.
+    let side = h(&s.execute("line", &json!({ "points": [[40, 10], [40, 15]] })).unwrap()["handles"][0]);
+    let leaf = h(&s.execute("line", &json!({ "points": [[10, 10], [40, 10]] })).unwrap()["handles"][0]);
+    s.execute("block", &json!({ "name": "Door", "base": [10, 10], "handles": [side.hex(), leaf.hex()] })).unwrap();
+    s.execute("bedit", &json!({ "name": "Door" })).unwrap();
+    s.script("BPARAMETER\nL\n0,-4\n30,-4\nWidth\nL\n20,30,40\n").unwrap();
+    s.script("BACTION\nS\nWidth\nE\n28,-10\n40,10\n").unwrap();
+    // The block's own copy of the side line, in the editor.
+    let side = s.doc().unwrap().model.iter().find(|e| matches!(&e.kind, EntityKind::Line(l) if l.a.x == 30.0 && l.b.x == 30.0)).unwrap().handle;
+    s.input(Input::Pick(vec![side])).unwrap();
+    s.input(Input::Enter).unwrap();
+    let m = dynamic_block(s.doc().unwrap(), "Door").unwrap();
+    let ParameterKind::Linear { values, base, .. } = &m.parameters[0].kind else { panic!() };
+    assert_eq!(values.list, [20.0, 30.0, 40.0]);
+    assert_eq!((base.x, base.y), (10.0, 6.0));
+    let ActionKind::Stretch { frame, .. } = &m.actions[0].kind else { panic!("{:?}", m.actions) };
+    assert_eq!(frame, &[Vec2::new(38.0, 0.0), Vec2::new(50.0, 20.0)]);
+    s.script("BPARAMETER\nV\n-5,35\n\n").unwrap();
+    s.script("BVSTATE\nN\nClosed\nH\n").unwrap();
+    assert!(s.doc().unwrap().model.iter().all(|e| !e.common.visible));
+    s.script("BVSHOW\n").unwrap();
+    assert!(s.doc().unwrap().model.iter().all(|e| e.common.visible));
+    s.script("BVSTATE\nS\nVisibilityState0\n").unwrap();
+    assert_eq!(s.execute("bvstate", &json!({})).unwrap()["current"], "VisibilityState0");
+    s.execute("bclose", &json!({ "save": true })).unwrap();
+    let r = h(&s.execute("insert", &json!({ "name": "Door", "at": [0, 0] })).unwrap()["handle"]);
+    s.execute("blocks.reference.set", &json!({ "handle": r.hex(), "name": "Width", "value": "40" })).unwrap();
+    // Only the side line was selected: it moves, the leaf stays.
+    assert_eq!(shown(&s, r), [[10.0, 10.0, 40.0, 10.0], [50.0, 10.0, 50.0, 15.0]]);
+}

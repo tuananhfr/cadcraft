@@ -60,6 +60,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `attsync` | `cad.modify.attsync` | Modify | model, paper | available | edit |  |
 | `audit` | `cad.file.audit` | File | model, paper | available | edit |  |
 | `autoconstrain` | `cad.tools.autoconstrain` | Tools | model, paper | available | edit |  |
+| `baction` | `cad.tools.baction` | Tools | model, paper | available | edit | ac, -baction |
 | `base` | `cad.draw.base` | Draw | model, paper | available | edit |  |
 | `battman` | `cad.modify.battman` | Modify | model, paper | available | edit |  |
 | `bclose` | `cad.other.bclose` | Other | model, paper | available | edit |  |
@@ -74,10 +75,14 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `blocks.reference.grips` | `cad.other.blocks.reference.grips` | Other | model, paper | available | read |  |
 | `blocks.reference.set` | `cad.other.blocks.reference.set` | Other | model, paper | available | edit |  |
 | `boundary` | `cad.draw.boundary` | Draw | model, paper | available | edit | bo, bpoly |
+| `bparameter` | `cad.tools.bparameter` | Tools | model, paper | available | edit | param, -bparameter |
 | `break` | `cad.modify.break` | Modify | model, paper | available | edit | br |
 | `breakatpoint` | `cad.modify.breakatpoint` | Modify | model, paper | available | edit |  |
 | `bsave` | `cad.other.bsave` | Other | model, paper | available | edit |  |
 | `bsaveas` | `cad.other.bsaveas` | Other | model, paper | available | edit |  |
+| `bvhide` | `cad.tools.bvhide` | Tools | model, paper | available | edit |  |
+| `bvshow` | `cad.tools.bvshow` | Tools | model, paper | available | edit |  |
+| `bvstate` | `cad.tools.bvstate` | Tools | model, paper | available | edit | bvs, -bvstate |
 | `cal` | `cad.tools.cal` | Tools | model, paper | available | read | quickcalc, qc |
 | `centerline` | `cad.draw.centerline` | Draw | model, paper | available | edit |  |
 | `centermark` | `cad.draw.centermark` | Draw | model, paper | available | edit |  |

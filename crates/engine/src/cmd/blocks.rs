@@ -1,6 +1,7 @@
 //! Blocks: BLOCK, INSERT, ATTDEF, ATTEDIT (programmatic), WBLOCK, BASE, PURGE, block listing, the
 //! Block Editor.
 
+mod authoring;
 pub(crate) mod bedit;
 mod purge;
 mod replace;
@@ -86,6 +87,7 @@ pub fn specs() -> Vec<CommandSpec> {
     .chain(xref::specs())
     .chain(refedit::specs())
     .chain(bedit::specs())
+    .chain(authoring::specs())
     .collect()
 }
 

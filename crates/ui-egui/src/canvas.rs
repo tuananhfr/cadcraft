@@ -2687,6 +2687,8 @@ pub(crate) mod tests {
     }
 }
 
+/// A dynamic block's parameters and actions in the Block Editor.
+mod authoring;
 /// The Block Editor's tint, base point and bar.
 mod blockedit;
 /// The COMPARE overlay.
