@@ -4934,3 +4934,8 @@ echo	Enter positive distances separated by commas.	Nhập các khoảng cách d�
 	Updates are not available in this build.	Bản này chưa hỗ trợ kiểm tra cập nhật.
 	The PI ID sign-in server has changed. Update UbotCAD and try again	Máy chủ đăng nhập PI ID đã thay đổi. Hãy cập nhật UbotCAD và thử lại
 	Signing in to PI ID. Continue in your browser when it opens	Đang đăng nhập PI ID. Tiếp tục trên trình duyệt khi mở ra
+	Connecting account...	Đang kết nối tài khoản...
+	Connect your UbotBuild account	Kết nối tài khoản UbotBuild
+	Use your existing PI sign-in from UbotBuild. Your browser will confirm the account.	Dùng phiên đăng nhập PI từ UbotBuild. Trình duyệt sẽ xác nhận tài khoản.
+	Cancel sign-in	Hủy đăng nhập
+	Sign in	Đăng nhập

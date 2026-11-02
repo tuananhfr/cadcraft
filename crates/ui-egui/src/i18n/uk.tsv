@@ -4274,3 +4274,8 @@ echo	Requires a number.	Потрібне число.
 	Updates are not available in this build.	Ця збірка не підтримує перевірку оновлень.
 	The PI ID sign-in server has changed. Update UbotCAD and try again	Сервер входу PI ID змінився. Оновіть UbotCAD і спробуйте знову
 	Signing in to PI ID. Continue in your browser when it opens	Вхід до PI ID. Продовжіть у браузері, коли він відкриється
+	Connecting account...	Підключення облікового запису...
+	Connect your UbotBuild account	Підключіть обліковий запис UbotBuild
+	Use your existing PI sign-in from UbotBuild. Your browser will confirm the account.	Скористайтеся наявним входом PI з UbotBuild. Браузер підтвердить обліковий запис.
+	Cancel sign-in	Скасувати вхід
+	Sign in	Увійти

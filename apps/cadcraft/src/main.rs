@@ -353,6 +353,7 @@ struct LaunchArgs {
     files: Vec<String>,
     sample: bool,
     safe_mode: bool,
+    connect: bool,
     version: bool,
 }
 
@@ -362,6 +363,9 @@ fn parse_launch_args(mut args: impl Iterator<Item = String>, control_port: Optio
         match arg.as_str() {
             "--control" => launch.control_port = control_flag(launch.control_port, args.next()),
             "--sample" => launch.sample = true,
+            // Protocol activation is connection-only. Ignore any appended URI/flags,
+            // existing file arguments and a developer's ambient control port.
+            "--connect" => return LaunchArgs { connect: true, ..LaunchArgs::default() },
             "--safe-mode" => launch.safe_mode = true,
             "--version" | "-V" => {
                 launch.version = true;
@@ -379,7 +383,7 @@ fn main() -> eframe::Result {
     // lossy, so a value that is not Unicode is reported like any other bad port instead of ignored
     let control_port =
         control_port_from("CADCRAFT_CONTROL_PORT", std::env::var_os("CADCRAFT_CONTROL_PORT").map(|p| p.to_string_lossy().into_owned()));
-    let LaunchArgs { control_port, files, sample, safe_mode, version } = parse_launch_args(std::env::args().skip(1), control_port);
+    let LaunchArgs { control_port, files, sample, safe_mode, connect: _connect, version } = parse_launch_args(std::env::args().skip(1), control_port);
     if version {
         println!("{}", version_string());
         return Ok(());
@@ -458,7 +462,8 @@ fn main() -> eframe::Result {
             #[cfg(all(feature = "licensing", not(target_arch = "wasm32")))]
             {
                 let ctx = cc.egui_ctx.clone();
-                licence::install(&mut app, move || ctx.request_repaint());
+                let startup_dir = if sample || safe_mode || control_port.is_some() { None } else { config_dir() };
+                licence::install(&mut app, move || ctx.request_repaint(), startup_dir.as_deref(), _connect);
             }
             app.system_languages = std::env::var("CADCRAFT_LOCALE").map(|s| vec![s]).unwrap_or_else(|_| sys_locale::get_locales().collect());
             if let Some(store) = cadcraft_engine::sheetplan::queue::DirJobStore::settings_default() {
@@ -634,6 +639,17 @@ mod tests {
         assert_eq!(launch.control_port, Some(7979));
         assert!(!launch.version);
         assert!(!parse_launch_args(std::iter::empty(), None).safe_mode);
+    }
+
+    #[test]
+    fn a_web_connection_request_cannot_open_files_or_enable_control() {
+        let launch =
+            parse_launch_args(["drawing.dxf", "--sample", "--connect", "--control", "7979", "other.dwg"].into_iter().map(str::to_string), Some(1888));
+        assert!(launch.connect);
+        assert!(launch.files.is_empty());
+        assert_eq!(launch.control_port, None);
+        assert!(!launch.sample && !launch.safe_mode && !launch.version);
+        assert!(!parse_launch_args(std::iter::empty(), None).connect);
     }
 
     #[test]

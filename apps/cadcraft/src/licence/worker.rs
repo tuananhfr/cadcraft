@@ -84,6 +84,7 @@ impl Worker {
         attempt("reload", self.account.reload());
         let mut resync = Resync { not_before: Instant::now(), failures: 0 };
         self.sync(&mut resync);
+        self.shared.ready.store(true, Ordering::SeqCst);
         self.publish();
         let mut next_refresh = later(Instant::now());
         loop {

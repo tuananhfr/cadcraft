@@ -138,6 +138,8 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.dialog.dsettings", "Drafting Settings...", &[], None),
     ("ui.dialog.about", "About UbotCAD", &["Help", "About UbotCAD"], None),
     ("ui.account", "Account...", &["Help", "Account..."], None),
+    ("ui.account.signin", "Sign in", &[], None),
+    ("ui.account.cancel", "Cancel sign-in", &[], None),
     ("ui.updates", "Check for Updates", &["Help", "Check for Updates"], None),
     ("ui.palette", "Command Palette...", &["Help", "Command Palette..."], None),
     ("ui.dialog.commands", "Command Reference", &["Help", "UbotCAD Help"], Some("F1")),

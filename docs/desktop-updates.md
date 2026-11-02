@@ -120,3 +120,31 @@ For a read-only production discovery diagnostic, run the ignored
 `licence::tests::production_discovery_reaches_browser_without_credentials` test
 explicitly with licensing enabled. It stops at browser handoff, uses temporary
 state and an in-memory secret store, and never requests user credentials.
+
+## Visible account connection and browser SSO (0.10.4)
+
+Licensed builds keep Sign in / Account in the title row, including when Quick
+Access is hidden. Connecting displays progress; Cancel sign-in stops the browser
+wait without signing out a previously authenticated account. The drawing is not
+changed by account commands `ui.account`, `ui.account.signin`, `ui.account.cancel`.
+
+On the first normal launch after installing this feature, the native host records
+`account-connect-attempted-v1` under the existing app settings directory, then waits
+until account reload/refresh finishes. Guests begin browser authorization once;
+restored signed-in users keep their session. Cancellation, failure, sign-out and
+subsequent starts do not repeat the automatic attempt. Read/write errors disable
+automatic connection while keeping manual Sign in available. Sample, control and
+safe-mode starts suppress this automatic behaviour.
+
+The Windows MSI registers `ubotcad://connect`. Its command is a quoted executable
+path plus the fixed `--connect` argument; it does not interpolate the URI, tokens,
+account IDs, drawing paths or arbitrary flags. A website link opens a UbotCAD
+window and explicitly requests connection. An existing signed-in account is shown
+without requesting authorization again. Browser policy may ask to open the app;
+a PI session may still require account/organisation consent or sign-in if expired.
+The portable ZIP does not register this protocol. It requires the 0.10.4 MSI.
+
+UbotBuild's Windows signed-in download page exposes Open UbotCAD alongside its
+download. The link carries no session cookies, access/refresh tokens or credentials.
+PI continues to decide identity, organisation and device rights via PKCE. Multiple
+UbotCAD windows remain possible, as with the existing drawing file associations.

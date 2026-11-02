@@ -73,6 +73,10 @@
         </File>
 
         <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\cadcraft.exe" Value="[#CadcraftExe]" Type="string" />
+        <!-- A web link requests connection only. Never interpolate an untrusted URI into CLI arguments. -->
+        <RegistryValue Root="HKLM" Key="Software\Classes\ubotcad" Value="URL:UbotCAD connection" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\ubotcad" Name="URL Protocol" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\ubotcad\shell\open\command" Value="&quot;[#CadcraftExe]&quot; --connect" Type="string" />
         <RegistryValue Root="HKLM" Key="Software\Classes\Applications\cadcraft.exe\shell\open\command" Value="&quot;[#CadcraftExe]&quot; &quot;%1&quot;" Type="string" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.dxf\OpenWithProgids" Name="UbotCAD.Drawing" Value="" Type="string" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.dwg\OpenWithProgids" Name="UbotCAD.Drawing" Value="" Type="string" />

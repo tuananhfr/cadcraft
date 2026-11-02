@@ -73,12 +73,17 @@ pub fn title_and_toolbar(app: &mut CadApp, ui: &mut egui::Ui) {
     let qat_in_title = !crate::focus::hides(app, crate::focus::Chrome::QuickAccess)
         && quick_access_row(app) == QuickAccessRow::TitleBar
         && !app.ws.effective.layout.quick_access.is_empty();
-    if integrated || ribbon_hidden || qat_in_title || title_bar::menu_bar_hidden(app, ui.ctx()) {
+    if integrated || ribbon_hidden || qat_in_title || title_bar::menu_bar_hidden(app, ui.ctx()) || crate::account::enabled(app) {
         egui::Panel::top("cc_title_toolbar").exact_size(title_height).show_separator_line(false).frame(egui::Frame::NONE.fill(t.title_bar)).show(
             ui,
             |ui| {
                 let r = ui.max_rect();
                 let mut title_right = if integrated { r.right() } else { title_bar::trailing(app, ui, r) };
+                if integrated && crate::account::enabled(app) {
+                    let mut account = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::right_to_left(egui::Align::Center)));
+                    crate::account::toolbar_button(app, &mut account);
+                    title_right = account.min_rect().left() - 8.0;
+                }
                 if ribbon_hidden {
                     let restore_rect = Rect::from_min_max(r.min, pos2(title_right.max(r.left()), r.bottom()));
                     let mut restore =

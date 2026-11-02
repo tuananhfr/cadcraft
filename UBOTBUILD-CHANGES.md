@@ -462,3 +462,5 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - Windows 0.10.2 authenticates bounded release metadata with a pinned Ed25519 public key; offline signing creates a separate feed while keeping 0.10.1 compatibility.
 
 - Windows 0.10.3 fixes PI sign-in before browser launch by using the canonical platform.pih.vn issuer, preserving strict OIDC/PKCE and licence verification, with visible sign-in progress and a specific issuer error.
+
+- Windows 0.10.4 adds a title-row Sign in/Account entry, one-time browser SSO connection after account restoration, cancellation, and a fixed-argument ubotcad://connect MSI handler for the website.

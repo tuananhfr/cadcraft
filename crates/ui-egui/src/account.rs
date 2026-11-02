@@ -8,11 +8,14 @@ use crate::CadApp;
 
 pub const DIALOG: &str = "account";
 pub const COMMAND: &str = "ui.account";
+pub const SIGN_IN: &str = "ui.account.signin";
+pub const CANCEL: &str = "ui.account.cancel";
 
 /// What the dialog shows; the host builds it from cached state and must not block.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AccountSummary {
     pub signed_in: bool,
+    pub signing_in: bool,
     pub user: Option<String>,
     pub plan: String,
     pub offline_until: Option<String>,
@@ -39,6 +42,11 @@ pub trait AccountHost {
     fn summary(&self) -> AccountSummary;
     fn sign_in(&self);
     fn sign_out(&self);
+    fn cancel_sign_in(&self) {}
+    /// Native hosts restore cached credentials before automatic first connection.
+    fn ready(&self) -> bool {
+        true
+    }
     /// Enter organisation `org_id`; hosts without organisations keep the default.
     fn choose_org(&self, _org_id: &str) {}
     /// Check the licence again now, after the user fixed what [`AccountSummary::refused`] named.
@@ -49,6 +57,16 @@ pub trait AccountHost {
 pub struct State {
     /// Last notice posted to the status line, so an unchanged one is not posted every frame.
     posted_notice: Option<String>,
+    connect_on_ready: bool,
+    show_connected_account: bool,
+}
+
+impl State {
+    /// Explicit web launches show an existing account; first-run SSO leaves it alone.
+    pub fn connect_when_ready(&mut self, explicit: bool) {
+        self.connect_on_ready = true;
+        self.show_connected_account = explicit;
+    }
 }
 
 pub fn enabled(app: &CadApp) -> bool {
@@ -56,13 +74,25 @@ pub fn enabled(app: &CadApp) -> bool {
 }
 
 pub fn route(app: &mut CadApp, id: &str, _params: &Value) -> Option<Result<Value, String>> {
-    if id != COMMAND {
+    if !matches!(id, COMMAND | SIGN_IN | CANCEL) {
         return None;
     }
     if !enabled(app) {
         return Some(Err("no account service in this build".into()));
     }
     app.ui.dialog = Some(DIALOG.to_string());
+    if let Some(host) = app.services.account.clone() {
+        match id {
+            SIGN_IN => {
+                let summary = host.summary();
+                if !summary.signed_in && !summary.signing_in {
+                    host.sign_in();
+                }
+            }
+            CANCEL => host.cancel_sign_in(),
+            _ => {}
+        }
+    }
     Some(Ok(json!(null)))
 }
 
@@ -70,7 +100,18 @@ pub fn route(app: &mut CadApp, id: &str, _params: &Value) -> Option<Result<Value
 pub fn poll(app: &mut CadApp) {
     let Some(host) = app.services.account.clone() else { return };
     // Runs from `logic`, outside the draw's language scope, and hosts translate their notices.
-    let notice = crate::i18n::with_language(app.language(), || host.summary().notice);
+    let summary = crate::i18n::with_language(app.language(), || host.summary());
+    if app.account.connect_on_ready && host.ready() && (app.ui.dialog.is_none() || app.ui.dialog.as_deref() == Some(DIALOG)) {
+        app.account.connect_on_ready = false;
+        if !summary.signed_in || app.account.show_connected_account {
+            let id = if summary.signed_in || summary.signing_in { COMMAND } else { SIGN_IN };
+            if let Err(error) = app.run(id, Value::Null) {
+                app.set_status(error);
+            }
+        }
+        app.account.show_connected_account = false;
+    }
+    let notice = summary.notice;
     if notice == app.account.posted_notice {
         return;
     }
@@ -78,6 +119,30 @@ pub fn poll(app: &mut CadApp) {
         app.set_status(text.clone());
     }
     app.account.posted_notice = notice;
+}
+
+/// Persistent, discoverable account entry in the title row. No network calls here.
+pub fn toolbar_button(app: &mut CadApp, ui: &mut egui::Ui) {
+    let Some(host) = app.services.account.clone() else { return };
+    let summary = host.summary();
+    let label = if summary.signing_in {
+        crate::tl!("Connecting account...")
+    } else if summary.signed_in {
+        crate::tl!("Account")
+    } else {
+        crate::tl!("Sign in")
+    };
+    let response = ui.button(label);
+    let clicked = response.clicked();
+    if let Some(user) = summary.user {
+        response.on_hover_text(user);
+    }
+    if clicked {
+        let id = if summary.signed_in || summary.signing_in { COMMAND } else { SIGN_IN };
+        if let Err(error) = app.run(id, Value::Null) {
+            app.set_status(error);
+        }
+    }
 }
 
 pub fn choose_org(host: &Rc<dyn AccountHost>, org_id: &str) {
@@ -91,6 +156,10 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     };
     let summary = host.summary();
     egui::Window::new(crate::tl!("Account")).id(egui::Id::new(DIALOG)).open(open).resizable(false).show(ctx, |ui| {
+        if !summary.signed_in {
+            ui.heading(crate::tl!("Connect your UbotBuild account"));
+            ui.label(crate::tl!("Use your existing PI sign-in from UbotBuild. Your browser will confirm the account."));
+        }
         match (&summary.user, summary.signed_in) {
             (Some(user), true) => ui.label(crate::tf!("Signed in as {user}", user = user)),
             _ => ui.label(crate::tl!("Not signed in")),
@@ -124,8 +193,12 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                 if ui.button(crate::tl!("Sign out")).clicked() {
                     host.sign_out();
                 }
+            } else if summary.signing_in {
+                if ui.button(crate::tl!("Cancel sign-in")).clicked() {
+                    let _ = app.run(CANCEL, Value::Null);
+                }
             } else if ui.button(crate::tl!("Sign in to PI ID")).clicked() {
-                host.sign_in();
+                let _ = app.run(SIGN_IN, Value::Null);
             }
             if summary.can_retry && ui.button(crate::tl!("Retry")).clicked() {
                 host.retry();
@@ -136,7 +209,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
     use cadcraft_engine::Session;
@@ -150,14 +223,27 @@ mod tests {
     struct Fake {
         summary: RefCell<AccountSummary>,
         chosen: RefCell<Vec<String>>,
+        signs: Cell<usize>,
+        cancels: Cell<usize>,
+        ready: Cell<bool>,
     }
 
     impl AccountHost for Fake {
         fn summary(&self) -> AccountSummary {
             self.summary.borrow().clone()
         }
-        fn sign_in(&self) {}
+        fn sign_in(&self) {
+            self.signs.set(self.signs.get() + 1);
+            self.summary.borrow_mut().signing_in = true;
+        }
         fn sign_out(&self) {}
+        fn ready(&self) -> bool {
+            self.ready.get()
+        }
+        fn cancel_sign_in(&self) {
+            self.cancels.set(self.cancels.get() + 1);
+            self.summary.borrow_mut().signing_in = false;
+        }
         fn choose_org(&self, org_id: &str) {
             self.chosen.borrow_mut().push(org_id.to_string());
         }
@@ -192,6 +278,88 @@ mod tests {
         assert_eq!(account_enabled(&app), Some(true));
         app.run("ui.account", Value::Null).unwrap();
         assert_eq!(app.ui.dialog.as_deref(), Some("account"));
+    }
+
+    #[test]
+    fn first_connection_waits_for_restore_and_never_retries_automatically() {
+        let fake = Rc::new(Fake::default());
+        let mut app = app_with(&fake);
+        app.account.connect_when_ready(false);
+        super::poll(&mut app);
+        assert_eq!(fake.signs.get(), 0);
+        fake.ready.set(true);
+        super::poll(&mut app);
+        super::poll(&mut app);
+        assert_eq!(fake.signs.get(), 1);
+        assert_eq!(app.ui.dialog.as_deref(), Some(super::DIALOG));
+        app.run(super::CANCEL, Value::Null).unwrap();
+        super::poll(&mut app);
+        assert_eq!(fake.cancels.get(), 1);
+        assert_eq!(fake.signs.get(), 1);
+    }
+
+    #[test]
+    fn a_restored_session_is_reused_and_explicit_connect_shows_account() {
+        let fake = Rc::new(Fake::default());
+        fake.ready.set(true);
+        fake.summary.borrow_mut().signed_in = true;
+        let mut app = app_with(&fake);
+        app.account.connect_when_ready(false);
+        super::poll(&mut app);
+        assert_eq!(app.ui.dialog, None);
+        app.account.connect_when_ready(true);
+        super::poll(&mut app);
+        assert_eq!(app.ui.dialog.as_deref(), Some(super::DIALOG));
+        assert_eq!(fake.signs.get(), 0);
+    }
+
+    #[test]
+    fn automatic_connection_does_not_replace_another_open_dialog() {
+        let fake = Rc::new(Fake::default());
+        fake.ready.set(true);
+        let mut app = app_with(&fake);
+        app.ui.dialog = Some("workspace_picker".to_string());
+        app.account.connect_when_ready(false);
+        super::poll(&mut app);
+        assert_eq!(app.ui.dialog.as_deref(), Some("workspace_picker"));
+        assert_eq!(fake.signs.get(), 0);
+        app.ui.dialog = None;
+        super::poll(&mut app);
+        assert_eq!(fake.signs.get(), 1);
+    }
+
+    #[test]
+    fn account_entry_stays_visible_with_hidden_quick_access_and_connects() {
+        use egui_kittest::{Harness, kittest::Queryable};
+        for width in [900.0, 1366.0] {
+            let fake = Rc::new(Fake::default());
+            let mut app = app_with(&fake);
+            app.skip_first_run_picker = true;
+            app.ws.effective.layout.quick_access.clear();
+            let mut h = Harness::builder().with_size(egui::vec2(width, 768.0)).build_ui_state(
+                |ui, app: &mut CadApp| {
+                    app.logic(&ui.ctx().clone());
+                    app.ui(ui);
+                },
+                app,
+            );
+            h.run_steps(4);
+            h.get_by_label("Sign in").click();
+            h.run_steps(3);
+            assert_eq!(fake.signs.get(), 1);
+            assert!(h.query_by_label("Connecting account...").is_some());
+            assert!(h.query_by_label("Connect your UbotBuild account").is_some());
+            h.get_by_label("Connecting account...").click();
+            h.run_steps(2);
+            assert_eq!(fake.signs.get(), 1, "opening the account panel must not queue another sign-in");
+            if let Ok(path) = std::env::var("UBOTCAD_ACCOUNT_SHOT") {
+                h.render().unwrap().save(path).unwrap();
+            }
+            h.get_by_label("Cancel sign-in").click();
+            h.run_steps(3);
+            assert_eq!(fake.cancels.get(), 1);
+            assert!(h.query_by_label("Sign in").is_some());
+        }
     }
 
     #[test]

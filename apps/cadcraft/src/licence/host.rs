@@ -26,6 +26,13 @@ impl Host {
 }
 
 impl AccountHost for Host {
+    fn ready(&self) -> bool {
+        self.shared.ready.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn cancel_sign_in(&self) {
+        self.account.cancel_sign_in();
+    }
     fn summary(&self) -> AccountSummary {
         let notice = *self.shared.notice.lock().unwrap_or_else(PoisonError::into_inner);
         summary(self.account.status(), notice, |feature| self.account.allowed(feature))
@@ -56,12 +63,13 @@ impl AccountHost for Host {
 /// ask the worker for a refresh every minute while the dialog polls it; the refusal asks
 /// `allowed` only while the lease lists the feature, where it answers from the lease.
 fn summary(status: Status, notice: Option<Notice>, allowed: impl FnOnce(&str) -> bool) -> AccountSummary {
+    let signing_in = matches!(status, Status::SigningIn) || notice == Some(Notice::SigningIn);
     let view_only = i18n::t("View only").to_owned();
     let denial = denial_in(&status, allowed);
     let refused = denial.map(|d| i18n::t(d.reason()).to_owned());
     let can_retry = denial.is_some_and(|d| d.retry_offered());
     let Status::SignedIn(signed_in) = status else {
-        return AccountSummary { plan: view_only, notice: notice.map(Notice::text), refused, ..AccountSummary::default() };
+        return AccountSummary { signing_in, plan: view_only, notice: notice.map(Notice::text), refused, ..AccountSummary::default() };
     };
     let orgs: Vec<OrgChoice> = signed_in
         .orgs
@@ -79,6 +87,7 @@ fn summary(status: Status, notice: Option<Notice>, allowed: impl FnOnce(&str) ->
     let no_org = signed_in.user.is_some() && orgs.is_empty();
     AccountSummary {
         signed_in: true,
+        signing_in,
         user: signed_in.user.map(|u| if u.display_name.is_empty() { u.email.unwrap_or_default() } else { u.display_name }),
         plan: if pro_until.is_some() { "Pro".to_owned() } else { view_only },
         offline_until: pro_until.and_then(utc_date),

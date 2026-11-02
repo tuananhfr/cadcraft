@@ -48,6 +48,7 @@ pub(crate) fn trailing(app: &mut CadApp, ui: &mut egui::Ui, row: Rect) -> f32 {
     let size = (row.height() - 8.0).clamp(18.0, 32.0);
     let mut buttons = ui.new_child(UiBuilder::new().max_rect(row.shrink2(vec2(8.0, 0.0))).layout(Layout::right_to_left(Align::Center)));
     buttons.spacing_mut().item_spacing.x = 4.0;
+    crate::account::toolbar_button(app, &mut buttons);
     let mut chosen = None;
     if icons::button(&mut buttons, Icon::Help, size, crate::tl!("Help"), false).clicked() {
         chosen = Some("ui.dialog.commands");

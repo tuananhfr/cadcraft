@@ -5,6 +5,7 @@
 
 mod config;
 mod host;
+mod onboarding;
 mod policy;
 mod worker;
 
@@ -29,6 +30,7 @@ struct Shared {
     notice: Mutex<Option<Notice>>,
     /// An edit was refused for a reason a sync may lift; the worker syncs when its schedule allows.
     resync_wanted: AtomicBool,
+    ready: AtomicBool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,7 +92,7 @@ impl EditPolicy for Unavailable {
 }
 
 /// Gates `app`'s drawing edits on the PI lease and gives it the Account dialog.
-pub fn install(app: &mut CadApp, wake: impl Fn() + Send + 'static) {
+pub fn install(app: &mut CadApp, wake: impl Fn() + Send + 'static, startup_dir: Option<&std::path::Path>, explicit: bool) {
     let Some(config) = pi_config(env!("CARGO_PKG_VERSION")) else {
         // Only debug builds get here (releases must name PI_ISSUER); they stay ungated.
         log::warn!("licensing: no PI issuer (set UBOTCAD_PI_ISSUER); drawing edits are not gated");
@@ -100,6 +102,10 @@ pub fn install(app: &mut CadApp, wake: impl Fn() + Send + 'static) {
         Ok(service) => {
             app.session.set_edit_policy(service.policy());
             app.services.account = Some(service.host());
+            let first = startup_dir.is_some_and(onboarding::claim);
+            if first || explicit {
+                app.account.connect_when_ready(explicit);
+            }
         }
         Err(error) => {
             // Failing open would let anyone unlock editing by breaking the PI folder.
