@@ -114,8 +114,8 @@ The web build: `cd apps/cadcraft-web && trunk serve` (needs [trunk](https://trun
 ### Fonts
 
 CADCraft has no fonts in its repository; it uses the TrueType/OpenType fonts installed on your
-system. Builds made with the optional [craft-fonts](https://github.com/storytold/craft-fonts)
-input (`CRAFT_FONTS_DIR=<absolute path to a checkout> cargo build --release`) also embed its
+system. Builds made with the pinned [craft-fonts input on GitLab](https://gitlab.com/lpcteam/craft-fonts/-/tree/b7dfde98c6d9d5db761c405732f9ef6d58bec192)
+(`CRAFT_FONTS_DIR=<absolute path to a checkout> cargo build --release`) also embed its
 fonts: BIZ UDPGothic, BIZ UDMincho and Shippori Mincho (Japanese) and Noto Sans Arabic (the web
 build, which has no system fonts, only BIZ UDPGothic Regular and Noto Sans Arabic). A text style
 can use them by family name, and they draw characters a text's font lacks when no installed
@@ -254,6 +254,10 @@ Drafting feedback is not an animation effect and stays as it is: rubber bands an
 See [ROADMAP.md](ROADMAP.md) for the stage, measured parity and the estimate of remaining work, and [docs/gaps.md](docs/gaps.md) for everything still missing.
 
 ## Downloads
+
+**UbotCAD Windows desktop (company fork):** see the [local build and manual release guide](docs/desktop-company-handover.md).
+Company source and internally published installers live in [lpcteam/ubotcad on GitLab](https://gitlab.com/lpcteam/ubotcad).
+The upstream CADCraft downloads below are separate from this licensed UbotCAD build.
 
 **Download CADCraft** from GitHub: the [latest release](https://github.com/storytold/cadcraft/releases/latest) has every build listed below, and [all releases](https://github.com/storytold/cadcraft/releases) has earlier versions and their notes. `<ver>` in the file names is the version number, and `SHA256SUMS.txt` lists a checksum for every file.
 

@@ -1,2 +1,6 @@
 [alias]
 xtask = "run --package xtask --"
+
+# Use the developer's SSH agent/config to read company GitLab dependencies.
+[net]
+git-fetch-with-cli = true
