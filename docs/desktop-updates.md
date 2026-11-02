@@ -12,7 +12,7 @@ browser. Users save drawings and run the MSI themselves; the app does not close 
 replace an installation in the background. Other desktop architectures do not
 advertise an x64 installer.
 
-The feed is `https://ubotbuild.com/downloads/ubotcad/latest.json`. The website uses
+From 0.10.2 the feed is `https://ubotbuild.com/downloads/ubotcad/latest.signed.json`. The website uses
 the same contract. No GitLab token, PI token, user identity or drawing is sent.
 The MSI URL is derived from the validated tag:
 
@@ -57,3 +57,45 @@ shell and updater script, so it also detects shell-only changes. Users explicitl
 choose **Update UbotCAD**; reloading goes through the existing unsaved-drawing
 beforeunload guard. The website repository documents refreshing the shell and
 publishing the persistent download feed.
+
+## Ed25519 signing and migration (0.10.2)
+
+The update client and website pin public key `ubotcad-ed25519-2026-01`.
+Public SPKI SHA-256: `101c6b0ee2d75926c423827987e6d53564184c2049d7e68d763afc92662d49e2`.
+The private key stays in the operator's protected file/secret store, never in source,
+installers, logs or the public download directory. This key authenticates metadata;
+it is separate from Windows Authenticode signing and PI licensing.
+
+`latest.signed.json` is one bounded JSON envelope with `schema: ubotcad-update-v1`,
+`key_id`, standard padded base64 `payload` and `signature`. The payload is the exact
+UTF-8 bytes of legacy `latest.json` (maximum 40,000 bytes). Sign the bytes
+`UbotCAD update manifest v1\n` followed by that payload with pure Ed25519.
+The envelope is limited to 65,536 bytes. Verify before decoding/parsing release
+fields; reject unknown keys, invalid signatures, unsigned input, malformed UTF-8,
+404s and unsupported browser crypto. Never fall back to unsigned metadata.
+
+The offline Rust tool is `cargo run -p cadcraft --bin ubotcad-sign-update --
+KEY_FILE INPUT_JSON NEW_OUTPUT_JSON`. It refuses a key that differs from the pinned
+public key or an existing output. The release helper now requires SigningKeyFile;
+SigningTool can point to a trusted locally built ubotcad-sign-update executable
+to reuse the release build without compiling a separate dev profile.
+LegacyOnly is explicit migration/test tooling and does not create a signed feed.
+The signing executable is not included in the MSI or portable ZIP.
+
+Publish versioned packages first, verify public hashes, then publish the signed
+envelope and legacy feed. Preserve `latest.json` for 0.10.1 clients. Bootstrap an
+existing release by signing its exact existing feed; no MSI change is required for
+that server step. Deploy the signed feed before the new web build. Versions before
+0.10.2 do not verify signatures and require the new installer once. Do not reuse
+0.10.1 packages or tags as 0.10.2.
+
+The updater still opens the installer URL in a browser; it does not download,
+hash-check or auto-install the file itself. The server publication procedure must
+verify actual MSI/ZIP hashes. The signature authenticates the announced hashes,
+not a file a user later obtains through a separate browser download.
+
+A valid signature does not guarantee feed freshness: clients compare against their
+installed version and do not downgrade, but do not enforce an expiry or a remote
+monotonic sequence. Key rotation requires first distributing a client that trusts
+the replacement key, signed using the previously trusted key; never trust a public
+key supplied by the update response itself.

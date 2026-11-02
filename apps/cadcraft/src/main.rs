@@ -29,6 +29,8 @@ mod profile_store;
 mod spacemouse;
 mod system_animations;
 #[cfg(any(all(target_os = "windows", target_arch = "x86_64"), test))]
+mod update_signature;
+#[cfg(any(all(target_os = "windows", target_arch = "x86_64"), test))]
 mod updates;
 mod workspace;
 

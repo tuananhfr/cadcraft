@@ -458,3 +458,5 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - The Block Editor's bar has Parameter and Action buttons and, for a block with visibility states, the state shown, Visibility States, Make Invisible and Make Visible; parameters (as dimensions or markers with their names), their grips and actions (stretch frames dashed) are drawn on the canvas.
 - A dynamic block copied to another drawing (copy and paste, also through the system clipboard as DXF) keeps its parameters and actions, AutoCAD's ones too; a reference with values of its own is pasted as it shows.
 - Not yet: rotate, flip, scale, array, lookup, polar and XY parameters or actions made in UbotCAD (those read from AutoCAD drawings keep working), parameter chains, moving a parameter by its grips in the editor; drawings with dynamic blocks made in UbotCAD have not been opened in AutoCAD yet.
+
+- Windows 0.10.2 authenticates bounded release metadata with a pinned Ed25519 public key; offline signing creates a separate feed while keeping 0.10.1 compatibility.

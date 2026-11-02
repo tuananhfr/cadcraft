@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use cadcraft_ui_egui::updates::{Release, Status, UpdateHost};
 use serde_json::Value;
 
-const FEED: &str = "https://ubotbuild.com/downloads/ubotcad/latest.json";
+const FEED: &str = "https://ubotbuild.com/downloads/ubotcad/latest.signed.json";
 const PERIOD: Duration = Duration::from_secs(4 * 60 * 60);
 const MAX_MANIFEST: u64 = 64 * 1024;
 
@@ -72,11 +72,12 @@ fn fetch(url: &str, current: &str) -> Result<Status, ()> {
     let config = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(15))).build();
     let agent = ureq::Agent::new_with_config(config);
     let mut response = match agent.get(url).header("Cache-Control", "no-cache").call() {
-        Err(ureq::Error::StatusCode(404)) => return Ok(Status::Unpublished),
+        Err(ureq::Error::StatusCode(404)) => return Err(()),
         result => result.map_err(|_| ())?,
     };
     let text = response.body_mut().with_config().limit(MAX_MANIFEST).read_to_string().map_err(|_| ())?;
-    parse(&text, current)
+    let payload = crate::update_signature::verify(&text).map_err(|_| ())?;
+    parse(&payload, current)
 }
 
 fn version(text: &str) -> Option<(u64, u64, u64)> {
@@ -152,7 +153,12 @@ mod tests {
     #[test]
     fn http_feed_handles_unpublished_and_oversized_responses() {
         use std::io::{Read, Write};
-        for (status, body, expected) in [("404 Not Found", String::new(), Ok(Status::Unpublished)), ("200 OK", "x".repeat(70_000), Err(()))] {
+        for (status, body, expected) in [
+            ("404 Not Found", String::new(), Err(())),
+            ("200 OK", "x".repeat(70_000), Err(())),
+            ("200 OK", r#"{"product":"ubotcad","available":false}"#.to_string(), Err(())),
+            ("200 OK", include_str!("../tests/fixtures/update-signed.json").to_string(), Ok(Status::Current)),
+        ] {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let url = format!("http://{}/latest.json", listener.local_addr().unwrap());
             let server = std::thread::spawn(move || {
@@ -163,7 +169,7 @@ mod tests {
                 let _ = stream.write_all(header.as_bytes());
                 let _ = stream.write_all(body.as_bytes());
             });
-            assert_eq!(fetch(&url, "0.10.0"), expected);
+            assert_eq!(fetch(&url, "0.10.2"), expected);
             server.join().unwrap();
         }
     }

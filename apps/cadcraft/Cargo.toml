@@ -34,6 +34,8 @@ winit = { version = "0.30", default-features = false, features = ["x11"] }
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+base64 = "0.23"
+ed25519-dalek = { version = "2.2", features = ["pem"] }
 rfd = { workspace = true }
 sys-locale = "0.3"
 ureq = { version = "3.4", default-features = false, features = ["rustls"] }
@@ -61,3 +63,7 @@ windows = { version = "0.62", features = ["UI_ViewManagement"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 hidapi = { version = "2.6.7", default-features = false, features = ["linux-native-basic-udev"] }
+
+[[bin]]
+name = "ubotcad-sign-update"
+path = "src/bin/sign_update.rs"

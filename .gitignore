@@ -9,3 +9,6 @@
 *.swp
 /apps/cadcraft-web/dist/
 /.claude/worktrees/
+
+# Local update signing secrets are never release assets.
+update-signing*.pem
