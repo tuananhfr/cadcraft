@@ -347,8 +347,13 @@ fn run_bvstate(s: &mut Session, p: &Value) -> Result<Value> {
             if list.len() == 1 {
                 return Err(bad(cmd, "a visibility parameter keeps at least one state"));
             }
+            let list_before_current = list.get(current).map(|st| st.name.clone()).unwrap_or_default();
             list.remove(i);
-            let next = list.get(if i == current { 0 } else { current.min(list.len() - 1) }).map(|st| st.name.clone());
+            let next = if i == current {
+                list.first().map(|st| st.name.clone())
+            } else {
+                list.iter().find(|st| st.name == list_before_current).map(|st| st.name.clone())
+            };
             author::set_visibility(s.doc_mut()?, &block, controlled, list).map_err(EngineError::Other)?;
             set_current(s, next)?;
         }

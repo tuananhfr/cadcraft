@@ -216,3 +216,78 @@ fn a_dynamic_block_stays_dynamic_when_copied_to_another_drawing() {
         assert!(shown(&s, p).contains(&[40.0, 0.0, 40.0, 5.0]), "system {system}: {:?}", shown(&s, p));
     }
 }
+
+#[test]
+fn changed_dynamic_references_keep_values_and_grips_when_pasted() {
+    cadcraft_engine::cmd::file::set_io(cadcraft_engine::cmd::file::IoHooks {
+        read: |b, n| cadcraft_io::read(b, n).map_err(|e| e.to_string()),
+        write: |d, n| cadcraft_io::write(d, n).map_err(|e| e.to_string()),
+        plot: None,
+    });
+    for system in [false, true] {
+        let mut s = Session::new();
+        let (leaf, side, _) = door(&mut s);
+        s.execute("bparameter", &json!({"type":"linear","base":[0,-4],"end":[30,-4],"label":"Width"})).unwrap();
+        s.execute("baction", &json!({"type":"stretch","parameter":"Width","frame":[[28,-10],[40,10]],"handles":[leaf.hex(),side.hex()]})).unwrap();
+        s.execute("bclose", &json!({"save":true})).unwrap();
+        let r = h(&s.execute("insert", &json!({"name":"Door","at":[0,0]})).unwrap()["handle"]);
+        s.execute("blocks.reference.set", &json!({"handle":r.hex(),"name":"Width","value":"40"})).unwrap();
+        s.execute("copyclip", &json!({"handles":[r.hex()]})).unwrap();
+        let text = cadcraft_engine::cmd::clipboard::system_text(&s).unwrap();
+        s.new_drawing(true);
+        if system {
+            assert!(cadcraft_engine::cmd::clipboard::load_system_text(&mut s, &text));
+        }
+        s.execute("pasteclip", &json!({"at":[50,50]})).unwrap();
+        let p = s.selection()[0];
+        assert_eq!(property(&mut s, p, "Width")["value"], "40.0000", "system={system}");
+        assert!(shown(&s, p).contains(&[40.0, 0.0, 40.0, 5.0]));
+        s.execute("blocks.reference.set", &json!({"handle":p.hex(),"name":"Width","value":"45"})).unwrap();
+        assert!(shown(&s, p).contains(&[45.0, 0.0, 45.0, 5.0]));
+        assert_eq!(s.execute("blocks.reference.grips", &json!({"handle":p.hex()})).unwrap().as_array().unwrap().len(), 2);
+        for name in ["copy.dxf", "copy.dwg"] {
+            let bytes = cadcraft_io::write(s.doc().unwrap(), name).unwrap();
+            let back = cadcraft_io::read(&bytes, name).unwrap();
+            let mut reopened = Session::empty();
+            reopened.open_drawing(back, "copy", None);
+            let p = reopened.doc().unwrap().model.iter().find(|e| matches!(e.kind, EntityKind::Insert(_))).unwrap().handle;
+            assert_eq!(property(&mut reopened, p, "Width")["value"], "45.0000", "{name}, system={system}");
+        }
+    }
+}
+
+#[test]
+fn save_block_as_keeps_dynamic_actions_and_can_continue_editing() {
+    let mut s = Session::new();
+    let (leaf, side, _) = door(&mut s);
+    s.execute("bparameter", &json!({"type":"linear","base":[0,-4],"end":[30,-4],"label":"Width"})).unwrap();
+    s.execute("baction", &json!({"type":"stretch","parameter":"Width","frame":[[28,-10],[40,10]],"handles":[leaf.hex(),side.hex()]})).unwrap();
+    s.execute("bsaveas", &json!({"name":"Door2"})).unwrap();
+    assert!(dynamic_block(s.doc().unwrap(), "Door2").is_some());
+    // Subsequent commands must author Door2, not the old block.
+    s.execute("bparameter", &json!({"type":"point","at":[0,0],"label":"Position"})).unwrap();
+    s.execute("bclose", &json!({"save":true})).unwrap();
+    let d = s.doc().unwrap();
+    let old: std::collections::HashSet<_> = d.block("Door").unwrap().entities.handles().into_iter().collect();
+    assert!(d.block("Door2").unwrap().entities.iter().all(|e| !old.contains(&e.handle)));
+    assert_eq!(dynamic_block(d, "Door2").unwrap().parameters.len(), 2);
+    let r = h(&s.execute("insert", &json!({"name":"Door2","at":[0,0]})).unwrap()["handle"]);
+    s.execute("blocks.reference.set", &json!({"handle":r.hex(),"name":"Width","value":"40"})).unwrap();
+    assert!(shown(&s, r).contains(&[40.0, 0.0, 40.0, 5.0]));
+}
+
+#[test]
+fn deleting_another_visibility_state_keeps_the_current_state() {
+    let mut s = Session::new();
+    let (_, _, swing) = door(&mut s);
+    s.execute("bparameter", &json!({"type":"visibility","at":[0,0]})).unwrap();
+    s.execute("bvstate", &json!({"op":"rename","newName":"A"})).unwrap();
+    s.execute("bvstate", &json!({"op":"new","name":"B"})).unwrap();
+    s.execute("bvhide", &json!({"handles":[swing.hex()]})).unwrap();
+    s.execute("bvstate", &json!({"op":"new","name":"C","visibility":"show"})).unwrap();
+    s.execute("bvstate", &json!({"op":"set","name":"B"})).unwrap();
+    let result = s.execute("bvstate", &json!({"op":"delete","name":"A"})).unwrap();
+    assert_eq!(result["current"], "B");
+    assert!(!s.doc().unwrap().model.get(swing).unwrap().common.visible);
+    assert_eq!(s.execute("bvstate", &json!({"op":"delete","name":"C"})).unwrap()["current"], "B");
+}

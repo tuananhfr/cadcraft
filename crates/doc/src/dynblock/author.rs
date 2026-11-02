@@ -660,6 +660,24 @@ pub fn copy(src: &Drawing, from: &str, d: &mut Drawing, to: &str, entities: &std
     if graph(d, to).is_some() || d.foreign.records.get(&record_key(to)).and_then(|x| x.xdict).is_some() {
         return;
     }
+    let key = record_key(to);
+    let record = d.foreign.targets.iter().find(|(_, k)| **k == key).map(|(h, _)| *h);
+    let record = record.unwrap_or_else(|| {
+        let h = d.new_handle();
+        std::sync::Arc::make_mut(&mut d.foreign).targets.insert(h, key.clone());
+        h
+    });
+    let src_record = src.foreign.targets.iter().find(|(_, k)| **k == record_key(from)).map(|(h, _)| *h);
+    let mut map = entities.clone();
+    if let Some(r) = src_record {
+        map.insert(r, record);
+    }
+    let copied = copy_owned(src, xdict, d, map);
+    std::sync::Arc::make_mut(&mut d.foreign).records.entry(key).or_default().xdict = Some(copied);
+}
+
+/// Copy an owned dictionary tree with fresh handles and remapped external references.
+fn copy_owned(src: &Drawing, xdict: Handle, d: &mut Drawing, mut map: std::collections::HashMap<Handle, Handle>) -> Handle {
     // The extension dictionary and every object it owns, down the graph.
     let objects: std::collections::HashMap<Handle, &ForeignObject> = src.foreign.objects.iter().map(|o| (o.handle, o)).collect();
     let mut todo = vec![xdict];
@@ -673,20 +691,8 @@ pub fn copy(src: &Drawing, from: &str, d: &mut Drawing, to: &str, entities: &std
         order.push(h);
         todo.extend(o.tags.iter().filter(|t| t.code == 350 || t.code == 360).filter_map(|t| Handle::parse_hex(&t.value)));
     }
-    let key = record_key(to);
-    let record = d.foreign.targets.iter().find(|(_, k)| **k == key).map(|(h, _)| *h);
-    let record = record.unwrap_or_else(|| {
-        let h = d.new_handle();
-        std::sync::Arc::make_mut(&mut d.foreign).targets.insert(h, key.clone());
-        h
-    });
-    let src_record = src.foreign.targets.iter().find(|(_, k)| **k == record_key(from)).map(|(h, _)| *h);
-    let mut map: std::collections::HashMap<Handle, Handle> = entities.clone();
     for h in &order {
         map.insert(*h, d.new_handle());
-    }
-    if let Some(r) = src_record {
-        map.insert(r, record);
     }
     let mut kinds = Vec::new();
     let f = std::sync::Arc::make_mut(&mut d.foreign);
@@ -707,7 +713,6 @@ pub fn copy(src: &Drawing, from: &str, d: &mut Drawing, to: &str, entities: &std
         kinds.push(o.kind.to_ascii_uppercase());
         f.objects.push(ForeignObject { handle: map[h], kind: o.kind.clone(), tags });
     }
-    f.records.entry(key).or_default().xdict = map.get(&xdict).copied();
     // The CLASS records of the copied object types.
     for k in kinds {
         if f.classes.iter().any(|c| c.iter().any(|t| t.code == 1 && t.value.eq_ignore_ascii_case(&k))) {
@@ -717,4 +722,68 @@ pub fn copy(src: &Drawing, from: &str, d: &mut Drawing, to: &str, entities: &std
             f.classes.push(c.clone());
         }
     }
+    map.get(&xdict).copied().unwrap_or_default()
+}
+
+/// Map source block records and graph members to the destination definitions.
+fn definition_map(src: &Drawing, d: &mut Drawing, renames: &std::collections::BTreeMap<String, String>) -> std::collections::HashMap<Handle, Handle> {
+    let mut map = std::collections::HashMap::new();
+    for (h, (kind, name)) in &src.foreign.targets {
+        if kind != "BLOCK_RECORD" {
+            continue;
+        }
+        let to = renames.iter().find(|(from, _)| from.eq_ignore_ascii_case(name)).map_or(name.as_str(), |(_, to)| to.as_str());
+        if d.block(to).is_none() {
+            continue;
+        }
+        let key = record_key(to);
+        let target = d.foreign.targets.iter().find(|(_, k)| **k == key).map(|(h, _)| *h).unwrap_or_else(|| {
+            let h = d.new_handle();
+            std::sync::Arc::make_mut(&mut d.foreign).targets.insert(h, key);
+            h
+        });
+        map.insert(*h, target);
+        if let (Some((sx, sg)), Some((dx, dg))) = (graph(src, name), graph(d, to)) {
+            map.insert(sx, dx);
+            map.insert(sg, dg);
+            let dest: std::collections::HashMap<i32, Handle> = nodes(d, dg).into_iter().collect();
+            for (id, sh) in nodes(src, sg) {
+                if let Some(dh) = dest.get(&id) {
+                    map.insert(sh, *dh);
+                }
+            }
+        }
+    }
+    map
+}
+
+/// Keep an anonymous representation block linked to its dynamic definition after copying.
+pub fn copy_representation_tag(src: &Drawing, from: &str, d: &mut Drawing, to: &str, renames: &std::collections::BTreeMap<String, String>) {
+    let Some(extra) = src.foreign.records.get(&record_key(from)) else { return };
+    let Some(at) = extra.xdata.iter().position(|t| t.code == 1001 && t.value.eq_ignore_ascii_case("AcDbBlockRepBTag")) else { return };
+    let map = definition_map(src, d, renames);
+    let data = extra.xdata.iter().skip(at).take(1).chain(extra.xdata.iter().skip(at + 1).take_while(|t| t.code != 1001));
+    let tags = data
+        .map(|t| {
+            if t.code == 1005 {
+                tag(t.code, Handle::parse_hex(&t.value).and_then(|h| map.get(&h)).map_or_else(|| "0".to_string(), |h| h.hex()))
+            } else {
+                t.clone()
+            }
+        })
+        .collect();
+    std::sync::Arc::make_mut(&mut d.foreign).records.entry(record_key(to)).or_default().xdata = tags;
+}
+
+/// Preserve a changed dynamic reference's own values and history on a copied INSERT.
+pub fn copy_reference(src: &Drawing, from: Handle, d: &mut Drawing, to: Handle, renames: &std::collections::BTreeMap<String, String>) {
+    let Some(extra) = src.foreign.entities.get(&from) else { return };
+    let Some(xdict) = extra.xdict else { return };
+    if entry(src, xdict, "AcDbBlockRepresentation").is_none() {
+        return;
+    }
+    let mut map = definition_map(src, d, renames);
+    map.insert(from, to);
+    let copied = copy_owned(src, xdict, d, map);
+    std::sync::Arc::make_mut(&mut d.foreign).entities.entry(to).or_default().xdict = Some(copied);
 }

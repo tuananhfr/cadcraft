@@ -102,3 +102,34 @@ fn plotted_pages_show_the_picture() {
     assert!(text.contains("/XObject << /Im0"), "in the page's resources");
     assert!(text.contains("cm /Im0 Do Q"), "drawn on the page");
 }
+
+#[test]
+fn pasting_images_with_the_same_name_keeps_both_pictures() {
+    for in_block in [false, true] {
+        let mut s = Session::new();
+        let source = png(16, 16, 0);
+        let destination = png(16, 16, 255);
+        let r = s.execute("imageattach", &json!({"data":base64_encode(&source),"name":"logo.png"})).unwrap();
+        let mut h = handle(&r);
+        if in_block {
+            s.execute("block", &json!({"name":"Logo","base":[0,0],"handles":[h.hex()]})).unwrap();
+            h = handle(&s.execute("insert", &json!({"name":"Logo","at":[0,0]})).unwrap());
+        }
+        s.execute("copyclip", &json!({"handles":[h.hex()]})).unwrap();
+        s.new_drawing(true);
+        s.execute("imageattach", &json!({"data":base64_encode(&destination),"name":"logo.png"})).unwrap();
+        s.execute("pasteclip", &json!({"at":[50,50]})).unwrap();
+        let d = s.doc().unwrap();
+        let pasted = if in_block {
+            d.block("Logo").unwrap().entities.iter().find_map(|e| if let EntityKind::Image(i) = &e.kind { Some(i.clone()) } else { None }).unwrap()
+        } else {
+            image(d, s.selection()[0])
+        };
+        assert_ne!(pasted.path, "logo.png");
+        assert_eq!(d.images[&pasted.path].as_slice(), source);
+        assert_eq!(d.images["logo.png"].as_slice(), destination);
+        assert_eq!(d.images.len(), 2);
+        s.execute("pasteclip", &json!({"at":[100,100]})).unwrap();
+        assert_eq!(s.doc().unwrap().images.len(), 2, "the same copied pixels can share their new name");
+    }
+}

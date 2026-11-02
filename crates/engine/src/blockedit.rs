@@ -159,7 +159,19 @@ impl BlockEdit {
         d.constraints = host.constraints.clone();
         d.vports = host.vports.clone();
         d.hidden_objects = host.hidden_objects.clone();
-        let entities = self.block_objects(editor);
+        let mut entities = self.block_objects(editor);
+        let save_as = !self.name.eq_ignore_ascii_case(name);
+        let mut handles = std::collections::HashMap::new();
+        if save_as {
+            let mut copied = EntityStore::new();
+            for e in entities.iter() {
+                let mut n = (**e).clone();
+                n.handle = d.new_handle();
+                handles.insert(e.handle, n.handle);
+                copied.push(n);
+            }
+            entities = copied;
+        }
         // The edited block's properties (the editor's definition, else the drawing's): the objects
         // are placed for its base point, also when saved under another name (BSAVEAS).
         let template = editor.block(&self.name).or_else(|| host.block(&self.name));
@@ -176,6 +188,10 @@ impl BlockEdit {
         b.base.y = self.base.y;
         b.entities = entities;
         d.blocks.insert(key, Arc::new(b));
+        if save_as {
+            std::sync::Arc::make_mut(&mut d.foreign).records.remove(&("BLOCK_RECORD".into(), name.trim().to_ascii_uppercase()));
+            cadcraft_doc::dynblock::author::copy(editor, &self.name, &mut d, name, &handles);
+        }
         Ok(d)
     }
 }
@@ -286,6 +302,7 @@ impl DocState {
     pub fn save_block_editor(&mut self, as_name: Option<&str>) -> Result<()> {
         let Some(be) = &self.block_edit else { return Err(EngineError::Other("The Block Editor is not open.".into())) };
         let name = as_name.unwrap_or(&be.name).to_string();
+        let save_as = !name.eq_ignore_ascii_case(&be.name);
         let mut d = be.compose(&self.doc, &name)?;
         // Made dynamic in the editor: its objects shown as its first visibility state has them.
         if !be.current {
@@ -304,8 +321,12 @@ impl DocState {
         be.host.revision += 1;
         be.original = original;
         be.saved = editor;
-        be.name = name;
+        be.name = name.clone();
         self.revision += 1;
+        if save_as {
+            self.close_block_editor(false)?;
+            self.open_block_editor(&name, false)?;
+        }
         Ok(())
     }
 

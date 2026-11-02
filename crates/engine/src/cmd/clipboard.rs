@@ -79,10 +79,10 @@ pub(crate) fn paste(s: &mut Session, m: &Mat3) -> Result<Vec<Handle>> {
     let defs = s.clipboard_source.as_ref().map(|c| c.defs.clone());
     let space = s.space();
     let d = s.doc_mut()?;
-    let renames = defs.map(|x| merge(d, &x)).unwrap_or_default();
+    let renames = defs.as_ref().map(|x| merge(d, x)).unwrap_or_default();
     let mut out = Vec::new();
     for e in &ents {
-        let mut e = adopt(d, e, &renames);
+        let mut e = adopt(d, e, &renames, defs.as_deref());
         e.kind.transform(m);
         d.ensure_layer(&e.common.layer);
         out.push(e.handle);
@@ -104,7 +104,7 @@ pub(crate) fn paste_block(s: &mut Session, at: Vec2) -> Result<Handle> {
     let defs = s.clipboard_source.as_ref().map(|c| c.defs.clone());
     let base = s.clipboard_base;
     let d = s.doc_mut()?;
-    let renames = defs.map(|x| merge(d, &x)).unwrap_or_default();
+    let renames = defs.as_ref().map(|x| merge(d, x)).unwrap_or_default();
     let seed = d.handseed;
     let name = (0..1_000_000u64)
         .map(|i| format!("A$C{:08X}", seed.wrapping_add(i) & 0xFFFF_FFFF))
@@ -113,7 +113,7 @@ pub(crate) fn paste_block(s: &mut Session, at: Vec2) -> Result<Handle> {
     let mut b = Block::new(&name);
     b.base = base.to3(0.0);
     for e in &ents {
-        let e = adopt(d, e, &renames);
+        let e = adopt(d, e, &renames, defs.as_deref());
         d.ensure_layer(&e.common.layer);
         b.entities.push(e);
     }
@@ -136,11 +136,11 @@ pub fn system_text(s: &Session) -> Option<String> {
             d.header = c.defs.header.clone();
             merge(&mut d, &c.defs)
         }
-        None => BTreeMap::new(),
+        None => CopiedDefs::default(),
     };
     d.header.set("INSBASE", HVal::Point(s.clipboard_base.to3(0.0)));
     for e in &s.clipboard {
-        let e = adopt(&mut d, e, &renames);
+        let e = adopt(&mut d, e, &renames, s.clipboard_source.as_ref().map(|c| &*c.defs));
         d.ensure_layer(&e.common.layer);
         d.model.push(e);
     }
@@ -236,7 +236,7 @@ pub(crate) fn transplant(d: &mut Drawing, src: &Drawing, ents: &[Entity]) -> Vec
     let renames = merge(d, &defs);
     ents.iter()
         .map(|e| {
-            let e = adopt(d, e, &renames);
+            let e = adopt(d, e, &renames, Some(&defs));
             d.ensure_layer(&e.common.layer);
             e
         })
@@ -248,6 +248,7 @@ pub(crate) fn transplant(d: &mut Drawing, src: &Drawing, ents: &[Entity]) -> Vec
 fn defs_for(src: &Drawing, ents: &[Entity]) -> Drawing {
     let mut used = Used::default();
     let mut frontier: Vec<String> = ents.iter().flat_map(|e| used.note(e)).collect();
+    frontier.extend(ents.iter().filter_map(|e| cadcraft_doc::dynblock::reference(src, e.handle).map(|r| r.definition)));
     let mut walked = 0usize;
     while let Some(name) = frontier.pop() {
         if !used.blocks.insert(up(&name)) {
@@ -260,6 +261,7 @@ fn defs_for(src: &Drawing, ents: &[Entity]) -> Drawing {
                 break;
             }
             frontier.extend(used.note(e));
+            frontier.extend(cadcraft_doc::dynblock::reference(src, e.handle).map(|r| r.definition));
         }
     }
     // Records referenced by other records.
@@ -304,7 +306,13 @@ fn defs_for(src: &Drawing, ents: &[Entity]) -> Drawing {
 
 /// Add `defs`' table records and blocks that `d` doesn't have. Returns the blocks copied, from
 /// their name in `defs` to their name in `d`.
-fn merge(d: &mut Drawing, defs: &Drawing) -> BTreeMap<String, String> {
+#[derive(Default)]
+struct CopiedDefs {
+    blocks: BTreeMap<String, String>,
+    images: BTreeMap<String, String>,
+}
+
+fn merge(d: &mut Drawing, defs: &Drawing) -> CopiedDefs {
     fn add<T: Clone>(ours: &mut Vec<T>, theirs: &[T], name: fn(&T) -> &str) {
         for t in theirs {
             if !ours.iter().any(|o| name(o).eq_ignore_ascii_case(name(t))) {
@@ -318,25 +326,45 @@ fn merge(d: &mut Drawing, defs: &Drawing) -> BTreeMap<String, String> {
     add(&mut d.dim_styles, &defs.dim_styles, |t| &t.name);
     add(&mut d.mleader_styles, &defs.mleader_styles, |t| &t.name);
     add(&mut d.table_styles, &defs.table_styles, |t| &t.name);
+    let mut images = BTreeMap::new();
     for (path, bytes) in &defs.images {
-        d.images.entry(path.clone()).or_insert_with(|| bytes.clone());
+        let same = |p: &str| d.images.get(p).is_none_or(|b| b.as_slice() == bytes.as_slice());
+        let to = if same(path) {
+            path.clone()
+        } else {
+            let (stem, ext) = path.rsplit_once('.').unwrap_or((path, ""));
+            (2..=1_000_000)
+                .map(|n| if ext.is_empty() { format!("{stem}-{n}") } else { format!("{stem}-{n}.{ext}") })
+                .find(|p| same(p))
+                .unwrap_or_else(|| format!("{}-{path}", d.new_handle().hex()))
+        };
+        d.images.entry(to.clone()).or_insert_with(|| bytes.clone());
+        images.insert(path.clone(), to);
     }
-    let renames = block_names(d, defs);
-    for (from, to) in &renames {
+    let renames = CopiedDefs { blocks: block_names(d, defs), images };
+    for (from, to) in &renames.blocks {
         let Some(b) = defs.blocks.get(from) else { continue };
         let mut nb = (**b).clone();
         nb.name = to.clone();
         nb.entities = Default::default();
         let mut handles = std::collections::HashMap::new();
         for e in b.entities.iter() {
-            let n = adopt(d, e, &renames);
+            let n = adopt(d, e, &renames, None);
             handles.insert(e.handle, n.handle);
             d.ensure_layer(&n.common.layer);
             nb.entities.push(n);
         }
         d.blocks.insert(to.clone(), Arc::new(nb));
-        // A dynamic block stays dynamic.
         cadcraft_doc::dynblock::author::copy(defs, from, d, to, &handles);
+    }
+    // Block reference metadata is copied after all definitions exist (including anonymous ones).
+    for (from, to) in &renames.blocks {
+        if let (Some(src), Some(dst)) = (defs.block(from), d.block(to).cloned()) {
+            for (old, new) in src.entities.iter().zip(dst.entities.iter()) {
+                cadcraft_doc::dynblock::author::copy_reference(defs, old.handle, d, new.handle, &renames.blocks);
+            }
+        }
+        cadcraft_doc::dynblock::author::copy_representation_tag(defs, from, d, to, &renames.blocks);
     }
     renames
 }
@@ -372,12 +400,13 @@ fn block_names(d: &Drawing, defs: &Drawing) -> BTreeMap<String, String> {
 /// A copy of a clipboard object for `d`: a fresh handle, block references renamed, and links to
 /// objects of the source drawing (associative dimension points, attribute fields reading other
 /// objects) dropped.
-fn adopt(d: &mut Drawing, e: &Entity, renames: &BTreeMap<String, String>) -> Entity {
+fn adopt(d: &mut Drawing, e: &Entity, renames: &CopiedDefs, src: Option<&Drawing>) -> Entity {
+    let old_handle = e.handle;
     let mut e = e.clone();
     e.handle = d.new_handle();
     match &mut e.kind {
         EntityKind::Insert(i) => {
-            if let Some(n) = renames.get(&i.block) {
+            if let Some(n) = renames.blocks.get(&i.block) {
                 i.block = n.clone();
             }
             for a in &mut i.attribs {
@@ -386,13 +415,22 @@ fn adopt(d: &mut Drawing, e: &Entity, renames: &BTreeMap<String, String>) -> Ent
                 }
             }
         }
+        EntityKind::Image(i) => {
+            if let Some(path) = renames.images.get(&i.path) {
+                i.path = path.clone();
+                i.name = path.rsplit_once('.').map_or(path.as_str(), |(stem, _)| stem).to_string();
+            }
+        }
         EntityKind::Dimension(dm) => {
             dm.assoc.clear();
-            if let Some(n) = dm.block.as_ref().and_then(|b| renames.get(b)) {
+            if let Some(n) = dm.block.as_ref().and_then(|b| renames.blocks.get(b)) {
                 dm.block = Some(n.clone());
             }
         }
         _ => {}
+    }
+    if let Some(src) = src {
+        cadcraft_doc::dynblock::author::copy_reference(src, old_handle, d, e.handle, &renames.blocks);
     }
     e
 }
