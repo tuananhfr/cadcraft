@@ -133,6 +133,7 @@ selectall
 selectioncycling
 selectsimilar
 setvar
+shapes
 share
 snap
 status

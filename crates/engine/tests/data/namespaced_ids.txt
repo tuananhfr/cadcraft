@@ -62,8 +62,10 @@ boundary	cad.draw.boundary
 bparameter	cad.tools.bparameter
 break	cad.modify.break
 breakatpoint	cad.modify.breakatpoint
+breakline	cad.tools.breakline
 bsave	cad.other.bsave
 bsaveas	cad.other.bsaveas
+burst	cad.tools.burst
 bvhide	cad.tools.bvhide
 bvshow	cad.tools.bvshow
 bvstate	cad.tools.bvstate
@@ -284,6 +286,7 @@ mleaderstyle	cad.format.mleaderstyle
 mledit	cad.modify.mledit
 mline	cad.draw.mline
 mlstyle	cad.format.mlstyle
+mocoro	cad.tools.mocoro
 move	cad.modify.move
 mredo	cad.other.mredo
 mspace	cad.other.mspace
@@ -363,6 +366,7 @@ selectall	cad.edit.selectall
 selectioncycling	cad.other.selectioncycling
 selectsimilar	cad.other.selectsimilar
 setvar	cad.tools.setvar
+shapes	cad.other.shapes
 share	cad.other.share
 snap	cad.other.snap
 spline	cad.draw.spline
@@ -406,6 +410,7 @@ time	cad.tools.time
 tolerance	cad.dimension.tolerance
 transparencydisplay	cad.other.transparencydisplay
 trim	cad.modify.trim
+txt2mtxt	cad.tools.txt2mtxt
 u	cad.edit.u
 ubplot	cad.file.ubplot
 ubplot.approve	cad.other.ubplot.approve

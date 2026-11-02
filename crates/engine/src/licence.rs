@@ -28,7 +28,7 @@ const VIEW_ONLY_IDS: &[&str] = &[
     "dist", "id", "list", "area", "time", "status", "drawing.inspect", "entities", "texts", "countlist", "count", "copyclip", "copybase",
     "select", "selectall", "ai_deselect", "qselect", "qselect.info", "compare", "lispaudit", "u", "undo", "redo", "mredo",
     "compare.next", "compare.previous", "compareclose", "kcsplotter", "tableexport", "wblock",
-    "measuregeom", "radius.measure", "angle.measure", "massprop", "cal", "quickcalc.pick", "properties",
+    "measuregeom", "radius.measure", "angle.measure", "massprop", "shapes", "cal", "quickcalc.pick", "properties",
     "blocks.list", "purge.list", "blocks.dynamic", "blocks.reference", "blocks.reference.grips", "groups.list", "style.list", "dimstyle.list",
     "hatch.patterns", "constraints.inspect", "constraints.dof", "selectsimilar",
     "isolateobjects", "hideobjects", "unisolateobjects", "annovisible.current", "annovisible.all", "annovisible.toggle", "attdisp",

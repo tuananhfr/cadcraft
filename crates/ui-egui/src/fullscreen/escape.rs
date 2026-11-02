@@ -156,10 +156,11 @@ mod tests {
     fn frame(app: &mut CadApp, ctx: &Context) {
         let raw = escape_input();
         capture(app, ctx, &raw);
-        let _ = ctx.run_ui(raw, |ui| {
+        let mut output = ctx.run_ui(raw, |ui| {
             handle(app, ui.ctx());
             crate::cmdline::keyboard(app, ui.ctx());
         });
+        output.textures_delta.clear();
     }
 
     #[test]

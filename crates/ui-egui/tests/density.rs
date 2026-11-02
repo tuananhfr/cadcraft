@@ -370,7 +370,12 @@ fn compact_overflow_buttons_reach_every_command_with_keyboard_at_both_scales() {
                     h.key_press(egui::Key::Enter);
                     h.run_steps(4);
                 }
-                assert!(expected.iter().all(|id| reached.contains(id.as_str())), "{density}/{ppp}/{}: {reached:?}", tab.id);
+                assert!(
+                    expected.iter().all(|id| reached.contains(id.as_str())),
+                    "{density}/{ppp}/{}: missing {:?}; reached {reached:?}",
+                    tab.id,
+                    expected.iter().filter(|id| !reached.contains(id.as_str())).collect::<Vec<_>>()
+                );
                 h.get_by_label("Previous ribbon groups").focus();
                 h.run_steps(2);
                 h.key_press(egui::Key::Space);

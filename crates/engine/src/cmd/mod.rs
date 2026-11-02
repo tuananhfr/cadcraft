@@ -34,6 +34,7 @@ mod pline_opts;
 pub mod plotters;
 mod props;
 pub(crate) mod ucs;
+pub use draw2::breakline::BreaklineOptions;
 pub use props::MatchProps;
 mod qselect;
 mod selecttools;
@@ -42,7 +43,9 @@ mod spline_opts;
 mod table;
 mod tolerance;
 mod trimextend;
+mod txt2mtxt;
 pub mod ubplot;
+pub use txt2mtxt::Txt2MtxtOptions;
 mod utility;
 mod view;
 
@@ -219,6 +222,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(utility::specs());
         v.extend(table::specs());
         v.extend(tolerance::specs());
+        v.extend(txt2mtxt::specs());
         v.extend(constraints::specs());
         v.extend(lisp::specs());
         // One audited list instead of a marker on ~200 spec definitions.

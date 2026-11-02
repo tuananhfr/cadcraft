@@ -826,7 +826,7 @@ fn accepted_suggestion(app: &CadApp) -> Option<String> {
     let typed = app.cmd.buffer.trim();
     if app.session.prompting()
         || !typed.chars().next().is_some_and(char::is_alphabetic)
-        || !typed.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        || !typed.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
         || app.session.knows(typed)
         || crate::menus::is_ui_command(&typed.to_ascii_lowercase())
     {
@@ -1058,13 +1058,14 @@ mod history_translation_tests {
         for (language, prefix) in [("vi", "In khung bản vẽ theo"), ("en", "Plot frames by")] {
             let mut text = String::new();
             for _ in 0..2 {
-                let output = ctx.run_ui(input.clone(), |ui| {
+                let mut output = ctx.run_ui(input.clone(), |ui| {
                     crate::i18n::with_language(language, || {
                         let canvas = ui.max_rect();
                         let bar = Rect::from_min_size(pos2(10.0, 500.0), vec2(1100.0, INPUT_HEIGHT));
                         show_at(&mut app, ui, canvas, bar);
                     });
                 });
+                output.textures_delta.clear();
                 text = painted_text(&output.shapes);
             }
             assert!(text.contains(prefix), "{language}: {text}");
@@ -1134,7 +1135,7 @@ mod history_translation_tests {
             for expanded in [false, true] {
                 let mut text = String::new();
                 for _ in 0..2 {
-                    let output = ctx.run_ui(input.clone(), |ui| {
+                    let mut output = ctx.run_ui(input.clone(), |ui| {
                         crate::i18n::with_language(language, || {
                             if expanded {
                                 let _ = history_rows(ui, &app, true);
@@ -1145,6 +1146,7 @@ mod history_translation_tests {
                             }
                         });
                     });
+                    output.textures_delta.clear();
                     text = painted_text(&output.shapes);
                 }
                 let (error, result) = if language == "vi" {

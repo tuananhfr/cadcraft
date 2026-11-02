@@ -148,17 +148,39 @@ fn cmd_wasm() -> Result<(), String> {
     if failed == 0 { Ok(()) } else { Err(format!("{failed} crate(s) failed the wasm check")) }
 }
 
+// Windows limits command length; check the same workspace target roots in bounded batches.
+fn cmd_fmt() -> Result<(), String> {
+    if !cfg!(windows) {
+        let mut c = cargo();
+        c.args(["fmt", "--all", "--", "--check"]);
+        return run(c, "cargo fmt --all -- --check");
+    }
+    let m = metadata()?;
+    let members = m["workspace_members"].as_array().ok_or("cargo metadata: no workspace members")?;
+    for p in m["packages"].as_array().ok_or("cargo metadata: no packages")? {
+        if !members.contains(&p["id"]) {
+            continue;
+        }
+        let roots: Vec<&str> = p["targets"]
+            .as_array()
+            .ok_or("cargo metadata: no targets")?
+            .iter()
+            .filter_map(|t| t["src_path"].as_str())
+            .filter(|p| p.ends_with(".rs"))
+            .collect();
+        for batch in roots.chunks(16) {
+            let mut c = Command::new("rustfmt");
+            c.current_dir(root()).args(["--edition", p["edition"].as_str().unwrap_or("2024"), "--check"]).args(batch);
+            run(c, "rustfmt workspace target batch --check")?;
+        }
+    }
+    Ok(())
+}
+
 fn cmd_ci() -> Result<(), String> {
     type Step = (&'static str, Box<dyn Fn() -> Result<(), String>>);
     let steps: Vec<Step> = vec![
-        (
-            "fmt",
-            Box::new(|| {
-                let mut c = cargo();
-                c.args(["fmt", "--all", "--", "--check"]);
-                run(c, "cargo fmt --all -- --check")
-            }),
-        ),
+        ("fmt", Box::new(cmd_fmt)),
         (
             "clippy",
             Box::new(|| {

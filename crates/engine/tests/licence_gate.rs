@@ -306,6 +306,7 @@ fn deny_allows_inquiry_display_and_export() {
         ("radius.measure", json!({"handle": h})),
         ("angle.measure", json!({"vertex": [0, 0], "p1": [1, 0], "p2": [0, 1]})),
         ("massprop", json!({"handles": [h]})),
+        ("shapes", json!({})),
         ("quickcalc.pick", json!({"mode": "distance", "points": [[0, 0], [3, 4]]})),
         ("properties", json!({"handles": [h]})),
         ("blocks.list", json!({})),

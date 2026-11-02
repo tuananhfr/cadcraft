@@ -26,7 +26,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `ai_deselect` | `cad.other.ai_deselect` | Other | model, paper | available | read |  |
 | `aiobjectscaleadd` | `cad.modify.aiobjectscaleadd` | Modify | model, paper | available | edit |  |
 | `aiobjectscaleremove` | `cad.modify.aiobjectscaleremove` | Modify | model, paper | available | edit |  |
-| `aliasedit` | `cad.other.aliasedit` | Other | model, paper | available | read |  |
+| `aliasedit` | `cad.other.aliasedit` | Tools | model, paper | available | read |  |
 | `align` | `cad.modify.align` | Modify | model, paper | available | edit | al |
 | `angle.measure` | `cad.tools.angle.measure` | Tools | model, paper | available | read |  |
 | `annoreset` | `cad.modify.annoreset` | Modify | model, paper | available | edit |  |
@@ -78,8 +78,10 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `bparameter` | `cad.tools.bparameter` | Tools | model, paper | available | edit | param, -bparameter |
 | `break` | `cad.modify.break` | Modify | model, paper | available | edit | br |
 | `breakatpoint` | `cad.modify.breakatpoint` | Modify | model, paper | available | edit |  |
+| `breakline` | `cad.tools.breakline` | Tools | model, paper | available | edit |  |
 | `bsave` | `cad.other.bsave` | Other | model, paper | available | edit |  |
 | `bsaveas` | `cad.other.bsaveas` | Other | model, paper | available | edit |  |
+| `burst` | `cad.tools.burst` | Tools | model, paper | available | edit |  |
 | `bvhide` | `cad.tools.bvhide` | Tools | model, paper | available | edit |  |
 | `bvshow` | `cad.tools.bvshow` | Tools | model, paper | available | edit |  |
 | `bvstate` | `cad.tools.bvstate` | Tools | model, paper | available | edit | bvs, -bvstate |
@@ -300,6 +302,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `mledit` | `cad.modify.mledit` | Modify | model, paper | available | edit | -mledit |
 | `mline` | `cad.draw.mline` | Draw | model, paper | available | edit | ml |
 | `mlstyle` | `cad.format.mlstyle` | Format | model, paper | available | edit |  |
+| `mocoro` | `cad.tools.mocoro` | Tools | model, paper | available | edit |  |
 | `move` | `cad.modify.move` | Modify | model, paper | available | edit | m |
 | `mredo` | `cad.other.mredo` | Other | model, paper | available | edit |  |
 | `mspace` | `cad.other.mspace` | Other | paper | available | read | ms |
@@ -379,6 +382,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `selectioncycling` | `cad.other.selectioncycling` | Other | model, paper | available | read |  |
 | `selectsimilar` | `cad.other.selectsimilar` | Other | model, paper | available | read |  |
 | `setvar` | `cad.tools.setvar` | Tools | model, paper | available | edit | set |
+| `shapes` | `cad.other.shapes` | Other | model, paper | available | read |  |
 | `share` | `cad.other.share` | Other | model, paper | available | file |  |
 | `snap` | `cad.other.snap` | Other | model, paper | available | read |  |
 | `spline` | `cad.draw.spline` | Draw | model, paper | available | edit | spl |
@@ -422,6 +426,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `tolerance` | `cad.dimension.tolerance` | Dimension | model, paper | available | edit | tol |
 | `transparencydisplay` | `cad.other.transparencydisplay` | Other | model, paper | available | read |  |
 | `trim` | `cad.modify.trim` | Modify | model, paper | available | edit | tr |
+| `txt2mtxt` | `cad.tools.txt2mtxt` | Tools | model, paper | available | edit |  |
 | `u` | `cad.edit.u` | Edit | model, paper | available | edit |  |
 | `ubplot` | `cad.file.ubplot` | File | model, paper | available | file | ubp |
 | `ubplot.approve` | `cad.other.ubplot.approve` | Other | model, paper | available | edit |  |

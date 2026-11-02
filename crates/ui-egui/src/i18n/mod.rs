@@ -18,6 +18,8 @@ pub enum Preference {
     Auto,
     #[serde(rename = "en")]
     English,
+    #[serde(rename = "el")]
+    Greek,
     #[serde(rename = "uk")]
     Ukrainian,
     #[serde(rename = "pt-BR")]
@@ -44,12 +46,17 @@ pub enum Preference {
     Arabic,
     #[serde(rename = "vi")]
     Vietnamese,
+    #[serde(rename = "hu")]
+    Hungarian,
+    #[serde(rename = "tr")]
+    Turkish,
 }
 
 impl Preference {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 18] = [
         Self::Auto,
         Self::English,
+        Self::Greek,
         Self::Ukrainian,
         Self::BrazilianPortuguese,
         Self::German,
@@ -63,6 +70,8 @@ impl Preference {
         Self::Swedish,
         Self::Arabic,
         Self::Vietnamese,
+        Self::Hungarian,
+        Self::Turkish,
     ];
 
     /// The codes a preference can be given as, for messages ("auto, en or uk").
@@ -78,6 +87,7 @@ impl Preference {
         match self {
             Self::Auto => "auto",
             Self::English => "en",
+            Self::Greek => "el",
             Self::Ukrainian => "uk",
             Self::BrazilianPortuguese => "pt-BR",
             Self::German => "de",
@@ -91,6 +101,8 @@ impl Preference {
             Self::Swedish => "sv",
             Self::Arabic => "ar",
             Self::Vietnamese => "vi",
+            Self::Hungarian => "hu",
+            Self::Turkish => "tr",
         }
     }
 
@@ -98,6 +110,7 @@ impl Preference {
         match self {
             Self::Auto => t("Auto (system language)"),
             Self::English => "English",
+            Self::Greek => "Ελληνικά",
             Self::Ukrainian => "Українська",
             Self::BrazilianPortuguese => "Português (Brasil)",
             Self::German => "Deutsch",
@@ -117,6 +130,8 @@ impl Preference {
             Self::Swedish => "Svenska",
             Self::Arabic => "العربية",
             Self::Vietnamese => "Tiếng Việt",
+            Self::Hungarian => "Magyar",
+            Self::Turkish => "Türkçe",
         }
     }
 
@@ -132,6 +147,7 @@ impl Preference {
     pub fn resolve(self, locales: &[String]) -> &'static str {
         match self {
             Self::English => "en",
+            Self::Greek => "el",
             Self::Ukrainian => "uk",
             Self::BrazilianPortuguese => "pt-BR",
             Self::German => "de",
@@ -145,6 +161,8 @@ impl Preference {
             Self::Swedish => "sv",
             Self::Arabic => "ar",
             Self::Vietnamese => "vi",
+            Self::Hungarian => "hu",
+            Self::Turkish => "tr",
             Self::Auto => locales.iter().find_map(|s| locale_language(s)).unwrap_or("en"),
         }
     }
@@ -162,8 +180,18 @@ pub struct Language {
     templates: OnceLock<Vec<EchoTemplate<'static>>>,
 }
 
-pub static LANGUAGES: [Language; 14] = [
+pub static LANGUAGES: [Language; 17] = [
     Language { code: "en", name: "English", source: "", plural: plural_en, plural_forms: 2, catalog: OnceLock::new(), templates: OnceLock::new() },
+    // Greek: one for exactly 1; other for zero and all other integer counts.
+    Language {
+        code: "el",
+        name: "Ελληνικά",
+        source: include_str!("el.tsv"),
+        plural: plural_en,
+        plural_forms: 2,
+        catalog: OnceLock::new(),
+        templates: OnceLock::new(),
+    },
     Language {
         code: "uk",
         name: "Українська",
@@ -288,6 +316,26 @@ pub static LANGUAGES: [Language; 14] = [
         code: "vi",
         name: "Tiếng Việt",
         source: include_str!("vi.tsv"),
+        plural: plural_single,
+        plural_forms: 1,
+        catalog: OnceLock::new(),
+        templates: OnceLock::new(),
+    },
+    // Hungarian uses the singular after a numeral, so one form covers every count (the Korean rule).
+    Language {
+        code: "hu",
+        name: "Magyar",
+        source: include_str!("hu.tsv"),
+        plural: plural_single,
+        plural_forms: 1,
+        catalog: OnceLock::new(),
+        templates: OnceLock::new(),
+    },
+    // Turkish keeps a noun singular after a number ("3 commit"), so like Korean it has one form.
+    Language {
+        code: "tr",
+        name: "Türkçe",
+        source: include_str!("tr.tsv"),
         plural: plural_single,
         plural_forms: 1,
         catalog: OnceLock::new(),

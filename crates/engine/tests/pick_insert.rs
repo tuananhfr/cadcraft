@@ -77,7 +77,8 @@ fn inside_a_solid_hatch_of_a_block_picks_the_insert() {
 fn on_a_line_of_a_rotated_mirrored_scaled_insert_picks_it() {
     let at = Vec2::new(500.0, 200.0);
     let (scale, rotation) = (Vec3::new(-2.0, 3.0, 1.0), 0.5);
-    let (d, h) = one_insert(vec![line((0.0, 0.0), (100.0, 0.0)), line((0.0, 0.0), (0.0, 100.0)), solid(vec![square(20.0, 30.0, true)])], at, scale, rotation);
+    let (d, h) =
+        one_insert(vec![line((0.0, 0.0), (100.0, 0.0)), line((0.0, 0.0), (0.0, 100.0)), solid(vec![square(20.0, 30.0, true)])], at, scale, rotation);
     let m = match &d.entity(h).unwrap().kind {
         EntityKind::Insert(ins) => ins.transform(Vec2::ZERO),
         _ => unreachable!(),

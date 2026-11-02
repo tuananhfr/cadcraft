@@ -82,7 +82,7 @@ fn a_linear_parameter_and_stretch_action_make_a_door_width_references_change() {
     // The end grip drags it, snapped to the list.
     let g = s.execute("blocks.reference.grips", &json!({ "handle": r.hex() })).unwrap();
     let parts: Vec<&str> = g.as_array().unwrap().iter().map(|g| g["part"].as_str().unwrap()).collect();
-    assert_eq!(parts, ["base", "end"]);
+    assert_eq!(parts, ["end"], "only the end drives the stretch action");
     s.execute("blocks.reference.grip", &json!({ "handle": r.hex(), "node": 1, "part": "end", "to": [125, 3] })).unwrap();
     assert_eq!(property(&mut s, r, "Width")["value"], "24.0000");
 
@@ -244,7 +244,7 @@ fn changed_dynamic_references_keep_values_and_grips_when_pasted() {
         assert!(shown(&s, p).contains(&[40.0, 0.0, 40.0, 5.0]));
         s.execute("blocks.reference.set", &json!({"handle":p.hex(),"name":"Width","value":"45"})).unwrap();
         assert!(shown(&s, p).contains(&[45.0, 0.0, 45.0, 5.0]));
-        assert_eq!(s.execute("blocks.reference.grips", &json!({"handle":p.hex()})).unwrap().as_array().unwrap().len(), 2);
+        assert_eq!(s.execute("blocks.reference.grips", &json!({"handle":p.hex()})).unwrap().as_array().unwrap().len(), 1);
         for name in ["copy.dxf", "copy.dwg"] {
             let bytes = cadcraft_io::write(s.doc().unwrap(), name).unwrap();
             let back = cadcraft_io::read(&bytes, name).unwrap();

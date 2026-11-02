@@ -4552,7 +4552,7 @@ echo	Layouts added from {name}: {value1}	Đã thêm bố cục in từ {name}: {
 	Alternate Units	Đơn vị thay thế
 	Always keep text between ext lines (DIMTIX)	Luôn đặt chữ giữa hai đường gióng (DIMTIX)
 	Angular dimensions	Kích thước góc
-	Annotative	Chú thích (Annotative)
+	Annotative	Chú thích theo tỉ lệ
 	Arc length symbol	Ký hiệu chiều dài cung
 	Arc length symbol (DIMARCSYM)	Ký hiệu chiều dài cung (DIMARCSYM)
 	Architectural Stacked	Kiến trúc (xếp chồng)
@@ -4805,3 +4805,120 @@ echo	Enter positive distances separated by commas.	Nhập các khoảng cách d�
 	No objects are inside the stretch frame.	Không có đối tượng nào nằm trong khung kéo giãn.
 	The parameter's two points must differ.	Hai điểm của tham số phải khác nhau.
 	Stretch and move actions follow a linear or point parameter.	Hành động Stretch và Move đi theo tham số Linear hoặc Point.
+	Alias file: {file}	Tệp lệnh tắt: {file}
+	Choose the command the alias starts.	Chọn lệnh mà lệnh tắt sẽ gọi.
+	Define each corner of the selection window with a separate click.	Bấm riêng từng góc để xác định khung chọn.
+	Island	Đảo
+	More than {n} aliases.	Có hơn {n} lệnh tắt.
+	No alias file loaded. REINIT replaces these aliases with a file's.	Chưa nạp tệp lệnh tắt. REINIT thay các lệnh tắt này bằng nội dung từ tệp.
+	Save alias	Lưu lệnh tắt
+	Select boundaries to remove	Chọn các đường biên cần xoá
+	Select using two clicks only	Chỉ chọn bằng hai lần bấm
+	Type an alias name.	Nhập tên lệnh tắt.
+	UbotCAD	UbotCAD
+	Y	Y
+	built-in	có sẵn
+	overrides built-in	ghi đè lệnh tắt có sẵn
+	{alias} is already defined; select it and use Edit.	Lệnh tắt {alias} đã có; hãy chọn rồi bấm Sửa.
+	{command} is an unknown command.	Không có lệnh {command}.
+	Breakline extension distance	Khoảng kéo dài đường ngắt
+	Breakline symbol size	Kích thước kí hiệu ngắt
+	Combine text into a single MTEXT?	Gộp chữ thành một MTEXT?
+	Enter a boundary loop number to remove (starting at 1)	Nhập số vòng biên cần xoá (bắt đầu từ 1)
+	Enter name of breakline symbol block (. for the built-in symbol)	Nhập tên khối kí hiệu ngắt (. để dùng kí hiệu có sẵn)
+	Enter new linetype scale factor	Nhập hệ số tỉ lệ kiểu nét mới
+	Pick an internal point for the new boundary	Chọn điểm bên trong đường biên mới
+	Select closed boundary objects to add	Chọn các đối tượng biên kín cần thêm
+	Sort text top-down?	Sắp xếp chữ từ trên xuống?
+	Specify first point for breakline	Chỉ định điểm đầu đường ngắt
+	Specify location for break symbol	Chỉ định vị trí kí hiệu ngắt
+	Specify second point for breakline	Chỉ định điểm thứ hai đường ngắt
+	Word-wrap text?	Tự xuống dòng chữ?
+	{title} {message}	{title} {message}
+	Explode Attributes to Text	Phá khối, đổi thuộc tính thành chữ
+	Break-line Symbol	Kí hiệu đường ngắt
+	Analyze Shapes	Phân tích hình dạng
+	Move/Copy/Rotate	Di chuyển/Sao chép/Xoay
+	Convert Text to Mtext	Đổi TEXT thành MTEXT
+	Block "{name}" needs exactly two points on the Defpoints layer.	Khối "{name}" phải có đúng hai điểm trên lớp Defpoints.
+	Block= {}, Size= {:.4}, Extension= {:.4}	Khối= {}, Kích thước= {:.4}, Độ kéo dài= {:.4}
+	Cannot break a closed polyline at a single point.	Không thể ngắt đường đa tuyến kín tại một điểm.
+	Current settings: Combine= {}, Sort top-down= {}, Word-wrap= {}	Thiết lập hiện tại: Gộp= {}, Sắp từ trên xuống= {}, Xuống dòng= {}
+	Enter a positive boundary loop number.	Nhập số vòng biên dương.
+	No text objects selected.	Chưa chọn đối tượng chữ.
+	Select an arc or circle.	Chọn cung hoặc đường tròn.
+	The arc is now a circle.	Cung đã thành đường tròn.
+	The break symbol has no size.	Kí hiệu ngắt không có kích thước.
+	The breakline is too large.	Đường ngắt quá lớn.
+	The breakline must be at least as long as the symbol ({span:.4}).	Đường ngắt phải dài ít nhất bằng kí hiệu ({span:.4}).
+	The elliptical arc is now an ellipse.	Cung elip đã thành elip.
+	The lines of block "{name}" must run from one Defpoints point to the other.	Các nét của khối "{name}" phải nối từ điểm Defpoints này đến điểm kia.
+	The two Defpoints points of block "{name}" coincide.	Hai điểm Defpoints của khối "{name}" trùng nhau.
+	The two points of the breakline must differ.	Hai điểm của đường ngắt phải khác nhau.
+	`addBoundary` is an array of closed object handles	`addBoundary` phải là mảng mã đối tượng kín
+	`addPoints` is an array of finite [x, y] points	`addPoints` phải là mảng điểm [x, y] hữu hạn
+	`addPoints` must contain finite points	`addPoints` phải chứa các điểm hữu hạn
+	`keep` must be "convert", "retain" or "delete", not {v:?}	`keep` phải là "convert", "retain" hoặc "delete", không phải {v:?}
+	`ops[{i}]`: {m}	`ops[{i}]`: {m}
+	`ops` (array) is required	Cần có `ops` (mảng)
+	`precision` must be 0 to 8 decimal places	`precision` phải từ 0 đến 8 chữ số thập phân
+	`removeLoops` contains an invalid loop number	`removeLoops` chứa số vòng biên không hợp lệ
+	`removeLoops` is an array of zero-based loop numbers	`removeLoops` phải là mảng số vòng biên tính từ 0
+	`selected` must be true or false	`selected` phải là true hoặc false
+	`sort` must be "topdown" or "selection", got "{v}"	`sort` phải là "topdown" hoặc "selection", đã nhận "{v}"
+	`tolerance` must be a positive number	`tolerance` phải là số dương
+	`{key}` must be a positive number	`{key}` phải là số dương
+	a hatch may have at most {MAX_LOOPS} loops	một hatch chỉ được có tối đa {MAX_LOOPS} vòng biên
+	a hatch needs at least one boundary loop	hatch cần ít nhất một vòng biên
+	at most {MAX_LOOPS} added loops	chỉ được thêm tối đa {MAX_LOOPS} vòng biên
+	at most {MAX_LOOPS} boundary objects	tối đa {MAX_LOOPS} đối tượng biên
+	at most {MAX_LOOPS} loop numbers	tối đa {MAX_LOOPS} số vòng biên
+	at most {MAX_LOOPS} points	tối đa {MAX_LOOPS} điểm
+	at most {MAX_OPS} `ops`	tối đa {MAX_OPS} phần tử `ops`
+	boundary object {} must be closed and in the hatch's space	đối tượng biên {} phải kín và cùng không gian với hatch
+	boundary object {} not found	không tìm thấy đối tượng biên {}
+	edit the boundaries of one hatch at a time	chỉ sửa biên của một hatch mỗi lần
+	invalid `addBoundary` handle	mã đối tượng `addBoundary` không hợp lệ
+	one of {move|copy|base: [x,y]} | {rotate: degrees} | {scale: factor}	một trong {move|copy|base: [x,y]} | {rotate: degrees} | {scale: factor}
+	open the hatch's space before adding points	mở không gian chứa hatch trước khi thêm điểm
+	Expand Tool Sets	Mở rộng bộ công cụ
+	Dimension Style Overrides	Ghi đè kiểu kích thước
+	`minimum` is more than `maximum`	`minimum` lớn hơn `maximum`
+	`name` of the parameter or action to delete is required	Cần có `name` của tham số hoặc hành động cần xoá
+	block has no parameter or action "{name}"	khối không có tham số hoặc hành động "{name}"
+	the block has no parameter or action "{name}"	khối không có tham số hoặc hành động "{name}"
+	`parameter` (its name) is required	Cần có `parameter` (tên tham số)
+	the block has no parameter "{name}"	khối không có tham số "{name}"
+	select the objects the action changes	chọn các đối tượng mà hành động sẽ thay đổi
+	the block has no parameters	khối không có tham số
+	`frame` (two corners) is required	Cần có `frame` (hai góc)
+	The block has no visibility parameter.	Khối không có tham số hiển thị.
+	`name` of the state is required	Cần có `name` của trạng thái
+	no visibility state "{n}"	không có trạng thái hiển thị "{n}"
+	`name` of the new state is required	Cần có `name` của trạng thái mới
+	a visibility state "{n}" exists already	đã có trạng thái hiển thị "{n}"
+	a visibility state "{to}" exists already	đã có trạng thái hiển thị "{to}"
+	a visibility parameter keeps at least one state	tham số hiển thị phải có ít nhất một trạng thái
+	Requires zero or a positive value.	Cần giá trị bằng 0 hoặc dương.
+	`data` (a base64 PNG or JPEG) is required	Cần có `data` (ảnh PNG hoặc JPEG mã hoá base64)
+	a layout plots its sheet: `plotArea` must be layout, extents or window	layout in theo tờ giấy: `plotArea` phải là layout, extents hoặc window
+	the file is too large	tệp quá lớn
+	`data` is not base64	`data` không phải base64
+	{_path}: the file is too large	{_path}: tệp quá lớn
+	files can't be read here: pass `data`	không thể đọc tệp ở đây: hãy truyền `data`
+	{name} has no layouts	{name} không có layout
+	{name} has no such layout	{name} không có layout này
+	no free layout name	không còn tên layout chưa dùng
+	the plot style table file is too large	tệp bảng kiểu nét in quá lớn
+	files can't be read here: pass `text` or `data`	không thể đọc tệp ở đây: hãy truyền `text` hoặc `data`
+	Close works on a single arc or elliptical arc.	Close chỉ áp dụng cho một cung tròn hoặc cung elip.
+	not dimension variables: {}	không phải biến kích thước: {}
+	unusable values for {}	giá trị không dùng được cho {}
+	`xPoint` must differ from the origin	`xPoint` phải khác gốc toạ độ
+	Add…	Thêm…
+	Edit…	Sửa…
+	WCS	Hệ toạ độ thế giới
+	Customize	Tùy biến
+	Edit Command Aliases (PGP)...	Sửa lệnh tắt (PGP)...
+	Express Tools	Công cụ mở rộng
+	UCS	Hệ toạ độ người dùng

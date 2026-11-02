@@ -306,6 +306,8 @@ pub fn quick_properties(app: &mut CadApp, ctx: &egui::Context) {
     let kind = if ents.len() == 1 { Some(first.kind.clone()) } else { None };
     let ids: Vec<String> = sel.iter().map(|h| h.hex()).collect();
     let mut set: Option<(String, Value)> = None;
+    // Rotations show as the drawing measures directions (ANGBASE, ANGDIR).
+    let angles = app.session.angle_settings();
     let mut close = false;
     egui::Window::new(title)
         .id(egui::Id::new(("quick_properties", &st.sel)))
@@ -395,7 +397,7 @@ pub fn quick_properties(app: &mut CadApp, ctx: &egui::Context) {
                         }
                         ui.end_row();
                         num_row(ui, crate::tl!("Height"), id("h"), tx.height, &mut set, "height");
-                        num_row(ui, crate::tl!("Rotation"), id("rot"), tx.rotation.to_degrees(), &mut set, "rotation");
+                        num_row(ui, crate::tl!("Rotation"), id("rot"), angles.shown(tx.rotation).to_degrees(), &mut set, "rotation");
                     }
                     Some(EntityKind::MText(tx)) => {
                         ui.label(RichText::new(crate::tl!("Contents")).color(Tokens::get().text_dim));
@@ -407,7 +409,7 @@ pub fn quick_properties(app: &mut CadApp, ctx: &egui::Context) {
                     }
                     Some(EntityKind::Insert(i)) => {
                         ro_row(ui, crate::tl!("Name"), i.block.clone());
-                        num_row(ui, crate::tl!("Rotation"), id("rot"), i.rotation.to_degrees(), &mut set, "rotation");
+                        num_row(ui, crate::tl!("Rotation"), id("rot"), angles.shown(i.rotation).to_degrees(), &mut set, "rotation");
                         num_row(ui, crate::tl!("Scale"), id("sc"), i.scale.x, &mut set, "scale");
                     }
                     Some(EntityKind::Dimension(dm)) => {
@@ -429,7 +431,13 @@ pub fn quick_properties(app: &mut CadApp, ctx: &egui::Context) {
             });
         });
     ctx.data_mut(|dd| dd.insert_temp(sid, st));
-    if let Some((k, v)) = set {
+    if let Some((k, mut v)) = set {
+        // A rotation is typed as shown; properties.set takes it from +X counterclockwise.
+        if k == "rotation"
+            && let Some(f) = v.as_f64()
+        {
+            v = json!(angles.unshown(f.to_radians()).to_degrees());
+        }
         let _ = app.run("properties.set", json!({ "handles": ids, k: v }));
     }
     if close {

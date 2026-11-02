@@ -869,6 +869,11 @@ fn button(app: &mut CadApp, ui: &mut egui::Ui, tab: &RibbonTab, group: &RibbonGr
                 {
                     crate::icons::button(ui, icon, metrics.button_height, &label, false)
                 } else {
+                    // Keep text buttons within the same fixed row as icon buttons, including
+                    // fonts whose line height is taller than egui's default Latin face.
+                    if matches!(style, ButtonStyle::Compact) {
+                        ui.spacing_mut().button_padding.y = 0.0;
+                    }
                     ui.add_sized(
                         if matches!(style, ButtonStyle::Expanded) {
                             vec2(ui.available_width().min(MAX_TEXT_WIDTH), metrics.button_height)

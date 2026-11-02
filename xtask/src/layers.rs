@@ -210,7 +210,8 @@ pub fn from_metadata(meta: &Value) -> Result<Vec<Crate>, String> {
                 Some("build") => DepKind::Build,
                 _ => DepKind::Normal,
             };
-            let workspace = members.contains(&dname.as_str()) || d["path"].is_string();
+            // A vendored path dependency can be excluded from the workspace (acadrust).
+            let workspace = members.contains(&dname.as_str());
             deps.push(Dep { name: dname, kind, workspace });
         }
         out.push(Crate { name, deps });
@@ -330,5 +331,19 @@ mod tests {
         assert!(doc.deps[0].workspace && !doc.deps[1].workspace);
         assert_eq!(doc.deps[2].kind, Dev);
         assert!(check(&g).is_empty());
+    }
+
+    #[test]
+    fn excluded_vendored_dependency_is_external_but_local_ui_is_still_checked() {
+        let meta = serde_json::json!({"packages":[
+            {"name":"cadcraft-dwg","dependencies":[{"name":"acadrust","kind":null,"path":"/x/third_party/acadrust"}]}
+        ]});
+        let graph = from_metadata(&meta).unwrap();
+        assert!(!graph[0].deps[0].workspace);
+        assert!(check(&graph).is_empty());
+        let meta = serde_json::json!({"packages":[
+            {"name":"cadcraft-doc","dependencies":[{"name":"egui","kind":null,"path":"/x/vendor/egui"}]}
+        ]});
+        assert!(matches!(check(&from_metadata(&meta).unwrap())[..], [Violation::UiBelowL6 { layer: 1, .. }]));
     }
 }

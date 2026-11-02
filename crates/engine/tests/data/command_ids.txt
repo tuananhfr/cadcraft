@@ -62,8 +62,10 @@ boundary
 bparameter
 break
 breakatpoint
+breakline
 bsave
 bsaveas
+burst
 bvhide
 bvshow
 bvstate
@@ -284,6 +286,7 @@ mleaderstyle
 mledit
 mline
 mlstyle
+mocoro
 move
 mredo
 mspace
@@ -363,6 +366,7 @@ selectall
 selectioncycling
 selectsimilar
 setvar
+shapes
 share
 snap
 spline
@@ -406,6 +410,7 @@ time
 tolerance
 transparencydisplay
 trim
+txt2mtxt
 u
 ubplot
 ubplot.approve
