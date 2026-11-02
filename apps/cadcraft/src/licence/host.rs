@@ -93,6 +93,8 @@ fn summary(status: Status, notice: Option<Notice>, allowed: impl FnOnce(&str) ->
 
 const NO_ORG: &str = "This PI ID account does not belong to any organisation";
 pub(super) const SIGN_IN_FAILED: &str = "Could not complete PI ID sign-in. Try again";
+pub(super) const ISSUER_MISMATCH: &str = "The PI ID sign-in server has changed. Update UbotCAD and try again";
+pub(super) const SIGNING_IN: &str = "Signing in to PI ID. Continue in your browser when it opens";
 pub(super) const BROWSER_FAILED: &str = "Could not open the web browser";
 pub(super) const CHECKING: &str = "Checking your UbotCAD licence with PI ID…";
 const EXPIRES_IN_A_DAY: &str = "Your UbotCAD licence expires in 1 day";
@@ -103,6 +105,8 @@ impl Notice {
             Notice::Expiry { days: 1 } => i18n::t(EXPIRES_IN_A_DAY).to_owned(),
             Notice::Expiry { days } => i18n::format("Your UbotCAD licence expires in {days} days", &[("days", days.to_string())]),
             Notice::SignInFailed => i18n::t(SIGN_IN_FAILED).to_owned(),
+            Notice::IssuerMismatch => i18n::t(ISSUER_MISMATCH).to_owned(),
+            Notice::SigningIn => i18n::t(SIGNING_IN).to_owned(),
             Notice::BrowserFailed => i18n::t(BROWSER_FAILED).to_owned(),
             Notice::Checking => i18n::t(CHECKING).to_owned(),
         }

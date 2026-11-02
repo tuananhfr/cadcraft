@@ -4272,3 +4272,5 @@ echo	Requires a number.	Потрібне число.
 	Download Update	Завантажити оновлення
 	Save your drawings before running the installer.	Збережіть креслення перед запуском інсталятора.
 	Updates are not available in this build.	Ця збірка не підтримує перевірку оновлень.
+	The PI ID sign-in server has changed. Update UbotCAD and try again	Сервер входу PI ID змінився. Оновіть UbotCAD і спробуйте знову
+	Signing in to PI ID. Continue in your browser when it opens	Вхід до PI ID. Продовжіть у браузері, коли він відкриється

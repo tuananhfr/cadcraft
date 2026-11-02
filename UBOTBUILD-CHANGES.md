@@ -460,3 +460,5 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - Not yet: rotate, flip, scale, array, lookup, polar and XY parameters or actions made in UbotCAD (those read from AutoCAD drawings keep working), parameter chains, moving a parameter by its grips in the editor; drawings with dynamic blocks made in UbotCAD have not been opened in AutoCAD yet.
 
 - Windows 0.10.2 authenticates bounded release metadata with a pinned Ed25519 public key; offline signing creates a separate feed while keeping 0.10.1 compatibility.
+
+- Windows 0.10.3 fixes PI sign-in before browser launch by using the canonical platform.pih.vn issuer, preserving strict OIDC/PKCE and licence verification, with visible sign-in progress and a specific issuer error.

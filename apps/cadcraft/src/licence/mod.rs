@@ -35,6 +35,8 @@ struct Shared {
 enum Notice {
     Expiry { days: u32 },
     SignInFailed,
+    IssuerMismatch,
+    SigningIn,
     BrowserFailed,
     Checking,
 }

@@ -108,7 +108,8 @@ impl Worker {
             Request::SignIn => {
                 // A second click queued behind a sign-in that has since finished.
                 if !matches!(self.account.status(), Status::SignedIn(_)) {
-                    self.set_notice(None);
+                    self.set_notice(Some(Notice::SigningIn));
+                    (self.wake)();
                     let result = self.account.sign_in(|url| (self.open_browser)(url));
                     self.report_browser_flow("sign-in", result);
                 }
@@ -164,12 +165,11 @@ impl Worker {
         let notice = match &result {
             Ok(()) | Err(Error::Cancelled) => None,
             Err(Error::Browser(_)) => Some(Notice::BrowserFailed),
+            Err(Error::IssuerMismatch) => Some(Notice::IssuerMismatch),
             Err(_) => Some(Notice::SignInFailed),
         };
         attempt(what, result);
-        if notice.is_some() {
-            self.set_notice(notice);
-        }
+        self.set_notice(notice);
     }
 
     fn set_notice(&self, notice: Option<Notice>) {

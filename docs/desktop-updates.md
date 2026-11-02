@@ -99,3 +99,24 @@ installed version and do not downgrade, but do not enforce an expiry or a remote
 monotonic sequence. Key rotation requires first distributing a client that trusts
 the replacement key, signed using the previously trusted key; never trust a public
 key supplied by the update response itself.
+
+## PI sign-in repair (0.10.3)
+
+The production issuer is `https://platform.pih.vn`. The previous host
+`https://pi-platform.tekshot.vn` serves discovery with the canonical issuer above;
+strict issuer matching therefore aborted sign-in before handing off to the browser.
+0.10.3 uses the canonical issuer and retains issuer, callback-state, PKCE, token and
+lease validation. The desktop client stays `ubotcad-desktop` with its own secure
+credential store; it does not read or copy the website session cookies.
+
+Sign in from Help > Account once. An existing PI session in the system browser can
+be reused during initial authorization, which does not force prompt=login. A
+UbotBuild/ERPCons web session alone is not a desktop device lease: select the correct
+organisation and verify that the account has UbotCAD desktop entitlement. No local
+licence check is bypassed. The Account dialog shows progress and distinguishes a
+provider issuer mismatch from browser-opening failures.
+
+For a read-only production discovery diagnostic, run the ignored
+`licence::tests::production_discovery_reaches_browser_without_credentials` test
+explicitly with licensing enabled. It stops at browser handoff, uses temporary
+state and an in-memory secret store, and never requests user credentials.

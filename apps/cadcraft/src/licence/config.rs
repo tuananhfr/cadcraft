@@ -3,7 +3,7 @@
 use erpcons_account::{Config, Product};
 
 /// Production PI issuer, exactly as its OIDC discovery reports it (`iss` must match).
-pub const PI_ISSUER: Option<&str> = Some("https://pi-platform.tekshot.vn");
+pub const PI_ISSUER: Option<&str> = Some("https://platform.pih.vn");
 
 // A release that cannot verify a lease would lock every user out of editing.
 #[cfg(all(feature = "licensing", not(debug_assertions)))]

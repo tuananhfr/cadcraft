@@ -4932,3 +4932,5 @@ echo	Enter positive distances separated by commas.	Nhập các khoảng cách d�
 	Download Update	Tải bản cập nhật
 	Save your drawings before running the installer.	Hãy lưu các bản vẽ trước khi chạy bộ cài.
 	Updates are not available in this build.	Bản này chưa hỗ trợ kiểm tra cập nhật.
+	The PI ID sign-in server has changed. Update UbotCAD and try again	Máy chủ đăng nhập PI ID đã thay đổi. Hãy cập nhật UbotCAD và thử lại
+	Signing in to PI ID. Continue in your browser when it opens	Đang đăng nhập PI ID. Tiếp tục trên trình duyệt khi mở ra

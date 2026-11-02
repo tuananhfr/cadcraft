@@ -141,6 +141,110 @@ fn guest_is_denied_with_sign_in_reason() {
 }
 
 #[test]
+fn production_sign_in_uses_the_canonical_pi_identity_provider() {
+    let issuer = super::config::PI_ISSUER.unwrap();
+    assert_eq!(issuer, "https://platform.pih.vn");
+    let config = super::config::config_for(issuer, env!("CARGO_PKG_VERSION"));
+    assert_eq!(config.issuer, issuer);
+    assert_eq!(config.client_id, "ubotcad-desktop");
+    assert!(config.offline_licensing);
+}
+
+/// Explicit read-only network diagnostic; normal CI stays offline and deterministic.
+#[test]
+#[ignore = "contacts production OIDC discovery; no credentials, tokens or browser session are used"]
+fn production_discovery_reaches_browser_without_credentials() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = super::config::config_for(super::config::PI_ISSUER.unwrap(), env!("CARGO_PKG_VERSION"));
+    config.state_dir = Some(dir.path().to_path_buf());
+    config.timeout = Duration::from_secs(10);
+    config.max_retry_wait = Duration::from_secs(1);
+    let account = Account::new(config, Arc::new(MemorySecretStore::new())).unwrap();
+    let opened = AtomicUsize::new(0);
+    let result = account.sign_in(|url| {
+        opened.fetch_add(1, Ordering::SeqCst);
+        assert!(url.starts_with("https://platform.pih.vn/id/authorize?"));
+        assert!(url.contains("client_id=ubotcad-desktop") && url.contains("code_challenge_method=S256"));
+        Err("diagnostic stops at browser handoff".into())
+    });
+    assert_eq!(opened.load(Ordering::SeqCst), 1);
+    assert!(matches!(result, Err(erpcons_account::Error::Browser(_))));
+}
+
+#[test]
+fn matched_discovery_reaches_browser_with_ubotcad_pkce_and_sso() {
+    let env = Env::new(org_scenario());
+    let account = env.account();
+    let opened = AtomicUsize::new(0);
+    let result = account.sign_in(|url| {
+        opened.fetch_add(1, Ordering::SeqCst);
+        assert!(url.starts_with(&format!("{}/id/authorize?", env.server.issuer())));
+        assert!(url.contains("client_id=ubotcad-desktop"));
+        assert!(url.contains("code_challenge_method=S256"));
+        assert!(!url.contains("prompt=login"), "allow the browser's existing PI session on initial sign-in");
+        Err("test stops before opening a real browser".into())
+    });
+    assert_eq!(opened.load(Ordering::SeqCst), 1);
+    assert!(matches!(result, Err(erpcons_account::Error::Browser(_))));
+}
+
+#[test]
+fn sign_in_progress_is_visible_and_cleared_on_success() {
+    let env = Env::new(org_scenario());
+    let (release, waiting) = std::sync::mpsc::channel();
+    let waiting = std::sync::Mutex::new(waiting);
+    let (service, account) = env.service_with(Arc::new(move |url| {
+        waiting.lock().unwrap().recv_timeout(Duration::from_secs(10)).unwrap();
+        browser(url)
+    }));
+    let host = service.host();
+    host.sign_in();
+    wait_for("visible sign-in progress", || host.summary().notice.as_deref() == Some(super::host::SIGNING_IN));
+    assert_eq!(service.policy().check(), Err(SIGN_IN.to_owned()));
+    release.send(()).unwrap();
+    wait_for("signed in", || matches!(account.status(), Status::SignedIn(_)));
+    wait_for("progress cleared", || host.summary().notice.as_deref() != Some(super::host::SIGNING_IN));
+}
+
+#[test]
+fn mismatched_discovery_does_not_open_a_browser_and_reports_the_cause() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let issuer = format!("http://{}", listener.local_addr().unwrap());
+    let served_issuer = issuer.clone();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let _ = stream.read(&mut [0_u8; 4096]);
+        let body = serde_json::json!({"issuer": "https://other.example", "authorization_endpoint": format!("{served_issuer}/id/authorize"),
+            "token_endpoint": format!("{served_issuer}/id/token"), "revocation_endpoint": format!("{served_issuer}/id/revoke"),
+            "code_challenge_methods_supported": ["S256"]})
+        .to_string();
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{body}", body.len())
+            .unwrap();
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = super::config::config_for(&issuer, "0.10.3");
+    config.state_dir = Some(dir.path().to_path_buf());
+    let account = Arc::new(Account::new(config, Arc::new(MemorySecretStore::new())).unwrap());
+    let opened = Arc::new(AtomicUsize::new(0));
+    let calls = opened.clone();
+    let service = LicenceService::start_with(
+        account,
+        Arc::new(move |_| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }),
+        || {},
+    );
+    service.host().sign_in();
+    wait_for("issuer mismatch notice", || service.host().summary().notice.as_deref() == Some(super::host::ISSUER_MISMATCH));
+    assert_eq!(opened.load(Ordering::SeqCst), 0);
+    assert_eq!(service.policy().check(), Err(SIGN_IN.to_owned()));
+    server.join().unwrap();
+}
+
+#[test]
 fn entitled_user_can_edit() {
     let env = Env::new(org_scenario());
     prepare_org_session(&env);
