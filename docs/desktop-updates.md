@@ -148,3 +148,15 @@ UbotBuild's Windows signed-in download page exposes Open UbotCAD alongside its
 download. The link carries no session cookies, access/refresh tokens or credentials.
 PI continues to decide identity, organisation and device rights via PKCE. Multiple
 UbotCAD windows remain possible, as with the existing drawing file associations.
+
+## Browser handoff page (0.10.5)
+
+The native callback now shows a Vietnamese handoff page instead of an empty body.
+It acknowledges receipt only: token validation and device activation still finish
+inside UbotCAD. The success callback tries to close its tab after a short delay;
+browser restrictions can refuse this, so a close button and Ctrl+W instructions
+stay visible. Error callbacks stay open. A small embedded browser script performs
+only tab closing and removal of callback query parameters from browser history;
+it never reads or sends credentials, launches another app or relaxes validation.
+This user-requested browser handoff is served by the Rust native host; no shared
+ERPCons account library or PI server change is needed.

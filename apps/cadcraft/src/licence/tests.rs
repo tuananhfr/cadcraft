@@ -150,6 +150,45 @@ fn production_sign_in_uses_the_canonical_pi_identity_provider() {
     assert!(config.offline_licensing);
 }
 
+#[test]
+fn browser_callback_explains_the_handoff_and_account_still_finishes_sign_in() {
+    let env = Env::new(org_scenario());
+    let (sent, received) = std::sync::mpsc::channel();
+    let (service, account) = env.service_with(Arc::new(move |url| {
+        let url = url.to_owned();
+        let sent = sent.clone();
+        std::thread::spawn(move || {
+            let body = ureq::get(&url).call().unwrap().body_mut().read_to_string().unwrap();
+            sent.send(body).unwrap();
+        });
+        Ok(())
+    }));
+    service.host().sign_in();
+    let body = received.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert_eq!(body, env.config().callback_success_html);
+    wait_for("sign-in after callback response", || matches!(account.status(), Status::SignedIn(_)));
+}
+
+#[test]
+fn callback_pages_have_a_manual_exit_and_keep_failures_visible() {
+    let config = super::config::config_for("https://pi.example.invalid", "0.10.5");
+    for html in [&config.callback_success_html, &config.callback_failure_html] {
+        assert!(html.contains("<main"));
+        assert!(html.contains("Ctrl+W"));
+        assert!(html.contains("Đóng tab này"));
+        assert!(html.contains("history.replaceState(null, '', '/callback')"));
+        assert!(!html.contains("Đăng nhập thành công"), "a callback is received before token/lease validation");
+    }
+    assert!(config.callback_success_html.contains("data-auto-close=\"true\""));
+    assert!(config.callback_failure_html.contains("data-auto-close=\"false\""));
+    if let Some(dir) = std::env::var_os("UBOTCAD_CALLBACK_QA_DIR") {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("success.html"), config.callback_success_html).unwrap();
+        std::fs::write(dir.join("failure.html"), config.callback_failure_html).unwrap();
+    }
+}
+
 /// Explicit read-only network diagnostic; normal CI stays offline and deterministic.
 #[test]
 #[ignore = "contacts production OIDC discovery; no credentials, tokens or browser session are used"]
