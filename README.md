@@ -252,6 +252,10 @@ See [ROADMAP.md](ROADMAP.md) for the stage, measured parity and the estimate of 
 
 ## Downloads
 
+**UbotCAD Windows desktop (company fork):** see the [local build and manual release guide](docs/desktop-company-handover.md).
+Company source and internally published installers live in [lpcteam/ubotcad on GitLab](https://gitlab.com/lpcteam/ubotcad).
+The upstream CADCraft downloads below are separate from this licensed UbotCAD build.
+
 **Download CADCraft** from GitHub: the [latest release](https://github.com/storytold/cadcraft/releases/latest) has every build listed below, and [all releases](https://github.com/storytold/cadcraft/releases) has earlier versions and their notes. `<ver>` in the file names is the version number, and `SHA256SUMS.txt` lists a checksum for every file.
 
 ### Windows

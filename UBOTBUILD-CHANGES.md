@@ -2,6 +2,8 @@
 
 This branch (`tuananhfr`) is UbotCAD, the UbotBuild build of [CADCraft](https://github.com/storytold/cadcraft) 0.8.0, based on CADCraft by the ArtCraft team, licensed MIT OR Apache-2.0 (see `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE`). Changes from upstream (Apache-2.0 §4b):
 
+- Desktop company handover: account and pi-mock keep tag v0.4.2 but fetch from `lpcteam/erpcons-account` on GitLab using the developer's SSH configuration. `packaging/windows/build-desktop.ps1` builds licensed x64 MSI/ZIP locally; separate prepare/publish scripts create checksums and optionally upload to the company GitLab. See `docs/desktop-company-handover.md`. No website or automatic CI publication changes.
+
 - Removed the ArtCraft logos and marks (`docs/brand/` and its `ATTRIBUTION.md` rows) and every link to the ArtCraft Discord and getartcraft.com, as the ArtCraft brand terms require for modified versions: About dialog, the macOS app-menu Discord item and its `ui.discord` handler, README logo, badges, community and Crafting Apps sections, and the Linux/Windows packaging links (now https://ubotbuild.com/).
 - About now reads "UbotCAD — dựa trên CADCraft của nhóm ArtCraft." ("UbotCAD — based on CADCraft by the ArtCraft team.") and links ubotbuild.com.
 - Vietnamese text:
