@@ -20,6 +20,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         crate::ubplot::profile_dialog::DIALOG => crate::ubplot::profile_dialog::show(app, ctx, &mut open),
         crate::ubplot::DIALOG => crate::ubplot::dialog(app, ctx, &mut open),
         crate::account::DIALOG => crate::account::dialog(app, ctx, &mut open),
+        crate::updates::DIALOG => crate::updates::dialog(app, ctx, &mut open),
         "spacemouse" => crate::spacemouse::dialog(app, ctx, &mut open),
         "language" => language(app, ctx, &mut open),
         "layers" => crate::layers::dialog(app, ctx, &mut open),
@@ -29,7 +30,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         "units" => units(app, ctx, &mut open),
         "hatch" => crate::hatchdlg::dialog(app, ctx, &mut open),
         "aliasedit" => crate::aliasdlg::dialog(app, ctx, &mut open),
-        "about" => about(ctx, &mut open),
+        "about" => about(app, ctx, &mut open),
         "preview" => crate::exchange::dialog(app, ctx, &mut open),
         "commands" => commands(app, ctx, &mut open),
         "blocks" => blocks(app, ctx, &mut open),
@@ -317,7 +318,7 @@ fn units(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     }
 }
 
-fn about(ctx: &egui::Context, open: &mut bool) {
+fn about(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let t = Tokens::get();
     let tab_id = egui::Id::new("about_tab");
     egui::Window::new(crate::tl!("About UbotCAD"))
@@ -346,6 +347,9 @@ fn about(ctx: &egui::Context, open: &mut bool) {
                     ui.add_space(6.0);
                     ui.label(RichText::new(crate::tl!("UbotCAD — based on CADCraft by the ArtCraft team.")).color(t.text_dim));
                     ui.hyperlink_to("ubotbuild.com", "https://ubotbuild.com/");
+                    if crate::updates::enabled(app) && ui.button(crate::tl!("Check for Updates")).clicked() {
+                        let _ = app.run(crate::updates::COMMAND, json!(null));
+                    }
                     ui.add_space(6.0);
                     ui.label(RichText::new(crate::tl!("MIT OR Apache-2.0. Not affiliated with Autodesk, Inc.")).small().color(t.text_faint));
                 }

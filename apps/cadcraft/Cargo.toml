@@ -36,6 +36,7 @@ zbus = { version = "=5.19.0", default-features = false, features = ["async-io", 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rfd = { workspace = true }
 sys-locale = "0.3"
+ureq = { version = "3.4", default-features = false, features = ["rustls"] }
 erpcons-account = { git = "ssh://git@gitlab.com/lpcteam/erpcons-account.git", tag = "v0.4.2", optional = true }
 open = { version = "5.4", optional = true }
 

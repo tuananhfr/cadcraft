@@ -103,6 +103,8 @@ The packaging script's `--version` check does not replace this end-to-end check.
 
 ## Optional manual publication on GitLab
 
+For the desktop update button and public feed, also see [UbotCAD updates](desktop-updates.md).
+
 The prepared folder is sufficient to hand off or upload manually. To publish it
 with the provided script, first validate its hashes offline:
 

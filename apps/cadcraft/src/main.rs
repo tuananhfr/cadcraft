@@ -28,6 +28,8 @@ mod printers;
 mod profile_store;
 mod spacemouse;
 mod system_animations;
+#[cfg(any(all(target_os = "windows", target_arch = "x86_64"), test))]
+mod updates;
 mod workspace;
 
 use cadcraft_engine::Session;
@@ -251,6 +253,7 @@ fn services() -> Services {
         // Saved xref paths are followed on disk.
         pick_xref_file: None,
         account: None,
+        updates: None,
     }
 }
 
@@ -443,6 +446,13 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             let mut app = CadApp::new(Session::empty(), services());
+            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+            {
+                use cadcraft_ui_egui::updates::UpdateHost;
+                let updates = std::rc::Rc::new(updates::DesktopUpdates::new(cc.egui_ctx.clone()));
+                updates.check();
+                app.services.updates = Some(updates);
+            }
             #[cfg(all(feature = "licensing", not(target_arch = "wasm32")))]
             {
                 let ctx = cc.egui_ctx.clone();

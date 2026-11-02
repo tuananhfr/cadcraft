@@ -66,6 +66,7 @@ pub mod theme;
 pub mod tool_rail;
 pub mod toolbars;
 pub mod ubplot;
+pub mod updates;
 pub mod viewcube;
 pub mod vpscale;
 pub mod wsprofile;
@@ -233,6 +234,7 @@ pub struct Services {
     pub pick_xref_file: Option<Box<dyn Fn(u64, &str)>>,
     /// Sign-in and licence status of a host that gates the app; `None` on the web and in tests.
     pub account: Option<std::rc::Rc<dyn account::AccountHost>>,
+    pub updates: Option<std::rc::Rc<dyn updates::UpdateHost>>,
 }
 
 impl Services {
@@ -276,6 +278,7 @@ pub struct CadApp {
     pub autohide: autohide::State,
     pub spacemouse: spacemouse::State,
     pub account: account::State,
+    pub updates: updates::State,
     pub cmd: cmdline::CmdLine,
     pub status: Option<(String, f64)>,
     /// Drawings being read on worker threads ([`opening`]).
@@ -353,6 +356,7 @@ impl CadApp {
             autohide: autohide::State::default(),
             spacemouse: spacemouse::State::default(),
             account: account::State::default(),
+            updates: updates::State::default(),
             cmd: cmdline::CmdLine::default(),
             status: None,
             opening: opening::Opening::default(),
@@ -703,6 +707,7 @@ impl CadApp {
         self.command_context = ctx.clone();
         fullscreen::sync(self, ctx);
         account::poll(self);
+        updates::poll(self);
         // A long LISP routine runs a slice per frame, so the window stays live (and Esc stops it).
         self.session.lisp_tick();
         if self.session.lisp_busy() {
