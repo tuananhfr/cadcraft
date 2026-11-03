@@ -52,7 +52,7 @@ $notes = @"
 # UbotCAD $Version
 
 Windows 10/11, 64-bit. Install UbotCAD-windows-x64.msi, or extract the portable ZIP and run cadcraft.exe.
-Sign in with PI ID to activate this device. The build includes PI licensing.
+Sign in with your UbotBuild account (Help > Account) to edit drawings; viewing and saving need no sign-in.
 
 Source commit: $SourceCommit
 Verify downloads against SHA256SUMS.txt.
