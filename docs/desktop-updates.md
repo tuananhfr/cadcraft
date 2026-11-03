@@ -7,10 +7,10 @@ Failures never prevent opening or saving drawings. Manual checks show the result
 
 The dialog compares numeric stable versions, never offers a downgrade or prerelease,
 and accepts only the complete `UbotCAD-windows-x64.msi` asset with size and SHA-256
-metadata. **Download Update** opens the versioned company download in the system
-browser. Users save drawings and run the MSI themselves; the app does not close or
-replace an installation in the background. Other desktop architectures do not
-advertise an x64 installer.
+metadata. From 0.10.6 an MSI install updates itself (see "In-app update" below);
+the portable ZIP, and installs older than 0.10.6, get **Download Update**, which opens
+the versioned company download in the system browser. Other desktop architectures do
+not advertise an x64 installer.
 
 From 0.10.2 the feed is `https://ubotbuild.com/downloads/ubotcad/latest.signed.json`. The website uses
 the same contract. No GitLab token, PI token, user identity or drawing is sent.
@@ -100,7 +100,7 @@ monotonic sequence. Key rotation requires first distributing a client that trust
 the replacement key, signed using the previously trusted key; never trust a public
 key supplied by the update response itself.
 
-## PI sign-in repair (0.10.3)
+## PI sign-in repair (0.10.3, replaced in 0.10.6)
 
 The production issuer is `https://platform.pih.vn`. The previous host
 `https://pi-platform.tekshot.vn` serves discovery with the canonical issuer above;
@@ -121,7 +121,7 @@ For a read-only production discovery diagnostic, run the ignored
 explicitly with licensing enabled. It stops at browser handoff, uses temporary
 state and an in-memory secret store, and never requests user credentials.
 
-## Visible account connection and browser SSO (0.10.4)
+## Visible account connection and browser SSO (0.10.4, replaced in 0.10.6)
 
 Licensed builds keep Sign in / Account in the title row, including when Quick
 Access is hidden. Connecting displays progress; Cancel sign-in stops the browser
@@ -160,3 +160,58 @@ only tab closing and removal of callback query parameters from browser history;
 it never reads or sends credentials, launches another app or relaxes validation.
 This user-requested browser handoff is served by the Rust native host; no shared
 ERPCons account library or PI server change is needed.
+
+## In-app update (0.10.6)
+
+When the check finds a newer release, an MSI install opens the update dialog once per
+version: current and new version, download size, release notes, **Update Now**.
+`apps/cadcraft/src/self_update.rs` does the rest:
+
+1. **Update Now** downloads the MSI on a worker into `%TEMP%\UbotCAD-update`, with a
+   progress bar. It is kept only if its size and SHA-256 equal the asset in the
+   signed feed; a bad or partial file is deleted. A complete earlier download is
+   reused. Errors show a code (`net`, `http-<status>`, `disk`, `size`, `checksum`)
+   with **Try Again** and the browser download as a fallback.
+2. **Restart and Update** closes the app the usual way, so every drawing with unsaved
+   changes is asked about first. Cancel keeps the app open; the update then installs
+   when the app is closed later.
+3. On exit the app copies itself into the update folder and starts the copy with
+   `--finish-update MSI INSTALLED_EXE`. The copy waits until the app has exited (the
+   app's end of a stdin pipe closes), runs `msiexec /i MSI /passive /norestart /l*v`
+   (Windows asks for administrator approval: the MSI is per machine) and opens the
+   installed `cadcraft.exe` again with `--updated`, or `--update-failed <msiexec exit
+   code>` (1602: approval declined). The status bar says which.
+
+"Installed" means the running `cadcraft.exe` is in the `InstallFolder` the MSI wrote
+under `HKLM\Software\UbotBuild\UbotCAD`; anything else is treated as portable. The
+next start removes leftover installers, logs and updater copies. There is no resume of
+an interrupted download and no staged rollout yet (Bộ 02 UPD-005, UPD-011).
+
+## Sign-in through ubotbuild.com (0.10.6)
+
+0.10.6 replaces the PI device licence of 0.10.0–0.10.5 with the UbotBIM scheme
+(`apps/cadcraft/src/licence`):
+
+1. **Sign in** (Help > Account, or the title row) opens
+   `https://ubotbuild.com/backend/api/v1/ubotcad/auth/start` with a loopback port,
+   the device id, a random state and a PKCE challenge. A user already signed in to
+   UbotBuild only presses **Cho phép UbotCAD trên máy này** on the confirmation page; otherwise
+   ubotbuild.com asks for the PI sign-in first.
+2. ubotbuild.com sends the browser to `http://127.0.0.1:<port>/callback?code&state`.
+   The app exchanges the code (`auth/exchange`, with the PKCE verifier) for a device
+   token and a lease, and the tab shows "Đã đăng nhập UbotCAD" and closes itself.
+3. The lease is an Ed25519-signed token: `typ ubotcad-lease+jwt`, `kid ubotbim-2026-11`,
+   `iss https://ubotbuild.com`, `aud ubotcad-desktop`, this device, at most 24 hours.
+   The public key is pinned in `licence/lease.rs`; a UbotBIM lease is refused.
+   `license/refresh` renews it every minute; offline, editing continues until it
+   expires. A clock turned back does not extend it (monotonic time plus a stored
+   high-water mark).
+4. **Sign out** calls `license/logout` and forgets the token. A refused refresh
+   (revoked, blocked account) turns editing off at once.
+
+The device token and lease are stored in Windows Credential Manager ("UbotCAD
+UbotBuild"). Viewing, opening, saving and exporting never need a sign-in. Every
+PI-linked UbotBuild account may use UbotCAD; administrators revoke a user at
+`/backend/admin/people/ubotcad`. Users of 0.10.5 sign in once more after updating.
+The server side is the `ubotbuild_bim_access` module of ubot-build (update 11001 adds
+the UbotCAD tables); deploy it before publishing 0.10.6.

@@ -3938,7 +3938,7 @@ echo	nested xref "{name}" not loaded: {saved}: the xrefs of a picked file are no
 	Plan: {plan}	План: {plan}
 	Offline until {date}	Офлайн до {date}
 	Sign out	Вийти
-	Sign in to PI ID	Увійти в PI ID
+	Sign in with UbotBuild	Увійти через UbotBuild
 	Retry	Повторити
 	Standard scale	Стандартний масштаб
 	Custom scale	Користувацький масштаб
@@ -4271,11 +4271,22 @@ echo	Requires a number.	Потрібне число.
 	Version {version} is available.	Доступна версія {version}.
 	Download Update	Завантажити оновлення
 	Save your drawings before running the installer.	Збережіть креслення перед запуском інсталятора.
+	Update Now	Оновити зараз
+	Download size: {size} MB	Розмір завантаження: {size} МБ
+	Downloading {received} of {total} MB	Завантажено {received} з {total} МБ
+	UbotCAD will install the update when it closes.	UbotCAD встановить оновлення після закриття.
+	The update is ready. UbotCAD will close, install it and open again.	Оновлення готове. UbotCAD закриється, встановить його і відкриється знову.
+	You'll be asked to save your drawings first.	Спершу вам запропонують зберегти креслення.
+	Restart and Update	Перезапустити й оновити
+	The update could not be downloaded (error {code}).	Не вдалося завантажити оновлення (помилка {code}).
+	Try Again	Спробувати ще раз
+	The update could not be installed (error {code}).	Не вдалося встановити оновлення (помилка {code}).
+	UbotCAD was updated to version {version}.	UbotCAD оновлено до версії {version}.
 	Updates are not available in this build.	Ця збірка не підтримує перевірку оновлень.
 	The PI ID sign-in server has changed. Update UbotCAD and try again	Сервер входу PI ID змінився. Оновіть UbotCAD і спробуйте знову
 	Signing in to PI ID. Continue in your browser when it opens	Вхід до PI ID. Продовжіть у браузері, коли він відкриється
 	Connecting account...	Підключення облікового запису...
 	Connect your UbotBuild account	Підключіть обліковий запис UbotBuild
-	Use your existing PI sign-in from UbotBuild. Your browser will confirm the account.	Скористайтеся наявним входом PI з UbotBuild. Браузер підтвердить обліковий запис.
+	Your browser opens ubotbuild.com. If you are already signed in there, just confirm UbotCAD.	Браузер відкриє ubotbuild.com. Якщо ви вже ввійшли там, просто підтвердьте UbotCAD.
 	Cancel sign-in	Скасувати вхід
 	Sign in	Увійти

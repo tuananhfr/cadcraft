@@ -11,8 +11,8 @@ default-run = "cadcraft"
 workspace = true
 
 [features]
-# PI licence gate on drawing edits (`src/licence`); off until PI issues UbotCAD leases.
-licensing = ["dep:erpcons-account", "dep:open"]
+# Licence gate on drawing edits (`src/licence`): a signed lease from ubotbuild.com, as for UbotBIM.
+licensing = ["dep:keyring", "dep:open", "dep:getrandom"]
 
 [dependencies]
 cadcraft-engine = { workspace = true }
@@ -20,6 +20,7 @@ cadcraft-ui-egui = { workspace = true }
 cadcraft-io = { workspace = true }
 eframe = { workspace = true, features = ["default_fonts", "wgpu", "accesskit", "wayland", "x11", "links", "persistence"] }
 egui = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }
 
@@ -36,16 +37,16 @@ zbus = { version = "=5.19.0", default-features = false, features = ["async-io", 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 base64 = "0.23"
 ed25519-dalek = { version = "2.2", features = ["pem"] }
+sha2 = { workspace = true }
 rfd = { workspace = true }
 sys-locale = "0.3"
 ureq = { version = "3.4", default-features = false, features = ["rustls"] }
-erpcons-account = { git = "ssh://git@gitlab.com/lpcteam/erpcons-account.git", tag = "v0.4.2", optional = true }
 open = { version = "5.4", optional = true }
+getrandom = { version = "0.3", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-pi-mock = { git = "ssh://git@gitlab.com/lpcteam/erpcons-account.git", tag = "v0.4.2" }
 tempfile = "3"
-# The "system browser" of the licence tests; already in the graph through erpcons-account.
+# The fake ubotbuild.com and browser of the licence and update tests.
 ureq = { version = "3.4", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -57,6 +58,8 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 # Rust HID backends: no proprietary SDK or C HID library.
 [target.'cfg(target_os = "windows")'.dependencies]
 hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
+# The ubotbuild.com device credential (`src/licence/account.rs`), in Windows Credential Manager.
+keyring = { version = "3.6", default-features = false, features = ["windows-native"], optional = true }
 # View ▸ Accessibility ▸ Animation Effects ▸ Use System Setting: Windows' Animation effects
 # setting (system_animations.rs). Already in Cargo.lock through wgpu's DirectX 12 backend.
 windows = { version = "0.62", features = ["UI_ViewManagement"] }

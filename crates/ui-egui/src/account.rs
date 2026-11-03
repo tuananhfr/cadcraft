@@ -158,7 +158,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     egui::Window::new(crate::tl!("Account")).id(egui::Id::new(DIALOG)).open(open).resizable(false).show(ctx, |ui| {
         if !summary.signed_in {
             ui.heading(crate::tl!("Connect your UbotBuild account"));
-            ui.label(crate::tl!("Use your existing PI sign-in from UbotBuild. Your browser will confirm the account."));
+            ui.label(crate::tl!("Your browser opens ubotbuild.com. If you are already signed in there, just confirm UbotCAD."));
         }
         match (&summary.user, summary.signed_in) {
             (Some(user), true) => ui.label(crate::tf!("Signed in as {user}", user = user)),
@@ -197,7 +197,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                 if ui.button(crate::tl!("Cancel sign-in")).clicked() {
                     let _ = app.run(CANCEL, Value::Null);
                 }
-            } else if ui.button(crate::tl!("Sign in to PI ID")).clicked() {
+            } else if ui.button(crate::tl!("Sign in with UbotBuild")).clicked() {
                 let _ = app.run(SIGN_IN, Value::Null);
             }
             if summary.can_retry && ui.button(crate::tl!("Retry")).clicked() {

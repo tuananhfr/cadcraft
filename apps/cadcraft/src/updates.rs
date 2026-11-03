@@ -1,9 +1,13 @@
 //! Windows update notices. Only the public company feed is read; drawings and PI tokens are never sent.
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use cadcraft_ui_egui::updates::{Release, Status, UpdateHost};
+use cadcraft_ui_egui::updates::{Download, Release, Status, UpdateHost};
+
+use crate::self_update;
 use serde_json::Value;
 
 const FEED: &str = "https://ubotbuild.com/downloads/ubotcad/latest.signed.json";
@@ -15,11 +19,32 @@ pub struct DesktopUpdates {
     status: RefCell<Status>,
     pending: RefCell<Option<Receiver<Status>>>,
     checked: Cell<Instant>,
+    /// The installed cadcraft.exe when this is the MSI install (found on the first check); a portable copy only links to the installer.
+    installed: Arc<OnceLock<Option<PathBuf>>>,
+    download: Arc<Mutex<Download>>,
+    /// The installer being downloaded, or downloaded and checked.
+    installer: RefCell<Option<PathBuf>>,
+    install: Cell<bool>,
 }
 
 impl DesktopUpdates {
     pub fn new(ctx: egui::Context) -> Self {
-        Self { ctx, status: RefCell::new(Status::Idle), pending: RefCell::new(None), checked: Cell::new(Instant::now()) }
+        Self {
+            ctx,
+            status: RefCell::new(Status::Idle),
+            pending: RefCell::new(None),
+            checked: Cell::new(Instant::now()),
+            installed: Arc::new(OnceLock::new()),
+            download: Arc::new(Mutex::new(Download::Idle)),
+            installer: RefCell::new(None),
+            install: Cell::new(false),
+        }
+    }
+
+    fn set_download(&self, state: Download) {
+        if let Ok(mut d) = self.download.lock() {
+            *d = state;
+        }
     }
 }
 
@@ -53,9 +78,15 @@ impl UpdateHost for DesktopUpdates {
         let (tx, rx) = mpsc::channel();
         *self.pending.borrow_mut() = Some(rx);
         let ctx = self.ctx.clone();
+        let installed = Arc::clone(&self.installed);
         if std::thread::Builder::new()
             .name("ubotcad-updates".into())
             .spawn(move || {
+                installed.get_or_init(|| {
+                    // Once per run, before anything is downloaded: earlier updates' leftovers go.
+                    self_update::clean_up(None);
+                    self_update::installed_exe()
+                });
                 let _ = tx.send(fetch(FEED, env!("CARGO_PKG_VERSION")).unwrap_or(Status::Failed));
                 ctx.request_repaint();
             })
@@ -65,6 +96,60 @@ impl UpdateHost for DesktopUpdates {
             *self.status.borrow_mut() = Status::Failed;
         }
         self.ctx.request_repaint();
+    }
+
+    fn can_install(&self) -> bool {
+        self.installed.get().is_some_and(Option::is_some)
+    }
+
+    fn download(&self, release: &Release) {
+        if !self.can_install() || matches!(self.download_state(), Download::Downloading { .. }) {
+            return;
+        }
+        let dest = self_update::installer_path(&release.version);
+        *self.installer.borrow_mut() = Some(dest.clone());
+        self.set_download(Download::Downloading { received: 0, total: release.size });
+        let (state, ctx, release) = (Arc::clone(&self.download), self.ctx.clone(), release.clone());
+        let spawned = std::thread::Builder::new().name("ubotcad-update-download".into()).spawn(move || {
+            let set = |d: Download| {
+                if let Ok(mut s) = state.lock() {
+                    *s = d;
+                }
+                ctx.request_repaint();
+            };
+            self_update::clean_up(Some(&dest));
+            let progress = |received| set(Download::Downloading { received, total: release.size });
+            let result = self_update::download(&release.url, &release.sha256, release.size, &dest, &progress);
+            set(match result {
+                Ok(()) => Download::Ready,
+                Err(code) => {
+                    log::warn!("update download failed: {code}");
+                    Download::Failed(code)
+                }
+            });
+        });
+        if spawned.is_err() {
+            self.set_download(Download::Failed("thread".into()));
+        }
+    }
+
+    fn download_state(&self) -> Download {
+        self.download.lock().map(|d| d.clone()).unwrap_or(Download::Failed("state".into()))
+    }
+
+    fn install_on_exit(&self) {
+        self.install.set(self.download_state() == Download::Ready);
+    }
+
+    fn on_exit(&self) {
+        if !self.install.get() {
+            return;
+        }
+        let (Some(msi), Some(Some(installed))) = (self.installer.borrow().clone(), self.installed.get().cloned()) else { return };
+        match self_update::hand_over(&msi, &installed) {
+            Ok(()) => log::info!("installing update {} after exit", msi.display()),
+            Err(e) => log::warn!("could not hand over to the update installer: {e}"),
+        }
     }
 }
 
@@ -136,6 +221,8 @@ fn parse(text: &str, current: &str) -> Result<Status, ()> {
         // Never follow a manifest-supplied executable URL or a private GitLab redirect.
         url: format!("https://ubotbuild.com/downloads/ubotcad/{tag}/UbotCAD-windows-x64.msi"),
         notes: value.get("body").and_then(Value::as_str).unwrap_or_default().chars().take(10_000).collect(),
+        sha256: digest.to_ascii_lowercase(),
+        size,
     }))
 }
 

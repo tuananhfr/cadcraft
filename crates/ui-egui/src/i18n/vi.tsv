@@ -4474,7 +4474,7 @@ echo	nested xref "{name}" not loaded: {saved}: the xrefs of a picked file are no
 	Plan: {plan}	Gói: {plan}
 	Offline until {date}	Dùng ngoại tuyến đến {date}
 	Sign out	Đăng xuất
-	Sign in to PI ID	Đăng nhập PI ID
+	Sign in with UbotBuild	Đăng nhập bằng UbotBuild
 	Retry	Thử lại
 # Licence gate of the desktop app (apps/cadcraft/src/licence).
 	Sign in to PI ID to use the Pro edition	Đăng nhập PI ID để dùng bản Pro
@@ -4931,11 +4931,42 @@ echo	Enter positive distances separated by commas.	Nhập các khoảng cách d�
 	Version {version} is available.	Đã có phiên bản {version}.
 	Download Update	Tải bản cập nhật
 	Save your drawings before running the installer.	Hãy lưu các bản vẽ trước khi chạy bộ cài.
+	Checking your UbotCAD access…	Đang kiểm tra quyền dùng UbotCAD…
+	Sign in with your UbotBuild account (PI ID) to edit drawings. You can still open and save files.	Đăng nhập bằng tài khoản UbotBuild (PI ID) để chỉnh sửa bản vẽ. Bạn vẫn mở và lưu tệp được.
+	Confirm the sign-in on ubotbuild.com in your browser.	Hãy xác nhận đăng nhập trên ubotbuild.com trong trình duyệt.
+	Signed in. UbotCAD works offline for up to 24 hours after the last check.	Đã đăng nhập. UbotCAD dùng offline được tối đa 24 giờ kể từ lần kiểm tra gần nhất.
+	Signed out. View only; you can still save your work.	Đã đăng xuất. Chế độ chỉ xem; bạn vẫn lưu được công việc.
+	Sign-in cancelled. View only; you can still save your work.	Đã hủy đăng nhập. Chế độ chỉ xem; bạn vẫn lưu được công việc.
+	Your offline access has expired or the system clock is wrong. Connect to the internet to check again.	Quyền dùng offline đã hết hạn hoặc giờ hệ thống không đúng. Hãy kết nối mạng để kiểm tra lại.
+	Your UbotCAD access was revoked, your account is blocked or your sign-in expired. Sign in again.	Quyền dùng UbotCAD đã bị thu hồi, tài khoản bị khóa hoặc phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.
+	Can't reach ubotbuild.com. Your current access works offline until it expires.	Chưa kết nối được ubotbuild.com. Quyền hiện có vẫn dùng offline đến khi hết hạn.
+	The access signature could not be verified; editing stays off.	Không xác minh được chữ ký quyền dùng; chưa bật chỉnh sửa.
+	The sign-in was refused or ubotbuild.com could not be reached. Try again.	Đăng nhập bị từ chối hoặc không kết nối được ubotbuild.com. Hãy thử lại.
+	The sign-in was cancelled or timed out. Press Sign in to try again.	Đăng nhập đã hủy hoặc hết thời gian chờ. Bấm Đăng nhập để thử lại.
+	Could not open the browser for sign-in.	Không mở được trình duyệt để đăng nhập.
+	Could not open the sign-in port on this computer.	Không mở được cổng đăng nhập trên máy này.
+	The sign-in service is busy. Try again.	Dịch vụ đăng nhập đang bận. Hãy thử lại.
+	Could not use Windows Credential Manager; editing stays off.	Không dùng được Windows Credential Manager; chưa bật chỉnh sửa.
+	This device's sign-in data is damaged. Sign out and open UbotCAD again.	Dữ liệu đăng nhập trên máy này bị hỏng. Hãy đăng xuất rồi mở lại UbotCAD.
+	The sign-in service did not start. Open UbotCAD again.	Dịch vụ đăng nhập chưa khởi động được. Hãy mở lại UbotCAD.
+	UbotCAD is view only: sign in with your UbotBuild account (Help > Account) to edit drawings	UbotCAD đang ở chế độ chỉ xem: đăng nhập tài khoản UbotBuild (Trợ giúp > Tài khoản) để chỉnh sửa bản vẽ
+	Signing in is unavailable on this machine; edits are disabled	Không đăng nhập được trên máy này; chỉnh sửa bị tắt
+	Update Now	Cập nhật ngay
+	Download size: {size} MB	Dung lượng tải: {size} MB
+	Downloading {received} of {total} MB	Đang tải {received} / {total} MB
+	UbotCAD will install the update when it closes.	UbotCAD sẽ cài bản cập nhật khi đóng.
+	The update is ready. UbotCAD will close, install it and open again.	Bản cập nhật đã sẵn sàng. UbotCAD sẽ đóng, cài đặt rồi tự mở lại.
+	You'll be asked to save your drawings first.	Bạn sẽ được hỏi lưu các bản vẽ trước.
+	Restart and Update	Khởi động lại và cập nhật
+	The update could not be downloaded (error {code}).	Không tải được bản cập nhật (mã lỗi {code}).
+	Try Again	Thử lại
+	The update could not be installed (error {code}).	Không cài được bản cập nhật (mã lỗi {code}).
+	UbotCAD was updated to version {version}.	UbotCAD đã được cập nhật lên phiên bản {version}.
 	Updates are not available in this build.	Bản này chưa hỗ trợ kiểm tra cập nhật.
 	The PI ID sign-in server has changed. Update UbotCAD and try again	Máy chủ đăng nhập PI ID đã thay đổi. Hãy cập nhật UbotCAD và thử lại
 	Signing in to PI ID. Continue in your browser when it opens	Đang đăng nhập PI ID. Tiếp tục trên trình duyệt khi mở ra
 	Connecting account...	Đang kết nối tài khoản...
 	Connect your UbotBuild account	Kết nối tài khoản UbotBuild
-	Use your existing PI sign-in from UbotBuild. Your browser will confirm the account.	Dùng phiên đăng nhập PI từ UbotBuild. Trình duyệt sẽ xác nhận tài khoản.
+	Your browser opens ubotbuild.com. If you are already signed in there, just confirm UbotCAD.	Trình duyệt sẽ mở ubotbuild.com. Nếu bạn đã đăng nhập ở đó, chỉ cần bấm xác nhận cho UbotCAD.
 	Cancel sign-in	Hủy đăng nhập
 	Sign in	Đăng nhập

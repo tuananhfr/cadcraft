@@ -26,6 +26,8 @@ mod native_menu;
 #[cfg(not(target_arch = "wasm32"))]
 mod printers;
 mod profile_store;
+#[cfg(any(all(target_os = "windows", target_arch = "x86_64"), test))]
+mod self_update;
 mod spacemouse;
 mod system_animations;
 #[cfg(any(all(target_os = "windows", target_arch = "x86_64"), test))]
@@ -110,6 +112,10 @@ impl eframe::App for App {
     fn on_exit(&mut self) {
         self.flush_workspace();
         self.cad.shutdown_autosave();
+        // Last: an update asked for by "Restart and Update" installs once this process is gone.
+        if let Some(updates) = &self.cad.services.updates {
+            updates.on_exit();
+        }
     }
     /// Preferences (the interface theme) survive restarts; window and egui state are not kept.
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
@@ -355,6 +361,8 @@ struct LaunchArgs {
     safe_mode: bool,
     connect: bool,
     version: bool,
+    /// Opened again by the update installer: `Ok(())` it went in, `Err(code)` it did not.
+    update: Option<Result<(), String>>,
 }
 
 fn parse_launch_args(mut args: impl Iterator<Item = String>, control_port: Option<u16>) -> LaunchArgs {
@@ -367,6 +375,8 @@ fn parse_launch_args(mut args: impl Iterator<Item = String>, control_port: Optio
             // existing file arguments and a developer's ambient control port.
             "--connect" => return LaunchArgs { connect: true, ..LaunchArgs::default() },
             "--safe-mode" => launch.safe_mode = true,
+            "--updated" => launch.update = Some(Ok(())),
+            "--update-failed" => launch.update = Some(Err(args.next().unwrap_or_default())),
             "--version" | "-V" => {
                 launch.version = true;
                 break;
@@ -378,12 +388,19 @@ fn parse_launch_args(mut args: impl Iterator<Item = String>, control_port: Optio
 }
 
 fn main() -> eframe::Result {
+    // A copy of the app that installs a downloaded update after the app has closed (self_update.rs).
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    if std::env::args().nth(1).as_deref() == Some(self_update::FINISH_ARG) {
+        self_update::finish(std::env::args().skip(2));
+        return Ok(());
+    }
     // First, so every start-up record is captured; see `logging`.
     let logger = logging::install();
     // lossy, so a value that is not Unicode is reported like any other bad port instead of ignored
     let control_port =
         control_port_from("CADCRAFT_CONTROL_PORT", std::env::var_os("CADCRAFT_CONTROL_PORT").map(|p| p.to_string_lossy().into_owned()));
-    let LaunchArgs { control_port, files, sample, safe_mode, connect: _connect, version } = parse_launch_args(std::env::args().skip(1), control_port);
+    let LaunchArgs { control_port, files, sample, safe_mode, connect: _connect, version, update } =
+        parse_launch_args(std::env::args().skip(1), control_port);
     if version {
         println!("{}", version_string());
         return Ok(());
@@ -459,6 +476,7 @@ fn main() -> eframe::Result {
                 updates.check();
                 app.services.updates = Some(updates);
             }
+
             #[cfg(all(feature = "licensing", not(target_arch = "wasm32")))]
             {
                 let ctx = cc.egui_ctx.clone();
@@ -541,6 +559,14 @@ fn main() -> eframe::Result {
             }
             if app.session.docs.is_empty() {
                 app.session.new_drawing(false);
+            }
+            // Opened again by the update installer: in the interface language, now that the preferences are read.
+            if let Some(update) = &update {
+                let notice = i18n::with_language(app.language(), || match update {
+                    Ok(()) => cadcraft_ui_egui::tf!("UbotCAD was updated to version {version}.", version = env!("CARGO_PKG_VERSION")),
+                    Err(code) => cadcraft_ui_egui::tf!("The update could not be installed (error {code}).", code = code),
+                });
+                app.set_status(notice);
             }
             let ctx = cc.egui_ctx.clone();
             let desktop_theme = desktop_theme::DesktopTheme::start(move || ctx.request_repaint());

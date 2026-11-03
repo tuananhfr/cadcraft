@@ -9,7 +9,7 @@ automatically. Run each command yourself when you want that step.
 | Repository | Purpose |
 | --- | --- |
 | `git@gitlab.com:lpcteam/ubotcad.git` | Desktop source, packaging scripts and releases |
-| `git@gitlab.com:lpcteam/erpcons-account.git` | PI account/device licensing client and pi-mock tests |
+| `git@gitlab.com:lpcteam/erpcons-account.git` | PI licensing client of 0.10.0–0.10.5 only; from 0.10.6 sign-in goes through ubotbuild.com (`apps/cadcraft/src/licence`) |
 | `git@gitlab.com:lpcteam/craft-fonts.git` | Redistributable fonts, pinned to a specific commit |
 
 Each developer uses their own GitLab account and SSH key with access to these

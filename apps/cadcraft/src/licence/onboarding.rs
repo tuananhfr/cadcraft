@@ -8,7 +8,7 @@ pub(super) fn claim(dir: &Path) -> bool {
         log::warn!("automatic account connection unavailable: {error}");
         return false;
     }
-    match OpenOptions::new().write(true).create_new(true).open(dir.join("account-connect-attempted-v1")) {
+    match OpenOptions::new().write(true).create_new(true).open(dir.join("account-connect-attempted-v2")) {
         Ok(_) => true,
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => false,
         Err(error) => {
