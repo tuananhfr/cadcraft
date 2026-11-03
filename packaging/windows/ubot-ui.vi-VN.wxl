@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The setup wizard's Vietnamese text (ubot-ui.wxi), the default culture: package.ps1 -Culture vi-VN.
+  An MSI keeps its text in one Windows code page, 1258 for Vietnamese, which has only some letters
+  with their tone mark built in: the rest are written as a letter and a combining tone mark. After
+  editing, run `python packaging/windows/installer/cp1258.py packaging/windows/ubot-ui.vi-VN.wxl`
+  (wix build fails with WIX0311 otherwise). The text looks the same either way.
+-->
+<WixLocalization Culture="vi-VN" Codepage="1258" Language="1066" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <!-- UbotCAD -->
+  <String Id="UbTagline" Value="Vẽ – Thiết kế – Triển khai" />
+  <String Id="UbFeature1" Value="Cài đặt nhanh, chỉ vài bước" />
+  <String Id="UbFeature2" Value="Mở và lưu bản vẽ DWG, DXF" />
+  <String Id="UbFeature3" Value="Giữ nguyên bản vẽ và thiết lập khi nâng cấp" />
+  <String Id="UbFeature4" Value="Không đổi ứng dụng mặc định của tệp .dwg, .dxf" />
+  <String Id="UbAssociationsNote" Value="[ProductName] có trong mục “Mở bằng” của tệp .dwg và .dxf; ứng dụng mặc định giữ nguyên." />
+  <String Id="UbShortcutDescription" Value="Vẽ và sửa bản vẽ DWG, DXF" />
+
+  <String Id="UbLanguage" Value="1066" />
+  <String Id="UbDowngrade" Value="Máy đã có phiên bản [ProductName] mới hơn, không cần cài bản này." />
+  <String Id="UbSite" Value="ubotbuild.com" />
+  <String Id="UbDialogTitle" Value="Cài đặt [ProductName]" />
+  <String Id="UbContinue" Value="&amp;Tiếp tục" />
+  <String Id="UbInstall" Value="&amp;Cài đặt" />
+  <String Id="UbBack" Value="&amp;Quay lại" />
+  <String Id="UbCancel" Value="Hủy" />
+  <String Id="UbFinish" Value="&amp;Hoàn tất" />
+  <String Id="UbBrowse" Value="&amp;Duyệt…" />
+  <String Id="UbOK" Value="OK" />
+  <String Id="UbYes" Value="&amp;Có" />
+  <String Id="UbNo" Value="&amp;Không" />
+  <String Id="UbRetry" Value="&amp;Thử lại" />
+  <String Id="UbIgnore" Value="&amp;Bỏ qua" />
+  <String Id="UbAbort" Value="&amp;Dừng" />
+  <String Id="UbExit" Value="&amp;Thoát" />
+
+  <String Id="UbWelcomeHello" Value="Chào mừng đến với" />
+  <String Id="UbWelcomeVersion" Value="Phiên bản [ProductVersion] · Nhà phát hành: [Manufacturer]" />
+  <String Id="UbWelcomeText" Value="Trình cài đặt sẽ cài [ProductName] lên máy tính của bạn. Nhấn “Tiếp tục” để bắt đầu." />
+  <String Id="UbWelcomeUpgrade" Value="Máy đã có phiên bản cũ của [ProductName]: bản này sẽ nâng cấp tại chỗ, giữ nguyên dữ liệu và thiết lập của bạn." />
+
+  <String Id="UbOptionsTitle" Value="Chọn thư mục cài đặt" />
+  <String Id="UbOptionsText" Value="Cài vào thư mục mặc định dưới đây, hoặc nhấn “Duyệt…” để chọn thư mục khác." />
+  <String Id="UbFolderLabel" Value="Thư mục cài đặt" />
+  <String Id="UbOptionsLabel" Value="Tùy chọn" />
+  <String Id="UbDesktopShortcut" Value="Tạo biểu tượng trên Desktop" />
+  <String Id="UbStartMenuNote" Value="Biểu tượng trong menu Start luôn được tạo." />
+  <String Id="UbAdminNote" Value="Cài cho mọi người dùng trên máy (cần quyền quản trị)." />
+
+  <String Id="UbProgressInstall" Value="Đang cài đặt [ProductName]" />
+  <String Id="UbProgressRepair" Value="Đang sửa chữa [ProductName]" />
+  <String Id="UbProgressRemove" Value="Đang gỡ cài đặt [ProductName]" />
+  <String Id="UbProgressText" Value="Vui lòng đợi trong giây lát. Quá trình sẽ tự hoàn tất." />
+  <String Id="UbProgressBar" Value="Tiến độ" />
+
+  <String Id="UbExitInstallTitle" Value="Cài đặt thành công!" />
+  <String Id="UbExitInstallText" Value="[ProductName] đã được cài trên máy tính của bạn. Bạn có thể khởi chạy ứng dụng ngay bây giờ." />
+  <String Id="UbExitRepairTitle" Value="Sửa chữa hoàn tất" />
+  <String Id="UbExitRepairText" Value="Đã khôi phục tệp chương trình, biểu tượng và lối tắt của [ProductName]." />
+  <String Id="UbExitRemoveTitle" Value="Đã gỡ cài đặt [ProductName]" />
+  <String Id="UbExitRemoveText" Value="[ProductName] đã được gỡ khỏi máy. Bản vẽ, dự án và thiết lập của bạn vẫn được giữ nguyên." />
+  <String Id="UbLaunch" Value="Khởi chạy [ProductName]" />
+
+  <String Id="UbUserExitTitle" Value="Đã hủy cài đặt" />
+  <String Id="UbUserExitText" Value="[ProductName] chưa được cài và máy tính của bạn không bị thay đổi. Bạn có thể chạy lại trình cài đặt bất cứ lúc nào." />
+  <String Id="UbFatalTitle" Value="Cài đặt chưa hoàn tất" />
+  <String Id="UbFatalText" Value="Đã có lỗi nên [ProductName] chưa được cài. Mọi thay đổi đã được hoàn tác, máy tính trở lại như trước khi cài. Hãy chạy lại trình cài đặt." />
+  <String Id="UbFatalLog" Value="Nếu vẫn lỗi, chạy msiexec /i &lt;tệp cài&gt; /l*v cai-dat.log rồi gửi tệp cai-dat.log cho bộ phận hỗ trợ." />
+
+  <String Id="UbMaintenanceTitle" Value="[ProductName] đã được cài đặt" />
+  <String Id="UbMaintenanceText" Value="Phiên bản [ProductVersion]. Bạn muốn làm gì?" />
+  <String Id="UbRepair" Value="&amp;Sửa chữa" />
+  <String Id="UbRepairText" Value="Khôi phục tệp chương trình, biểu tượng và lối tắt bị hỏng. Dữ liệu và thiết lập của bạn không bị ảnh hưởng." />
+  <String Id="UbRemove" Value="&amp;Gỡ cài đặt" />
+  <String Id="UbRemoveText" Value="Gỡ [ProductName] khỏi máy. Bản vẽ, dự án và thiết lập của bạn được giữ nguyên." />
+  <String Id="UbRemoveTitle" Value="Gỡ cài đặt [ProductName]?" />
+  <String Id="UbRemoveConfirm" Value="Trình cài đặt sẽ gỡ tệp chương trình, biểu tượng, lối tắt và các mục “Mở bằng” của [ProductName] khỏi máy tính này." />
+  <String Id="UbRemoveKeep" Value="Bản vẽ, dự án và thiết lập của bạn được giữ nguyên. Dữ liệu trên NAS hay lưu trữ đám mây không bị động đến." />
+
+  <String Id="UbCancelQuestion" Value="Bạn có chắc muốn hủy cài đặt [ProductName]?" />
+  <String Id="UbErrorText" Value="Thông tin lỗi" />
+  <String Id="UbWaitForCosting" Value="Vui lòng đợi trình cài đặt tính xong dung lượng cần thiết." />
+  <String Id="UbOutOfDiskTitle" Value="Không đủ dung lượng trống" />
+  <String Id="UbOutOfDiskText" Value="Ổ đĩa được đánh dấu dưới đây không đủ chỗ. Hãy giải phóng dung lượng, hoặc quay lại và chọn thư mục trên ổ khác." />
+  <String Id="UbBrowseTitle" Value="Chọn thư mục cài đặt" />
+  <String Id="UbLookIn" Value="Tìm trong:" />
+  <String Id="UbUp" Value="Lên" />
+  <String Id="UbNewFolder" Value="Mới" />
+  <String Id="UbFolderName" Value="Thư mục:" />
+  <String Id="UbNewFolderName" Value="Thu-muc|Thư mục mới" />
+  <String Id="UbFilesInUseTitle" Value="Có ứng dụng đang dùng tệp cần cập nhật" />
+  <String Id="UbFilesInUseText" Value="Hãy lưu công việc, đóng các ứng dụng dưới đây rồi nhấn “Thử lại”. “Bỏ qua” sẽ cài tiếp nhưng cần khởi động lại máy." />
+  <String Id="UbRMText" Value="Các ứng dụng dưới đây đang dùng tệp cần cập nhật. Hãy lưu mọi công việc trước khi tiếp tục." />
+  <String Id="UbRMClose" Value="Tự đóng các ứng dụng (ứng dụng sẽ hỏi lưu nếu còn thay đổi chưa lưu)" />
+  <String Id="UbRMDontClose" Value="Không đóng ứng dụng (sẽ cần khởi động lại máy sau khi cài)" />
+
+  <String Id="UbBytes" Value="byte" />
+  <String Id="UbKB" Value="KB" />
+  <String Id="UbMB" Value="MB" />
+  <String Id="UbGB" Value="GB" />
+  <String Id="UbVolume" Value="Ổ đĩa" />
+  <String Id="UbVolumeSize" Value="Dung lượng" />
+  <String Id="UbVolumeAvailable" Value="Còn trống" />
+  <String Id="UbVolumeRequired" Value="Cần dùng" />
+  <String Id="UbVolumeDifference" Value="Còn lại" />
+
+  <String Id="UbActValidate" Value="Đang kiểm tra" />
+  <String Id="UbActRemoveOld" Value="Đang gỡ phiên bản cũ" />
+  <String Id="UbActFiles" Value="Đang chép tệp" />
+  <String Id="UbActRemoveFiles" Value="Đang xóa tệp" />
+  <String Id="UbActFileTemplate" Value="Tệp: [1]" />
+  <String Id="UbActRegistry" Value="Đang ghi thiết lập hệ thống" />
+  <String Id="UbActShortcuts" Value="Đang tạo biểu tượng và lối tắt" />
+  <String Id="UbActRegister" Value="Đang đăng ký ứng dụng" />
+  <String Id="UbActAssociations" Value="Đang đăng ký loại tệp" />
+  <String Id="UbActRollback" Value="Đang hoàn tác thay đổi" />
+</WixLocalization>

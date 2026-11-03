@@ -1,0 +1,386 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The setup wizard of the PI Desktop installers (UbotCAD, UbotBIM): "Bộ 01 – PI Desktop Installer &
+  Brand Standard V2.0", INS-002. The same file sits in both repositories; keep the copies identical.
+
+  Included inside a <Fragment> of the product's .wxs, after it defines:
+    UbAppFile                            the File Id of the app's exe (launched from the last page)
+    UbAccentRed, UbAccentGreen, UbAccentBlue   the product's colour, for its name on the first page
+  and with installer\panel.bmp, check.bmp, done.bmp, warn.bmp, warn.ico (installer\art.py) and
+  the INSTALLFOLDER directory and DESKTOPSHORTCUT property in the product.
+
+  All of its text is in ubot-ui.vi-VN.wxl (the default) and ubot-ui.en-US.wxl. Nothing comes from
+  WixToolset.UI.wixext, which has no Vietnamese: messages Windows Installer raises itself (no Error
+  table here) come in the language of Windows.
+
+    install:      Welcome > Folder & options > Progress > Complete
+    maintenance:  Repair or remove > (Remove: confirm) > Progress > Complete
+    otherwise:    Cancelled, Failed; FilesInUse / MsiRMFilesInUse, Error, Out of disk, Browse
+
+  A dialog unit is 4/3 px at 100% scaling: the main dialogs are 420x270 (560x360 px), with the
+  brand panel the left 165 units of panel.bmp and the page on the right from X=185 to 405.
+  The panel (Background) is each dialog's first control and in its tab order: Windows Installer
+  creates the controls of the tab order first and the others after, and a bitmap created after a
+  control hides it, so the panel must come first or the buttons vanish. Windows Installer can't
+  colour buttons or draw a check box on a bitmap without its grey box, so each check box is the
+  box alone, with its label as a transparent text beside it.
+-->
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Binary Id="UbPanel" SourceFile="$(sys.SOURCEFILEDIR)installer\panel.bmp" />
+  <Binary Id="UbCheck" SourceFile="$(sys.SOURCEFILEDIR)installer\check.bmp" />
+  <Binary Id="UbDone" SourceFile="$(sys.SOURCEFILEDIR)installer\done.bmp" />
+  <Binary Id="UbWarn" SourceFile="$(sys.SOURCEFILEDIR)installer\warn.bmp" />
+  <Binary Id="UbWarnIcon" SourceFile="$(sys.SOURCEFILEDIR)installer\warn.ico" />
+
+  <Property Id="ErrorDialog" Value="UbErrorDlg" />
+  <!-- The folder controls edit the directory this names. -->
+  <Property Id="_BrowseProperty" Value="INSTALLFOLDER" />
+  <Property Id="LAUNCHAPP" Value="1" />
+  <Property Id="UbRMOption" Value="UseRM" />
+
+  <!-- Started from the last page, in the wizard's (the user's) process, when its box is ticked. -->
+  <CustomAction Id="UbLaunchApp" FileRef="$(var.UbAppFile)" ExeCommand="" Return="asyncNoWait" />
+
+  <!-- A fresh interactive install ticks "desktop shortcut"; an upgrade keeps the previous choice
+       (the product's PREVIOUSDESKTOPSHORTCUT), and a silent install still needs DESKTOPSHORTCUT=1. -->
+  <SetProperty Id="DESKTOPSHORTCUT" Action="UbDesktopShortcutDefault" Value="1" After="AppSearch" Sequence="ui"
+      Condition="NOT Installed AND NOT DESKTOPSHORTCUT AND NOT WIX_UPGRADE_DETECTED" />
+
+  <InstallUISequence>
+    <Show Dialog="UbWelcomeDlg" Before="UbProgressDlg" Condition="NOT Installed OR PATCH" />
+    <Show Dialog="UbMaintenanceDlg" Before="UbProgressDlg" Condition="Installed AND NOT PATCH" />
+    <Show Dialog="UbProgressDlg" Before="ExecuteAction" />
+    <Show Dialog="UbExitDlg" OnExit="success" />
+    <Show Dialog="UbUserExitDlg" OnExit="cancel" />
+    <Show Dialog="UbFatalErrorDlg" OnExit="error" />
+  </InstallUISequence>
+  <AdminUISequence>
+    <Show Dialog="UbExitDlg" OnExit="success" />
+    <Show Dialog="UbUserExitDlg" OnExit="cancel" />
+    <Show Dialog="UbFatalErrorDlg" OnExit="error" />
+  </AdminUISequence>
+
+  <UI Id="UbotUI">
+    <TextStyle Id="UbFont_Normal" FaceName="Segoe UI" Size="9" />
+    <TextStyle Id="UbFont_Body" FaceName="Segoe UI" Size="9" Red="75" Green="85" Blue="99" />
+    <TextStyle Id="UbFont_Small" FaceName="Segoe UI" Size="8" Red="107" Green="114" Blue="128" />
+    <TextStyle Id="UbFont_Strong" FaceName="Segoe UI" Size="9" Bold="yes" Red="17" Green="24" Blue="39" />
+    <TextStyle Id="UbFont_Accent" FaceName="Segoe UI" Size="8" Red="$(var.UbAccentRed)" Green="$(var.UbAccentGreen)" Blue="$(var.UbAccentBlue)" />
+    <TextStyle Id="UbFont_Hello" FaceName="Segoe UI" Size="12" Red="55" Green="65" Blue="81" />
+    <TextStyle Id="UbFont_Product" FaceName="Segoe UI" Size="22" Bold="yes" Red="$(var.UbAccentRed)" Green="$(var.UbAccentGreen)" Blue="$(var.UbAccentBlue)" />
+    <TextStyle Id="UbFont_Title" FaceName="Segoe UI" Size="14" Bold="yes" Red="17" Green="24" Blue="39" />
+    <Property Id="DefaultUIFont" Value="UbFont_Normal" />
+
+    <!-- Sizes in the volume list, and the name of a folder made in Browse. -->
+    <UIText Id="bytes" Value="!(loc.UbBytes)" />
+    <UIText Id="KB" Value="!(loc.UbKB)" />
+    <UIText Id="MB" Value="!(loc.UbMB)" />
+    <UIText Id="GB" Value="!(loc.UbGB)" />
+    <UIText Id="VolumeCostVolume" Value="!(loc.UbVolume)" />
+    <UIText Id="VolumeCostSize" Value="!(loc.UbVolumeSize)" />
+    <UIText Id="VolumeCostAvailable" Value="!(loc.UbVolumeAvailable)" />
+    <UIText Id="VolumeCostRequired" Value="!(loc.UbVolumeRequired)" />
+    <UIText Id="VolumeCostDifference" Value="!(loc.UbVolumeDifference)" />
+    <UIText Id="NewFolder" Value="!(loc.UbNewFolderName)" />
+
+    <!-- What the progress page says Windows Installer is doing. -->
+    <ProgressText Action="InstallValidate" Message="!(loc.UbActValidate)" />
+    <ProgressText Action="RemoveExistingProducts" Message="!(loc.UbActRemoveOld)" />
+    <ProgressText Action="InstallFiles" Message="!(loc.UbActFiles)" Template="!(loc.UbActFileTemplate)" />
+    <ProgressText Action="RemoveFiles" Message="!(loc.UbActRemoveFiles)" Template="!(loc.UbActFileTemplate)" />
+    <ProgressText Action="WriteRegistryValues" Message="!(loc.UbActRegistry)" />
+    <ProgressText Action="RemoveRegistryValues" Message="!(loc.UbActRegistry)" />
+    <ProgressText Action="CreateShortcuts" Message="!(loc.UbActShortcuts)" />
+    <ProgressText Action="RemoveShortcuts" Message="!(loc.UbActShortcuts)" />
+    <ProgressText Action="RegisterProduct" Message="!(loc.UbActRegister)" />
+    <ProgressText Action="PublishProduct" Message="!(loc.UbActRegister)" />
+    <ProgressText Action="PublishFeatures" Message="!(loc.UbActRegister)" />
+    <ProgressText Action="UnpublishFeatures" Message="!(loc.UbActRegister)" />
+    <ProgressText Action="RegisterExtensionInfo" Message="!(loc.UbActAssociations)" />
+    <ProgressText Action="RegisterProgIdInfo" Message="!(loc.UbActAssociations)" />
+    <ProgressText Action="UnregisterExtensionInfo" Message="!(loc.UbActAssociations)" />
+    <ProgressText Action="UnregisterProgIdInfo" Message="!(loc.UbActAssociations)" />
+    <ProgressText Action="Rollback" Message="!(loc.UbActRollback)" />
+
+    <!-- ===== Welcome ===================================================================== -->
+    <Dialog Id="UbWelcomeDlg" Width="420" Height="270" Title="!(loc.UbDialogTitle)">
+      <Control Id="Background" Type="Bitmap" X="0" Y="0" Width="420" Height="270" TabSkip="no" Text="UbPanel" />
+      <Control Id="Next" Type="PushButton" X="343" Y="240" Width="62" Height="18" Default="yes" Text="!(loc.UbContinue)">
+        <Publish Event="NewDialog" Value="UbOptionsDlg" Condition="NOT Installed" />
+        <Publish Event="EndDialog" Value="Return" Condition="Installed" />
+      </Control>
+      <Control Id="Cancel" Type="PushButton" X="277" Y="240" Width="60" Height="18" Cancel="yes" Text="!(loc.UbCancel)">
+        <Publish Event="SpawnDialog" Value="UbCancelDlg" />
+      </Control>
+      <Control Id="Tagline" Type="Text" X="20" Y="110" Width="140" Height="12" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbTagline)" />
+      <Control Id="Site" Type="Text" X="20" Y="123" Width="140" Height="11" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Accent}!(loc.UbSite)" />
+      <Control Id="Hello" Type="Text" X="185" Y="26" Width="220" Height="16" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Hello}!(loc.UbWelcomeHello)" />
+      <Control Id="Product" Type="Text" X="185" Y="41" Width="220" Height="30" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Product}[ProductName]" />
+      <Control Id="Version" Type="Text" X="185" Y="71" Width="220" Height="11" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Small}!(loc.UbWelcomeVersion)" />
+      <Control Id="Description" Type="Text" X="185" Y="88" Width="220" Height="26" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbWelcomeText)" />
+      <Control Id="Check1" Type="Bitmap" X="185" Y="123" Width="12" Height="12" Text="UbCheck" />
+      <Control Id="Feature1" Type="Text" X="203" Y="124" Width="202" Height="12" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbFeature1)" />
+      <Control Id="Check2" Type="Bitmap" X="185" Y="141" Width="12" Height="12" Text="UbCheck" />
+      <Control Id="Feature2" Type="Text" X="203" Y="142" Width="202" Height="12" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbFeature2)" />
+      <Control Id="Check3" Type="Bitmap" X="185" Y="159" Width="12" Height="12" Text="UbCheck" />
+      <Control Id="Feature3" Type="Text" X="203" Y="160" Width="202" Height="12" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbFeature3)" />
+      <Control Id="Check4" Type="Bitmap" X="185" Y="177" Width="12" Height="12" Text="UbCheck" />
+      <Control Id="Feature4" Type="Text" X="203" Y="178" Width="202" Height="12" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbFeature4)" />
+      <Control Id="Upgrade" Type="Text" X="185" Y="200" Width="220" Height="24" Transparent="yes" NoPrefix="yes" Hidden="yes"
+          ShowCondition="WIX_UPGRADE_DETECTED" Text="{\UbFont_Small}!(loc.UbWelcomeUpgrade)" />
+    </Dialog>
+
+    <!-- ===== Folder and options ============================================================ -->
+    <Dialog Id="UbOptionsDlg" Width="420" Height="270" Title="!(loc.UbDialogTitle)">
+      <Control Id="Background" Type="Bitmap" X="0" Y="0" Width="420" Height="270" TabSkip="no" Text="UbPanel" />
+      <Control Id="Install" Type="PushButton" X="343" Y="240" Width="62" Height="18" Default="yes" ElevationShield="yes" Text="!(loc.UbInstall)">
+        <Publish Event="SetTargetPath" Value="[_BrowseProperty]" Order="1" />
+        <Publish Event="SpawnWaitDialog" Value="UbWaitForCostingDlg" Condition="CostingComplete = 1" Order="2" />
+        <Publish Event="SpawnDialog" Value="UbOutOfDiskDlg" Condition="OutOfDiskSpace = 1" Order="3" />
+        <Publish Event="EndDialog" Value="Return" Condition="OutOfDiskSpace &lt;&gt; 1" Order="4" />
+      </Control>
+      <Control Id="Cancel" Type="PushButton" X="277" Y="240" Width="60" Height="18" Cancel="yes" Text="!(loc.UbCancel)">
+        <Publish Event="SpawnDialog" Value="UbCancelDlg" />
+      </Control>
+      <Control Id="Back" Type="PushButton" X="211" Y="240" Width="60" Height="18" Text="!(loc.UbBack)">
+        <Publish Event="NewDialog" Value="UbWelcomeDlg" />
+      </Control>
+      <Control Id="Tagline" Type="Text" X="20" Y="110" Width="140" Height="12" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbTagline)" />
+      <Control Id="Site" Type="Text" X="20" Y="123" Width="140" Height="11" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Accent}!(loc.UbSite)" />
+      <Control Id="Title" Type="Text" X="185" Y="24" Width="220" Height="20" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Title}!(loc.UbOptionsTitle)" />
+      <Control Id="Description" Type="Text" X="185" Y="46" Width="220" Height="24" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbOptionsText)" />
+      <Control Id="FolderLabel" Type="Text" X="185" Y="74" Width="220" Height="11" Transparent="yes" Text="{\UbFont_Strong}!(loc.UbFolderLabel)" />
+      <Control Id="Folder" Type="PathEdit" X="185" Y="87" Width="160" Height="17" Property="_BrowseProperty" Indirect="yes" />
+      <Control Id="ChangeFolder" Type="PushButton" X="349" Y="86" Width="56" Height="18" Text="!(loc.UbBrowse)">
+        <Publish Event="SpawnDialog" Value="UbBrowseDlg" />
+      </Control>
+      <Control Id="Space" Type="VolumeCostList" X="185" Y="109" Width="220" Height="42" Sunken="yes" Fixed="yes" Remote="yes" Text="{56}{0}{54}{50}{54}" />
+      <Control Id="OptionsLabel" Type="Text" X="185" Y="154" Width="220" Height="11" Transparent="yes" Text="{\UbFont_Strong}!(loc.UbOptionsLabel)" />
+      <Control Id="DesktopShortcutBox" Type="CheckBox" X="185" Y="168" Width="11" Height="11" Property="DESKTOPSHORTCUT" CheckBoxValue="1" Text="!(loc.UbDesktopShortcut)" />
+      <Control Id="DesktopShortcutLabel" Type="Text" X="199" Y="168" Width="206" Height="11" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbDesktopShortcut)" />
+      <Control Id="StartMenu" Type="Text" X="199" Y="181" Width="206" Height="11" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Small}!(loc.UbStartMenuNote)" />
+      <Control Id="Associations" Type="Text" X="199" Y="194" Width="206" Height="20" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Small}!(loc.UbAssociationsNote)" />
+      <Control Id="Admin" Type="Text" X="185" Y="218" Width="220" Height="11" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Small}!(loc.UbAdminNote)" />
+    </Dialog>
+
+    <!-- ===== Progress ====================================================================== -->
+    <Dialog Id="UbProgressDlg" Width="420" Height="270" Title="!(loc.UbDialogTitle)" Modeless="yes">
+      <Control Id="Background" Type="Bitmap" X="0" Y="0" Width="420" Height="270" TabSkip="no" Text="UbPanel" />
+      <Control Id="Cancel" Type="PushButton" X="343" Y="240" Width="62" Height="18" Default="yes" Cancel="yes" Text="!(loc.UbCancel)">
+        <Publish Event="SpawnDialog" Value="UbCancelDlg" />
+      </Control>
+      <Control Id="Tagline" Type="Text" X="20" Y="110" Width="140" Height="12" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbTagline)" />
+      <Control Id="Site" Type="Text" X="20" Y="123" Width="140" Height="11" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Accent}!(loc.UbSite)" />
+      <Control Id="TitleInstall" Type="Text" X="185" Y="24" Width="220" Height="20" Transparent="yes" NoPrefix="yes" Hidden="yes"
+          ShowCondition="NOT Installed" Text="{\UbFont_Title}!(loc.UbProgressInstall)" />
+      <Control Id="TitleRepair" Type="Text" X="185" Y="24" Width="220" Height="20" Transparent="yes" NoPrefix="yes" Hidden="yes"
+          ShowCondition="Installed AND NOT REMOVE~=&quot;ALL&quot;" Text="{\UbFont_Title}!(loc.UbProgressRepair)" />
+      <Control Id="TitleRemove" Type="Text" X="185" Y="24" Width="220" Height="20" Transparent="yes" NoPrefix="yes" Hidden="yes"
+          ShowCondition="REMOVE~=&quot;ALL&quot;" Text="{\UbFont_Title}!(loc.UbProgressRemove)" />
+      <Control Id="Description" Type="Text" X="185" Y="46" Width="220" Height="24" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbProgressText)" />
+      <Control Id="ActionText" Type="Text" X="185" Y="96" Width="220" Height="11" Transparent="yes" NoPrefix="yes">
+        <Subscribe Event="ActionText" Attribute="Text" />
+      </Control>
+      <Control Id="ProgressBar" Type="ProgressBar" X="185" Y="110" Width="220" Height="9" Text="!(loc.UbProgressBar)">
+        <Subscribe Event="SetProgress" Attribute="Progress" />
+      </Control>
+    </Dialog>
+
+    <!-- ===== Complete ====================================================================== -->
+    <Dialog Id="UbExitDlg" Width="420" Height="270" Title="!(loc.UbDialogTitle)">
+      <Control Id="Background" Type="Bitmap" X="0" Y="0" Width="420" Height="270" TabSkip="no" Text="UbPanel" />
+      <Control Id="Finish" Type="PushButton" X="343" Y="240" Width="62" Height="18" Default="yes" Cancel="yes" Text="!(loc.UbFinish)">
+        <Publish Event="DoAction" Value="UbLaunchApp" Condition="LAUNCHAPP = 1 AND NOT REMOVE~=&quot;ALL&quot;" Order="1" />
+        <Publish Event="EndDialog" Value="Return" Order="999" />
+      </Control>
+      <Control Id="Tagline" Type="Text" X="20" Y="110" Width="140" Height="12" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbTagline)" />
+      <Control Id="Site" Type="Text" X="20" Y="123" Width="140" Height="11" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Accent}!(loc.UbSite)" />
+      <Control Id="Done" Type="Bitmap" X="185" Y="28" Width="30" Height="30" Text="UbDone" />
+      <Control Id="TitleInstall" Type="Text" X="185" Y="66" Width="220" Height="20" Transparent="yes" NoPrefix="yes" Hidden="yes"
+          ShowCondition="NOT Installed" Text="{\UbFont_Title}!(loc.UbExitInstallTitle)" />
+      <Control Id="TextInstall" Type="Text" X="185" Y="88" Width="220" Height="36" Transparent="yes" NoPrefix="yes" Hidden="yes"
+          ShowCondition="NOT Installed" Text="{\UbFont_Body}!(loc.UbExitInstallText)" />
+      <Control Id="TitleRepair" Type="Text" X="185" Y="66" Width="220" Height="20" Transparent="yes" NoPrefix="yes" Hidden="yes"
+          ShowCondition="Installed AND NOT REMOVE~=&quot;ALL&quot;" Text="{\UbFont_Title}!(loc.UbExitRepairTitle)" />
+      <Control Id="TextRepair" Type="Text" X="185" Y="88" Width="220" Height="36" Transparent="yes" NoPrefix="yes" Hidden="yes"
+          ShowCondition="Installed AND NOT REMOVE~=&quot;ALL&quot;" Text="{\UbFont_Body}!(loc.UbExitRepairText)" />
+      <Control Id="TitleRemove" Type="Text" X="185" Y="66" Width="220" Height="20" Transparent="yes" NoPrefix="yes" Hidden="yes"
+          ShowCondition="REMOVE~=&quot;ALL&quot;" Text="{\UbFont_Title}!(loc.UbExitRemoveTitle)" />
+      <Control Id="TextRemove" Type="Text" X="185" Y="88" Width="220" Height="36" Transparent="yes" NoPrefix="yes" Hidden="yes"
+          ShowCondition="REMOVE~=&quot;ALL&quot;" Text="{\UbFont_Body}!(loc.UbExitRemoveText)" />
+      <Control Id="LaunchBox" Type="CheckBox" X="185" Y="132" Width="11" Height="11" Property="LAUNCHAPP" CheckBoxValue="1" Hidden="yes"
+          ShowCondition="NOT REMOVE~=&quot;ALL&quot;" Text="!(loc.UbLaunch)" />
+      <Control Id="LaunchLabel" Type="Text" X="199" Y="132" Width="206" Height="11" Transparent="yes" NoPrefix="yes" Hidden="yes"
+          ShowCondition="NOT REMOVE~=&quot;ALL&quot;" Text="{\UbFont_Body}!(loc.UbLaunch)" />
+    </Dialog>
+
+    <!-- ===== Cancelled, failed ============================================================= -->
+    <Dialog Id="UbUserExitDlg" Width="420" Height="270" Title="!(loc.UbDialogTitle)">
+      <Control Id="Background" Type="Bitmap" X="0" Y="0" Width="420" Height="270" TabSkip="no" Text="UbPanel" />
+      <Control Id="Finish" Type="PushButton" X="343" Y="240" Width="62" Height="18" Default="yes" Cancel="yes" Text="!(loc.UbFinish)">
+        <Publish Event="EndDialog" Value="Exit" />
+      </Control>
+      <Control Id="Tagline" Type="Text" X="20" Y="110" Width="140" Height="12" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbTagline)" />
+      <Control Id="Site" Type="Text" X="20" Y="123" Width="140" Height="11" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Accent}!(loc.UbSite)" />
+      <Control Id="Warn" Type="Bitmap" X="185" Y="28" Width="30" Height="30" Text="UbWarn" />
+      <Control Id="Title" Type="Text" X="185" Y="66" Width="220" Height="20" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Title}!(loc.UbUserExitTitle)" />
+      <Control Id="Description" Type="Text" X="185" Y="88" Width="220" Height="48" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbUserExitText)" />
+    </Dialog>
+
+    <Dialog Id="UbFatalErrorDlg" Width="420" Height="270" Title="!(loc.UbDialogTitle)">
+      <Control Id="Background" Type="Bitmap" X="0" Y="0" Width="420" Height="270" TabSkip="no" Text="UbPanel" />
+      <Control Id="Finish" Type="PushButton" X="343" Y="240" Width="62" Height="18" Default="yes" Cancel="yes" Text="!(loc.UbFinish)">
+        <Publish Event="EndDialog" Value="Exit" />
+      </Control>
+      <Control Id="Tagline" Type="Text" X="20" Y="110" Width="140" Height="12" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbTagline)" />
+      <Control Id="Site" Type="Text" X="20" Y="123" Width="140" Height="11" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Accent}!(loc.UbSite)" />
+      <Control Id="Warn" Type="Bitmap" X="185" Y="28" Width="30" Height="30" Text="UbWarn" />
+      <Control Id="Title" Type="Text" X="185" Y="66" Width="220" Height="20" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Title}!(loc.UbFatalTitle)" />
+      <Control Id="Description" Type="Text" X="185" Y="88" Width="220" Height="60" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbFatalText)" />
+      <Control Id="Log" Type="Text" X="185" Y="152" Width="220" Height="36" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Small}!(loc.UbFatalLog)" />
+    </Dialog>
+
+    <!-- ===== Repair or remove ============================================================== -->
+    <Dialog Id="UbMaintenanceDlg" Width="420" Height="270" Title="!(loc.UbDialogTitle)">
+      <Control Id="Background" Type="Bitmap" X="0" Y="0" Width="420" Height="270" TabSkip="no" Text="UbPanel" />
+      <Control Id="Cancel" Type="PushButton" X="343" Y="240" Width="62" Height="18" Cancel="yes" Text="!(loc.UbCancel)">
+        <Publish Event="SpawnDialog" Value="UbCancelDlg" />
+      </Control>
+      <Control Id="Tagline" Type="Text" X="20" Y="110" Width="140" Height="12" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbTagline)" />
+      <Control Id="Site" Type="Text" X="20" Y="123" Width="140" Height="11" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Accent}!(loc.UbSite)" />
+      <Control Id="Title" Type="Text" X="185" Y="24" Width="220" Height="20" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Title}!(loc.UbMaintenanceTitle)" />
+      <Control Id="Description" Type="Text" X="185" Y="46" Width="220" Height="12" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbMaintenanceText)" />
+      <Control Id="Repair" Type="PushButton" X="185" Y="70" Width="90" Height="20" Default="yes" ElevationShield="yes" Text="!(loc.UbRepair)">
+        <Publish Event="ReinstallMode" Value="ecmus" Order="1" />
+        <Publish Event="Reinstall" Value="ALL" Order="2" />
+        <Publish Event="EndDialog" Value="Return" Order="3" />
+      </Control>
+      <Control Id="RepairText" Type="Text" X="185" Y="94" Width="220" Height="24" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Small}!(loc.UbRepairText)" />
+      <Control Id="Remove" Type="PushButton" X="185" Y="130" Width="90" Height="20" Text="!(loc.UbRemove)">
+        <Publish Event="NewDialog" Value="UbRemoveDlg" />
+      </Control>
+      <Control Id="RemoveText" Type="Text" X="185" Y="154" Width="220" Height="24" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Small}!(loc.UbRemoveText)" />
+    </Dialog>
+
+    <Dialog Id="UbRemoveDlg" Width="420" Height="270" Title="!(loc.UbDialogTitle)">
+      <Control Id="Background" Type="Bitmap" X="0" Y="0" Width="420" Height="270" TabSkip="no" Text="UbPanel" />
+      <Control Id="Remove" Type="PushButton" X="343" Y="240" Width="62" Height="18" ElevationShield="yes" Text="!(loc.UbRemove)">
+        <Publish Event="Remove" Value="ALL" Order="1" />
+        <Publish Event="EndDialog" Value="Return" Order="2" />
+      </Control>
+      <Control Id="Cancel" Type="PushButton" X="277" Y="240" Width="60" Height="18" Cancel="yes" Text="!(loc.UbCancel)">
+        <Publish Event="SpawnDialog" Value="UbCancelDlg" />
+      </Control>
+      <Control Id="Back" Type="PushButton" X="211" Y="240" Width="60" Height="18" Default="yes" Text="!(loc.UbBack)">
+        <Publish Event="NewDialog" Value="UbMaintenanceDlg" />
+      </Control>
+      <Control Id="Tagline" Type="Text" X="20" Y="110" Width="140" Height="12" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbTagline)" />
+      <Control Id="Site" Type="Text" X="20" Y="123" Width="140" Height="11" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Accent}!(loc.UbSite)" />
+      <Control Id="Title" Type="Text" X="185" Y="24" Width="220" Height="20" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Title}!(loc.UbRemoveTitle)" />
+      <Control Id="Description" Type="Text" X="185" Y="46" Width="220" Height="36" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbRemoveConfirm)" />
+      <Control Id="Check" Type="Bitmap" X="185" Y="92" Width="12" Height="12" Text="UbCheck" />
+      <Control Id="Keep" Type="Text" X="203" Y="93" Width="202" Height="36" Transparent="yes" NoPrefix="yes" Text="{\UbFont_Body}!(loc.UbRemoveKeep)" />
+    </Dialog>
+
+    <!-- ===== Small dialogs ================================================================= -->
+    <Dialog Id="UbCancelDlg" Width="260" Height="85" Title="!(loc.UbDialogTitle)" NoMinimize="yes">
+      <Control Id="No" Type="PushButton" X="132" Y="57" Width="56" Height="17" Default="yes" Cancel="yes" Text="!(loc.UbNo)">
+        <Publish Event="EndDialog" Value="Return" />
+      </Control>
+      <Control Id="Yes" Type="PushButton" X="72" Y="57" Width="56" Height="17" Text="!(loc.UbYes)">
+        <Publish Event="EndDialog" Value="Exit" />
+      </Control>
+      <Control Id="Text" Type="Text" X="48" Y="15" Width="194" Height="30" NoPrefix="yes" Text="!(loc.UbCancelQuestion)" />
+      <Control Id="Icon" Type="Icon" X="15" Y="15" Width="24" Height="24" FixedSize="yes" IconSize="32" Text="UbWarnIcon" />
+    </Dialog>
+
+    <Dialog Id="UbErrorDlg" Width="270" Height="105" Title="!(loc.UbDialogTitle)" ErrorDialog="yes">
+      <Control Id="ErrorText" Type="Text" X="48" Y="15" Width="205" Height="60" NoPrefix="yes" TabSkip="no" Text="!(loc.UbErrorText)" />
+      <Control Id="Y" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="!(loc.UbYes)"><Publish Event="EndDialog" Value="ErrorYes" /></Control>
+      <Control Id="A" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="!(loc.UbAbort)"><Publish Event="EndDialog" Value="ErrorAbort" /></Control>
+      <Control Id="C" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="!(loc.UbCancel)"><Publish Event="EndDialog" Value="ErrorCancel" /></Control>
+      <Control Id="ErrorIcon" Type="Icon" X="15" Y="15" Width="24" Height="24" FixedSize="yes" IconSize="32" Text="UbWarnIcon" />
+      <Control Id="I" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="!(loc.UbIgnore)"><Publish Event="EndDialog" Value="ErrorIgnore" /></Control>
+      <Control Id="N" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="!(loc.UbNo)"><Publish Event="EndDialog" Value="ErrorNo" /></Control>
+      <Control Id="O" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="!(loc.UbOK)"><Publish Event="EndDialog" Value="ErrorOk" /></Control>
+      <Control Id="R" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="!(loc.UbRetry)"><Publish Event="EndDialog" Value="ErrorRetry" /></Control>
+    </Dialog>
+
+    <Dialog Id="UbWaitForCostingDlg" Width="260" Height="85" Title="!(loc.UbDialogTitle)" NoMinimize="yes">
+      <Control Id="Return" Type="PushButton" X="102" Y="57" Width="56" Height="17" Default="yes" Cancel="yes" Text="!(loc.UbBack)">
+        <Publish Event="EndDialog" Value="Exit" />
+      </Control>
+      <Control Id="Text" Type="Text" X="48" Y="15" Width="194" Height="30" NoPrefix="yes" Text="!(loc.UbWaitForCosting)" />
+      <Control Id="Icon" Type="Icon" X="15" Y="15" Width="24" Height="24" FixedSize="yes" IconSize="32" Text="UbWarnIcon" />
+    </Dialog>
+
+    <Dialog Id="UbOutOfDiskDlg" Width="370" Height="200" Title="!(loc.UbDialogTitle)">
+      <Control Id="OK" Type="PushButton" X="304" Y="173" Width="56" Height="17" Default="yes" Cancel="yes" Text="!(loc.UbOK)">
+        <Publish Event="EndDialog" Value="Return" />
+      </Control>
+      <Control Id="Title" Type="Text" X="15" Y="12" Width="340" Height="15" NoPrefix="yes" Text="{\UbFont_Strong}!(loc.UbOutOfDiskTitle)" />
+      <Control Id="Text" Type="Text" X="15" Y="32" Width="340" Height="30" NoPrefix="yes" Text="!(loc.UbOutOfDiskText)" />
+      <Control Id="VolumeList" Type="VolumeCostList" X="15" Y="66" Width="340" Height="96" Sunken="yes" Fixed="yes" Remote="yes" Text="{120}{70}{70}{70}{70}" />
+    </Dialog>
+
+    <Dialog Id="UbBrowseDlg" Width="320" Height="230" Title="!(loc.UbDialogTitle)">
+      <Control Id="OK" Type="PushButton" X="188" Y="203" Width="56" Height="17" Default="yes" Text="!(loc.UbOK)">
+        <Publish Event="SetTargetPath" Value="[_BrowseProperty]" Order="1" />
+        <Publish Event="EndDialog" Value="Return" Order="2" />
+      </Control>
+      <Control Id="Cancel" Type="PushButton" X="250" Y="203" Width="56" Height="17" Cancel="yes" Text="!(loc.UbCancel)">
+        <Publish Event="Reset" Value="0" Order="1" />
+        <Publish Event="EndDialog" Value="Return" Order="2" />
+      </Control>
+      <Control Id="Title" Type="Text" X="14" Y="10" Width="292" Height="15" NoPrefix="yes" Text="{\UbFont_Strong}!(loc.UbBrowseTitle)" />
+      <Control Id="ComboLabel" Type="Text" X="14" Y="32" Width="50" Height="11" Text="!(loc.UbLookIn)" />
+      <Control Id="DirectoryCombo" Type="DirectoryCombo" X="64" Y="30" Width="170" Height="80" Property="_BrowseProperty" Indirect="yes" Fixed="yes" Remote="yes">
+        <Subscribe Event="IgnoreChange" Attribute="IgnoreChange" />
+      </Control>
+      <Control Id="Up" Type="PushButton" X="238" Y="29" Width="32" Height="17" Text="!(loc.UbUp)">
+        <Publish Event="DirectoryListUp" Value="0" />
+      </Control>
+      <Control Id="NewFolder" Type="PushButton" X="274" Y="29" Width="32" Height="17" Text="!(loc.UbNewFolder)">
+        <Publish Event="DirectoryListNew" Value="0" />
+      </Control>
+      <Control Id="DirectoryList" Type="DirectoryList" X="14" Y="52" Width="292" Height="110" Property="_BrowseProperty" Sunken="yes" Indirect="yes" TabSkip="no" />
+      <Control Id="PathLabel" Type="Text" X="14" Y="168" Width="292" Height="11" TabSkip="no" Text="!(loc.UbFolderName)" />
+      <Control Id="PathEdit" Type="PathEdit" X="14" Y="180" Width="292" Height="17" Property="_BrowseProperty" Indirect="yes" />
+    </Dialog>
+
+    <!-- Windows Installer looks these two up by name when files are in use. -->
+    <Dialog Id="FilesInUse" Width="370" Height="200" Title="!(loc.UbDialogTitle)" KeepModeless="yes">
+      <Control Id="Retry" Type="PushButton" X="180" Y="173" Width="56" Height="17" Default="yes" Cancel="yes" Text="!(loc.UbRetry)">
+        <Publish Event="EndDialog" Value="Retry" />
+      </Control>
+      <Control Id="Ignore" Type="PushButton" X="242" Y="173" Width="56" Height="17" Text="!(loc.UbIgnore)">
+        <Publish Event="EndDialog" Value="Ignore" />
+      </Control>
+      <Control Id="Exit" Type="PushButton" X="304" Y="173" Width="56" Height="17" Text="!(loc.UbExit)">
+        <Publish Event="EndDialog" Value="Exit" />
+      </Control>
+      <Control Id="Title" Type="Text" X="15" Y="12" Width="340" Height="15" NoPrefix="yes" Text="{\UbFont_Strong}!(loc.UbFilesInUseTitle)" />
+      <Control Id="Text" Type="Text" X="15" Y="32" Width="340" Height="30" NoPrefix="yes" Text="!(loc.UbFilesInUseText)" />
+      <Control Id="List" Type="ListBox" X="15" Y="66" Width="340" Height="96" Property="FileInUseProcess" Sunken="yes" TabSkip="yes" />
+    </Dialog>
+
+    <Dialog Id="MsiRMFilesInUse" Width="370" Height="210" Title="!(loc.UbDialogTitle)" KeepModeless="yes">
+      <Control Id="OK" Type="PushButton" X="240" Y="183" Width="56" Height="17" Default="yes" Text="!(loc.UbOK)">
+        <Publish Event="RMShutdownAndRestart" Value="0" Condition="UbRMOption~=&quot;UseRM&quot;" Order="1" />
+        <Publish Event="EndDialog" Value="Return" Order="2" />
+      </Control>
+      <Control Id="Cancel" Type="PushButton" X="304" Y="183" Width="56" Height="17" Cancel="yes" Text="!(loc.UbCancel)">
+        <Publish Event="EndDialog" Value="Exit" />
+      </Control>
+      <Control Id="Title" Type="Text" X="15" Y="12" Width="340" Height="15" NoPrefix="yes" Text="{\UbFont_Strong}!(loc.UbFilesInUseTitle)" />
+      <Control Id="Text" Type="Text" X="15" Y="32" Width="340" Height="22" NoPrefix="yes" Text="!(loc.UbRMText)" />
+      <Control Id="List" Type="ListBox" X="15" Y="56" Width="340" Height="70" Property="FileInUseProcess" Sunken="yes" TabSkip="yes" />
+      <Control Id="Options" Type="RadioButtonGroup" X="15" Y="132" Width="340" Height="40" Property="UbRMOption">
+        <RadioButtonGroup Property="UbRMOption">
+          <RadioButton Value="UseRM" X="0" Y="0" Width="340" Height="17" Text="!(loc.UbRMClose)" />
+          <RadioButton Value="DontUseRM" X="0" Y="20" Width="340" Height="17" Text="!(loc.UbRMDontClose)" />
+        </RadioButtonGroup>
+      </Control>
+    </Dialog>
+  </UI>
+</Include>
