@@ -4,27 +4,29 @@
 
 .DESCRIPTION
   Produces, in $env:DIST (default: dist/release):
-    UbotCAD-<version>-windows-<arch>.msi            per-machine installer (WiX v5)
+    UbotCAD-<version>-windows-<arch>.msi            per-machine installer (WiX v5), Vietnamese wizard
     UbotCAD-<version>-windows-<arch>-portable.zip   cadcraft.exe
+  With -Culture en-US the MSI has the English wizard and is named UbotCAD-<version>-windows-<arch>-en-US.msi.
 
   The binaries link the C runtime statically (+crt-static), so neither the MSI nor the portable
   zip needs the Visual C++ redistributable. Signing is delegated to sign.ps1 (skipped with a
   warning when no signing secrets are set).
 
   Needs: Rust (MSVC toolchain + the target), the Windows SDK (rc.exe, signtool.exe),
-  and WiX v5 with its UI extension (the setup wizard):
+  and WiX v5 (the setup wizard is ubot-ui.wxi, so no WiX extension):
     dotnet tool install --global wix --version 5.0.2
-    wix extension add -g WixToolset.UI.wixext/5.0.2
 
 .EXAMPLE
   pwsh packaging/windows/package.ps1 -Arch x64
   pwsh packaging/windows/package.ps1 -Arch x86 -SkipBuild
+  pwsh packaging/windows/package.ps1 -Arch x64 -SkipBuild -Culture en-US
   pwsh packaging/windows/package.ps1 -Arch arm64     # cross-compiled; needs the MSVC ARM64 build tools
 #>
 param(
   [ValidateSet('x64', 'x86', 'arm64')] [string] $Arch = 'x64',
   [switch] $SkipBuild,
-  [switch] $Licensing
+  [switch] $Licensing,
+  [ValidateSet('vi-VN', 'en-US')] [string] $Culture = 'vi-VN'
 )
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -96,9 +98,11 @@ Copy-Item (Join-Path $Bin 'cadcraft.exe') $Stage
 & (Join-Path $PSScriptRoot 'sign.ps1') (Join-Path $Stage 'cadcraft.exe')
 
 # ---- MSI ---------------------------------------------------------------------------------------
-$Msi = Join-Path $Dist "UbotCAD-$Version-windows-$Arch.msi"
+$MsiSuffix = if ($Culture -eq 'vi-VN') { '' } else { "-$Culture" }
+$Msi = Join-Path $Dist "UbotCAD-$Version-windows-$Arch$MsiSuffix.msi"
 Invoke-Native 'wix build' {
-  wix build (Join-Path $PSScriptRoot 'cadcraft.wxs') -arch $Arch -ext WixToolset.UI.wixext `
+  wix build (Join-Path $PSScriptRoot 'cadcraft.wxs') -arch $Arch `
+    -culture $Culture -loc (Join-Path $PSScriptRoot "ubot-ui.$Culture.wxl") `
     -d "Version=$MsiVersion" -d "BinDir=$Stage" -d "IconPath=$(Join-Path $Root 'assets\app-icon\cadcraft.ico')" `
     -o $Msi
 }

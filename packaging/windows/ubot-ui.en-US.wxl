@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The setup wizard's English text (ubot-ui.wxi), the optional culture: package.ps1 -Culture en-US. -->
+<WixLocalization Culture="en-US" Codepage="1252" Language="1033" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <!-- UbotCAD -->
+  <String Id="UbTagline" Value="Draw – Design – Deliver" />
+  <String Id="UbFeature1" Value="Quick install in a few steps" />
+  <String Id="UbFeature2" Value="Opens and saves DWG and DXF drawings" />
+  <String Id="UbFeature3" Value="Upgrades keep your drawings and settings" />
+  <String Id="UbFeature4" Value="Leaves the default app for .dwg and .dxf alone" />
+  <String Id="UbAssociationsNote" Value="[ProductName] is added to “Open with” for .dwg and .dxf files; the default app stays as it is." />
+  <String Id="UbShortcutDescription" Value="Draw and edit DWG and DXF drawings" />
+
+  <String Id="UbLanguage" Value="1033" />
+  <String Id="UbDowngrade" Value="A newer version of [ProductName] is already installed." />
+  <String Id="UbSite" Value="ubotbuild.com" />
+  <String Id="UbDialogTitle" Value="[ProductName] Setup" />
+  <String Id="UbContinue" Value="&amp;Continue" />
+  <String Id="UbInstall" Value="&amp;Install" />
+  <String Id="UbBack" Value="&amp;Back" />
+  <String Id="UbCancel" Value="Cancel" />
+  <String Id="UbFinish" Value="&amp;Finish" />
+  <String Id="UbBrowse" Value="B&amp;rowse…" />
+  <String Id="UbOK" Value="OK" />
+  <String Id="UbYes" Value="&amp;Yes" />
+  <String Id="UbNo" Value="&amp;No" />
+  <String Id="UbRetry" Value="&amp;Retry" />
+  <String Id="UbIgnore" Value="&amp;Ignore" />
+  <String Id="UbAbort" Value="&amp;Abort" />
+  <String Id="UbExit" Value="E&amp;xit" />
+
+  <String Id="UbWelcomeHello" Value="Welcome to" />
+  <String Id="UbWelcomeVersion" Value="Version [ProductVersion] · Publisher: [Manufacturer]" />
+  <String Id="UbWelcomeText" Value="Setup will install [ProductName] on your computer. Click “Continue” to start." />
+  <String Id="UbWelcomeUpgrade" Value="An older version of [ProductName] is installed: this one upgrades it in place and keeps your data and settings." />
+
+  <String Id="UbOptionsTitle" Value="Choose the install folder" />
+  <String Id="UbOptionsText" Value="Install into the default folder below, or click “Browse…” to choose another one." />
+  <String Id="UbFolderLabel" Value="Install folder" />
+  <String Id="UbOptionsLabel" Value="Options" />
+  <String Id="UbDesktopShortcut" Value="Create a desktop shortcut" />
+  <String Id="UbStartMenuNote" Value="A Start menu shortcut is always created." />
+  <String Id="UbAdminNote" Value="Installs for all users; needs administrator rights." />
+
+  <String Id="UbProgressInstall" Value="Installing [ProductName]" />
+  <String Id="UbProgressRepair" Value="Repairing [ProductName]" />
+  <String Id="UbProgressRemove" Value="Removing [ProductName]" />
+  <String Id="UbProgressText" Value="Please wait a moment. This finishes on its own." />
+  <String Id="UbProgressBar" Value="Progress" />
+
+  <String Id="UbExitInstallTitle" Value="Installed successfully!" />
+  <String Id="UbExitInstallText" Value="[ProductName] is installed on your computer. You can start it right away." />
+  <String Id="UbExitRepairTitle" Value="Repair complete" />
+  <String Id="UbExitRepairText" Value="The program files, icons and shortcuts of [ProductName] are restored." />
+  <String Id="UbExitRemoveTitle" Value="[ProductName] is removed" />
+  <String Id="UbExitRemoveText" Value="[ProductName] is removed from this PC. Your drawings, projects and settings are kept." />
+  <String Id="UbLaunch" Value="Start [ProductName]" />
+
+  <String Id="UbUserExitTitle" Value="Setup was cancelled" />
+  <String Id="UbUserExitText" Value="[ProductName] was not installed and your computer was not changed. You can run Setup again at any time." />
+  <String Id="UbFatalTitle" Value="Setup did not finish" />
+  <String Id="UbFatalText" Value="An error stopped the installation of [ProductName]. Every change was undone, so your computer is as it was before. Please run Setup again." />
+  <String Id="UbFatalLog" Value="If it fails again, run msiexec /i &lt;installer&gt; /l*v setup.log and send setup.log to support." />
+
+  <String Id="UbMaintenanceTitle" Value="[ProductName] is installed" />
+  <String Id="UbMaintenanceText" Value="Version [ProductVersion]. What would you like to do?" />
+  <String Id="UbRepair" Value="&amp;Repair" />
+  <String Id="UbRepairText" Value="Restores missing or damaged program files, icons and shortcuts. Your data and settings are not touched." />
+  <String Id="UbRemove" Value="Re&amp;move" />
+  <String Id="UbRemoveText" Value="Removes [ProductName] from this PC. Your drawings, projects and settings are kept." />
+  <String Id="UbRemoveTitle" Value="Remove [ProductName]?" />
+  <String Id="UbRemoveConfirm" Value="Setup will remove the program files, icons, shortcuts and “Open with” entries of [ProductName] from this PC." />
+  <String Id="UbRemoveKeep" Value="Your drawings, projects and settings are kept. Data on a NAS or in cloud storage is not touched." />
+
+  <String Id="UbCancelQuestion" Value="Are you sure you want to cancel the installation of [ProductName]?" />
+  <String Id="UbErrorText" Value="Error information" />
+  <String Id="UbWaitForCosting" Value="Please wait while Setup works out how much disk space is needed." />
+  <String Id="UbOutOfDiskTitle" Value="Not enough disk space" />
+  <String Id="UbOutOfDiskText" Value="The highlighted drive does not have enough free space. Free some space, or go back and choose a folder on another drive." />
+  <String Id="UbBrowseTitle" Value="Choose the install folder" />
+  <String Id="UbLookIn" Value="Look in:" />
+  <String Id="UbUp" Value="Up" />
+  <String Id="UbNewFolder" Value="New" />
+  <String Id="UbFolderName" Value="Folder:" />
+  <String Id="UbNewFolderName" Value="Fldr|New Folder" />
+  <String Id="UbFilesInUseTitle" Value="Files that need updating are in use" />
+  <String Id="UbFilesInUseText" Value="Save your work, close the applications below and click “Retry”. “Ignore” goes on, but the PC must then be restarted." />
+  <String Id="UbRMText" Value="The applications below are using files that need updating. Save all your work before you go on." />
+  <String Id="UbRMClose" Value="Close the applications (each asks to save any unsaved changes)" />
+  <String Id="UbRMDontClose" Value="Do not close them (the PC must be restarted after Setup)" />
+
+  <String Id="UbBytes" Value="bytes" />
+  <String Id="UbKB" Value="KB" />
+  <String Id="UbMB" Value="MB" />
+  <String Id="UbGB" Value="GB" />
+  <String Id="UbVolume" Value="Volume" />
+  <String Id="UbVolumeSize" Value="Disk size" />
+  <String Id="UbVolumeAvailable" Value="Available" />
+  <String Id="UbVolumeRequired" Value="Required" />
+  <String Id="UbVolumeDifference" Value="Remaining" />
+
+  <String Id="UbActValidate" Value="Checking" />
+  <String Id="UbActRemoveOld" Value="Removing the older version" />
+  <String Id="UbActFiles" Value="Copying files" />
+  <String Id="UbActRemoveFiles" Value="Removing files" />
+  <String Id="UbActFileTemplate" Value="File: [1]" />
+  <String Id="UbActRegistry" Value="Writing system settings" />
+  <String Id="UbActShortcuts" Value="Creating icons and shortcuts" />
+  <String Id="UbActRegister" Value="Registering the application" />
+  <String Id="UbActAssociations" Value="Registering file types" />
+  <String Id="UbActRollback" Value="Undoing changes" />
+</WixLocalization>
