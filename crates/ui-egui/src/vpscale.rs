@@ -20,13 +20,19 @@ pub const RATIOS: &[(&str, f64)] = &[
     ("1:10", 0.1),
     ("1:16", 1.0 / 16.0),
     ("1:20", 0.05),
+    ("1:25", 0.04),
     ("1:30", 1.0 / 30.0),
     ("1:40", 0.025),
     ("1:50", 0.02),
+    ("1:75", 1.0 / 75.0),
     ("1:100", 0.01),
+    ("1:150", 1.0 / 150.0),
     ("1:200", 0.005),
+    ("1:250", 0.004),
     ("1:500", 0.002),
     ("1:1000", 0.001),
+    ("1:2000", 0.0005),
+    ("1:5000", 0.0002),
     ("2:1", 2.0),
     ("4:1", 4.0),
     ("8:1", 8.0),
@@ -115,7 +121,9 @@ pub fn target(app: &CadApp) -> Option<(Handle, Viewport)> {
 pub fn status(app: &mut CadApp, ui: &mut egui::Ui, right: f32, cy: f32) -> f32 {
     let Some((h, vp)) = target(app) else { return right };
     let t = Tokens::get();
-    let metric = app.session.doc().is_ok_and(|d| cadcraft_render::paper::paper_unit_mm(d) == 1.0);
+    // The layout's paper units, not MEASUREMENT alone: AutoCAD drawings often say imperial
+    // while their layouts are in millimetres.
+    let metric = app.session.doc().is_ok_and(|d| cadcraft_render::paper::unit_mm_of(d, h) == 1.0);
     let scale = if vp.view_height > 0.0 { vp.height / vp.view_height } else { 0.0 };
     let p = ui.painter().clone();
     // Lock toggle.
@@ -148,10 +156,26 @@ pub fn status(app: &mut CadApp, ui: &mut egui::Ui, right: f32, cy: f32) -> f32 {
     let mut pick = None;
     if !vp.locked {
         egui::Popup::from_toggle_button_response(&sresp).width(150.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            // Custom: any "1:75", "2:1" or paper units per model unit, as the engine parses it.
+            let id = ui.id().with("vp_custom_scale");
+            let mut typed = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_default();
+            ui.horizontal(|ui| {
+                ui.label(crate::tl!("Custom:"));
+                let resp = ui.add(egui::TextEdit::singleline(&mut typed).desired_width(70.0).hint_text("1:75"));
+                // Enter applies the scale; it must not also repeat the last command.
+                if resp.lost_focus() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) && !typed.trim().is_empty() {
+                    let t = typed.trim();
+                    pick = Some(t.parse::<f64>().map_or_else(|_| json!(t), |n| json!(n)));
+                    typed.clear();
+                    ui.close();
+                }
+            });
+            ui.data_mut(|d| d.insert_temp(id, typed));
+            ui.separator();
             egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                 for (name, v) in scales(metric) {
                     if ui.selectable_label(same(v, scale), name).clicked() {
-                        pick = Some(v);
+                        pick = Some(json!(v));
                         ui.close();
                     }
                 }

@@ -12,6 +12,9 @@ use crate::CadApp;
 /// Bumped each time PREVIEW is started, so the window renders the drawing as it is now.
 static PREVIEW_GEN: AtomicU32 = AtomicU32::new(0);
 
+/// Pixels on the preview's long side: enough to zoom in and check lineweights and plot colours.
+pub(crate) const PREVIEW_PX: f64 = 3200.0;
+
 /// Handle a typed or menu-invoked file exchange command (`id` may be an alias).
 pub fn route(app: &mut CadApp, id: &str) -> Result<Value, String> {
     let title = app.session.state().map(|s| s.title.clone()).unwrap_or_default();
@@ -103,7 +106,7 @@ fn render(app: &mut CadApp, ctx: &egui::Context) -> Result<(TextureHandle, Strin
         let tex = ctx.load_texture("plot-preview", egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()), egui::TextureOptions::LINEAR);
         return Ok((tex, f.info));
     }
-    let r = app.session.execute("preview", &json!({ "width": 1600 })).map_err(|e| e.to_string())?;
+    let r = app.session.execute("preview", &json!({ "width": PREVIEW_PX })).map_err(|e| e.to_string())?;
     let png = r["data"].as_str().and_then(cadcraft_engine::cmd::file::base64_decode).ok_or("the preview has no image")?;
     let img = image::load_from_memory_with_format(&png, image::ImageFormat::Png).map_err(|e| e.to_string())?.to_rgba8();
     let size = [img.width() as usize, img.height() as usize];
@@ -115,7 +118,63 @@ fn render(app: &mut CadApp, ctx: &egui::Context) -> Result<(TextureHandle, Strin
     Ok((tex, info))
 }
 
-/// The Plot Preview window: the sheet as it plots, with Print and Close.
+/// How the preview is zoomed: `zoom` 1 fits the sheet in the window (0: one texture pixel per
+/// screen pixel, resolved on the next frame) and `pan` moves the sheet's centre, in screen points.
+#[derive(Clone, Copy)]
+struct PreviewView {
+    zoom: f32,
+    pan: egui::Vec2,
+}
+
+impl Default for PreviewView {
+    fn default() -> Self {
+        PreviewView { zoom: 1.0, pan: egui::Vec2::ZERO }
+    }
+}
+
+/// Paint the sheet in `rect`, zoomed about the pointer by the wheel, panned by dragging and
+/// fitted again by a double click.
+fn paint_preview(ui: &egui::Ui, tex: &TextureHandle, rect: egui::Rect, resp: &egui::Response, view: &mut PreviewView) {
+    let size = tex.size_vec2();
+    let fit = (rect.width() / size.x).min(rect.height() / size.y);
+    if !(fit.is_finite() && fit > 0.0) {
+        return;
+    }
+    if view.zoom <= 0.0 {
+        view.zoom = 1.0 / fit;
+    }
+    if resp.double_clicked() {
+        *view = PreviewView::default();
+    }
+    if resp.dragged() {
+        view.pan += resp.drag_delta();
+    }
+    if resp.hovered() {
+        let scroll = ui.input(|i| i.smooth_scroll_delta.y + i.zoom_delta().ln() * 200.0);
+        if scroll != 0.0 {
+            let old = view.zoom;
+            // Up to 8 screen points per preview pixel; never smaller than half the fitted sheet.
+            view.zoom = (old * (scroll / 200.0).exp()).clamp(0.5, 8.0 / fit);
+            if let Some(p) = resp.hover_pos() {
+                // Keep the sheet point under the pointer where it is.
+                let c = rect.center() + view.pan;
+                view.pan += (p - c) * (1.0 - view.zoom / old);
+            }
+        }
+    }
+    let shown = size * fit * view.zoom;
+    let at = egui::Rect::from_center_size(rect.center() + view.pan, shown);
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 0.0, crate::theme::Tokens::get().chrome_dark);
+    painter.image(tex.id(), at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+    if resp.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    } else if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+    }
+}
+
+/// The Plot Preview window: the sheet as it plots, zoomable and pannable, with Print and Close.
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let id = egui::Id::new("cc_plot_preview");
     let generation = PREVIEW_GEN.load(Ordering::Relaxed);
@@ -129,24 +188,43 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         }
     };
     let (mut close, mut print) = (false, false);
-    egui::Window::new(crate::tl!("Plot Preview")).open(open).collapsible(false).resizable(false).show(ctx, |ui| {
-        match &preview.shown {
-            Ok((tex, info)) => {
-                ui.label(info);
-                let size = tex.size_vec2();
-                let k = (760.0 / size.x).min(540.0 / size.y).min(1.0);
-                ui.image((tex.id(), size * k));
+    let screen = ctx.content_rect();
+    let view_id = id.with("view");
+    egui::Window::new(crate::tl!("Plot Preview"))
+        .open(open)
+        .collapsible(false)
+        .resizable(true)
+        .default_size(egui::vec2(screen.width() * 0.8, screen.height() * 0.8))
+        .show(ctx, |ui| {
+            let mut view = ctx.data(|d| d.get_temp::<PreviewView>(view_id)).unwrap_or_default();
+            match &preview.shown {
+                Ok((tex, info)) => {
+                    ui.horizontal(|ui| {
+                        ui.label(info);
+                        ui.separator();
+                        if ui.button(crate::tl!("Fit")).clicked() {
+                            view = PreviewView::default();
+                        }
+                        if ui.button("100%").on_hover_text(crate::tl!("One preview pixel per screen pixel")).clicked() {
+                            view.zoom = 0.0;
+                        }
+                        ui.weak(crate::tl!("Wheel: zoom · drag: pan · double-click: fit"));
+                    });
+                    let avail = ui.available_size() - egui::vec2(0.0, 32.0);
+                    let (rect, resp) = ui.allocate_exact_size(avail.max(egui::vec2(200.0, 150.0)), egui::Sense::click_and_drag());
+                    paint_preview(ui, tex, rect, &resp, &mut view);
+                }
+                Err(e) => {
+                    ui.label(e);
+                }
             }
-            Err(e) => {
-                ui.label(e);
-            }
-        }
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            print = ui.button(crate::tl!("Print...")).clicked();
-            close = ui.button(crate::tl!("Close")).clicked();
+            ctx.data_mut(|d| d.insert_temp(view_id, view));
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                print = ui.button(crate::tl!("Print...")).clicked();
+                close = ui.button(crate::tl!("Close")).clicked();
+            });
         });
-    });
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         close = true;
     }
@@ -157,6 +235,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     if !*open {
         ctx.data_mut(|d| {
             d.remove::<Preview>(id);
+            d.remove::<PreviewView>(view_id);
             d.remove::<FromPlot>(egui::Id::new(FROM_PLOT));
         });
     }

@@ -63,6 +63,8 @@ fn window(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
     let linetypes: Vec<String> =
         d.linetypes.iter().map(|l| l.name.clone()).filter(|n| !n.eq_ignore_ascii_case("ByLayer") && !n.eq_ignore_ascii_case("ByBlock")).collect();
     let mut new_style = temp::<String>(ctx, "pstyle_new").unwrap_or_default();
+    // The ticked rows, for one change to several styles at once.
+    let mut picked = temp::<Vec<String>>(ctx, "pstyle_picked").unwrap_or_default();
     let mut action: Action = None;
     let set = |table: &str, style: Value| Some(("stylesmanager", json!({ "action": "set", "name": table, "style": style })));
     egui::Window::new(title).id(egui::Id::new("Plot Style Manager")).open(open).default_size(vec2(760.0, 460.0)).resizable(true).show(ctx, |ui| {
@@ -122,12 +124,21 @@ fn window(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
             return;
         };
         let named = !table.is_color_dependent();
+        picked.retain(|n| table.styles.iter().any(|st| st.name.eq_ignore_ascii_case(n)));
         ui.label(RichText::new(&table.description).color(t.text_dim));
         if !in_drawing {
             ui.label(RichText::new(crate::tl!("A built-in table: editing it keeps an edited copy in the drawing.")).color(t.text_faint));
         }
+        if let Some(a) = bulk_row(ui, &table.name, &picked) {
+            action = Some(a);
+        }
         egui::ScrollArea::vertical().id_salt("pstyle_rows").max_height(300.0).auto_shrink([false, true]).show(ui, |ui| {
-            egui::Grid::new("pstyle_grid").striped(true).num_columns(if named { 7 } else { 6 }).spacing(vec2(12.0, 4.0)).show(ui, |ui| {
+            egui::Grid::new("pstyle_grid").striped(true).num_columns(if named { 8 } else { 7 }).spacing(vec2(12.0, 4.0)).show(ui, |ui| {
+                // Tick every style (or none) for the change above.
+                let mut all = !table.styles.is_empty() && picked.len() == table.styles.len();
+                if ui.checkbox(&mut all, "").on_hover_text(crate::tl!("Select all")).changed() {
+                    picked = if all { table.styles.iter().map(|st| st.name.clone()).collect() } else { Vec::new() };
+                }
                 for h in [
                     crate::tl!("Plot style"),
                     crate::tl!("Color"),
@@ -144,7 +155,24 @@ fn window(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
                 ui.end_row();
                 for st in &table.styles {
                     let style = |k: &str, v: Value| json!({ "name": st.name, k: v });
-                    ui.label(&st.name);
+                    let mut on = picked.iter().any(|n| n.eq_ignore_ascii_case(&st.name));
+                    if ui.checkbox(&mut on, "").changed() {
+                        if on {
+                            picked.push(st.name.clone());
+                        } else {
+                            picked.retain(|n| !n.eq_ignore_ascii_case(&st.name));
+                        }
+                    }
+                    ui.horizontal(|ui| {
+                        // Color_N plots objects of colour N: show that colour.
+                        if let Some(n) = st.name.strip_prefix("Color_").and_then(|n| n.parse::<u8>().ok()) {
+                            let c = cadcraft_color::aci_rgb(n);
+                            let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
+                            ui.painter().rect_filled(r, 2.0, egui::Color32::from_rgb(c.0, c.1, c.2));
+                            ui.painter().rect_stroke(r, 2.0, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+                        }
+                        ui.label(&st.name);
+                    });
                     ui.horizontal(|ui| {
                         let mut object = st.color.is_none();
                         if ui.checkbox(&mut object, crate::tl!("Object")).changed() {
@@ -215,5 +243,41 @@ fn window(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
     });
     set_temp(ctx, "pstyle_sel", sel);
     set_temp(ctx, "pstyle_new", new_style);
+    set_temp(ctx, "pstyle_picked", picked);
     action
+}
+
+/// The row above the grid: one change to the ticked styles (one undo step), e.g. print them all
+/// black or with the object colour.
+fn bulk_row(ui: &mut egui::Ui, table: &str, picked: &[String]) -> Action {
+    let mut change: Option<(&str, Value)> = None;
+    ui.horizontal(|ui| {
+        ui.label(crate::tf!("Selected styles: {n}", n = picked.len()));
+        ui.add_enabled_ui(!picked.is_empty(), |ui| {
+            if ui.button(crate::tl!("Black")).on_hover_text(crate::tl!("Plot the selected styles in black")).clicked() {
+                change = Some(("color", json!("#000000")));
+            }
+            if ui.button(crate::tl!("Object colour")).on_hover_text(crate::tl!("Plot the selected styles in the object's colour")).clicked() {
+                change = Some(("color", Value::Null));
+            }
+            let mut rgb = [0u8, 0, 0];
+            if ui.color_edit_button_srgb(&mut rgb).on_hover_text(crate::tl!("Plot the selected styles in this colour")).changed() {
+                change = Some(("color", json!(cadcraft_color::Rgb(rgb[0], rgb[1], rgb[2]).hex())));
+            }
+            egui::ComboBox::from_id_salt("pstyle_bulk_lw").selected_text(crate::tl!("Lineweight")).width(120.0).show_ui(ui, |ui| {
+                if ui.selectable_label(false, crate::tl!("Use object lineweight")).clicked() {
+                    change = Some(("lineweight", Value::Null));
+                }
+                for mm in LINEWEIGHTS {
+                    if ui.selectable_label(false, format!("{mm:.2} mm")).clicked() {
+                        change = Some(("lineweight", json!(mm)));
+                    }
+                }
+            });
+        });
+    });
+    let (k, v) = change?;
+    let mut styles = json!({ "names": picked });
+    styles[k] = v;
+    Some(("stylesmanager", json!({ "action": "set", "name": table, "styles": styles })))
 }

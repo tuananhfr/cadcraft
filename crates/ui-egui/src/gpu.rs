@@ -300,7 +300,12 @@ pub fn choose_origin(bounds: &Bounds2, view_center: Vec2, view_height: f64) -> V
     {
         return if bounds.is_empty() { Vec2::ZERO } else { bounds.center() };
     }
-    let step = view_height * 64.0;
+    // A power of two, so zooming within a 2x band keeps the origin (and the uploaded mesh): a
+    // step that followed every zoom notch rebuilt the whole mesh on each one.
+    let step = (view_height * 64.0).log2().ceil().exp2();
+    if !(step.is_finite() && step > 0.0) {
+        return bounds.center();
+    }
     Vec2::new((view_center.x / step).round() * step, (view_center.y / step).round() * step)
 }
 
@@ -965,6 +970,10 @@ mod tests {
         assert_eq!(choose_origin(&b, Vec2::new(10.0, 10.0), 1e5), b.center());
         let o = choose_origin(&b, Vec2::new(123_456.7, 654_321.2), 1.0);
         assert!((o.x - 123_456.7).abs() <= 32.0 && (o.y - 654_321.2).abs() <= 32.0);
+        // Zoom notches within a 2x band keep the origin, so the mesh isn't rebuilt on each.
+        for h in [0.6, 0.7, 0.8, 0.9, 1.0] {
+            assert_eq!(choose_origin(&b, Vec2::new(123_456.7, 654_321.2), h), o, "{h}");
+        }
         assert_eq!(choose_origin(&Bounds2::EMPTY, Vec2::new(1.0, 1.0), 1.0), Vec2::ZERO);
         assert_eq!(choose_origin(&b, Vec2::new(f64::NAN, 0.0), 1.0), b.center());
     }

@@ -157,8 +157,13 @@ fn groups_of(bar: &ToolbarState) -> Vec<Group> {
     vec![bar.commands.iter().map(|id| (id.clone(), resolve(id))).collect()]
 }
 
-fn group_width(buttons: usize, density: Density) -> f32 {
-    buttons as f32 * (button_size(density) + 6.0) - 6.0
+/// The length of one item along a bar: a button, or a drop-down list on a horizontal bar.
+fn item_length(id: &str, axis: Axis, density: Density) -> f32 {
+    if axis == Axis::Horizontal && super::combo::is_combo(id) { super::combo::width(id) } else { button_size(density) }
+}
+
+fn group_width(group: &Group, axis: Axis, density: Density) -> f32 {
+    group.iter().map(|(id, _)| item_length(id, axis, density) + 6.0).sum::<f32>() - 6.0
 }
 
 fn grip_width(bar: &ToolbarState, density: Density) -> f32 {
@@ -185,8 +190,8 @@ fn extent(bar: &ToolbarState, fit: &ToolbarFit, density: Density) -> f32 {
     grip_width(bar, density) + shown_total + tail
 }
 
-fn fitted(bar: &ToolbarState, groups: &[Group], available: f32, density: Density) -> ToolbarFit {
-    let widths: Vec<f32> = groups.iter().map(|group| group_width(group.len(), density)).collect();
+fn fitted(bar: &ToolbarState, groups: &[Group], available: f32, axis: Axis, density: Density) -> ToolbarFit {
+    let widths: Vec<f32> = groups.iter().map(|group| group_width(group, axis, density)).collect();
     let room = (available - grip_width(bar, density)).max(0.0);
     // Too narrow even for the overflow button: it alone stands for every group.
     fit_toolbar(&widths, room, GROUP_GAP, overflow_size(density)).unwrap_or_else(|| ToolbarFit {
@@ -256,7 +261,7 @@ fn draw_bar(ui: &mut egui::Ui, app: &mut CadApp, bar: &ToolbarState, band: Rect,
     let height = bar_height(density);
     let t = Tokens::get();
     let groups = groups_of(bar);
-    let fit = fitted(bar, &groups, (end - start).max(0.0), density);
+    let fit = fitted(bar, &groups, (end - start).max(0.0), axis, density);
     let used = extent(bar, &fit, density);
     let bar_rect = along(axis, band, start, 0.0, used, height);
     let owner = ui.id().with(("toolbar", &bar.id));
@@ -303,10 +308,20 @@ fn draw_bar(ui: &mut egui::Ui, app: &mut CadApp, bar: &ToolbarState, band: Rect,
     let mut cursor = grip_width(bar, density);
     for (shown, (index, width)) in fit.shown.iter().enumerate() {
         let Some(group) = groups.get(*index) else { continue };
+        let mut offset = 0.0;
         for (position, (command_id, command)) in group.iter().enumerate() {
-            let rect = along(axis, band, start + cursor + position as f32 * (button + 6.0), (height - button) / 2.0, button, button);
+            let length = item_length(command_id, axis, density);
+            let rect = along(axis, band, start + cursor + offset, (height - button) / 2.0, length, button);
+            offset += length + 6.0;
             let id = owner.with(("button", *index, position));
-            if command.known {
+            if axis == Axis::Horizontal && super::combo::is_combo(command_id) {
+                building(ui.ctx(), |geometry| geometry.stops.push((id, owner)));
+                let label = crate::i18n::t(&command.label).to_string();
+                let response = super::combo::show(app, ui, rect, id, command_id, &label);
+                if response.secondary_clicked() {
+                    secondary_command = Some(command_id.clone());
+                }
+            } else if command.known {
                 building(ui.ctx(), |geometry| geometry.stops.push((id, owner)));
                 let response = known_button(ui, rect, id, command, mac);
                 if response.secondary_clicked() {
@@ -377,7 +392,11 @@ fn draw_bar(ui: &mut egui::Ui, app: &mut CadApp, bar: &ToolbarState, band: Rect,
     if being_dragged {
         ui.painter().rect_filled(bar_rect, 0.0, t.chrome.gamma_multiply(0.55));
     }
-    if let Some(command) = clicked {
+    if let Some(mut command) = clicked {
+        // A list clicked as a button (vertical bar, overflow menu) opens what it lists.
+        if super::combo::is_combo(&command) {
+            command = super::combo::fallback(&command).to_string();
+        }
         if command == "ui.fullscreen" {
             crate::menus::activate(app, &command);
         } else {
@@ -488,7 +507,7 @@ pub fn floating_rect(bar: &ToolbarState, content: Rect) -> Rect {
 }
 
 pub fn floating_rect_for_density(bar: &ToolbarState, content: Rect, density: Density) -> Rect {
-    let fit = fitted(bar, &groups_of(bar), 100_000.0, density);
+    let fit = fitted(bar, &groups_of(bar), 100_000.0, Axis::Horizontal, density);
     let size = vec2(extent(bar, &fit, density).max(GRIP), bar_height(density));
     from_ratio([bar.x_ratio, bar.y_ratio, size.x / content.width(), size.y / content.height()], content, MIN_VISIBLE)
 }

@@ -4290,3 +4290,23 @@ echo	Requires a number.	Потрібне число.
 	Your browser opens ubotbuild.com. If you are already signed in there, just confirm UbotCAD.	Браузер відкриє ubotbuild.com. Якщо ви вже ввійшли там, просто підтвердьте UbotCAD.
 	Cancel sign-in	Скасувати вхід
 	Sign in	Увійти
+	Custom:	Власний:
+	One preview pixel per screen pixel	Один піксель попереднього перегляду на піксель екрана
+	Wheel: zoom · drag: pan · double-click: fit	Колесо: масштаб · перетягування: зсув · подвійне клацання: вмістити
+	Select all	Вибрати все
+	Selected styles: {n}	Вибрані стилі: {n}
+	Black	Чорний
+	Object colour	Колір об'єкта
+	Plot the selected styles in black	Друкувати вибрані стилі чорним
+	Plot the selected styles in the object's colour	Друкувати вибрані стилі кольором об'єкта
+	Plot the selected styles in this colour	Друкувати вибрані стилі цим кольором
+	Add fonts (Tools > Fonts...)	Додати шрифти (Tools > Fonts...)
+	{style} + overrides	{style} + перевизначення
+	Dimension Style	Розмірний стиль
+	Saved to {file}	Збережено у {file}
+	Could not write the file ({error}); {name} was downloaded instead	Не вдалося записати файл ({error}); натомість {name} завантажено
+	Save cancelled: {name} still has unsaved changes	Збереження скасовано: {name} досі має незбережені зміни
+	{name} was not saved: {error}	{name} не збережено: {error}
+	`styles.names` must be a list of style names or "*"	`styles.names` має бути списком назв стилів або "*"
+echo	`{name}` has none of those styles	`{name}` не має жодного з цих стилів
+	name is required	потрібен name

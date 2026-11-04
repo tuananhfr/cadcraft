@@ -3,8 +3,9 @@
 //! Runs the same [`cadcraft_ui_egui::CadApp`] as the desktop app through eframe's web runner
 //! (wgpu: WebGPU where available, WebGL2 otherwise). Build with `trunk build --release` from this
 //! directory (output in `dist/web`). URL flags: `?webgl` forces WebGL2, `?cpu` draws the drawing
-//! with egui shapes instead of the GPU canvas, `?sample` opens the sample drawing. Saving downloads
-//! the drawing through the browser (`download.rs`). With `?host=parent` (inside an `<iframe>`), a
+//! with egui shapes instead of the GPU canvas, `?sample` opens the sample drawing. Saving writes
+//! over the file the user picked where the browser allows it (`web_files.rs`), else downloads the
+//! drawing (`download.rs`). With `?host=parent` (inside an `<iframe>`), a
 //! same-origin parent page sends the drawing to open and stores what CADCraft saves instead
 //! (`host.rs`). The workspace layout is kept in IndexedDB, with a localStorage fallback.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
@@ -73,6 +74,7 @@ mod web {
                     }
                 }
             }
+            crate::web_files::after_frame(&mut app);
             if let Some(guard) = &self.5 {
                 guard.set(app.has_unsaved_drawings());
             }
@@ -163,10 +165,17 @@ mod web {
         web_sys::UrlSearchParams::new_with_str(&query()).ok()?.get(key)
     }
 
-    /// No file picker on the web: Save / Save As from the menu (and the close prompt) download the
-    /// drawing under its current name; `saveas {"path": "name.dxf"}` picks another name.
+    /// Save As from the menu (and the close prompt) saves under the drawing's current name: where
+    /// the browser can write files, its save picker then asks where (Save As always asks again);
+    /// elsewhere the drawing is downloaded. `saveas {"path": "name.dxf"}` picks another name.
     fn services() -> Services {
-        Services { pick_save: Some(Box::new(|name: &str| Some(name.to_string()))), ..Services::default() }
+        Services {
+            pick_save: Some(Box::new(|name: &str| {
+                crate::web_files::forget(name);
+                Some(name.to_string())
+            })),
+            ..Services::default()
+        }
     }
 
     fn print_clock() -> u64 {
@@ -208,7 +217,7 @@ mod web {
                 bridge.install();
                 cadcraft_engine::cmd::file::set_deliver(crate::host::deliver);
             }
-            None => cadcraft_engine::cmd::file::set_deliver(crate::download::download),
+            None => cadcraft_engine::cmd::file::set_deliver(crate::web_files::deliver),
         }
         let app_bridge = bridge.clone();
         wasm_bindgen_futures::spawn_local(async move {
@@ -447,6 +456,8 @@ mod registry_store;
 mod upload;
 #[cfg(any(target_arch = "wasm32", test))]
 mod upload_route;
+#[cfg(target_arch = "wasm32")]
+mod web_files;
 
 #[cfg(target_arch = "wasm32")]
 fn main() {

@@ -120,3 +120,29 @@ fn an_autocad_ctb_loads_from_its_bytes_under_its_file_name() {
     assert_eq!(one["lineweight"], 35);
     assert!(s.execute("stylesmanager", &json!({"action": "load", "data": "UElBRklMRVZFUlNJT04=", "name": "bad.ctb"})).is_err());
 }
+
+#[test]
+fn stylesmanager_sets_many_styles_in_one_step() {
+    let mut s = Session::new();
+    // "All black": every style of a colour-dependent table at once (a built-in table is copied in).
+    s.execute("stylesmanager", &json!({"action": "set", "name": "default.ctb", "styles": {"names": "*", "color": "#000000"}})).unwrap();
+    let t = s.doc().unwrap().plot_style_tables.iter().find(|t| t.name.eq_ignore_ascii_case("default.ctb")).unwrap().clone();
+    assert_eq!(t.styles.len(), 255);
+    assert!(t.styles.iter().all(|st| st.color == Some(cadcraft_color::Rgb(0, 0, 0))));
+    // Some styles back to the object colour with a lineweight.
+    s.execute(
+        "stylesmanager",
+        &json!({"action": "set", "name": "default.ctb", "styles": {"names": ["Color_1", "color_2"], "color": null, "lineweight": 0.35}}),
+    )
+    .unwrap();
+    let t = s.doc().unwrap().plot_style_tables.iter().find(|t| t.name.eq_ignore_ascii_case("default.ctb")).unwrap().clone();
+    let by = |n: &str| t.styles.iter().find(|st| st.name == n).unwrap().clone();
+    assert!(by("Color_1").color.is_none() && by("Color_2").lineweight == Some(35));
+    assert_eq!(by("Color_3").color, Some(cadcraft_color::Rgb(0, 0, 0)));
+    // One undo step per change.
+    s.undo().unwrap();
+    let t = s.doc().unwrap().plot_style_tables.iter().find(|t| t.name.eq_ignore_ascii_case("default.ctb")).unwrap().clone();
+    assert!(t.styles.iter().all(|st| st.color == Some(cadcraft_color::Rgb(0, 0, 0))));
+    assert!(s.execute("stylesmanager", &json!({"action": "set", "name": "default.ctb", "styles": {"names": ["Nope"], "color": null}})).is_err());
+    assert!(s.execute("stylesmanager", &json!({"action": "set", "name": "default.ctb", "styles": {"color": null}})).is_err());
+}

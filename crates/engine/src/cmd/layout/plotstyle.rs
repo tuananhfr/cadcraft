@@ -20,7 +20,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("stylesmanager", "Plot Style Manager...", run_stylesmanager)
             .menu(&["File", "Plot Styles..."])
             .params(
-                "{action?: list (default)|get|new|set|delete|load|save, name?: table (\"x.ctb\"/\"x.stb\"), kind?: colorDependent|named (new), from?: table to copy (new), description?, style?: {name, color?: \"#rrggbb\"|null, grayscale?, screening?: 0-100, linetype?: name|null, lineweight?: mm|null, end?, join?, fill?, description?} (set), removeStyle?: name (set, named tables), path? (load/save; save without one returns `text`), text? (load), data?: base64 file (load: AutoCAD .ctb/.stb or ours, `name` its file name)}",
+                "{action?: list (default)|get|new|set|delete|load|save, name?: table (\"x.ctb\"/\"x.stb\"), kind?: colorDependent|named (new), from?: table to copy (new), description?, style?: {name, color?: \"#rrggbb\"|null, grayscale?, screening?: 0-100, linetype?: name|null, lineweight?: mm|null, end?, join?, fill?, description?} (set), styles?: {names: [style names]|\"*\", color?, grayscale?, screening?, linetype?, lineweight?, end?, join?, fill?} (set: the same change to several styles or all, one undo step), removeStyle?: name (set, named tables), path? (load/save; save without one returns `text`), text? (load), data?: base64 file (load: AutoCAD .ctb/.stb or ours, `name` its file name)}",
             ),
     ]
 }
@@ -279,6 +279,24 @@ fn run_stylesmanager(s: &mut Session, p: &Value) -> Result<Value> {
                 };
                 if let Some(st) = t.styles.get_mut(idx) {
                     edit_style(cmd, st, v)?;
+                }
+            }
+            // One change to many styles: "all black" in a colour-dependent table is one step.
+            if let Some(v) = p.get("styles") {
+                let names: Option<Vec<&str>> = match v.get("names") {
+                    Some(Value::String(a)) if a.trim() == "*" => None,
+                    Some(Value::Array(a)) => Some(a.iter().filter_map(Value::as_str).map(str::trim).collect()),
+                    _ => return Err(bad(cmd, "`styles.names` must be a list of style names or \"*\"")),
+                };
+                let mut hit = 0usize;
+                for st in &mut t.styles {
+                    if names.as_ref().is_none_or(|n| n.iter().any(|x| x.eq_ignore_ascii_case(&st.name))) {
+                        edit_style(cmd, st, v)?;
+                        hit += 1;
+                    }
+                }
+                if hit == 0 {
+                    return Err(bad(cmd, format!("`{name}` has none of those styles")));
                 }
             }
             let t = t.sanitized();

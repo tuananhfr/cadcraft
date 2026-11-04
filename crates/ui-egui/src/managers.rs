@@ -326,6 +326,21 @@ enum Field {
     Num(&'static str, &'static str, f64),
     Bool(&'static str, &'static str, bool),
     Choice(&'static str, &'static str, String, Vec<String>),
+    /// A font name: the stroke font, added SHX fonts, then TrueType fonts, with a filter.
+    Font(&'static str, &'static str, String),
+}
+
+/// The fonts a text style can use: the built-in stroke font, SHX fonts the user added, then the
+/// TrueType fonts (added, bundled, installed).
+fn style_fonts() -> Vec<String> {
+    let mut out = vec![cadcraft_fonts::BUILTIN_FONT.to_string()];
+    out.extend(cadcraft_fonts::ttf::user_fonts().into_iter().filter(|u| u.is_shx()).map(|u| u.stem));
+    for c in cadcraft_fonts::ttf::font_choices() {
+        if !out.contains(&c.name) {
+            out.push(c.name);
+        }
+    }
+    out
 }
 
 struct Style {
@@ -344,6 +359,11 @@ fn text_style(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action 
         .map(|s| Style {
             name: s.name.clone(),
             fields: vec![
+                Field::Font(
+                    "font",
+                    crate::tl!("Font"),
+                    if s.font.trim().is_empty() { cadcraft_fonts::BUILTIN_FONT.to_string() } else { s.font.clone() },
+                ),
                 Field::Num("height", crate::tl!("Height (0 = ask)"), s.height),
                 Field::Num("widthFactor", crate::tl!("Width factor"), s.width_factor),
                 Field::Bool("backwards", crate::tl!("Backwards"), s.backwards),
@@ -506,6 +526,7 @@ fn style_manager(ctx: &egui::Context, open: &mut bool, title: &str, cmd: &'stati
     let mut sel = temp::<String>(ctx, &sel_key).filter(|s| styles.iter().any(|x| x.name == *s)).unwrap_or_else(|| current.to_string());
     let mut new_name = temp::<String>(ctx, &new_key).unwrap_or_default();
     let mut action = None;
+    let mut fonts = false;
     egui::Window::new(crate::i18n::t(title)).id(egui::Id::new(title)).open(open).default_size(vec2(520.0, 280.0)).resizable(true).show(ctx, |ui| {
         ui.label(RichText::new(crate::tf!("Current style: {current}", current = current)).color(t.text_dim));
         ui.separator();
@@ -562,6 +583,34 @@ fn style_manager(ctx: &egui::Context, open: &mut bool, title: &str, cmd: &'stati
                             });
                             picked.map(|c| (*key, json!(c)))
                         }
+                        Field::Font(key, label, v) => {
+                            ui.label(*label);
+                            let mut picked = None;
+                            ui.horizontal(|ui| {
+                                ui.menu_button(v.as_str(), |ui| {
+                                    let id = ui.id().with("style-font-filter");
+                                    let mut filter = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_default();
+                                    ui.add(egui::TextEdit::singleline(&mut filter).hint_text(crate::tl!("Filter")).desired_width(220.0));
+                                    let needle = filter.trim().to_lowercase();
+                                    ui.data_mut(|d| d.insert_temp(id, filter));
+                                    egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+                                        for f in style_fonts().into_iter().filter(|f| needle.is_empty() || f.to_lowercase().contains(&needle)) {
+                                            if ui.selectable_label(f.eq_ignore_ascii_case(v), &f).clicked() {
+                                                if !f.eq_ignore_ascii_case(v) {
+                                                    picked = Some(f);
+                                                }
+                                                ui.close();
+                                            }
+                                        }
+                                    });
+                                });
+                                // Add a font file (.ttf, .otf, .shx) in the Fonts dialog.
+                                if ui.small_button("+").on_hover_text(crate::tl!("Add fonts (Tools > Fonts...)")).clicked() {
+                                    fonts = true;
+                                }
+                            });
+                            picked.map(|c| (*key, json!(c)))
+                        }
                     };
                     if let Some((key, v)) = change {
                         action = Some((cmd, json!({ "name": style.name, key: v, "current": false })));
@@ -573,6 +622,10 @@ fn style_manager(ctx: &egui::Context, open: &mut bool, title: &str, cmd: &'stati
     });
     set_temp(ctx, &sel_key, sel);
     set_temp(ctx, &new_key, new_name);
+    if fonts {
+        // The Fonts dialog takes this one's place; STYLE comes back to the new font.
+        return Some(("fonts", Value::Null));
+    }
     action
 }
 
@@ -1259,13 +1312,13 @@ fn plot(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
         return action;
     }
     if preview {
-        // A sheet about 1600 pixels on its long side.
+        // A sheet about PREVIEW_PX pixels on its long side, sharp enough to zoom into.
         let long_in = st.page.width_mm.max(st.page.height_mm).max(1.0) / 25.4;
         let mut info = crate::tf!("{layout} · {paper}", layout = st.target, paper = st.page.paper);
         if st.page.landscape {
             info.push_str(crate::tl!(" · landscape"));
         }
-        crate::exchange::preview_plot(app, ctx, plot_params(&st, Some((1600.0 / long_in).clamp(50.0, 300.0))), info);
+        crate::exchange::preview_plot(app, ctx, plot_params(&st, Some((crate::exchange::PREVIEW_PX / long_in).clamp(50.0, 600.0))), info);
         return action;
     }
     if ok {

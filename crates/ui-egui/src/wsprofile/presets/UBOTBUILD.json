@@ -637,7 +637,32 @@
         }
       ]
     },
-    "toolbars": [],
+    "toolbars": [
+      {
+        "id": "layers",
+        "label": "Layers",
+        "dock": "top",
+        "order": 0,
+        "row": 0,
+        "visible": true,
+        "locked": false,
+        "x_ratio": 0.0,
+        "y_ratio": 0.0,
+        "commands": ["ui.dialog.layers", "ui.combo.layer", "laymcur", "laymch", "layerp", "layiso", "layoff", "layfrz", "laylck", "layulk"]
+      },
+      {
+        "id": "styles",
+        "label": "Styles",
+        "dock": "top",
+        "order": 1,
+        "row": 0,
+        "visible": true,
+        "locked": false,
+        "x_ratio": 0.0,
+        "y_ratio": 0.0,
+        "commands": ["ui.combo.textstyle", "ui.combo.dimstyle", "ui.combo.tablestyle", "ui.combo.mleaderstyle"]
+      }
+    ],
     "panels": [
       {
         "id": "properties",

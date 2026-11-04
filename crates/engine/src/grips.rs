@@ -289,7 +289,12 @@ pub fn stretch_grip(kind: &EntityKind, index: usize, to: Vec2) -> Option<EntityK
             if w <= EPS || h <= EPS {
                 return None;
             }
+            // Resizing the frame keeps the viewport scale and leaves the model where it was on
+            // paper (AutoCAD): the view grows with the frame instead of zooming.
+            let scale = if v.view_height > EPS && v.height > EPS { v.height / v.view_height } else { 1.0 };
             let c = to.mid(opposite);
+            v.view_center += (c - v.center.xy()) / scale;
+            v.view_height = h / scale;
             set_xy(&mut v.center, c);
             v.width = w;
             v.height = h;

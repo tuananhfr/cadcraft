@@ -132,6 +132,12 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.resetpalettes", "Reset Palettes", &["Window", "Reset Palettes"], None),
     ("ui.start", "Start", &["Window", "Start"], None),
     ("ui.dialog.layers", "Layer Properties Manager", &["Window", "Layers"], None),
+    // Tool bar drop-down lists (Layers and Styles tool bars); `{name}` makes one current.
+    ("ui.combo.layer", "Current layer", &[], None),
+    ("ui.combo.textstyle", "Text Style", &[], None),
+    ("ui.combo.dimstyle", "Dimension Style", &[], None),
+    ("ui.combo.tablestyle", "Table Style", &[], None),
+    ("ui.combo.mleaderstyle", "Multileader Style", &[], None),
     ("ui.dialog.blocks", "Blocks", &[], None),
     ("ui.dialog.qselect", "Quick Select...", &[], None),
     ("ui.dialog.parameters", "Parameters Manager", &["Window", "Parameters Manager"], None),
@@ -185,6 +191,9 @@ pub fn run_ui_command(app: &mut CadApp, id: &str, params: &Value) -> Option<Resu
 }
 
 fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
+    if crate::toolbars::combo::is_combo(id) {
+        return Some(crate::toolbars::combo::route(app, id, params));
+    }
     if id == "ui.density" {
         return Some((|| {
             let density = match params.get("density").and_then(Value::as_str) {

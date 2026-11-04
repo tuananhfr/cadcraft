@@ -222,3 +222,26 @@ fn grips_on_locked_layers_and_hostile_values() {
         }
     }
 }
+
+#[test]
+fn viewport_corner_grip_keeps_the_scale_and_the_model_on_paper() {
+    // A 100 x 50 frame at (50, 25) showing model (500, 250) at 1:10.
+    let vp = cadcraft_doc::Viewport {
+        center: cadcraft_geom::Vec3::new(50.0, 25.0, 0.0),
+        width: 100.0,
+        height: 50.0,
+        view_center: v(500.0, 250.0),
+        view_height: 500.0,
+        ..Default::default()
+    };
+    let kind = EntityKind::Viewport(vp);
+    let grips = kind.grips();
+    let far = (0..4).max_by(|&a, &b| grips[a].len().total_cmp(&grips[b].len())).unwrap();
+    // Drag the top-right corner out to (150, 80): the frame grows, nothing zooms.
+    let EntityKind::Viewport(out) = stretch_grip(&kind, far, v(150.0, 80.0)).unwrap() else { panic!() };
+    assert!((out.width - 150.0).abs() < 1e-9 && (out.height - 80.0).abs() < 1e-9);
+    assert!((out.height / out.view_height - 0.1).abs() < 1e-12, "scale stays 1:10");
+    // The model point under paper (0, 0) stays at paper (0, 0).
+    let at_origin = out.view_center + (v(0.0, 0.0) - out.center.xy()) / 0.1;
+    assert!(near(at_origin, 0.0, 0.0), "{at_origin:?}");
+}

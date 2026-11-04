@@ -1180,7 +1180,7 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
             // A layout viewport's scale and lock, as AutoCAD's Properties shows them (the paper-space
             // viewport itself, id 1, has neither).
             EntityKind::Viewport(v) if v.id != 1 => {
-                let metric = cadcraft_render::paper::paper_unit_mm(d) == 1.0;
+                let metric = cadcraft_render::paper::unit_mm_of(d, e.handle) == 1.0;
                 let scale = if v.view_height > 0.0 { v.height / v.view_height } else { 0.0 };
                 let handle = e.handle.hex();
                 let current = crate::vpscale::label(scale, metric);

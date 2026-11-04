@@ -428,6 +428,32 @@ pub fn show(app: &mut crate::CadApp, ui: &mut egui::Ui) {
     {
         app.set_status(error);
     }
+    // A column whose panels are all collapsed gives its width back to the drawing: its panels
+    // go to the edge strip (auto-hide), where hovering shows them and Pin docks them open again.
+    for panel in collapsed_stacks(&app.ui.docking.layout) {
+        if crate::autohide::can_change(app, panel) {
+            let _ = app.run("ui.panel.autohide", json!({"panel": panel.id()}));
+        }
+    }
+}
+
+/// The panels of every docked stack whose entries are all collapsed.
+fn collapsed_stacks(layout: &Layout<Panel>) -> Vec<Panel> {
+    let mut out = Vec::new();
+    let mut todo: Vec<&Node<Panel>> = layout.root.iter().collect();
+    while let Some(node) = todo.pop() {
+        match node {
+            Node::Split { first, second, .. } => {
+                todo.push(first);
+                todo.push(second);
+            }
+            Node::Stack { entries } if !entries.is_empty() && entries.iter().all(|e| !e.open && e.panel != Panel::Canvas) => {
+                out.extend(entries.iter().map(|e| e.panel));
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 fn panel_limits(panel: &Panel) -> PanelLimits {

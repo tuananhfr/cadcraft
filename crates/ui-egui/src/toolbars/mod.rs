@@ -8,6 +8,7 @@ use crate::icons::Icon;
 use crate::palettes;
 use crate::wsprofile::schema::{Dock, ToolbarState};
 
+pub mod combo;
 pub mod drag;
 pub(crate) mod menu;
 pub mod render;
@@ -18,8 +19,15 @@ pub use render::{floating_rect, show_docked, show_floating};
 pub(crate) use menu::{claim_menu_key, menu_check_state, menu_entries};
 
 /// The tool bars this build ships: (id, label).
-pub const BUILTIN: &[(&str, &str)] =
-    &[("standard", "Standard"), ("draw", "Draw"), ("modify", "Modify"), ("dimension", "Dimension"), ("snap", "Object Snap")];
+pub const BUILTIN: &[(&str, &str)] = &[
+    ("standard", "Standard"),
+    ("layers", "Layers"),
+    ("styles", "Styles"),
+    ("draw", "Draw"),
+    ("modify", "Modify"),
+    ("dimension", "Dimension"),
+    ("snap", "Object Snap"),
+];
 
 pub(crate) const COMMAND_PREFIX: &str = "ui.toolbar.";
 /// Window ▸ Toolbars items are `ui.toolbar.hide.<id>` while the bar shows and `ui.toolbar.show.<id>` while it is hidden.
@@ -60,6 +68,29 @@ const STANDARD: &[&[Tool]] = &[
     &[(Icon::Help, "ui.dialog.about", "Help", None)],
 ];
 
+/// AutoCAD's Layers tool bar: one row with the current layer list beside the layer tools.
+const LAYERS: &[&[Tool]] = &[
+    &[(Icon::LayerProps, "ui.dialog.layers", "Layer Properties Manager", None), (Icon::Layers, combo::LAYER, "Current layer", None)],
+    &[
+        (Icon::MakeCurrent, "laymcur", "Make Object's Layer Current", None),
+        (Icon::LayerMatch, "laymch", "Match Layer", None),
+        (Icon::LayerPrev, "layerp", "Previous Layer", None),
+        (Icon::LayerIso, "layiso", "Isolate", None),
+        (Icon::LayerOff, "layoff", "Turn Off Layer", None),
+        (Icon::LayerFreeze, "layfrz", "Freeze Layer", None),
+        (Icon::LayerLock, "laylck", "Lock Layer", None),
+        (Icon::Unlock, "layulk", "Unlock Layer", None),
+    ],
+];
+
+/// AutoCAD's Styles tool bar: the current text, dimension, table and multileader styles.
+const STYLES: &[Tool] = &[
+    (Icon::Text, combo::TEXT_STYLE, "Text Style", None),
+    (Icon::DimLinear, combo::DIM_STYLE, "Dimension Style", None),
+    (Icon::Table, combo::TABLE_STYLE, "Table Style", None),
+    (Icon::MLeader, combo::MLEADER_STYLE, "Multileader Style", None),
+];
+
 const SNAP: &[Tool] = &[
     (Icon::Osnap, "osnap", "Object Snap (F3)", None),
     (Icon::OTrack, "otrack", "Object Snap Tracking (F11)", None),
@@ -79,9 +110,15 @@ pub fn builtin_groups(id: &str) -> Option<Vec<Vec<Tool>>> {
     };
     match id {
         "standard" => Some(STANDARD.iter().map(|group| group.to_vec()).collect()),
+        "layers" => Some(LAYERS.iter().map(|group| group.to_vec()).collect()),
+        "styles" => Some(vec![STYLES.to_vec()]),
         "draw" => from_tool_sets("Draw"),
         "modify" => from_tool_sets("Modify"),
-        "dimension" => from_tool_sets("Dimension"),
+        // The current dimension style ends the bar, to see and switch it (A-2.5-DIM100) at once.
+        "dimension" => from_tool_sets("Dimension").map(|mut groups| {
+            groups.push(vec![(Icon::DimLinear, combo::DIM_STYLE, "Dimension Style", None)]);
+            groups
+        }),
         "snap" => Some(vec![SNAP.to_vec()]),
         _ => None,
     }

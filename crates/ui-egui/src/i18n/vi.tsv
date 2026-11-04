@@ -4970,3 +4970,23 @@ echo	Enter positive distances separated by commas.	Nhập các khoảng cách d�
 	Your browser opens ubotbuild.com. If you are already signed in there, just confirm UbotCAD.	Trình duyệt sẽ mở ubotbuild.com. Nếu bạn đã đăng nhập ở đó, chỉ cần bấm xác nhận cho UbotCAD.
 	Cancel sign-in	Hủy đăng nhập
 	Sign in	Đăng nhập
+	Custom:	Tùy chỉnh:
+	One preview pixel per screen pixel	Một điểm ảnh xem trước cho mỗi điểm ảnh màn hình
+	Wheel: zoom · drag: pan · double-click: fit	Lăn chuột: phóng to · kéo: di chuyển · nhấp đúp: vừa khung
+	Select all	Chọn tất cả
+	Selected styles: {n}	Kiểu đã chọn: {n}
+	Black	Đen
+	Object colour	Màu đối tượng
+	Plot the selected styles in black	In các kiểu đã chọn bằng màu đen
+	Plot the selected styles in the object's colour	In các kiểu đã chọn theo màu của đối tượng
+	Plot the selected styles in this colour	In các kiểu đã chọn bằng màu này
+	Add fonts (Tools > Fonts...)	Thêm phông chữ (Tools > Fonts...)
+	{style} + overrides	{style} + ghi đè
+	Dimension Style	Kiểu kích thước
+	Saved to {file}	Đã lưu vào {file}
+	Could not write the file ({error}); {name} was downloaded instead	Không ghi được tệp ({error}); đã tải {name} xuống thay thế
+	Save cancelled: {name} still has unsaved changes	Đã hủy lưu: {name} vẫn còn thay đổi chưa lưu
+	{name} was not saved: {error}	Chưa lưu được {name}: {error}
+	`styles.names` must be a list of style names or "*"	`styles.names` phải là danh sách tên kiểu hoặc "*"
+echo	`{name}` has none of those styles	`{name}` không có kiểu nào trong số đó
+	name is required	cần có name
