@@ -51,9 +51,22 @@ pub struct Run {
     pub width: f64,
 }
 
+/// `\U+XXXX` at `i` (AutoCAD's escape for a Unicode character, typed in TEXT or MTEXT or kept in
+/// the file): the character. Only a well-formed escape counts; anything else is text.
+pub(crate) fn unicode_escape(chars: &[char], i: usize) -> Option<char> {
+    if chars.get(i) != Some(&'\\') || !matches!(chars.get(i + 1), Some('U' | 'u')) || chars.get(i + 2) != Some(&'+') {
+        return None;
+    }
+    let hex: String = chars.get(i + 3..i + 7)?.iter().collect();
+    if !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32)
+}
+
 /// Replace `%%` control codes: `%%d` degree, `%%p` plus/minus, `%%c` diameter, `%%%` percent,
-/// `%%nnn` character code. Underline/overline toggles (`%%u`, `%%o`) are returned as flags
-/// per character.
+/// `%%nnn` character code, and `\U+XXXX` escapes. Underline/overline toggles (`%%u`, `%%o`) are
+/// returned as flags per character.
 pub fn decode_controls(s: &str) -> Vec<(char, bool, bool)> {
     let mut out = Vec::with_capacity(s.len());
     let mut under = false;
@@ -62,6 +75,11 @@ pub fn decode_controls(s: &str) -> Vec<(char, bool, bool)> {
     let mut i = 0;
     while i < chars.len() {
         let c = chars.get(i).copied().unwrap_or(' ');
+        if let Some(u) = unicode_escape(&chars, i) {
+            out.push((u, under, over));
+            i += 7;
+            continue;
+        }
         if c == '%' && chars.get(i + 1) == Some(&'%') {
             let code = chars.get(i + 2).copied().unwrap_or(' ');
             match code.to_ascii_lowercase() {
@@ -739,6 +757,9 @@ mod tests {
         let u = decode_controls("%%uab%%uc");
         assert!(u[0].1 && u[1].1 && !u[2].1);
         assert_eq!(decode_controls("%%065")[0].0, 'A');
+        // Typed Unicode escapes: Ø 25, 30°; a malformed one stays as typed.
+        let t: String = decode_controls("\\U+00D8 25, 30\\U+00b0 \\U+12G4").iter().map(|x| x.0).collect();
+        assert_eq!(t, "Ø 25, 30° \\U+12G4");
         assert_eq!(decode_controls("%%").len(), 2);
     }
 

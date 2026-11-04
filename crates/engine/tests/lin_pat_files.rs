@@ -163,6 +163,38 @@ fn a_pat_file_cannot_replace_a_library_pattern() {
 }
 
 #[test]
+fn reloading_a_user_pattern_with_another_definition_says_so() {
+    let mut s = Session::new();
+    let load = |s: &mut Session, text: &str| s.execute("hatch.patterns", &json!({ "text": text })).unwrap()["warnings"].to_string();
+    assert!(
+        !load(
+            &mut s,
+            "*MYREDEF
+0,0,0,0,1
+"
+        )
+        .contains("replaces")
+    );
+    // The same definition again: nothing to say.
+    assert!(
+        !load(
+            &mut s,
+            "*MYREDEF
+0,0,0,0,1
+"
+        )
+        .contains("replaces")
+    );
+    let w = load(
+        &mut s,
+        "*MYREDEF
+0,0,0,0,2
+",
+    );
+    assert!(w.contains("MYREDEF replaces the pattern of that name loaded before"), "{w}");
+}
+
+#[test]
 fn hostile_support_files_never_panic() {
     let mut s = Session::new();
     s.execute("rectang", &json!({ "p1": [0, 0], "p2": [10, 10] })).unwrap();

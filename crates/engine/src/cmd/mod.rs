@@ -27,6 +27,8 @@ mod lisp;
 mod mleader_content;
 mod mleader_edit;
 mod modify;
+#[cfg(test)]
+pub(crate) use modify::transform_kind;
 mod modify2;
 mod mtext_opts;
 mod overkill;

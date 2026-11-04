@@ -21,6 +21,10 @@ pub struct LispAudit {
     pub deleted: u32,
     pub commands: Vec<String>,
     pub undo_label: String,
+    /// The routine failed and its changes were put back: the counts are what it had done, none
+    /// of which is in the drawing (and there is no undo step).
+    #[serde(default)]
+    pub rolled_back: bool,
 }
 
 /// Provenance follows the loaded bytes even if their file changes before a command runs.
@@ -102,7 +106,17 @@ pub(super) fn record(before: &Drawing, after: &Drawing, pending: Pending, undo_l
         return None;
     }
     let (source, sha256) = pending.source.map(|source| (source.name, Some(source.sha256))).unwrap_or_else(|| ("lisp".into(), None));
-    Some(LispAudit { at_ms: crate::cmd::ubplot::now_ms(), source, sha256, created, modified, deleted, commands: pending.commands, undo_label })
+    Some(LispAudit {
+        at_ms: crate::cmd::ubplot::now_ms(),
+        source,
+        sha256,
+        created,
+        modified,
+        deleted,
+        commands: pending.commands,
+        undo_label,
+        rolled_back: false,
+    })
 }
 
 pub(super) fn publish(ring: &mut VecDeque<LispAudit>, record: LispAudit) {

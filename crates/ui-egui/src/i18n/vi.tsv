@@ -4990,3 +4990,10 @@ echo	Enter positive distances separated by commas.	Nhập các khoảng cách d�
 	`styles.names` must be a list of style names or "*"	`styles.names` phải là danh sách tên kiểu hoặc "*"
 echo	`{name}` has none of those styles	`{name}` không có kiểu nào trong số đó
 	name is required	cần có name
+	Failed: changes undone	Lỗi: đã hoàn tác các thay đổi
+echo	; the routine's changes were undone	; đã hoàn tác các thay đổi của routine
+echo	LISP_UNSUPPORTED_COMPILED: {name} is compiled AutoLISP (FAS/VLX), which CADCraft does not run; load its .lsp source	LISP_UNSUPPORTED_COMPILED: {name} là AutoLISP đã biên dịch (FAS/VLX), CADCraft không chạy được; hãy nạp tệp nguồn .lsp
+	Replace State	Thay trạng thái
+echo	layer state `{name}` already exists; pass overwrite: true to replace it	trạng thái lớp `{name}` đã tồn tại; truyền overwrite: true để thay thế
+echo	{value1} was changed on disk by another program or user since it was opened here; save it under another name (SAVEAS), or pass overwrite: true to replace those changes	{value1} đã bị chương trình hoặc người khác sửa trên đĩa kể từ khi mở ở đây; hãy lưu với tên khác (SAVEAS), hoặc truyền overwrite: true để thay thế các thay đổi đó
+echo	{value1} replaces the pattern of that name loaded before	{value1} thay cho mẫu cùng tên đã nạp trước đó

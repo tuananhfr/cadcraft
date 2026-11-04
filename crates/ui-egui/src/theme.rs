@@ -392,6 +392,11 @@ pub fn body() -> FontId {
 pub fn mono() -> FontId {
     FontId::new(12.0, FontFamily::Monospace)
 }
+/// What is typed at the command line: fixed width, as in CAD, so typed coordinates and the
+/// columns of listed values line up. Its history uses [`mono`].
+pub fn command_line() -> FontId {
+    FontId::new(13.0, FontFamily::Monospace)
+}
 
 /// Load a system UI font at run time when one is installed (not bundled), else keep egui's (on
 /// the web, the embedded Noto Sans); then CJK fonts after the Latin ones, so Latin text keeps its look, in every interface
@@ -414,9 +419,9 @@ pub fn install_fonts(ctx: &egui::Context, language: &str) {
             if let Some(f) = fonts.families.get_mut(&FontFamily::Proportional) {
                 f.insert(0, "system-ui".into());
             }
-            if language == "vi"
-                && let Some(f) = fonts.families.get_mut(&FontFamily::Monospace)
-            {
+            // The command line is monospace: Vietnamese (and other) names and text typed there
+            // fall back to the system face, whatever the interface language.
+            if let Some(f) = fonts.families.get_mut(&FontFamily::Monospace) {
                 f.push("system-ui".into());
             }
         }

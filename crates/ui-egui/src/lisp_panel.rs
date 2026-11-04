@@ -58,7 +58,11 @@ pub fn body(ui: &mut egui::Ui, app: &mut CadApp) {
                     ui.label(crate::tf!("Modified: {n}", n = record.modified));
                     ui.label(crate::tf!("Deleted: {n}", n = record.deleted));
                 });
-                ui.label(crate::tf!("Undo: {label}", label = record.undo_label));
+                if record.rolled_back {
+                    ui.label(crate::tl!("Failed: changes undone"));
+                } else {
+                    ui.label(crate::tf!("Undo: {label}", label = record.undo_label));
+                }
             });
         }
     });

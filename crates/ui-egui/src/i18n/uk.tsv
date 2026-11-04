@@ -4310,3 +4310,10 @@ echo	Requires a number.	Потрібне число.
 	`styles.names` must be a list of style names or "*"	`styles.names` має бути списком назв стилів або "*"
 echo	`{name}` has none of those styles	`{name}` не має жодного з цих стилів
 	name is required	потрібен name
+	Failed: changes undone	Помилка: зміни скасовано
+echo	; the routine's changes were undone	; зміни підпрограми скасовано
+echo	LISP_UNSUPPORTED_COMPILED: {name} is compiled AutoLISP (FAS/VLX), which CADCraft does not run; load its .lsp source	LISP_UNSUPPORTED_COMPILED: {name} — скомпільований AutoLISP (FAS/VLX), який CADCraft не виконує; завантажте вихідний файл .lsp
+	Replace State	Замінити стан
+echo	layer state `{name}` already exists; pass overwrite: true to replace it	стан шарів `{name}` вже існує; передайте overwrite: true, щоб замінити
+echo	{value1} was changed on disk by another program or user since it was opened here; save it under another name (SAVEAS), or pass overwrite: true to replace those changes	{value1} змінено на диску іншою програмою або користувачем після відкриття тут; збережіть під іншим ім'ям (SAVEAS) або передайте overwrite: true, щоб замінити ці зміни
+echo	{value1} replaces the pattern of that name loaded before	{value1} замінює раніше завантажений візерунок з такою назвою

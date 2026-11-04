@@ -54,7 +54,9 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("layon", "Turn All Layers On", |s, _| all_layers(s, |l| l.on = true)),
         CommandSpec::new("laythw", "Thaw All Layers", |s, _| all_layers(s, |l| l.frozen = false)),
         CommandSpec::new("layerp", "Previous Layer", run_layerp).menu(&["Format", "Layer Tools", "Previous Layer"]),
-        CommandSpec::new("layerstate.save", "Save Layer State", run_state_save).menu(&["Format", "Layer States Manager..."]).params("{name}"),
+        CommandSpec::new("layerstate.save", "Save Layer State", run_state_save)
+            .menu(&["Format", "Layer States Manager..."])
+            .params("{name, overwrite?} (a state of that name is replaced only with overwrite: true)"),
         CommandSpec::new("layerstate.restore", "Restore Layer State", run_state_restore).params("{name}"),
         CommandSpec::new("layerstate.list", "List Layer States", run_state_list).params("{} → states").noundo(),
         CommandSpec::new("layerstate.delete", "Delete Layer State", run_state_delete).params("{name}"),
@@ -395,6 +397,12 @@ fn all_layers(s: &mut Session, f: fn(&mut Layer)) -> Result<Value> {
 
 fn run_state_save(s: &mut Session, p: &Value) -> Result<Value> {
     let name = str_param(p, "name").ok_or_else(|| bad("layerstate.save", "`name` is required"))?.to_string();
+    let overwrite = p.get("overwrite").and_then(Value::as_bool).unwrap_or(false);
+    // A saved state is someone's configuration: replacing it must be asked for, never a side
+    // effect of reusing its name.
+    if !overwrite && s.doc()?.layer_states.iter().any(|st| st.name == name) {
+        return Err(bad("layerstate.save", format!("layer state `{name}` already exists; pass overwrite: true to replace it")));
+    }
     let d = s.doc_mut()?;
     let layers = d.layers.clone();
     d.layer_states.retain(|st| st.name != name);
@@ -467,10 +475,19 @@ mod tests {
         s.execute("layer.set", &json!({ "name": "A", "on": false, "color": 3 })).unwrap();
         let l = s.execute("layerstate.list", &json!({})).unwrap();
         assert_eq!(l["states"][0]["name"], "base");
+        // Saving under an existing name is refused unless replacing it is asked for.
+        let err = s.execute("layerstate.save", &json!({ "name": "base" })).unwrap_err().to_string();
+        assert!(err.contains("layer state `base` already exists"), "{err}");
         s.execute("layerstate.restore", &json!({ "name": "base" })).unwrap();
         let a = s.doc().unwrap().layer("A").unwrap().clone();
         assert!(a.on);
         assert_eq!(a.color, cadcraft_color::Color::Index(1));
+        s.execute("layer.set", &json!({ "name": "A", "color": 5 })).unwrap();
+        s.execute("layerstate.save", &json!({ "name": "base", "overwrite": true })).unwrap();
+        s.execute("layer.set", &json!({ "name": "A", "color": 6 })).unwrap();
+        s.execute("layerstate.restore", &json!({ "name": "base" })).unwrap();
+        assert_eq!(s.doc().unwrap().layer("A").unwrap().color, cadcraft_color::Color::Index(5));
+        assert_eq!(s.doc().unwrap().layer_states.len(), 1);
         s.execute("layerstate.rename", &json!({ "from": "base", "to": "start" })).unwrap();
         assert!(s.execute("layerstate.delete", &json!({ "name": "base" })).is_err());
         s.execute("layerstate.delete", &json!({ "name": "start" })).unwrap();

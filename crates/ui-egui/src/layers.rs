@@ -303,9 +303,12 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                     actions.push(("layerstate.delete", json!({ "name": s })));
                 }
                 ui.add(egui::TextEdit::singleline(&mut st.state_name).hint_text(crate::tl!("New state name")).desired_width(120.0));
-                if ui.add_enabled(!st.state_name.trim().is_empty(), egui::Button::new(crate::tl!("Save State"))).clicked() {
+                // A name already saved replaces that state: the button says so.
+                let replaces = states.iter().any(|s| s == st.state_name.trim());
+                let label = if replaces { crate::tl!("Replace State") } else { crate::tl!("Save State") };
+                if ui.add_enabled(!st.state_name.trim().is_empty(), egui::Button::new(label)).clicked() {
                     let n = st.state_name.trim().to_string();
-                    actions.push(("layerstate.save", json!({ "name": n })));
+                    actions.push(("layerstate.save", json!({ "name": n, "overwrite": replaces })));
                     st.state_sel = Some(n);
                     st.state_name.clear();
                 }

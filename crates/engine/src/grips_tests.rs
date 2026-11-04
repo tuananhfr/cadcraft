@@ -245,3 +245,27 @@ fn viewport_corner_grip_keeps_the_scale_and_the_model_on_paper() {
     let at_origin = out.view_center + (v(0.0, 0.0) - out.center.xy()) / 0.1;
     assert!(near(at_origin, 0.0, 0.0), "{at_origin:?}");
 }
+
+#[test]
+fn scaling_or_rotating_a_viewport_frame_keeps_its_scale() {
+    let vp = cadcraft_doc::Viewport {
+        center: cadcraft_geom::Vec3::new(50.0, 25.0, 0.0),
+        width: 100.0,
+        height: 50.0,
+        view_center: v(500.0, 250.0),
+        view_height: 500.0,
+        locked: true,
+        ..Default::default()
+    };
+    for m in [
+        cadcraft_geom::Mat3::scale_about(v(0.0, 0.0), 2.0),
+        cadcraft_geom::Mat3::scale_about(v(50.0, 25.0), 0.5),
+        cadcraft_geom::Mat3::translate(v(10.0, -5.0)),
+    ] {
+        let mut kind = EntityKind::Viewport(vp.clone());
+        crate::cmd::transform_kind(&mut kind, &m);
+        let EntityKind::Viewport(out) = kind else { panic!() };
+        assert!((out.height / out.view_height - 0.1).abs() < 1e-12, "scale stays 1:10: {out:?}");
+        assert!((out.width - 100.0 * m.scale_factor()).abs() < 1e-9);
+    }
+}

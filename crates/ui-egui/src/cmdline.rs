@@ -605,7 +605,7 @@ fn show_at(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect, bar: Rect) {
                 pos2(hr.left() + 8.0, hr.top() + 1.0 + lh * i as f32),
                 egui::Align2::LEFT_TOP,
                 crate::i18n::echo(l),
-                crate::theme::small(),
+                crate::theme::mono(),
                 t.text_dim,
             );
         }
@@ -656,9 +656,11 @@ fn show_at(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect, bar: Rect) {
     p.text(pos2(bar.left() + 8.0, bar.center().y), egui::Align2::LEFT_CENTER, ">_", crate::theme::mono(), t.text_dim);
     let mut x = (bar.left() + 30.0).min(bar.right());
     let input_right = (bar.right() - if app.focus.active() { 6.0 } else { 28.0 }).max(x);
+    // The prompt keeps the interface font, so a long one shows as much as it can; what is typed
+    // and the history are monospace (`theme::command_line`, `theme::mono`).
     let font = crate::theme::body();
     // The input grows from a caret-sized slot to 120 px as the user types, so an empty answer leaves the prompt more room.
-    let typed_width = p.layout_no_wrap(app.cmd.buffer.clone(), font.clone(), t.text).size().x;
+    let typed_width = p.layout_no_wrap(app.cmd.buffer.clone(), crate::theme::command_line(), t.text).size().x;
     let input_room = (typed_width + 24.0).clamp(60.0, 120.0);
     let prompt_right = (input_right - input_room.min((input_right - x) * 0.5)).max(x);
     let prompt_rect = Rect::from_min_max(pos2(x, bar.top()), pos2(prompt_right, bar.bottom()));
@@ -762,7 +764,7 @@ fn show_at(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect, bar: Rect) {
             }
         }
     }
-    let g = p.layout_no_wrap(app.cmd.buffer.clone(), font, t.text);
+    let g = p.layout_no_wrap(app.cmd.buffer.clone(), crate::theme::command_line(), t.text);
     let gw = g.size().x;
     let input_rect = Rect::from_min_max(pos2(x, bar.top()), pos2(input_right, bar.bottom()));
     let input_painter = p.with_clip_rect(input_rect.intersect(p.clip_rect()));
@@ -1004,7 +1006,7 @@ fn history_rows(ui: &mut egui::Ui, app: &CadApp, replay: bool) -> Option<String>
                     let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), LINE_H), sense);
                     let p = ui.painter().with_clip_rect(row.intersect(ui.clip_rect()));
                     let text = crate::i18n::echo(line);
-                    p.text(pos2(row.left(), row.center().y), egui::Align2::LEFT_CENTER, text.as_ref(), crate::theme::small(), t.text_dim);
+                    p.text(pos2(row.left(), row.center().y), egui::Align2::LEFT_CENTER, text.as_ref(), crate::theme::mono(), t.text_dim);
                     if let Some(command) = command {
                         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), text.as_ref()));
                         if response.double_clicked() {

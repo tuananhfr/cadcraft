@@ -367,10 +367,12 @@ fn read_bytes(bytes: &[u8], name: &str, path: Option<String>) -> Result<ReadFile
 fn add_read(s: &mut Session, drawing: Drawing, binary_dxf: bool, name: &str, path: Option<String>) -> usize {
     let mut notes = drawing.read_notes.clone();
     notes.extend(not_shown_message(&drawing));
+    let stamp = path.as_deref().and_then(DiskStamp::of);
     let i = s.open_drawing(drawing, &file_name(name), path);
     if let Some(st) = s.docs.get_mut(i) {
         // QSAVE keeps a binary DXF binary.
         st.binary_dxf = binary_dxf;
+        st.disk = stamp;
     }
     for note in notes {
         s.echo(note);
@@ -471,9 +473,32 @@ fn save_as(s: &mut Session, cmd: &str, path: &str, opts: &SaveAs) -> Result<usiz
 fn store(path: &str, bytes: &[u8]) -> Result<()> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let tmp = format!("{path}.cadcraft-tmp");
-        std::fs::write(&tmp, bytes).map_err(|e| bad("save", format!("{path}: {e}")))?;
-        std::fs::rename(&tmp, path).map_err(|e| bad("save", format!("{path}: {e}")))?;
+        use std::io::Write;
+        let fail = |e: std::io::Error| bad("save", format!("{path}: {e}"));
+        // A temporary file of this process (two instances saving the same drawing don't share
+        // one), on the disk before it replaces the drawing: a crash or power cut mid-save leaves
+        // the old file whole.
+        let tmp = format!("{path}.{}.cadcraft-tmp", std::process::id());
+        let written = std::fs::File::create(&tmp).and_then(|mut f| {
+            f.write_all(bytes)?;
+            f.sync_all()
+        });
+        if let Err(e) = written {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(fail(e));
+        }
+        // ISAVEBAK: the drawing being replaced is kept as NAME.bak, as AutoCAD does.
+        if isavebak() && is_dwg(path) && std::path::Path::new(path).is_file() {
+            let bak = std::path::Path::new(path).with_extension("bak");
+            if let Err(e) = std::fs::copy(path, &bak) {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(bad("save", format!("{}: {e}", bak.display())));
+            }
+        }
+        if let Err(e) = std::fs::rename(&tmp, path) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(fail(e));
+        }
         Ok(())
     }
     #[cfg(target_arch = "wasm32")]
@@ -481,6 +506,42 @@ fn store(path: &str, bytes: &[u8]) -> Result<()> {
         let name = file_name(path);
         let deliver = deliver().ok_or_else(|| bad("save", "saving files is not available in this build; use document.bytes"))?;
         deliver(&name, "application/octet-stream", bytes).map_err(|e| bad("save", format!("{name}: {e}")))
+    }
+}
+
+static ISAVEBAK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// ISAVEBAK: saving over a DWG keeps the previous file as `.bak` (on by default, as in AutoCAD).
+pub fn isavebak() -> bool {
+    ISAVEBAK.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_isavebak(on: bool) {
+    ISAVEBAK.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn is_dwg(path: &str) -> bool {
+    std::path::Path::new(path).extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("dwg"))
+}
+
+/// What a drawing file on disk looked like: its size and modification time. `None` where there
+/// is no file system (the web) or no such file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiskStamp {
+    pub len: u64,
+    pub modified: Option<std::time::SystemTime>,
+}
+
+impl DiskStamp {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn of(path: &str) -> Option<DiskStamp> {
+        let m = std::fs::metadata(path).ok()?;
+        m.is_file().then(|| DiskStamp { len: m.len(), modified: m.modified().ok() })
+    }
+    #[cfg(target_arch = "wasm32")]
+    pub fn of(_path: &str) -> Option<DiskStamp> {
+        None
     }
 }
 
@@ -498,6 +559,7 @@ fn commit_save(s: &mut Session, path: &str, bytes: &[u8], store: impl FnOnce(&st
     let st = s.state_mut()?;
     st.saved = st.drawing().clone();
     st.path = Some(path.to_string());
+    st.disk = DiskStamp::of(path);
     st.title = file_name(path);
     // A BEgin group still open when the drawing is saved ends there.
     st.end_undo_group();
@@ -518,6 +580,22 @@ fn run_save(s: &mut Session, p: &Value) -> Result<Value> {
         Some(p) => p.to_string(),
         None => s.state()?.path.clone().ok_or_else(|| bad("qsave", "drawing has no file name yet; use saveas {path}"))?,
     };
+    // Someone else's save since ours (or since it was opened) would be lost without a word.
+    let st = s.state()?;
+    if st.path.as_deref() == Some(path.as_str())
+        && let Some(known) = st.disk
+        && let Some(now) = DiskStamp::of(&path)
+        && now != known
+        && !p.get("overwrite").and_then(Value::as_bool).unwrap_or(false)
+    {
+        return Err(bad(
+            "qsave",
+            format!(
+                "{} was changed on disk by another program or user since it was opened here; save it under another name (SAVEAS), or pass overwrite: true to replace those changes",
+                file_name(&path)
+            ),
+        ));
+    }
     let n = save_to(s, &path)?;
     Ok(saved(&path, n))
 }

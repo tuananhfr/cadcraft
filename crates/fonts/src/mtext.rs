@@ -13,6 +13,11 @@ pub fn plain_mtext(s: &str) -> String {
     let chars: Vec<char> = s.chars().collect();
     let mut i = 0;
     while let Some(&c) = chars.get(i) {
+        if let Some(u) = crate::unicode_escape(&chars, i) {
+            out.push(u);
+            i += 7;
+            continue;
+        }
         match c {
             '\\' => {
                 let code = chars.get(i + 1).copied().unwrap_or(' ');
@@ -270,6 +275,12 @@ fn parse(contents: &str, base: Fmt) -> (Vec<Atom>, Vec<Fmt>) {
     while let Some(&c) = chars.get(i) {
         if atoms.len() > MAX_ATOMS {
             break;
+        }
+        // `\U+XXXX`: a character, not a format code (which would swallow the text up to a `;`).
+        if let Some(u) = crate::unicode_escape(&chars, i) {
+            push_char(&mut word, u, cur);
+            i += 7;
+            continue;
         }
         match c {
             '\\' => {
@@ -686,6 +697,15 @@ mod tests {
         assert_eq!(plain_mtext("a\\~b\\\\c"), "a b\\c");
         assert_eq!(plain_mtext("\\H2.5x;Big"), "Big");
         assert_eq!(plain_mtext("unterminated \\H2"), "unterminated ");
+        // `\U+XXXX` is a character: the text after it stays (it used to be dropped up to a `;`).
+        assert_eq!(plain_mtext("\\U+2205 600 L=6m; a\\U+00B2"), "∅ 600 L=6m; a²");
+    }
+
+    #[test]
+    fn unicode_escapes_are_laid_out_as_their_characters() {
+        let escaped = layout_mtext("\\U+00D8 25 L=6", Vec2::ZERO, 1.0, 0.0, 1, 0.0, 1.0);
+        let plain = layout_mtext("Ø 25 L=6", Vec2::ZERO, 1.0, 0.0, 1, 0.0, 1.0);
+        assert_eq!(escaped.bounds, plain.bounds);
     }
 
     #[test]

@@ -597,7 +597,7 @@ fn routine_using_command_erase_is_audited() {
 }
 
 #[test]
-fn lisp_error_after_edit_is_audited_and_undoable() {
+fn lisp_error_after_edit_is_rolled_back_and_audited() {
     let mut session = setup();
     session.execute("circle", &json!({"center": [0, 0], "radius": 2})).unwrap();
     let before = session.state().unwrap().doc.clone();
@@ -605,12 +605,72 @@ fn lisp_error_after_edit_is_audited_and_undoable() {
     let code = r#"(setq d (entget (entlast))) (entmod (subst (cons 40 9.0) (assoc 40 d) d)) (/ 1 0)"#;
     let result = eval(&mut session, code);
     assert!(result.get("error").is_some(), "{result}");
+    assert!(result["output"].as_array().unwrap().iter().any(|l| l == "; the routine's changes were undone"), "{result}");
+    // Nothing half-done is left behind, and there is nothing to undo.
+    assert_eq!(session.doc().unwrap(), before.as_ref());
+    assert_eq!(session.state().unwrap().undo.len(), undo_before);
     let records = session.lisp_audit();
     assert_eq!(records.len(), 1);
     assert_eq!((records[0].created, records[0].modified, records[0].deleted), (0, 1, 0));
-    assert_eq!(session.state().unwrap().undo.len(), undo_before + 1);
-    session.execute("undo", &json!({"count": 1})).unwrap();
+    assert!(records[0].rolled_back);
+}
+
+#[test]
+fn a_failure_after_a_thousand_edits_leaves_no_partial_mutation() {
+    let mut session = setup();
+    let before = session.state().unwrap().doc.clone();
+    let undo_before = session.state().unwrap().undo.len();
+    let code = r#"(setq i 0) (repeat 1000 (entmake (list '(0 . "LINE") (list 10 i 0.0 0.0) (list 11 i 1.0 0.0))) (setq i (1+ i))) (entdel (entlast)) (car 5)"#;
+    let result = eval(&mut session, code);
+    assert!(result["error"].as_str().unwrap().contains("bad argument type"), "{result}");
     assert_eq!(session.doc().unwrap(), before.as_ref());
+    assert_eq!(session.state().unwrap().undo.len(), undo_before);
+    let record = session.lisp_audit().pop().unwrap();
+    assert_eq!((record.created, record.rolled_back), (999, true));
+    // The same routine without the failure is one undo step.
+    let ok = code.replace(" (car 5)", "");
+    assert!(eval(&mut session, &ok).get("error").is_none());
+    assert_eq!(session.doc().unwrap().model.handles().len(), 999);
+    assert_eq!(session.state().unwrap().undo.len(), undo_before + 1);
+    assert!(!session.lisp_audit().pop().unwrap().rolled_back);
+}
+
+#[test]
+fn stopping_a_routine_or_handling_its_error_keeps_its_edits() {
+    let mut session = setup();
+    let lines = |s: &Session| s.doc().unwrap().model.handles().len();
+    let undo_before = session.state().unwrap().undo.len();
+    // (exit), like Esc, stops the routine where it is: what it drew stays, as one undo step.
+    let result = eval(&mut session, r#"(entmake '((0 . "LINE") (10 0.0 0.0 0.0) (11 5.0 0.0 0.0))) (exit)"#);
+    assert!(result.get("error").is_some(), "{result}");
+    assert_eq!(lines(&session), 1);
+    assert_eq!(session.state().unwrap().undo.len(), undo_before + 1);
+    // A routine with its own *error* cleans up after itself; its edits are not taken away.
+    let code = r#"(defun *error* (m) (princ)) (entmake '((0 . "LINE") (10 0.0 1.0 0.0) (11 5.0 1.0 0.0))) (/ 1 0)"#;
+    let result = eval(&mut session, code);
+    assert!(result.get("error").is_some(), "{result}");
+    assert_eq!(lines(&session), 2);
+    assert_eq!(session.state().unwrap().undo.len(), undo_before + 2);
+    assert!(!session.lisp_audit().iter().any(|r| r.rolled_back));
+}
+
+#[test]
+fn compiled_lisp_is_refused_honestly() {
+    let mut session = setup();
+    let fas = "\r\n FAS4-FILE ; Do not change it!\r\n1\r\n$\u{1}\u{2}";
+    let expected =
+        |name: &str| format!("LISP_UNSUPPORTED_COMPILED: {name} is compiled AutoLISP (FAS/VLX), which CADCraft does not run; load its .lsp source");
+    for (name, text) in [("0LPC.VLX", "VRTLIB-1 ..."), ("tool.fas", "(princ)"), ("renamed.lsp", fas)] {
+        let error = session.execute("appload", &json!({"name": name, "text": text})).unwrap_err().to_string();
+        assert!(error.contains(&expected(name)), "{name}: {error}");
+        assert!(cadcraft_engine::lisp::loaded_files(&session).is_empty());
+    }
+    // `(load)` of a compiled file: the same answer, as a LISP error.
+    let sandbox = Sandbox::new("compiled-load");
+    let path = sandbox.root.join("lib.fas");
+    std::fs::write(&path, fas).unwrap();
+    let result = eval(&mut session, &format!("(load {})", quoted(&path)));
+    assert!(result["error"].as_str().unwrap().starts_with("LISP_UNSUPPORTED_COMPILED: "), "{result}");
 }
 
 #[test]

@@ -36,7 +36,14 @@ without asking for input. A drawing's own folder is never searched: an `acaddoc.
 with a downloaded drawing does not run.
 
 Each drawing has its own variables and functions. A routine is one undo step, whatever commands
-it runs. A routine that waits for input (`getpoint`, `pause`) lets the window work meanwhile;
+it runs. A routine that fails with an error it doesn't handle leaves nothing half done: what it
+changed is put back ("; the routine's changes were undone"), and the LISP audit records what it
+had done as rolled back. Stopping it (Esc, `exit`) keeps what it did, and a routine with its own
+`*error*` cleans up after itself, as in AutoCAD.
+
+A reading error says where: `malformed list on input (line 12, column 1)` points at the `(` of
+the form that is never closed. Compiled AutoLISP (`.fas`, `.vlx`, `.des`) is refused with
+`LISP_UNSUPPORTED_COMPILED`: load the routine's `.lsp` source. A routine that waits for input (`getpoint`, `pause`) lets the window work meanwhile;
 Esc stops it with "Function cancelled", which `*error*` receives. A long loop runs a slice per
 frame, so the window stays live and Esc stops it too.
 

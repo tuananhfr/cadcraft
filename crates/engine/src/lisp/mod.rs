@@ -489,13 +489,41 @@ impl Session {
             }
             return;
         }
+        // An error the routine didn't handle leaves no half-done edit: what it changed is put back
+        // (a routine with `*error*` cleans up after itself, as in AutoCAD). The user stopping it
+        // (Esc, `exit`) keeps what it did, like the lines of a drawing loop.
+        let cancelled = matches!(e.msg.as_str(), "Function cancelled" | "quit / exit abort");
+        let rolled_back = !cancelled && !run.handler && self.lisp_roll_back(&mut run);
         self.lisp.run = Some(run);
         let mut env = self.lisp_env_take();
         self.lisp_flush(&mut env, true);
         let uid = self.state().map(|s| s.uid).unwrap_or(0);
         self.lisp_env_put(uid, env);
         self.echo(format!("; error: {}", e.msg));
+        if rolled_back {
+            self.echo("; the routine's changes were undone".to_string());
+        }
         self.lisp_end(Err(e.msg));
+    }
+
+    /// Put the drawing back as the failed routine found it; the audit keeps what it had done.
+    /// Whether there was anything to put back.
+    fn lisp_roll_back(&mut self, run: &mut Run) -> bool {
+        let Some((doc, sel)) = run.before.clone() else { return false };
+        let Some(st) = self.docs.iter_mut().find(|d| d.uid == run.uid) else { return false };
+        if Arc::ptr_eq(&doc, &st.doc) {
+            return false;
+        }
+        let pending = self.lisp.audit_pending.take().unwrap_or_default();
+        let record = audit::record(&doc, &st.doc, pending, run.label.clone());
+        st.doc = doc;
+        st.selection = sel;
+        st.revision += 1;
+        if let Some(mut record) = record {
+            record.rolled_back = true;
+            audit::publish(&mut self.lisp.audit, record);
+        }
+        true
     }
 
     /// A panic escaped the LISP machinery outside a routine's steps: end the routine, if any,
@@ -640,11 +668,17 @@ impl Session {
     /// and `(load name)` finds it later even where there is no file system. `blocking`: run to
     /// the end (programmatic calls).
     pub fn lisp_load(&mut self, name: &str, text: &str, blocking: bool) -> crate::Result<Option<std::result::Result<Value, String>>> {
+        if let Some(msg) = compiled_refusal(name, text) {
+            return Err(crate::EngineError::Other(msg));
+        }
         trust::check_source(name, text)?;
         self.lisp_load_once(name, text, blocking)
     }
 
     pub(crate) fn lisp_load_once(&mut self, name: &str, text: &str, blocking: bool) -> crate::Result<Option<std::result::Result<Value, String>>> {
+        if let Some(msg) = compiled_refusal(name, text) {
+            return Err(crate::EngineError::Other(msg));
+        }
         self.lisp.files.insert(file_key(name), text.to_string());
         let forms = read::read_all(text).map_err(|e| crate::EngineError::Other(format!("; error: {}", e.msg)))?;
         let source = audit::Source::loaded(name, text);
@@ -670,6 +704,19 @@ impl Session {
         }
         self.echo(format!("{shown} successfully loaded."));
     }
+}
+
+/// Compiled AutoLISP (Visual LISP `.fas`, `.vlx` applications, `.des` protected source) is a
+/// format CADCraft does not run: say so instead of reading the bytes as text. By extension, or by
+/// the header when a compiled file comes under another name.
+pub(crate) fn compiled_refusal(name: &str, text: &str) -> Option<String> {
+    let ext = std::path::Path::new(&name.replace('\\', "/")).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    let head: String = text.chars().take(64).collect();
+    let compiled = matches!(ext.as_deref(), Some("fas" | "vlx" | "des"))
+        || head.contains("FAS4-FILE")
+        || head.contains("FAS-FILE")
+        || head.trim_start().starts_with("VRTLIB-");
+    compiled.then(|| format!("LISP_UNSUPPORTED_COMPILED: {name} is compiled AutoLISP (FAS/VLX), which CADCraft does not run; load its .lsp source"))
 }
 
 fn file_key(name: &str) -> String {

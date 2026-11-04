@@ -208,6 +208,10 @@ impl Interactive for ApploadM {
         }
         match source(&json!({ "path": path })) {
             Ok((name, text)) => {
+                if let Some(msg) = crate::lisp::compiled_refusal(&name, &text) {
+                    s.echo(msg);
+                    return Ok(Step::Done);
+                }
                 let sha = crate::lisp::trust::source_sha(&text);
                 if !crate::lisp::trust::is_approved(&sha) {
                     self.pending = Some((name, text, sha));
@@ -235,6 +239,9 @@ impl Session {
             self.gate(spec, &Value::Null)?;
         }
         self.cancel();
+        if let Some(msg) = crate::lisp::compiled_refusal(name, text) {
+            return Err(EngineError::Other(msg));
+        }
         let sha = crate::lisp::trust::source_sha(text);
         if crate::lisp::trust::is_approved(&sha) {
             return self.lisp_load(name, text, false).map(|_| ());

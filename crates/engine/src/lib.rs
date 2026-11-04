@@ -149,6 +149,9 @@ pub struct DocState {
     pub uid: u64,
     /// The drawing is saved as binary DXF (it was opened from one, or last saved as one).
     pub binary_dxf: bool,
+    /// The file at `path` as it was when this drawing was opened from it or last saved to it:
+    /// QSAVE refuses to overwrite it once another program or user has changed it.
+    pub disk: Option<cmd::file::DiskStamp>,
     /// The Block Editor (BEDIT), when it is open: `doc` is then the editor's drawing, and the
     /// drawing itself waits in it ([`DocState::drawing`]).
     pub block_edit: Option<blockedit::BlockEdit>,
@@ -179,6 +182,7 @@ impl DocState {
             view_history: Vec::new(),
             uid: NEXT_UID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             binary_dxf: false,
+            disk: None,
             block_edit: None,
             ucs_previous: Vec::new(),
         }

@@ -3,18 +3,26 @@
 //! (upper-cased), `;` line comments and `;| … |;` block comments.
 //!
 //! It keeps its own stack instead of recursing, so deeply nested input can't overflow it.
+//! Errors say where: the line and column of the list or string left open, or of the bad token.
+//! A UTF-8 byte order mark at the start is skipped.
 
 use super::LispError;
 use super::value::{MAX_DEPTH, Value};
 
 enum Open {
-    List { items: Vec<Value>, tail: Option<Value>, dot: bool },
+    /// `at`: where the list's `(` is, for the error when it is never closed.
+    List {
+        items: Vec<Value>,
+        tail: Option<Value>,
+        dot: bool,
+        at: usize,
+    },
     Quote,
 }
 
 /// Every top-level form in `src`.
 pub fn read_all(src: &str) -> Result<Vec<Value>, LispError> {
-    let mut r = Reader { chars: src.chars().collect(), pos: 0 };
+    let mut r = Reader::new(src);
     let mut out = Vec::new();
     while let Some(v) = r.datum()? {
         out.push(v);
@@ -24,7 +32,7 @@ pub fn read_all(src: &str) -> Result<Vec<Value>, LispError> {
 
 /// The first form in `src` (`read`), nil when there is none.
 pub fn read_one(src: &str) -> Result<Value, LispError> {
-    let mut r = Reader { chars: src.chars().collect(), pos: 0 };
+    let mut r = Reader::new(src);
     Ok(r.datum()?.unwrap_or(Value::Nil))
 }
 
@@ -34,6 +42,18 @@ struct Reader {
 }
 
 impl Reader {
+    fn new(src: &str) -> Reader {
+        Reader { chars: src.strip_prefix('\u{feff}').unwrap_or(src).chars().collect(), pos: 0 }
+    }
+
+    /// `msg` at character `at`: "malformed list on input (line 3, column 1)".
+    fn err(&self, msg: &str, at: usize) -> LispError {
+        let before = &self.chars[..at.min(self.chars.len())];
+        let line = before.iter().filter(|c| **c == '\n').count() + 1;
+        let column = before.iter().rev().take_while(|c| **c != '\n').count() + 1;
+        LispError::new(format!("{msg} (line {line}, column {column})"))
+    }
+
     fn peek(&self) -> Option<char> {
         self.chars.get(self.pos).copied()
     }
@@ -70,33 +90,40 @@ impl Reader {
         loop {
             self.skip_space();
             let Some(c) = self.peek() else {
-                if stack.iter().any(|o| matches!(o, Open::List { .. })) {
-                    return Err(LispError::new("malformed list on input"));
+                // The outermost list left open: where the unfinished form starts.
+                if let Some(at) = stack.iter().find_map(|o| match o {
+                    Open::List { at, .. } => Some(*at),
+                    Open::Quote => None,
+                }) {
+                    return Err(self.err("malformed list on input", at));
                 }
                 if !stack.is_empty() {
-                    return Err(LispError::new("malformed quote on input"));
+                    return Err(self.err("malformed quote on input", self.pos));
                 }
                 return Ok(None);
             };
+            let start = self.pos;
             let done = match c {
                 '(' => {
+                    let at = self.pos;
                     self.pos += 1;
                     if stack.len() >= MAX_DEPTH {
-                        return Err(LispError::new("too deeply nested input"));
+                        return Err(self.err("too deeply nested input", at));
                     }
-                    stack.push(Open::List { items: Vec::new(), tail: None, dot: false });
+                    stack.push(Open::List { items: Vec::new(), tail: None, dot: false, at });
                     continue;
                 }
                 ')' => {
+                    let at = self.pos;
                     self.pos += 1;
                     match stack.pop() {
-                        Some(Open::List { items, tail, dot }) => {
+                        Some(Open::List { items, tail, dot, .. }) => {
                             if dot && tail.is_none() {
-                                return Err(LispError::new("misplaced dot on input"));
+                                return Err(self.err("misplaced dot on input", at));
                             }
                             Value::list_with_tail(items, tail.unwrap_or(Value::Nil))
                         }
-                        Some(Open::Quote) => return Err(LispError::new("malformed quote on input")),
+                        Some(Open::Quote) => return Err(self.err("malformed quote on input", at)),
                         // A stray closing parenthesis at top level is ignored, as AutoCAD does.
                         None => continue,
                     }
@@ -104,7 +131,7 @@ impl Reader {
                 '\'' => {
                     self.pos += 1;
                     if stack.len() >= MAX_DEPTH {
-                        return Err(LispError::new("too deeply nested input"));
+                        return Err(self.err("too deeply nested input", self.pos - 1));
                     }
                     stack.push(Open::Quote);
                     continue;
@@ -132,10 +159,10 @@ impl Reader {
                         stack.pop();
                         v = Value::list(vec![Value::sym("QUOTE"), v]);
                     }
-                    Some(Open::List { items, tail, dot }) => {
+                    Some(Open::List { items, tail, dot, .. }) => {
                         if *dot {
                             if tail.is_some() {
-                                return Err(LispError::new("misplaced dot on input"));
+                                return Err(self.err("misplaced dot on input", start));
                             }
                             *tail = Some(v);
                         } else {
@@ -150,14 +177,15 @@ impl Reader {
     }
 
     fn string(&mut self) -> Result<Value, LispError> {
+        let start = self.pos.saturating_sub(1);
         let mut s = String::new();
         loop {
-            let Some(c) = self.peek() else { return Err(LispError::new("malformed string on input")) };
+            let Some(c) = self.peek() else { return Err(self.err("malformed string on input", start)) };
             self.pos += 1;
             match c {
                 '"' => return Ok(Value::str(&s)),
                 '\\' => {
-                    let Some(e) = self.peek() else { return Err(LispError::new("malformed string on input")) };
+                    let Some(e) = self.peek() else { return Err(self.err("malformed string on input", start)) };
                     self.pos += 1;
                     match e {
                         'n' => s.push('\n'),
@@ -245,5 +273,17 @@ mod tests {
         assert!(read_all(&"'".repeat(100_000)).is_err());
         // A stray ) at top level is skipped.
         assert_eq!(show(") 1"), ["1"]);
+    }
+
+    #[test]
+    fn errors_say_where_and_a_byte_order_mark_is_skipped() {
+        let msg = |src: &str| read_all(src).err().map(|e| e.msg).unwrap_or_default();
+        // The unfinished form: where its outermost ( is, not the end of the file.
+        assert_eq!(msg("(princ 1)\n\n  (defun c:x ()\n    (princ \"a\")\n"), "malformed list on input (line 3, column 3)");
+        assert_eq!(msg("(setq a\n \"open)"), "malformed string on input (line 2, column 2)");
+        assert_eq!(msg("(1 . 2 3)"), "misplaced dot on input (line 1, column 8)");
+        // Vietnamese text counts as characters, not bytes.
+        assert_eq!(msg("(princ \"Bản vẽ\") (1 . )"), "misplaced dot on input (line 1, column 23)");
+        assert_eq!(show("\u{feff}(princ \"Lớp\")"), ["(PRINC \"Lớp\")"]);
     }
 }

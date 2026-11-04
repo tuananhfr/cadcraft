@@ -99,6 +99,19 @@ pub fn specs() -> Vec<CommandSpec> {
 
 // ---------------- core operations ----------------
 
+/// Move, rotate, scale or mirror one object as a modify command does. A layout viewport keeps its
+/// scale (CORE-07): scaling its frame shows more or less of the model at the same scale instead
+/// of zooming, as in AutoCAD, and a locked viewport's scale never changes.
+pub(crate) fn transform_kind(kind: &mut EntityKind, m: &Mat3) {
+    kind.transform(m);
+    if let EntityKind::Viewport(v) = kind {
+        let s = m.scale_factor();
+        if s.is_finite() && s > 0.0 {
+            v.view_height *= s;
+        }
+    }
+}
+
 pub(crate) fn transform_entities(s: &mut Session, hs: &[Handle], m: &Mat3, copy: bool) -> Result<Vec<Handle>> {
     let d = s.doc_mut()?;
     let mut out = Vec::new();
@@ -108,7 +121,7 @@ pub(crate) fn transform_entities(s: &mut Session, hs: &[Handle], m: &Mat3, copy:
             let Some(e) = d.entity(*h).map(|e| (**e).clone()) else { continue };
             let nh = d.new_handle();
             let mut ne = Entity { handle: nh, ..e };
-            ne.kind.transform(m);
+            transform_kind(&mut ne.kind, m);
             if let Some(st) = d.space_mut(&sp) {
                 st.push(ne);
                 out.push(nh);
@@ -118,7 +131,7 @@ pub(crate) fn transform_entities(s: &mut Session, hs: &[Handle], m: &Mat3, copy:
             if locked {
                 continue;
             }
-            d.modify_entity(*h, |e| e.kind.transform(m))?;
+            d.modify_entity(*h, |e| transform_kind(&mut e.kind, m))?;
             out.push(*h);
         }
     }

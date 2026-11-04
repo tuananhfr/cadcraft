@@ -1223,6 +1223,9 @@ fn load(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
     let text = super::load_source(ctx.s, &name);
     match text {
         Some(t) => {
+            if let Some(msg) = super::compiled_refusal(&name, &t) {
+                return Err(LispError::new(msg));
+            }
             super::trust::check_source(&name, &t).map_err(|error| LispError::new(error.to_string()))?;
             Ok(Flow::Forms(read::read_all(&t)?, super::audit::Source::loaded(&name, &t)))
         }

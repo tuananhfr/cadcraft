@@ -39,9 +39,27 @@ impl ImageCache {
     }
 }
 
-/// An image file as egui pixels, scaled down to [`MAX_TEXTURE_SIDE`].
+/// Largest side an image file may declare.
+const MAX_DECODE_SIDE: u32 = 16_384;
+/// Most memory decoding one image may take.
+const MAX_DECODE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// The decoder limits for an image a drawing carries: a file declaring a huge size (a
+/// decompression bomb) is refused before any pixels are allocated.
+fn limits() -> image::Limits {
+    let mut l = image::Limits::default();
+    l.max_image_width = Some(MAX_DECODE_SIDE);
+    l.max_image_height = Some(MAX_DECODE_SIDE);
+    l.max_alloc = Some(MAX_DECODE_BYTES);
+    l
+}
+
+/// An image file as egui pixels, scaled down to [`MAX_TEXTURE_SIDE`]. `None` for a file that
+/// isn't an image, or is beyond the decoder [`limits`].
 fn decode(bytes: &[u8]) -> Option<egui::ColorImage> {
-    let img = image::load_from_memory(bytes).ok()?;
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    reader.limits(limits());
+    let img = reader.decode().ok()?;
     let img = if img.width().max(img.height()) > MAX_TEXTURE_SIDE { img.thumbnail(MAX_TEXTURE_SIDE, MAX_TEXTURE_SIDE) } else { img };
     let rgba = img.to_rgba8();
     let size = [rgba.width() as usize, rgba.height() as usize];
@@ -111,5 +129,51 @@ fn draw_space(cache: &mut ImageCache, p: &egui::Painter, xf: &Xf, d: &Drawing, s
         }
         mesh.indices.extend([0, 1, 2, 0, 2, 3]);
         p.add(Shape::mesh(mesh));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A PNG whose header claims `w` x `h` pixels, with no pixel data.
+    fn png_header(w: u32, h: u32) -> Vec<u8> {
+        fn crc(bytes: &[u8]) -> u32 {
+            let mut c = 0xFFFF_FFFFu32;
+            for b in bytes {
+                c ^= u32::from(*b);
+                for _ in 0..8 {
+                    c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+                }
+            }
+            !c
+        }
+        let mut ihdr = b"IHDR".to_vec();
+        ihdr.extend(w.to_be_bytes());
+        ihdr.extend(h.to_be_bytes());
+        ihdr.extend([8, 6, 0, 0, 0]);
+        let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        out.extend(13u32.to_be_bytes());
+        out.extend(&ihdr);
+        out.extend(crc(&ihdr).to_be_bytes());
+        out
+    }
+
+    #[test]
+    fn an_image_claiming_a_huge_size_is_refused_before_decoding() {
+        // 100 000 x 100 000 RGBA would be 40 GB.
+        assert!(decode(&png_header(100_000, 100_000)).is_none());
+        assert!(decode(&png_header(MAX_DECODE_SIDE + 1, 8)).is_none());
+        assert!(decode(b"not an image").is_none());
+    }
+
+    #[test]
+    fn an_ordinary_image_decodes() {
+        let mut bytes = Vec::new();
+        image::RgbaImage::from_pixel(6, 4, image::Rgba([200, 30, 30, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png)
+            .unwrap();
+        let img = decode(&bytes).unwrap();
+        assert_eq!(img.size, [6, 4]);
     }
 }

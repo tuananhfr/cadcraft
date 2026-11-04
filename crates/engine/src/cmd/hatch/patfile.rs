@@ -64,7 +64,8 @@ pub fn pattern_choices() -> Vec<PatternChoice> {
 }
 
 /// Add the patterns of a `.pat` file's text (a pattern loaded before under the same name is
-/// replaced). Returns the names added and the file's problems.
+/// replaced, with a warning when the definition differs). Returns the names added and the
+/// file's problems.
 pub(crate) fn load(text: &str) -> (Vec<String>, Vec<String>) {
     let parsed = parse_pat(text);
     let mut warnings = parsed.warnings;
@@ -77,7 +78,12 @@ pub(crate) fn load(text: &str) -> (Vec<String>, Vec<String>) {
         }
         let full = user.len() >= MAX_USER_PATTERNS;
         match user.iter_mut().find(|q| q.name.eq_ignore_ascii_case(&p.name)) {
-            Some(q) => *q = p.clone(),
+            Some(q) => {
+                if q.lines != p.lines {
+                    warnings.push(format!("{} replaces the pattern of that name loaded before", p.name));
+                }
+                *q = p.clone();
+            }
             None if full => {
                 warnings.push(format!("more than {MAX_USER_PATTERNS} user patterns; {} not loaded", p.name));
                 continue;
