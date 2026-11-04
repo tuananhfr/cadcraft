@@ -1,7 +1,7 @@
 //! HATCH, GRADIENT, BOUNDARY, REGION: boundaries from pick points or selected closed objects.
 
 mod patfile;
-pub use patfile::{PatternChoice, pattern_choices};
+pub use patfile::{PatternChoice, pattern_choices, user_patterns};
 pub(super) use patfile::{lines_for, run_patterns};
 
 use cadcraft_color::Color;

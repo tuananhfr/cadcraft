@@ -170,6 +170,10 @@ impl Inbox {
                 },
                 Ok((Purpose::Xref { doc, name: xref }, name, bytes)) => app.attach_xref_file(doc, &xref, &name, &bytes),
                 Ok((Purpose::Image, name, bytes)) => app.attach_image_bytes(&name, bytes),
+                Ok((purpose @ (Purpose::Linetype | Purpose::Pattern), name, bytes)) => match upload_route::route(&purpose, &name, &bytes) {
+                    Ok(_) => cadcraft_ui_egui::linepat::received(app, &name, &bytes),
+                    Err(error) => app.open_failed(error),
+                },
                 Ok((Purpose::LayoutTemplate, name, bytes)) => {
                     // `layout.import` says on the command line which layouts it added.
                     if let Err(error) = upload_route::route(&Purpose::LayoutTemplate, &name, &bytes).and_then(|(id, params)| app.run(&id, params)) {

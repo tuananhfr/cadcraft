@@ -409,6 +409,11 @@ enum Action {
     Ok,
     Cancel,
     Pick(PickMode),
+    /// The user's own patterns: load a `.pat` file, make one, edit or forget one.
+    LoadPatterns,
+    NewPattern,
+    EditPattern(String),
+    RemovePattern(String),
 }
 
 fn shape_label(name: &str) -> &'static str {
@@ -448,6 +453,11 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         *open = false;
         return;
     };
+    // A pattern just loaded or made in its form: the one to hatch with.
+    if let Some(name) = app.linepat.chosen_pattern.take() {
+        st.fill.gradient = false;
+        st.fill.pattern = name;
+    }
     let title = if st.edit.is_empty() { crate::tl!("Hatch and Gradient") } else { crate::tl!("Hatch Edit") };
     let mut action = Action::None;
     egui::Window::new(title).id(egui::Id::new("hatch_dialog")).open(open).collapsible(false).resizable(false).show(ctx, |ui| {
@@ -490,6 +500,15 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             *open = false;
         }
         Action::Pick(mode) => start_pick(app, mode),
+        Action::LoadPatterns => crate::linepat::pick_patterns(app),
+        Action::NewPattern => crate::linepat::edit_pattern(app, None),
+        Action::EditPattern(name) => crate::linepat::edit_pattern(app, Some(&name)),
+        Action::RemovePattern(name) => {
+            crate::linepat::remove_pattern(app, &name);
+            if let Some(st) = app.hatch_dlg.as_mut() {
+                st.fill.pattern = "ANSI31".into();
+            }
+        }
         Action::None => {
             if !*open {
                 app.hatch_dlg = None;
@@ -534,6 +553,30 @@ fn fill_ui(ui: &mut egui::Ui, f: &mut Fill, action: &mut Action) {
             ui.end_row();
         });
     } else {
+        ui.horizontal(|ui| {
+            if ui.button(crate::tl!("Load File...")).on_hover_text(crate::tl!("Load hatch patterns from a .pat file")).clicked() {
+                *action = Action::LoadPatterns;
+            }
+            if ui.button(crate::tl!("New...")).on_hover_text(crate::tl!("Make a hatch pattern of your own")).clicked() {
+                *action = Action::NewPattern;
+            }
+            // Only the user's own patterns can be changed or forgotten.
+            let own = crate::linepat::is_user_pattern(&f.pattern);
+            if ui
+                .add_enabled(own, egui::Button::new(crate::tl!("Edit...")))
+                .on_hover_text(crate::tl!("Change a pattern you loaded or made"))
+                .clicked()
+            {
+                *action = Action::EditPattern(f.pattern.clone());
+            }
+            if ui
+                .add_enabled(own, egui::Button::new(crate::tl!("Remove")))
+                .on_hover_text(crate::tl!("No longer offer this pattern; hatches made with it keep it"))
+                .clicked()
+            {
+                *action = Action::RemovePattern(f.pattern.clone());
+            }
+        });
         egui::ScrollArea::vertical().id_salt("hatch_swatches").max_height(220.0).show(ui, |ui| {
             if let Some(name) = crate::palettes::patterns::grid(ui, &f.pattern, "") {
                 f.pattern = name;

@@ -285,6 +285,16 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
             "ui.panel.externalreferences" => "externalReferences",
             _ => id.strip_prefix("ui.panel.").unwrap_or_default(),
         };
+        // Ctrl+1 and the Window menu show and hide the Properties palette, as in AutoCAD, so the
+        // drawing can have the room; JSON calls only open it.
+        if id == "ui.panel.properties" && params.is_null() && crate::docking::showing(&app.ui.docking.layout, crate::docking::Panel::Properties) {
+            let r = crate::docking::command(app, false, &json!({"operation":"close", "panel":panel}));
+            if r.is_ok() {
+                let key = shortcut_hint(app, id);
+                app.set_status(crate::tf!("Properties hidden; {key} shows it again", key = key));
+            }
+            return Some(r);
+        }
         return Some(crate::docking::command(app, false, &json!({"operation":"open", "panel":panel})));
     }
     // QUICKCALC typed or from a menu opens the palette; with parameters it is CAL.
@@ -410,6 +420,10 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
         }
         "ui.toggle.palettes" => {
             toggle(&mut app.ui.show_palettes, params);
+            if !app.ui.show_palettes && params.is_null() {
+                let key = shortcut_hint(app, id);
+                app.set_status(crate::tf!("Palettes hidden; {key} shows them again", key = key));
+            }
             Ok(Value::Null)
         }
         "ui.toggle.toolbar" => {
@@ -613,6 +627,12 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
             crate::hatchdlg::open_create(app, matches!(id, "gradient" | "gd"));
             Ok(Value::Null)
         }
+        // Typed alone or from the Tools menu: Load/Unload Applications with its file picker.
+        // `appload path`, scripts and JSON calls keep the command-line and JSON forms.
+        "appload" | "ap" if params.is_null() => {
+            crate::appload::open(app);
+            Ok(Value::Null)
+        }
         // Typed or from the Tools menu: the Command Aliases dialog. JSON calls keep the JSON form.
         "aliasedit" if params.is_null() => {
             crate::aliasdlg::open(app);
@@ -628,6 +648,14 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
         _ => return None,
     };
     Some(r)
+}
+
+/// The key bound to `id` now (the user's own binding, else the default), or its menu name.
+fn shortcut_hint(app: &CadApp, id: &str) -> String {
+    let keys = app.ws.effective.layout.shortcuts.get(id).cloned().or_else(|| crate::shortcuts::defaults().remove(id));
+    keys.and_then(|k| k.split(',').next().map(|k| k.trim().to_string()))
+        .filter(|k| !k.is_empty())
+        .unwrap_or_else(|| UI_COMMANDS.iter().find(|c| c.0 == id).map(|c| crate::i18n::t(c.1).to_string()).unwrap_or_else(|| id.to_string()))
 }
 
 /// SAVEAS parameters for a path picked in the Save dialog: a drawing that has no file yet is saved

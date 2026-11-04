@@ -113,6 +113,28 @@ pub fn grid(ui: &mut egui::Ui, current: &str, filter: &str) -> Option<String> {
     chosen
 }
 
+/// A pattern's swatch `side` points square, from its line families (the pattern forms' preview).
+pub fn preview(ui: &mut egui::Ui, lines: &[cadcraft_engine::doc::library::PatternLine], side: f32) {
+    let t = Tokens::get();
+    let (r, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
+    let p = ui.painter_at(r);
+    p.rect_filled(r, 3.0, t.field);
+    p.rect_stroke(r, 3.0, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+    let inner = r.shrink(3.0);
+    let at = |v: &Vec2| pos2(inner.min.x + v.x as f32 * inner.width(), inner.max.y - v.y as f32 * inner.height());
+    for run in cadcraft_engine::render::pattern_swatch(lines, 1.0) {
+        match run.as_slice() {
+            [] => {}
+            [dot] => {
+                p.circle_filled(at(dot), 0.8, t.text);
+            }
+            pts => {
+                p.add(egui::Shape::line(pts.iter().map(at).collect(), Stroke::new(1.0, t.text)));
+            }
+        }
+    }
+}
+
 /// The Properties palette's pattern menu: the swatch grid, scrolling; returns the pattern
 /// clicked.
 pub fn menu(ui: &mut egui::Ui, current: &str) -> Option<String> {

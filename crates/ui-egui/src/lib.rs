@@ -11,6 +11,7 @@
 pub mod account;
 pub mod aliasdlg;
 pub mod animation;
+pub mod appload;
 pub mod autohide;
 pub mod autosave;
 pub mod bedit;
@@ -26,6 +27,7 @@ pub mod customize;
 pub mod dialogs;
 pub mod dispatch;
 pub mod dock_clamp;
+pub mod dock_stack;
 pub mod docking;
 pub mod focus;
 pub mod fontmgr;
@@ -48,6 +50,7 @@ pub mod grip_dyn;
 pub mod i18n;
 pub mod icons;
 pub mod layers;
+pub mod linepat;
 pub mod lisp_panel;
 pub mod managers;
 pub mod menus;
@@ -133,6 +136,8 @@ pub struct UiState {
     pub save_version: String,
     /// Drawings opened from a path, newest first (File ▸ Open Recent and the Start page).
     pub recent_files: Vec<String>,
+    /// AutoLISP files loaded from a path, newest first (APPLOAD's History).
+    pub recent_lisp: Vec<String>,
     /// Drawings (by [`cadcraft_engine::DocState::uid`]) whose last save was a browser download.
     /// Not kept across runs: uids are per run.
     #[serde(skip)]
@@ -209,6 +214,7 @@ impl Default for UiState {
             save_format: SaveFormat::default(),
             save_version: SaveVersion::default().year().to_string(),
             recent_files: Vec::new(),
+            recent_lisp: Vec::new(),
             downloaded: std::collections::BTreeSet::new(),
         }
     }
@@ -331,6 +337,8 @@ pub struct CadApp {
     pub hatch_dlg: Option<hatchdlg::HatchDlgState>,
     /// The Edit Block Definition dialog ([`bedit`]).
     pub bedit: bedit::State,
+    /// The linetype and hatch pattern forms, and the patterns kept for the next start.
+    pub linepat: linepat::State,
     /// Workspace profile layers, layout undo and their storage ([`wsprofile`]).
     pub ws: wsprofile::WsState,
     pub customize: customize::State,
@@ -388,6 +396,7 @@ impl CadApp {
             alias_dlg: None,
             hatch_dlg: None,
             bedit: bedit::State::default(),
+            linepat: linepat::State::default(),
             ws: wsprofile::WsState::default(),
             customize: customize::State::default(),
             palette: palette::State::default(),
@@ -472,8 +481,11 @@ impl CadApp {
             let ui_id = if resolved == "osnap" { "dsettings" } else { typed.as_str() };
             // -PURGE, -LAYER…: the dashed forms keep their command-line prompts.
             let resolved = if typed.starts_with('-') { typed.clone() } else { resolved };
+            // APPLOAD typed with a path loads it; alone it opens its dialog.
+            let typed_path = resolved == "appload" && text.split_whitespace().nth(1).is_some();
             if !first.is_empty()
                 && !json_form
+                && !typed_path
                 && let Some(result) = menus::run_ui_command(self, ui_id, &Value::Null)
                     .or_else(|| (resolved != typed).then(|| menus::run_ui_command(self, &resolved, &Value::Null)).flatten())
             {
@@ -518,6 +530,13 @@ impl CadApp {
         if !self.ui.recent_files.is_empty() {
             prefs["recentFiles"] = json!(self.ui.recent_files);
         }
+        if !self.ui.recent_lisp.is_empty() {
+            prefs["recentLisp"] = json!(self.ui.recent_lisp);
+        }
+        let patterns = linepat::saved_text(self);
+        if !patterns.is_empty() {
+            prefs["userPatterns"] = json!(patterns);
+        }
         prefs.to_string()
     }
 
@@ -545,6 +564,13 @@ impl CadApp {
         if let Some(files) = v.get("recentFiles").and_then(Value::as_array) {
             self.ui.recent_files = files.iter().filter_map(Value::as_str).filter(|p| !p.is_empty()).take(RECENT_FILES).map(str::to_string).collect();
         }
+        if let Some(files) = v.get("recentLisp").and_then(Value::as_array) {
+            self.ui.recent_lisp =
+                files.iter().filter_map(Value::as_str).filter(|p| !p.is_empty()).take(appload::RECENT_LISP).map(str::to_string).collect();
+        }
+        if let Some(text) = v.get("userPatterns").and_then(Value::as_str) {
+            linepat::restore(self, text);
+        }
     }
 
     pub fn set_status(&mut self, s: impl Into<String>) {
@@ -562,7 +588,14 @@ impl CadApp {
         // A LISP file (dropped on the window): loaded as APPLOAD loads it.
         if is_lisp_file(path) {
             match cadcraft_engine::lisp::builtins::read_text_file(path) {
-                Some(text) => self.load_lisp(path, &text),
+                Some(text) => {
+                    // APPLOAD's History: the file can be loaded again with one click.
+                    let recent = &mut self.ui.recent_lisp;
+                    recent.retain(|p| p != path);
+                    recent.insert(0, path.to_string());
+                    recent.truncate(appload::RECENT_LISP);
+                    self.load_lisp(path, &text);
+                }
                 None => self.open_failed(crate::tf!("APPLOAD: can't read {path}", path = path)),
             }
             return;
@@ -982,6 +1015,12 @@ pub const LAYOUT_TEMPLATE_FILE: FileKind = FileKind { label: "Drawing templates 
 
 /// A plot style table: AutoCAD's `.ctb`/`.stb` or our own JSON, imported by the Plot Style Manager.
 pub const PLOT_STYLE_FILE: FileKind = FileKind { label: "Plot style tables (CTB, STB)", extensions: &["ctb", "stb", "json"] };
+
+/// A linetype definition file, loaded by the Linetype Manager.
+pub const LINETYPE_FILE: FileKind = FileKind { label: "Linetype definitions (LIN)", extensions: &["lin"] };
+
+/// A hatch pattern file, loaded by the Hatch dialog.
+pub const PATTERN_FILE: FileKind = FileKind { label: "Hatch patterns (PAT)", extensions: &["pat"] };
 
 /// A LISP source file, by its name.
 pub fn is_lisp_file(name: &str) -> bool {

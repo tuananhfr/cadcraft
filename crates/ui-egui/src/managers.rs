@@ -132,6 +132,8 @@ fn linetype(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
     let library: Vec<String> = cadcraft_doc::library::standard_linetypes().into_iter().map(|l| l.name).filter(|n| d.linetype(n).is_none()).collect();
     let mut sel = temp::<String>(ctx, "ltmgr_sel").filter(|s| rows.iter().any(|r| r.0.eq_ignore_ascii_case(s))).unwrap_or_else(|| current.clone());
     let mut action = None;
+    let has_picker = app.services.pick_open_kind.is_some() || app.services.pick_open.is_some();
+    let mut form: Option<LtForm> = None;
     egui::Window::new(crate::tl!("Linetype Manager"))
         .id(egui::Id::new("Linetype Manager"))
         .open(open)
@@ -151,15 +153,27 @@ fn linetype(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
                         }
                     }
                     // The user's own .lin file (where the host has a file picker).
-                    if let Some(pick) = app.services.pick_open.as_ref() {
+                    if has_picker {
                         ui.separator();
-                        if ui.selectable_label(false, crate::tl!("From File...")).clicked()
-                            && let Some(path) = pick()
-                        {
-                            action = Some(("linetype", json!({ "load": "*", "file": path })));
+                        if ui.selectable_label(false, crate::tl!("From File...")).clicked() {
+                            form = Some(LtForm::File);
                         }
                     }
                 });
+                if has_picker && ui.button(crate::tl!("Load File...")).on_hover_text(crate::tl!("Load linetypes from a .lin file")).clicked() {
+                    form = Some(LtForm::File);
+                }
+                if ui.button(crate::tl!("New...")).on_hover_text(crate::tl!("Make a linetype of your own")).clicked() {
+                    form = Some(LtForm::New);
+                }
+                let editable = !["bylayer", "byblock", "continuous"].contains(&sel.to_ascii_lowercase().as_str());
+                if ui
+                    .add_enabled(editable, egui::Button::new(crate::tl!("Edit...")))
+                    .on_hover_text(crate::tl!("Change the selected linetype's dashes, gaps and text"))
+                    .clicked()
+                {
+                    form = Some(LtForm::Edit(sel.clone()));
+                }
                 let is_current = sel.eq_ignore_ascii_case(&current);
                 if ui
                     .add_enabled(!is_current, egui::Button::new(crate::tl!("Current")))
@@ -207,11 +221,24 @@ fn linetype(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
             });
         });
     set_temp(ctx, "ltmgr_sel", sel);
+    match form {
+        Some(LtForm::File) => crate::linepat::pick_linetypes(app),
+        Some(LtForm::New) => crate::linepat::edit_linetype(app, None),
+        Some(LtForm::Edit(name)) => crate::linepat::edit_linetype(app, Some(&name)),
+        None => {}
+    }
     action
 }
 
+/// What the Linetype Manager's buttons open.
+enum LtForm {
+    File,
+    New,
+    Edit(String),
+}
+
 /// A linetype sample: dashes (positive lengths), gaps (negative) and dots (zero), two repeats.
-fn draw_pattern(p: &egui::Painter, rect: egui::Rect, pattern: &[f64], stroke: Stroke) {
+pub(crate) fn draw_pattern(p: &egui::Painter, rect: egui::Rect, pattern: &[f64], stroke: Stroke) {
     let y = rect.center().y;
     let total: f64 = pattern.iter().map(|l| l.abs()).sum();
     if pattern.is_empty() || !total.is_finite() || total <= 0.0 {

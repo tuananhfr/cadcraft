@@ -617,6 +617,27 @@ fn pick_menu(ui: &mut egui::Ui, current: &str, items: impl IntoIterator<Item = S
     out
 }
 
+/// A layer in a Layer menu: its colour as a swatch, then its name. Returns whether it was clicked.
+fn layer_item(ui: &mut egui::Ui, name: &str, color: Rgb) -> bool {
+    let t = Tokens::get();
+    let width = ui.available_width().max(160.0);
+    let (r, resp) = ui.allocate_exact_size(vec2(width, 22.0), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(r, 2.0, t.control_hover);
+    }
+    let sw = Rect::from_min_size(pos2(r.left() + 4.0, r.center().y - 6.0), vec2(20.0, 12.0));
+    ui.painter().rect_filled(sw, 1.0, Color32::from_rgb(color.0, color.1, color.2));
+    ui.painter().rect_stroke(sw, 1.0, Stroke::new(1.0, Color32::from_gray(25)), egui::StrokeKind::Inside);
+    ui.painter().text(pos2(sw.right() + 8.0, r.center().y), egui::Align2::LEFT_CENTER, name, crate::theme::body(), t.text);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
+    resp.on_hover_text(name).clicked()
+}
+
+/// The drawing's layers with the colour each shows.
+fn layer_colors(d: &cadcraft_doc::Drawing) -> Vec<(String, Rgb)> {
+    d.layers.iter().map(|l| (l.name.clone(), l.color.resolve(Color::Index(7), Color::Index(7)))).collect()
+}
+
 /// What the end of a Linetype menu picked: a library linetype the drawing hasn't loaded (it is
 /// loaded, then applied) or the Linetype Manager (for a user's .lin file).
 enum LinetypeMore {
@@ -759,7 +780,6 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     let mut bad: Option<String> = None;
     if sel.is_empty() {
         // Current properties for new objects; each row runs the command that sets it.
-        let layers: Vec<String> = d.layers.iter().map(|l| l.name.clone()).collect();
         let linetypes: Vec<String> = d.linetypes.iter().map(|l| l.name.clone()).collect();
         let library = unloaded_linetypes(d);
         let text_styles: Vec<String> = d.text_styles.iter().map(|l| l.name.clone()).collect();
@@ -768,30 +788,32 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
         let tb_styles: Vec<String> = d.table_styles.iter().map(|l| l.name.clone()).collect();
         let mut action: Option<(&str, Value)> = None;
         let mut act = |c: &'static str, p: Value| action = Some((c, p));
+        // The colour itself (a swatch, the layer's colour for ByLayer) and the full palette.
+        let current = match h.vars.get("CECOLOR_RGB").map(|_| h.i64("CECOLOR_RGB", 0)) {
+            Some(rgb) => Color::True(cadcraft_color::Rgb::from_u32(rgb as u32)),
+            None => Color::from_aci(h.i64("CECOLOR", 256) as i16),
+        };
+        let layer_color = d.layers.iter().find(|l| l.name.eq_ignore_ascii_case(&h.str("CLAYER", "0"))).map(|l| l.color).unwrap_or(Color::Index(7));
+        let resolved = current.resolve(layer_color, Color::Index(7));
         prop_row(ui, crate::tl!("Color"), |ui| {
-            ui.menu_button(format!("■ {}", crate::i18n::t(&Color::from_aci(h.i64("CECOLOR", 256) as i16).name())), |ui| {
-                for (n, c) in [
-                    ("ByLayer", 256),
-                    ("ByBlock", 0),
-                    ("Red", 1),
-                    ("Yellow", 2),
-                    ("Green", 3),
-                    ("Cyan", 4),
-                    ("Blue", 5),
-                    ("Magenta", 6),
-                    ("White", 7),
-                ] {
-                    if ui.button(crate::i18n::t(n)).clicked() {
-                        act("color", json!({ "color": c }));
-                        ui.close();
-                    }
-                }
-            });
+            let width = (ui.available_width() - 10.0).max(0.0);
+            if let Some(c) =
+                crate::layers::color_button_resolved(ui, egui::Id::new("properties_current_color"), current, resolved, &current.name(), true, width)
+            {
+                act("color", json!({ "color": c.name() }));
+            }
         });
         prop_row(ui, crate::tl!("Layer"), |ui| {
-            if let Some(l) = pick_menu(ui, &h.str("CLAYER", "0"), layers) {
-                act("layer.current", json!({ "name": l }));
-            }
+            ui.menu_button(h.str("CLAYER", "0"), |ui| {
+                egui::ScrollArea::vertical().id_salt("properties_current_layer_menu").max_height(300.0).show(ui, |ui| {
+                    for (l, c) in layer_colors(d) {
+                        if layer_item(ui, &l, c) {
+                            act("layer.current", json!({ "name": l }));
+                            ui.close();
+                        }
+                    }
+                });
+            });
         });
         prop_row(ui, crate::tl!("Linetype"), |ui| {
             let current = h.str("CELTYPE", "ByLayer");
@@ -931,7 +953,6 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     let lts = same(&|e| format!("{:.4}", e.common.ltscale));
     let lw = same(&|e| e.common.lineweight.name());
     let tr = same(&|e| e.common.transparency.name());
-    let layers: Vec<String> = d.layers.iter().map(|l| l.name.clone()).collect();
     let linetypes: Vec<String> = d.linetypes.iter().map(|l| l.name.clone()).collect();
     let library = unloaded_linetypes(d);
     let ids: Vec<String> = sel.iter().map(|h| h.hex()).collect();
@@ -963,8 +984,8 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     prop_row(ui, crate::tl!("Layer"), |ui| {
         ui.menu_button(if layer == "*VARIES*" { crate::tl!("*VARIES*") } else { &layer }, |ui| {
             egui::ScrollArea::vertical().id_salt("properties_layer_menu").max_height(300.0).show(ui, |ui| {
-                for l in &layers {
-                    if ui.button(l).clicked() {
+                for (l, c) in layer_colors(d) {
+                    if layer_item(ui, &l, c) {
                         set = Some(json!({ "handles": ids, "layer": l }));
                         ui.close();
                     }
@@ -1337,7 +1358,8 @@ mod tests {
 
     fn contains_swatch(shape: &Shape, color: Color32) -> bool {
         match shape {
-            Shape::Rect(r) => r.fill == color && (r.rect.width() - 12.0).abs() < 0.01 && (r.rect.height() - 12.0).abs() < 0.01,
+            // The swatch beside the colour's name (wider than tall, so it reads at a glance).
+            Shape::Rect(r) => r.fill == color && r.rect.width() >= 12.0 && (r.rect.height() - 14.0).abs() < 0.01,
             Shape::Vec(shapes) => shapes.iter().any(|shape| contains_swatch(shape, color)),
             _ => false,
         }

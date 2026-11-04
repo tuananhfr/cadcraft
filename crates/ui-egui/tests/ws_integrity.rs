@@ -230,7 +230,7 @@ fn moving_unlocked_panel_keeps_locked_neighbour() {
 }
 
 #[test]
-fn lisp_panel_lists_engine_files_and_starts_appload() {
+fn lisp_panel_lists_engine_files_and_opens_load_application() {
     let _guard = test_lock();
     let mut app = attached(MemoryStore::default());
     approve_source("(princ)");
@@ -244,9 +244,11 @@ fn lisp_panel_lists_engine_files_and_starts_appload() {
     assert!(h.query_by_label("alpha.lsp").is_some());
     assert!(h.query_by_label("zeta.lsp").is_some());
     assert!(h.query_by_label("Startup files load from <settings>/support only").is_some());
+    // No file picker here: Load/Unload Applications opens with its path field.
     h.get_by_label("Load Application...").click();
     h.run_steps(2);
-    assert_eq!(h.state().session.running.as_ref().map(|command| command.id.as_str()), Some("appload"));
+    assert_eq!(h.state().ui.dialog.as_deref(), Some("appload"));
+    assert!(h.state().session.running.is_none());
     assert!(!h.state().session.state().unwrap().is_dirty());
 }
 
@@ -353,9 +355,10 @@ fn autohide_popup_keeps_overlay_open() {
     h.state_mut().run("ui.panel.peek", json!({"panel": "properties"})).unwrap();
     h.run_steps(3);
     assert_eq!(h.state().autohide.active, Some(Panel::Properties));
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "■ ByLayer").click();
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "ByLayer").click();
     h.run_steps(3);
-    let item = h.get_by_role_and_label(egui::accesskit::Role::Button, "Red").rect().center();
+    // The colour palette's own ByLayer button (the Linetype row also says ByLayer).
+    let item = h.get_all_by_role_and_label(egui::accesskit::Role::Button, "ByLayer").last().unwrap().rect().center();
     h.event(Event::PointerMoved(item));
     h.run_steps(40);
     assert!(h.ctx.any_popup_open());
@@ -536,5 +539,5 @@ fn lisp_load_button_stays_visible_with_many_files() {
     assert!(h.ctx.content_rect().contains_rect(button));
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Load Application...").click();
     h.run_steps(2);
-    assert_eq!(h.state().session.running.as_ref().map(|command| command.id.as_str()), Some("appload"));
+    assert_eq!(h.state().ui.dialog.as_deref(), Some("appload"));
 }

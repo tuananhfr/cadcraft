@@ -299,6 +299,27 @@ impl Workspace {
     }
 }
 
+/// Whether `panel` is on screen: in the layout, its group's active tab and its accordion entry
+/// open (not behind another tab or folded away).
+pub fn showing(layout: &Layout<Panel>, panel: Panel) -> bool {
+    if let Some(group) = layout.floating.iter().find(|g| g.panels.contains(&panel)) {
+        return group.panels.get(group.active) == Some(&panel);
+    }
+    let mut visit: Vec<&Node<Panel>> = layout.root.iter().collect();
+    while let Some(node) = visit.pop() {
+        match node {
+            Node::Split { first, second, .. } => {
+                visit.push(first);
+                visit.push(second);
+            }
+            Node::Tabs { panels, active } if panels.contains(&panel) => return panels.get(*active) == Some(&panel),
+            Node::Stack { entries } if entries.iter().any(|e| e.panel == panel) => return entries.iter().any(|e| e.panel == panel && e.open),
+            _ => {}
+        }
+    }
+    false
+}
+
 pub(crate) fn sync(workspace: &mut Workspace, app: &crate::CadApp) -> Result<(), String> {
     workspace.set_visible(Panel::ToolSets, app.ui.show_toolsets)?;
     if !app.ui.show_palettes {
@@ -392,8 +413,8 @@ pub fn show(app: &mut crate::CadApp, ui: &mut egui::Ui) {
     style.panels_label = crate::tl!("Panels").into();
     style.resize_label = crate::tl!("Resize panels").into();
     style.resize_window_label = crate::tl!("Resize panel window").into();
-    let mut content = Content { app, auto_hide: None };
-    let output = DockArea::new(egui::Id::new("cadcraft-docking")).show_customized(
+    let mut content = Content { app, auto_hide: None, bodies: Vec::new() };
+    let mut output = DockArea::new(egui::Id::new("cadcraft-docking")).show_customized(
         ui,
         &workspace.layout,
         &style,
@@ -403,6 +424,11 @@ pub fn show(app: &mut crate::CadApp, ui: &mut egui::Ui) {
         &mut content,
     );
     let auto_hide = content.auto_hide;
+    let bars = crate::dock_stack::show(ui, &workspace.layout, &content.bodies, style.tab_height, t.accent);
+    if crate::dock_stack::dragging(ui.ctx()) {
+        output.actions.retain(|action| !matches!(action, Action::ResizeStack { .. }));
+    }
+    output.actions.extend(bars);
     // Existing panel close buttons and commands still own their visibility switches.
     let rendered = workspace;
     let mut workspace = app.ui.docking.clone();
@@ -456,7 +482,7 @@ fn collapsed_stacks(layout: &Layout<Panel>) -> Vec<Panel> {
     out
 }
 
-fn panel_limits(panel: &Panel) -> PanelLimits {
+pub(crate) fn panel_limits(panel: &Panel) -> PanelLimits {
     let (min, max_width) = match panel {
         Panel::Canvas => (egui::vec2(300.0, 180.0), 1_000_000.0),
         Panel::QuickCalc => (egui::vec2(240.0, 160.0), 600.0),
@@ -472,10 +498,13 @@ fn panel_limits(panel: &Panel) -> PanelLimits {
 struct Content<'a> {
     app: &'a mut crate::CadApp,
     auto_hide: Option<Panel>,
+    /// Where each shown panel's body was drawn this frame.
+    bodies: Vec<(Panel, egui::Rect)>,
 }
 
 impl DockContent<Panel> for Content<'_> {
     fn body(&mut self, ui: &mut egui::Ui, panel: &Panel) {
+        self.bodies.push((*panel, ui.max_rect()));
         body(self.app, ui, *panel);
     }
 

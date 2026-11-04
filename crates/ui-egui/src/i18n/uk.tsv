@@ -4317,3 +4317,97 @@ echo	LISP_UNSUPPORTED_COMPILED: {name} is compiled AutoLISP (FAS/VLX), which CAD
 echo	layer state `{name}` already exists; pass overwrite: true to replace it	стан шарів `{name}` вже існує; передайте overwrite: true, щоб замінити
 echo	{value1} was changed on disk by another program or user since it was opened here; save it under another name (SAVEAS), or pass overwrite: true to replace those changes	{value1} змінено на диску іншою програмою або користувачем після відкриття тут; збережіть під іншим ім'ям (SAVEAS) або передайте overwrite: true, щоб замінити ці зміни
 echo	{value1} replaces the pattern of that name loaded before	{value1} замінює раніше завантажений візерунок з такою назвою
+echo	no loaded pattern named `{name}`	немає завантаженого шаблону з назвою `{name}`
+	Files you load appear here.	Тут з'являться файли, які ви завантажите.
+	Load	Завантажити
+	Remove from History	Вилучити з історії
+	Unreviewed files ask before they run.	Неперевірені файли запитують дозвіл перед запуском.
+	APPLOAD: {name} is not an AutoLISP (.lsp) file	APPLOAD: {name} не є файлом AutoLISP (.lsp)
+	Load/Unload Applications	Завантаження/вивантаження застосунків
+	Load an AutoLISP (.lsp) file into the current drawing.	Завантажте файл AutoLISP (.lsp) у поточне креслення.
+	Choose a .lsp file to load	Виберіть файл .lsp для завантаження
+	File path	Шлях до файлу
+	Loaded applications	Завантажені застосунки
+	Parameters	Параметри
+	A distance a grip changes: pick its start and end	Відстань, яку змінює ручка: вкажіть її початок і кінець
+	A position a grip moves: pick it	Положення, яке переміщує ручка: вкажіть його
+	Named states that show different objects	Іменовані стани, що показують різні об'єкти
+	Actions	Дії
+	Add a Linear or Point parameter first	Спершу додайте лінійний або точковий параметр
+	Follows	Слідує за
+	Pick the stretch frame, then the objects	Вкажіть рамку розтягування, потім об'єкти
+	Pick the objects that move with the grip	Виберіть об'єкти, що рухаються разом із ручкою
+	Add a Visibility parameter first	Спершу додайте параметр видимості
+	Show this state	Показати цей стан
+	State name	Назва стану
+	A new state showing what is shown now	Новий стан із тим, що показано зараз
+	Give the state shown this name	Дати показаному стану цю назву
+	Delete the state shown	Видалити показаний стан
+	Hide objects in the state shown	Сховати об'єкти в показаному стані
+	Show the hidden objects in the state shown	Показати сховані об'єкти в показаному стані
+	In this block	У цьому блоці
+	{name} follows {follows} ({n} objects)	{name} слідує за {follows} (об'єктів: {n})
+	Pick a tool, then answer on the drawing. Save Block to use it.	Виберіть інструмент, потім відповідайте на кресленні. Збережіть блок, щоб ним користуватися.
+	Load File...	Завантажити файл...
+	Load hatch patterns from a .pat file	Завантажити шаблони штрихування з файлу .pat
+	Make a hatch pattern of your own	Створити власний шаблон штрихування
+	Change a pattern you loaded or made	Змінити шаблон, який ви завантажили або створили
+	Edit...	Редагувати...
+	No longer offer this pattern; hatches made with it keep it	Більше не пропонувати цей шаблон; штрихування, створені з ним, зберігають його
+	No new hatch pattern in {name}	У {name} немає нових шаблонів штрихування
+	Hatch patterns loaded from {name}: {list}	Шаблони штрихування завантажено з {name}: {list}
+	Enter a name	Введіть назву
+	{name} can't be a linetype name	{name} не може бути назвою типу лінії
+	A linetype starts with a dash or a dot	Тип лінії починається зі штриха або крапки
+	Add a gap: without one the line is continuous	Додайте проміжок: без нього лінія суцільна
+	Dash and gap lengths must be greater than 0	Довжини штрихів і проміжків мають бути більшими за 0
+	Enter the text to show in the line	Введіть текст, що показується в лінії
+	Add a line family	Додайте сімейство ліній
+	The spacing between lines can't be 0	Відстань між лініями не може бути 0
+	Dashes are numbers: a dash > 0, a gap < 0, a dot 0	Штрихи — це числа: штрих > 0, проміжок < 0, крапка 0
+	{name} can't be a pattern name	{name} не може бути назвою шаблону
+	{name} is a built-in pattern; choose another name	{name} — вбудований шаблон; виберіть іншу назву
+	Load or Reload Linetypes	Завантажити або перезавантажити типи ліній
+	File: {name}	Файл: {name}
+	Clear All	Зняти всі
+	loaded	завантажено
+	Replace the linetypes already in the drawing	Замінити типи ліній, що вже є в кресленні
+	{n} problem(s) in the file	Проблем у файлі: {n}
+	Can't read {path}	Не вдається прочитати {path}
+	Linetypes loaded from {name}: {list}	Типи ліній завантажено з {name}: {list}
+	Edit Linetype	Редагувати тип лінії
+	New Linetype	Новий тип лінії
+	Elements, in order along the line (drawing units at linetype scale 1)	Елементи в порядку вздовж лінії (одиниці креслення при масштабі типу лінії 1)
+	Move up	Перемістити вгору
+	Dash	Штрих
+	Gap	Проміжок
+	Text in the line, such as N for a water pipe	Текст у лінії, наприклад N для водопроводу
+	A linetype named {name} is already loaded; choose it and press Edit	Тип лінії {name} уже завантажено; виберіть його й натисніть «Редагувати»
+	Linetype {name} changed	Тип лінії {name} змінено
+	Linetype {name} created	Тип лінії {name} створено
+	Edit Hatch Pattern	Редагувати шаблон штрихування
+	New Hatch Pattern	Новий шаблон штрихування
+	Start from	Почати з
+	Grid	Сітка
+	Cross	Хрест
+	Dashed	Штрихова
+	Dashes	Штрихи
+	Origin X	Початок X
+	Origin Y	Початок Y
+	Shift	Зсув
+	Spacing	Інтервал
+	Add line family	Додати сімейство ліній
+	A pattern named {name} is already loaded; choose it and press Edit	Шаблон {name} уже завантажено; виберіть його й натисніть «Редагувати»
+	Hatch pattern {name} changed	Шаблон штрихування {name} змінено
+	Hatch pattern {name} created	Шаблон штрихування {name} створено
+	No linetype could be read from {name}: {why}	Не вдалося прочитати жодного типу лінії з {name}: {why}
+	Load linetypes from a .lin file	Завантажити типи ліній з файлу .lin
+	Make a linetype of your own	Створити власний тип лінії
+	Change the selected linetype's dashes, gaps and text	Змінити штрихи, проміжки й текст вибраного типу лінії
+	Linetype definitions (LIN)	Визначення типів ліній (LIN)
+	Hatch patterns (PAT)	Шаблони штрихування (PAT)
+	{name} is not a .{ext} file	{name} не є файлом .{ext}
+	{name}: the file is larger than {limit} MB	{name}: файл більший за {limit} МБ
+	Properties hidden; {key} shows it again	Властивості сховано; {key} покаже їх знову
+	Palettes hidden; {key} shows them again	Палітри сховано; {key} покаже їх знову
+	RGB {r},{g},{b}	RGB {r},{g},{b}

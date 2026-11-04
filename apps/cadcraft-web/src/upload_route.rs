@@ -22,6 +22,10 @@ pub enum Purpose {
     LayoutTemplate,
     /// A PNG or JPEG picture IMAGEATTACH places (picked or pasted).
     Image,
+    /// A `.lin` file for the Linetype Manager: its linetypes to choose from.
+    Linetype,
+    /// A `.pat` file for the Hatch dialog: its patterns join the pattern list.
+    Pattern,
 }
 
 pub fn accept(purpose: &Purpose) -> &'static str {
@@ -33,6 +37,8 @@ pub fn accept(purpose: &Purpose) -> &'static str {
         Purpose::PlotStyle => ".ctb,.stb,.json",
         Purpose::LayoutTemplate => ".dwt,.dwg,.dxf",
         Purpose::Image => ".png,.jpg,.jpeg",
+        Purpose::Linetype => ".lin",
+        Purpose::Pattern => ".pat",
     }
 }
 
@@ -44,8 +50,13 @@ pub fn size_error(purpose: &Purpose, name: &str, len: u64) -> Option<String> {
         Purpose::PlotStyle => (len > cadcraft_engine::doc::MAX_TABLE_FILE as u64)
             .then(|| cadcraft_ui_egui::tf!("{name}: the plot style table file is too large", name = name)),
         Purpose::Image => cadcraft_ui_egui::image_attach::size_error(name, len),
+        Purpose::Linetype | Purpose::Pattern => (len > MAX_SUPPORT_BYTES)
+            .then(|| cadcraft_ui_egui::tf!("{name}: the file is larger than {limit} MB", name = name, limit = MAX_SUPPORT_BYTES >> 20)),
     }
 }
+
+/// The largest `.lin` or `.pat` file read (the engine's limit for support files).
+const MAX_SUPPORT_BYTES: u64 = 8 << 20;
 
 pub fn route(purpose: &Purpose, name: &str, bytes: &[u8]) -> Result<(String, Value), String> {
     if let Some(error) = size_error(purpose, name, bytes.len() as u64) {
@@ -64,6 +75,13 @@ pub fn route(purpose: &Purpose, name: &str, bytes: &[u8]) -> Result<(String, Val
         Purpose::PlotStyle => Ok(("stylesmanager".into(), json!({ "action": "load", "name": name, "data": base64_encode(bytes) }))),
         // The bytes go to `CadApp::attach_image_bytes` as they are.
         Purpose::Image => Ok(("imageattach".into(), json!({ "name": name }))),
+        Purpose::Linetype | Purpose::Pattern => {
+            let (ext, id) = if *purpose == Purpose::Pattern { ("pat", "hatch.patterns") } else { ("lin", "linetype") };
+            if !std::path::Path::new(name).extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)) {
+                return Err(cadcraft_ui_egui::tf!("{name} is not a .{ext} file", name = name, ext = ext).to_string());
+            }
+            Ok((id.into(), json!({ "name": name, "text": String::from_utf8_lossy(bytes) })))
+        }
         Purpose::Workspace => {
             let text = std::str::from_utf8(bytes).map_err(|_| cadcraft_ui_egui::tl!("Workspace import: the file is not UTF-8 text").to_string())?;
             Ok(("preview".into(), json!({ "text": text })))
@@ -149,6 +167,53 @@ mod tests {
         assert_eq!(params["name"], "Sheets.dwt");
         assert_eq!(base64_decode(params["data"].as_str().unwrap()).unwrap(), b"AC1032");
         assert!(size_error(&Purpose::LayoutTemplate, "big.dwt", u64::MAX).is_some());
+    }
+
+    #[test]
+    fn linetype_and_pattern_files_load_their_definitions_and_never_open_a_drawing() {
+        assert_eq!(accept(&Purpose::Linetype), ".lin");
+        assert_eq!(accept(&Purpose::Pattern), ".pat");
+        let (id, params) = route(
+            &Purpose::Linetype,
+            "LPC.LIN",
+            b"*X,x
+A,1,-1
+",
+        )
+        .unwrap();
+        assert_eq!(
+            (id.as_str(), params["text"].as_str()),
+            (
+                "linetype",
+                Some(
+                    "*X,x
+A,1,-1
+"
+                )
+            )
+        );
+        let (id, params) = route(
+            &Purpose::Pattern,
+            "lpc.pat",
+            b"*P
+0,0,0,0,1
+",
+        )
+        .unwrap();
+        assert_eq!(
+            (id.as_str(), params["text"].as_str()),
+            (
+                "hatch.patterns",
+                Some(
+                    "*P
+0,0,0,0,1
+"
+                )
+            )
+        );
+        assert!(route(&Purpose::Linetype, "plan.dwg", b"AC1032").is_err(), "the picker's All files can't open a drawing here");
+        assert!(route(&Purpose::Pattern, "x.lin", b"").is_err());
+        assert!(size_error(&Purpose::Pattern, "big.pat", u64::MAX).is_some());
     }
 
     #[test]

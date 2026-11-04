@@ -5,8 +5,12 @@ CADCraft runs AutoLISP routines (`.lsp` files). What is here and what is not yet
 
 ## Loading and running
 
-- **APPLOAD** (Tools > Load Application…, alias `AP`) asks for a `.lsp` file and runs it. Dropping
-  a `.lsp` file on the window does the same.
+- **APPLOAD** (Tools > Load Application…, alias `AP`) opens Load/Unload Applications: **Browse…**
+  picks a `.lsp` file and runs it; the dialog lists the files loaded in this session (Reload loads
+  one again) and, on the desktop, the History of files loaded before, each loaded again with one
+  click. `APPLOAD path` typed with its path, scripts and JSON calls load without the dialog.
+  Dropping a `.lsp` file on the window does the same; the LISP panel's Load Application… opens
+  the file picker.
 - **`(load "name")`** loads a file by path, with `.lsp` added when the name has none. A file
   APPLOAD loaded is found again by its name, also on the web where there is no file system.
 - **`(defun c:NAME …)`** defines a command: type `NAME` at the command line. Built-in commands

@@ -195,6 +195,27 @@ fn reloading_a_user_pattern_with_another_definition_says_so() {
 }
 
 #[test]
+fn a_user_pattern_can_be_forgotten_by_name_and_hatches_keep_its_lines() {
+    let mut s = Session::new();
+    s.execute("rectang", &json!({ "p1": [0, 0], "p2": [10, 10] })).unwrap();
+    s.execute(
+        "hatch.patterns",
+        &json!({ "text": "*MYGONE,Gone soon
+45,0,0,0,2
+" }),
+    )
+    .unwrap();
+    s.execute("hatch", &json!({ "points": [[5, 5]], "pattern": "MYGONE" })).unwrap();
+    assert!(cadcraft_engine::user_patterns().iter().any(|p| p.name == "MYGONE" && p.description == "Gone soon"));
+    let r = s.execute("hatch.patterns", &json!({ "remove": "mygone" })).unwrap();
+    assert!(!r["user"].to_string().contains("MYGONE"));
+    assert!(!cadcraft_engine::user_patterns().iter().any(|p| p.name == "MYGONE"));
+    assert!(s.execute("hatch.patterns", &json!({ "remove": "MYGONE" })).is_err(), "nothing left to forget");
+    let h = hatches(&s).into_iter().find(|h| h.pattern == "MYGONE").unwrap();
+    assert_eq!(h.pattern_lines.len(), 1, "the hatch keeps the definition it was made with");
+}
+
+#[test]
 fn hostile_support_files_never_panic() {
     let mut s = Session::new();
     s.execute("rectang", &json!({ "p1": [0, 0], "p2": [10, 10] })).unwrap();

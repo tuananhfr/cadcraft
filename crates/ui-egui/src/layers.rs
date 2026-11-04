@@ -59,8 +59,14 @@ pub fn color_button_resolved(ui: &mut egui::Ui, id: egui::Id, current: Color, re
     if resp.hovered() {
         p.rect_filled(rect, 2.0, t.control_hover.gamma_multiply(0.5));
     }
-    swatch_rgb(p, Rect::from_min_size(pos2(rect.left() + 3.0, rect.center().y - 6.0), vec2(12.0, 12.0)), resolved);
-    p.text(pos2(rect.left() + 20.0, rect.center().y), egui::Align2::LEFT_CENTER, crate::i18n::t(label), crate::theme::body(), t.text);
+    // The colour itself first, wide enough to read at a glance; its name after it.
+    let swatch_w = if width >= 90.0 { 26.0 } else { 14.0 };
+    swatch_rgb(p, Rect::from_min_size(pos2(rect.left() + 3.0, rect.center().y - 7.0), vec2(swatch_w, 14.0)), resolved);
+    let text_rect = Rect::from_min_max(pos2(rect.left() + swatch_w + 9.0, rect.top()), rect.right_bottom());
+    p.with_clip_rect(text_rect).text(text_rect.left_center(), egui::Align2::LEFT_CENTER, crate::i18n::t(label), crate::theme::body(), t.text);
+    let name = crate::i18n::t(label).to_string();
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, &name));
+    let resp = resp.on_hover_text(crate::tf!("RGB {r},{g},{b}", r = resolved.0, g = resolved.1, b = resolved.2));
     let mut out = None;
     egui::Popup::from_toggle_button_response(&resp).id(id).width(300.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         out = color_palette(ui, id, current, by);

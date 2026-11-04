@@ -370,6 +370,10 @@ mod web {
                                 crate::upload_route::Purpose::LayoutTemplate
                             } else if kind.extensions == cadcraft_ui_egui::image_attach::IMAGE_FILE.extensions {
                                 crate::upload_route::Purpose::Image
+                            } else if kind.extensions == cadcraft_ui_egui::LINETYPE_FILE.extensions {
+                                crate::upload_route::Purpose::Linetype
+                            } else if kind.extensions == cadcraft_ui_egui::PATTERN_FILE.extensions {
+                                crate::upload_route::Purpose::Pattern
                             } else {
                                 crate::upload_route::Purpose::Drawing
                             };

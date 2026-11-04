@@ -38,6 +38,7 @@ fn shortcut_defaults_unchanged() {
         (sc(cmd, Key::V), "pasteclip"),
         (sc(cmd, Key::Num1), "ui.panel.properties"),
         (sc(cmd, Key::Num3), "ui.toggle.toolsets"),
+        (sc(cmd_shift, Key::H), "ui.toggle.palettes"),
         (sc(cmd, Key::Num9), "ui.toggle.cmdline"),
         (sc(cmd_shift, Key::F), "ui.fullscreen"),
         (sc(cmd, Key::Num0), "ui.focusmode"),

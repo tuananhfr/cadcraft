@@ -130,11 +130,25 @@ pub(super) fn typed_file(s: &mut Session, t: &str) -> Option<String> {
     Some(added.iter().find(|n| n.eq_ignore_ascii_case(stem)).or(added.first()).cloned().unwrap_or_default())
 }
 
-/// HATCH.PATTERNS `{file?: path, text?: contents, clear?: bool}`: load a `.pat` file into the
-/// pattern list, or forget the loaded ones; returns the list.
+/// The patterns loaded from `.pat` files or made by the user, in the order loaded.
+pub fn user_patterns() -> Vec<UserPattern> {
+    store().clone()
+}
+
+/// HATCH.PATTERNS `{file?: path, text?: contents, clear?: bool, remove?: name}`: load a `.pat`
+/// file into the pattern list, or forget the loaded ones (all, or the one named); returns the
+/// list. Hatches made with a forgotten pattern keep its lines.
 pub(crate) fn run_patterns(_s: &mut Session, p: &Value) -> Result<Value> {
     if bool_or(p, "clear", false) {
         store().clear();
+    }
+    if let Some(name) = str_param(p, "remove") {
+        let mut user = store();
+        let before = user.len();
+        user.retain(|q| !q.name.eq_ignore_ascii_case(name));
+        if user.len() == before {
+            return Err(bad("hatch.patterns", format!("no loaded pattern named `{name}`")));
+        }
     }
     let (added, warnings) = match support_text("hatch.patterns", p, "file", "text")? {
         Some((text, _)) => load(&text),

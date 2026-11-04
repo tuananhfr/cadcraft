@@ -72,19 +72,10 @@ pub fn body(ui: &mut egui::Ui, app: &mut CadApp) {
     ui.ctx().data_mut(|data| data.insert_temp(id, state));
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+/// The file picker at once; without one, Load/Unload Applications and its path field.
 fn load_application(app: &mut CadApp) {
-    app.start("appload");
-}
-
-#[cfg(target_arch = "wasm32")]
-fn load_application(app: &mut CadApp) {
-    // APPLOAD asks for a path the browser can't read; the picked file arrives through the host.
-    match &app.services.pick_open_kind {
-        Some(pick) => {
-            let _ = pick(&crate::LISP_FILE);
-        }
-        None => app.start("appload"),
+    if !crate::appload::browse(app) {
+        crate::appload::open(app);
     }
 }
 
