@@ -23,7 +23,9 @@ pub(crate) fn install() {
             event.prevent_default();
         }
     });
-    if window.add_event_listener_with_callback("keydown", on_key.as_ref().unchecked_ref()).is_ok() {
+    // Capture phase: eframe stops the key's propagation on the canvas, so a listener waiting for
+    // it to bubble up to the window never runs.
+    if window.add_event_listener_with_callback_and_bool("keydown", on_key.as_ref().unchecked_ref(), true).is_ok() {
         // Listening for the lifetime of the page.
         on_key.forget();
     }
