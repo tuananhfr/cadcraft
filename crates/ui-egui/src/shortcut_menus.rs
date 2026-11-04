@@ -104,11 +104,16 @@ pub fn layout_tab_entries(app: &CadApp, name: &str) -> Vec<Vec<Entry>> {
         }
     }
     push(&mut groups, new);
-    let out: Vec<Entry> = [("pagesetup", "Page Setup Manager..."), ("plot", "Print...")]
+    let mut out: Vec<Entry> = [("pagesetup", "Page Setup Manager..."), ("plot", "Print...")]
         .iter()
         .filter(|(id, _)| find_command(id).is_some())
         .map(|(id, label)| layout(id, label))
         .collect();
+    // Every layout at once through Quick Plot: pages, paper and colours are chosen there.
+    let layouts = app.session.doc().map_or(0, |d| d.layouts.len());
+    if find_command("ubplot.scan").is_some() && layouts > 0 {
+        out.push(action(crate::tl!("Print All Layouts..."), format!("layout:printall:{name}"), true));
+    }
     push(&mut groups, out);
     groups
 }
@@ -211,6 +216,10 @@ fn layout_action(app: &mut CadApp, op: &str, name: &str) {
             let _ = app.run("layout.set", json!({ "name": name }));
             activate(app, op);
         }
+        "printall" => match app.run("ubplot.scan", json!({ "mode": "layout", "layouts": ["*"] })) {
+            Ok(_) => app.ui.dialog = Some(crate::ubplot::DIALOG.into()),
+            Err(e) => app.session.echo(e),
+        },
         // From Template picks the file; without a file picker LAYOUT Template asks for its name.
         "template" if pick_layout_template(app) => {}
         // LAYOUT's options, as typed: Template asks for the file, Rename and Copy for the new name.

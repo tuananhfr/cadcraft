@@ -60,6 +60,39 @@ pub struct ScanRequest {
     pub revisions: BTreeMap<String, String>,
     #[serde(default)]
     pub plan: Option<Value>,
+    /// The plot style table every sheet prints with: `monochrome.ctb` prints black and white,
+    /// `grayscale.ctb` in greys; absent or `None`: the colours as drawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plot_style: Option<String>,
+    /// The sheets to print by number, such as `3-5,10,14-15`; absent: every sheet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pages: Option<String>,
+}
+
+/// The sheet numbers `text` names: numbers and ranges (`3-5`) separated by commas or semicolons.
+pub fn parse_pages(text: &str) -> Result<BTreeSet<u32>, String> {
+    let bad = || format!("PAGES_INVALID: `{text}` is not a list of sheet numbers such as 3-5,10,14-15");
+    let number = |part: &str| part.trim().parse::<u32>().ok().filter(|n| *n >= 1).ok_or_else(bad);
+    let mut pages = BTreeSet::new();
+    for part in text.split([',', ';']).map(str::trim).filter(|part| !part.is_empty()) {
+        let (first, last) = match part.split_once('-') {
+            Some((a, b)) => (number(a)?, number(b)?),
+            None => {
+                let n = number(part)?;
+                (n, n)
+            }
+        };
+        let (first, last) = (first.min(last), first.max(last));
+        let span = usize::try_from(last - first).unwrap_or(usize::MAX);
+        if span >= MAX_SCAN_FRAMES || pages.len().saturating_add(span) >= MAX_SCAN_FRAMES {
+            return Err(format!("PAGES_INVALID: more than {MAX_SCAN_FRAMES} sheets"));
+        }
+        pages.extend(first..=last);
+    }
+    if pages.is_empty() {
+        return Err(bad());
+    }
+    Ok(pages)
 }
 
 pub(crate) fn validate_request_value(value: &Value) -> Result<(), String> {
@@ -113,6 +146,13 @@ pub(crate) fn build_plan_with_context(d: &Drawing, req: &ScanRequest, ctx: &Pref
     }
     if let Some(paper) = &req.paper {
         PaperChoice::parse(paper)?;
+    }
+    let pages = req.pages.as_deref().map(parse_pages).transpose()?;
+    let plot_style = req.plot_style.as_deref().map(str::trim).filter(|name| !cadcraft_doc::no_plot_style_table(name));
+    if let Some(name) = plot_style
+        && (name.chars().count() > super::types::MAX_PLOT_STYLE_CHARS || cadcraft_doc::plot_style_table(d, name).is_none())
+    {
+        return Err(format!("PLOT_STYLE_UNKNOWN: no plot style table `{name}`"));
     }
     let mut plan = SheetPlan {
         schema_version: SHEETPLAN_SCHEMA.into(),
@@ -276,6 +316,11 @@ pub(crate) fn build_plan_with_context(d: &Drawing, req: &ScanRequest, ctx: &Pref
             plan.issues.push(issue(Severity::Info, codes::SHEET_EXCLUDED, format!("Sheet {key} was excluded."), Some(&sheet.sheet_id)));
             continue;
         }
+        if pages.as_ref().is_some_and(|pages| !pages.contains(&sheet.order)) {
+            plan.issues.push(issue(Severity::Info, codes::SHEET_EXCLUDED, format!("Sheet {key} is not in the pages to print."), Some(&sheet.sheet_id)));
+            continue;
+        }
+        sheet.plot_style_table = plot_style.map(str::to_string);
         let kcs = req.mode == ScanMode::Kcs;
         let paper = req.overrides.get(&key).and_then(|settings| settings.paper.as_deref()).or(req.paper.as_deref());
         // KCS Plotter prints on A3 unless the user picks another paper.
@@ -453,6 +498,7 @@ fn empty_sheet(order: u32, source: SheetSource) -> Sheet {
         issues: Vec::new(),
         attributes: BTreeMap::new(),
         exclude_layers: Vec::new(),
+        plot_style_table: None,
     }
 }
 

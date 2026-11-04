@@ -325,6 +325,9 @@ pub(crate) fn page_item(sheet: &Sheet) -> Value {
                 object.insert("layout".into(), json!(name));
             }
         }
+        if let Some(table) = &sheet.plot_style_table {
+            object.insert("plotStyleTable".into(), json!(table));
+        }
         match sheet.plot_scale {
             PlotScale::Fit => {
                 object.insert("fit".into(), json!(true));

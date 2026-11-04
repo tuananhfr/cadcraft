@@ -267,6 +267,37 @@ fn seg_hits_box(a: Vec2, b: Vec2, bx: &Bounds2) -> bool {
     (0..4).any(|i| cadcraft_geom::line_line(&Line::new(a, b), &Line::new(c[i], c[(i + 1) % 4])).is_some())
 }
 
+/// Whether a crossing box touches what a block reference draws: its lines, its text and its
+/// filled areas, as AutoCAD decides it. Its bounding rectangle doesn't count: a box drawn round
+/// one rebar tag inside a plan or a title block (blocks whose rectangles cover the whole sheet)
+/// selected those blocks too. Only the contents near the box are built.
+fn insert_touches(d: &Drawing, e: &Entity, bx: &Bounds2, tol: f64) -> bool {
+    let opts = cadcraft_render::Options { tolerance: tol, near: Some(*bx), fill_loops: true, ..Default::default() };
+    let list = cadcraft_render::build_entities(d, std::iter::once(e), &opts);
+    let center = bx.center();
+    let segments = |pts: &[Vec2]| pts.windows(2).any(|w| w.first().zip(w.get(1)).is_some_and(|(a, b)| seg_hits_box(*a, *b, bx)));
+    list.prims.iter().any(|p| {
+        let pts = list.points(p);
+        match p.kind {
+            cadcraft_render::Kind::Polyline => match pts {
+                [only] => bx.contains(*only),
+                _ => segments(pts),
+            },
+            cadcraft_render::Kind::Point => pts.first().is_some_and(|q| bx.contains(*q)),
+            cadcraft_render::Kind::Infinite { ray } => match pts {
+                [base, dir, ..] => {
+                    let far = 1e9;
+                    seg_hits_box(if ray { *base } else { *base - *dir * far }, *base + *dir * far, bx)
+                }
+                _ => false,
+            },
+            cadcraft_render::Kind::Tris | cadcraft_render::Kind::Mask => {
+                pts.as_chunks::<3>().0.iter().any(|&[a, b, c]| segments(&[a, b, c, a]) || point_in_polygon(&[a, b, c], center))
+            }
+        }
+    }) || list.hit_fills.iter().any(|loops| loops.iter().filter(|l| point_in_polygon(l, center)).count() % 2 == 1)
+}
+
 /// Window selection (entirely inside) or crossing selection (inside or touching).
 pub fn select_window(d: &Drawing, space: &Space, bx: Bounds2, crossing: bool) -> Vec<Handle> {
     let ix = spatial::index(d, space);
@@ -295,6 +326,9 @@ pub(crate) fn in_window(d: &Drawing, e: &Entity, known: Option<Bounds2>, bx: &Bo
     if !crossing || (!infinite && !eb.intersects(bx)) {
         return false;
     }
+    if matches!(e.kind, EntityKind::Insert(_)) {
+        return insert_touches(d, e, bx, tol);
+    }
     let polys = hit_polylines(d, e, tol);
     let hit = polys.iter().any(|pl| {
         if pl.len() == 1 {
@@ -303,8 +337,8 @@ pub(crate) fn in_window(d: &Drawing, e: &Entity, known: Option<Bounds2>, bx: &Bo
             pl.windows(2).any(|w| w.first().zip(w.get(1)).is_some_and(|(a, b)| seg_hits_box(*a, *b, bx)))
         }
     });
-    // A crossing box entirely inside a text/block bounding rectangle also selects it.
-    if hit || (eb.contains_box(bx) && matches!(e.kind, EntityKind::Text(_) | EntityKind::MText(_) | EntityKind::Insert(_))) {
+    // A crossing box entirely inside a text's bounding rectangle also selects it.
+    if hit || (eb.contains_box(bx) && matches!(e.kind, EntityKind::Text(_) | EntityKind::MText(_))) {
         return true;
     }
     // SOLID/TRACE are filled polygons. A crossing window wholly within the

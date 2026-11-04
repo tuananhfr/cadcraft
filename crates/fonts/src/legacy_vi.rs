@@ -133,6 +133,12 @@ const VNI_MARKS: &[(u8, Option<usize>, Shape)] = &[
 /// VNI letters that are one byte (lower case; a capital is the byte − 0x20).
 const VNI_SINGLE: &[(u8, char)] = &[(0xF1, 'đ'), (0xF4, 'ơ'), (0xF6, 'ư'), (0xEC, 'ì'), (0xED, 'í'), (0xE6, 'ỉ'), (0xF3, 'ĩ'), (0xF2, 'ị')];
 
+/// Vietnamese SHX fonts in common use whose names don't start with `vn`/`vh`, and whether each
+/// draws every letter as a capital. `chhbg.shx` sets the `ketcau-*` styles of LPC's structural
+/// drawings: their notes are typed in TCVN3 with lower-case accented codes among capitals (`HéP`
+/// for HỘP), which only an all-capitals font shows as intended.
+const VIETNAMESE_SHX: &[(&str, bool)] = &[("chhbg", true)];
+
 impl LegacyVi {
     /// The encoding a font family (`.VnTimeH`, `VNI-Times`) or file name (`vnsimli.shx`)
     /// implies, if any.
@@ -150,6 +156,9 @@ impl LegacyVi {
         // "VNI Cambodia", "VNI Russia"…: VNI's fonts for other scripts.
         if stem.starts_with("vni ") {
             return None;
+        }
+        if let Some(&(_, upper)) = VIETNAMESE_SHX.iter().find(|(known, _)| *known == stem) {
+            return Some(LegacyVi::Guess { upper });
         }
         (stem.starts_with("vn") || stem.starts_with("vh")).then_some(LegacyVi::Guess { upper: stem.starts_with("vh") })
     }
@@ -324,5 +333,15 @@ mod tests {
         assert_eq!(LegacyVi::Guess { upper: true }.decode(&bytes(b"M\xc6t")), "MẶT");
         // Already Unicode: left alone.
         assert_eq!(g.decode("Mặt bằng"), Cow::Borrowed("Mặt bằng"));
+    }
+
+    #[test]
+    fn lpc_structural_notes_in_chhbg_read_in_unicode() {
+        assert_eq!(LegacyVi::from_name("chhbg.shx"), Some(LegacyVi::Guess { upper: true }));
+        assert_eq!(LegacyVi::from_name("CHHBG"), Some(LegacyVi::Guess { upper: true }));
+        // Notes from a "ketcau-3" style (chhbg.shx), byte for byte.
+        let font = LegacyVi::Guess { upper: true };
+        assert_eq!(font.decode(&bytes(b"LISP THAY TH\xd5 H\xe9P UBOT T\xf5 LO\xb9I KH\xb8C")), "LISP THAY THẾ HỘP UBOT TỪ LOẠI KHÁC");
+        assert_eq!(font.decode(&bytes(b"s\xf6 d\xf4ng l\xd6nh")), "SỬ DỤNG LỆNH");
     }
 }

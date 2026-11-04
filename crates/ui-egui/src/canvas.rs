@@ -250,6 +250,12 @@ fn prims_of(list: &DisplayList, handles: &[Handle]) -> Vec<usize> {
 }
 
 /// Build options for previews at `scale` pixels per drawing unit (opaque).
+/// While a reference is edited in place, the objects drawn at full strength: its working set.
+/// Everything else (the rest of the drawing and of the block) is drawn faded.
+fn refedit_keep(d: &cadcraft_doc::Drawing) -> Option<std::sync::Arc<std::collections::HashSet<cadcraft_doc::Handle>>> {
+    d.refedit.as_ref().map(|r| std::sync::Arc::new(r.items.iter().map(|i| i.copy).collect()))
+}
+
 fn preview_options(scale: f64) -> cadcraft_render::Options {
     cadcraft_render::Options { tolerance: 0.5 / scale, min_dash: 2.0 / scale, ..Default::default() }
 }
@@ -355,6 +361,7 @@ fn ensure_list(app: &mut CadApp, xf: &Xf, views: &[(Bounds2, f64)], ctx: &egui::
         cancel: None,
         near: None,
         fill_loops: false,
+        fade_except: refedit_keep(&st.doc),
     };
     if view_only {
         let t = Tokens::get();
@@ -521,6 +528,7 @@ fn ensure_vp_content(app: &mut CadApp, xf_paper: &Xf, ctx: &egui::Context) -> Op
             cancel: None,
             near: None,
             fill_loops: false,
+            fade_except: refedit_keep(&st.doc),
         };
         c.list = cadcraft_render::viewport_content(&st.doc, &st.space, h, area, &opts);
         c.key = Some(key);

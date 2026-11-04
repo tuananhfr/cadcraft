@@ -419,3 +419,39 @@ fn scan_source_hash_saved_bytes_and_revision_cache() {
     assert_eq!(dirty["source_hash"], ids::sha256_hex(format!("{uid}:{}", s.state().unwrap().revision).as_bytes()));
     assert!(typed(&dirty).issues.iter().any(|i| i.code == codes::SOURCE_HASH_WEAK));
 }
+
+/// UbotCAD V6.5 feedback #4: print only some sheets ("3-5,10,14-15"), in black and white.
+#[test]
+fn scan_pages_and_plot_style_pick_the_sheets_and_their_colours() {
+    let (mut s, handles) = scan_setup(16);
+    let plan = typed(&scan(&mut s, json!({"mode": "block", "handles": handles, "pages": "3-5, 10;14-15", "plotStyle": "monochrome.ctb"})));
+    assert_eq!(plan.sheets.iter().map(|sheet| sheet.order).collect::<Vec<_>>(), vec![3, 4, 5, 10, 14, 15]);
+    assert!(plan.sheets.iter().all(|sheet| sheet.plot_style_table.as_deref() == Some("monochrome.ctb")));
+    assert_eq!(plan.issues.iter().filter(|issue| issue.code == codes::SHEET_EXCLUDED).count(), 10);
+    // A rescan keeps the choice; "None" goes back to the colours as drawn, and all pages.
+    let plan = typed(&scan(&mut s, json!({"mode": "last"})));
+    assert_eq!(plan.sheets.len(), 6);
+    let plan = typed(&scan(&mut s, json!({"mode": "block", "handles": handles, "plotStyle": "None"})));
+    assert_eq!(plan.sheets.len(), 16);
+    assert!(plan.sheets.iter().all(|sheet| sheet.plot_style_table.is_none()));
+    // Bad input is refused, not guessed at.
+    for pages in ["", "0", "a-b", "3-", "1-999999"] {
+        let error = s.execute("ubplot.scan", &json!({"mode": "block", "handles": handles, "pages": pages})).unwrap_err().to_string();
+        assert!(error.contains("PAGES_INVALID"), "{pages}: {error}");
+    }
+    let error = s.execute("ubplot.scan", &json!({"mode": "block", "handles": handles, "plotStyle": "nosuch.ctb"})).unwrap_err().to_string();
+    assert!(error.contains("PLOT_STYLE_UNKNOWN"), "{error}");
+}
+
+#[test]
+fn a_monochrome_sheet_prints_black() {
+    let (mut s, handles) = scan_setup(1);
+    s.doc_mut().unwrap().add(&Space::Model, Common { color: cadcraft_doc::color::Color::Index(1), ..Default::default() }, EntityKind::Line(Line {
+        a: cadcraft_geom::Vec3::new(10.0, 10.0, 0.0),
+        b: cadcraft_geom::Vec3::new(400.0, 280.0, 0.0),
+    }))
+    .unwrap();
+    let plan = typed(&scan(&mut s, json!({"mode": "block", "handles": handles, "plotStyle": "monochrome.ctb"})));
+    let page = cadcraft_engine::cmd::ubplot::page_json(s.doc().unwrap(), &plan.sheets[0]).unwrap();
+    assert_eq!(page.get("plotStyleTable").and_then(Value::as_str), Some("monochrome.ctb"));
+}

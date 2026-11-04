@@ -324,7 +324,7 @@ pub fn plot_with_budget(d: &Drawing, space: &Space, opts: &Value, cancel: Option
                     "paper": pg.get("paper"), "landscape": pg.get("landscape"), "scale": pg.get("scale"), "fit": pg.get("fit"),
                     "width": pg.get("width"), "height": pg.get("height"), "label": pg.get("label"),
                     "seams": pg.get("seams"), "seamOverlapMm": pg.get("seamOverlapMm"),
-                    "plotStyleTable": opts.get("plotStyleTable"), "lineweights": opts.get("lineweights"),
+                    "plotStyleTable": pg.get("plotStyleTable").or_else(|| opts.get("plotStyleTable")), "lineweights": opts.get("lineweights"),
                     "margins": pg.get("margins").or_else(|| opts.get("margins")), "text": opts.get("text"),
                 }));
                 po.page_margins = pg.get("margins").is_some();
@@ -590,6 +590,7 @@ fn sheet(d: &Drawing, space: &Space, o: &PdfOptions, links_to: &[(Handle, String
         cancel: o.cancel.clone(),
         near: None,
         fill_loops: false,
+        fade_except: None,
     };
     let media_pt = sheet.size * (unit_mm * PT_PER_MM);
     let user_unit = (media_pt.x.max(media_pt.y) / 14400.0).ceil().max(1.0);

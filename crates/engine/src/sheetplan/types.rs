@@ -67,6 +67,10 @@ pub struct Sheet {
     /// Layers left out of this sheet's output whatever their plot flag, such as print markers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exclude_layers: Vec<String>,
+    /// The plot style table the sheet prints with (`monochrome.ctb` for black and white);
+    /// `None`: the colours as drawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plot_style_table: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -230,7 +234,12 @@ struct SheetInput {
     attributes: BTreeMap<String, String>,
     #[serde(default)]
     exclude_layers: Vec<String>,
+    #[serde(default)]
+    plot_style_table: Option<String>,
 }
+
+/// Longest plot style table name taken from input.
+pub const MAX_PLOT_STYLE_CHARS: usize = 260;
 
 pub fn parse_plan(v: &Value) -> Result<SheetPlan, String> {
     parse(v).map_err(|message| format!("PLAN_INVALID: {message}"))
@@ -383,6 +392,7 @@ fn parse_sheet(v: &Value) -> Result<Sheet, String> {
         issues: input.issues,
         attributes: input.attributes,
         exclude_layers: input.exclude_layers,
+        plot_style_table: input.plot_style_table.map(|name| name.chars().take(MAX_PLOT_STYLE_CHARS).collect()),
     })
 }
 

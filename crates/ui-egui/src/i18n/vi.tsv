@@ -5091,3 +5091,19 @@ echo	no loaded pattern named `{name}`	không có mẫu đã nạp nào tên `{na
 	Properties hidden; {key} shows it again	Đã ẩn bảng Thuộc tính; bấm {key} để hiện lại
 	Palettes hidden; {key} shows them again	Đã ẩn các bảng; bấm {key} để hiện lại
 	RGB {r},{g},{b}	RGB {r},{g},{b}
+	Pages to print	Trang cần in
+	all, or 3-5,10,14-15	tất cả, hoặc 3-5,10,14-15
+	All pages	Tất cả trang
+	Plot colours	Màu in
+	As drawn	Màu như bản vẽ
+	Black and white	Đen trắng
+	Paper: {papers}	Khổ giấy: {papers}
+	{paper} landscape	{paper} ngang
+	{paper} portrait	{paper} dọc
+	Sheet {order}	Tờ {order}
+	All layouts	Tất cả bố cục
+	Print All Layouts...	In tất cả bố cục...
+echo	PAGES_INVALID: `{text}` is not a list of sheet numbers such as 3-5,10,14-15	PAGES_INVALID: `{text}` không phải danh sách số tờ, ví dụ 3-5,10,14-15
+echo	PAGES_INVALID: more than {MAX_SCAN_FRAMES} sheets	PAGES_INVALID: nhiều hơn {MAX_SCAN_FRAMES} tờ
+echo	PLOT_STYLE_UNKNOWN: no plot style table `{name}`	PLOT_STYLE_UNKNOWN: không có bảng nét in `{name}`
+echo	Sheet {key} is not in the pages to print.	Tờ bản vẽ {key} không nằm trong các trang cần in.

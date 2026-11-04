@@ -336,7 +336,15 @@ pub struct Options {
     /// Picks: solid hatch fills go to [`DisplayList::hit_fills`] as loops instead of being
     /// triangulated, which can cost far more than the pick itself.
     pub fill_loops: bool,
+    /// Draw every object but these faded by [`FADE_PERCENT`], whatever [`Options::transparency`]
+    /// says: in-place reference editing (REFEDIT) dims what is outside its working set, as
+    /// AutoCAD's XFADECTL does, so the objects being edited stand out.
+    pub fade_except: Option<std::sync::Arc<std::collections::HashSet<Handle>>>,
 }
+
+/// How faded [`Options::fade_except`] draws the other objects, in percent (AutoCAD's XFADECTL
+/// default).
+pub const FADE_PERCENT: u8 = 50;
 
 impl Options {
     /// The shortest linetype pattern drawn dashed (world units of the space being built).
@@ -366,6 +374,7 @@ impl Default for Options {
             cancel: None,
             near: None,
             fill_loops: false,
+            fade_except: None,
         }
     }
 }
@@ -614,7 +623,19 @@ impl Builder<'_> {
 /// Build the display list for a space. For a layout (paper space) this includes the model-space
 /// geometry seen through each viewport, clipped to the viewport, and [`DisplayList::sheet`].
 pub fn build(d: &Drawing, space: &Space, opts: &Options) -> DisplayList {
-    build_space(d, space, opts, false)
+    let mut list = build_space(d, space, opts, false);
+    fade(&mut list, opts);
+    list
+}
+
+/// Fade every primitive whose top-level object isn't in [`Options::fade_except`].
+fn fade(list: &mut DisplayList, opts: &Options) {
+    let Some(keep) = &opts.fade_except else { return };
+    for p in &mut list.prims {
+        if !keep.contains(&p.handle) && p.kind != Kind::Mask {
+            p.transparency = p.transparency.max(FADE_PERCENT);
+        }
+    }
 }
 
 /// Like [`build`] but for plotting: layers marked "do not plot" (such as `Defpoints`) are left out.
@@ -826,6 +847,7 @@ pub fn viewport_content(d: &Drawing, space: &Space, handle: Handle, area: Bounds
     let mut b =
         Builder { list: DisplayList::default(), opts, plotting: false, styles: styler.as_ref(), named: None, shared_budget: None, transparency: 0 };
     contents(&mut b, d, vp, area, &Clip::Rect(area), paper::unit_mm_of(d, handle));
+    fade(&mut b.list, opts);
     b.list
 }
 

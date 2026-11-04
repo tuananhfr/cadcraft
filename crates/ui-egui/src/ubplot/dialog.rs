@@ -16,6 +16,8 @@ struct State {
     textures: BTreeMap<(String, u32), Result<TextureHandle, String>>,
     failed: Vec<String>,
     error: Option<String>,
+    /// The sheet numbers being typed ("3-5,10,14-15"), applied with Apply or Enter.
+    pages: String,
 }
 
 pub(super) enum Action {
@@ -42,6 +44,7 @@ pub(crate) fn show(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         state.exceptions = super::exceptions::State::default();
         state.failed.clear();
         state.error = None;
+        state.pages = request.pages.clone().unwrap_or_default();
     }
     let mut action = None;
     let available = ctx.content_rect().size() - vec2(32.0, 48.0);
@@ -76,8 +79,10 @@ pub(crate) fn show(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                     if ui.button(crate::tl!("Rescan")).clicked() {
                         action = Some(Action::Rescan);
                     }
+                    papers(ui, &plan);
                 });
                 source(ui, &request, &mut action);
+                pages_and_colours(ui, &request, &mut state.pages, &mut action);
                 ui.separator();
                 ui.heading(crate::tl!("Preview"));
                 thumbnails(app, ui, &plan, &mut state, compact);
@@ -159,24 +164,84 @@ fn source(ui: &mut egui::Ui, request: &ScanRequest, action: &mut Option<Action>)
         for (mode, label) in [
             (ScanMode::Block, crate::tl!("Block")),
             (ScanMode::Window, crate::tl!("Window")),
-            (ScanMode::Layout, crate::tl!("Layout")),
+            (ScanMode::Layout, crate::tl!("All layouts")),
             (ScanMode::Kcs, crate::tl!("KCS plot areas (layer KCS_Plotter)")),
         ] {
             let selected = request.mode == mode;
-            // Blocks, windows and layouts are picked in the drawing; KCS markers are found without picking.
-            let radio = ui.add_enabled(selected || mode == ScanMode::Kcs, egui::RadioButton::new(selected, label));
+            // Blocks and windows are picked in the drawing; KCS markers are found without picking,
+            // and Layout prints every layout of the drawing (feedback #5: all layouts in one go).
+            let radio = ui.add_enabled(selected || matches!(mode, ScanMode::Kcs | ScanMode::Layout), egui::RadioButton::new(selected, label));
             if radio.clicked() && !selected {
-                let kcs = ScanRequest {
-                    mode: ScanMode::Kcs,
+                let edited = ScanRequest {
+                    mode,
+                    layouts: if mode == ScanMode::Layout { vec!["*".into()] } else { Vec::new() },
                     paper: request.paper.clone(),
                     scale: request.scale.clone(),
                     device: request.device.clone(),
+                    plot_style: request.plot_style.clone(),
                     ..Default::default()
                 };
-                *action = Some(Action::Edit(Box::new(kcs)));
+                *action = Some(Action::Edit(Box::new(edited)));
             }
         }
     });
+}
+
+/// The pages to print ("3-5,10,14-15") and in what colours: as drawn, black and white
+/// (monochrome.ctb) or greys (grayscale.ctb). One row, so the exceptions below stay in view.
+fn pages_and_colours(ui: &mut egui::Ui, request: &ScanRequest, pages: &mut String, action: &mut Option<Action>) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(crate::tl!("Pages to print"));
+        let field = ui.add(egui::TextEdit::singleline(pages).desired_width(140.0).hint_text(crate::tl!("all, or 3-5,10,14-15")));
+        let typed = pages.trim();
+        let current = request.pages.as_deref().unwrap_or("");
+        let entered = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+        if (ui.add_enabled(typed != current, egui::Button::new(crate::tl!("Apply"))).clicked() || entered) && typed != current {
+            let mut edited = request.clone();
+            edited.pages = (!typed.is_empty()).then(|| typed.to_string());
+            *action = Some(Action::Edit(Box::new(edited)));
+        }
+        if request.pages.is_some() && ui.button(crate::tl!("All pages")).clicked() {
+            pages.clear();
+            let mut edited = request.clone();
+            edited.pages = None;
+            *action = Some(Action::Edit(Box::new(edited)));
+        }
+        ui.separator();
+        ui.label(crate::tl!("Plot colours"));
+        let current = request.plot_style.as_deref().filter(|name| !cadcraft_doc::no_plot_style_table(name));
+        for (table, label) in [
+            (None, crate::tl!("As drawn")),
+            (Some(cadcraft_doc::MONOCHROME_CTB), crate::tl!("Black and white")),
+            (Some(cadcraft_doc::GRAYSCALE_CTB), crate::tl!("Grayscale")),
+        ] {
+            let selected = current.map(str::to_ascii_lowercase).as_deref() == table;
+            if ui.radio(selected, label).clicked() && !selected {
+                let mut edited = request.clone();
+                edited.plot_style = table.map(str::to_string);
+                *action = Some(Action::Edit(Box::new(edited)));
+            }
+        }
+    });
+}
+
+/// The paper the sheets print on: "Paper: A1 landscape × 3 · A3 landscape × 24".
+fn papers(ui: &mut egui::Ui, plan: &SheetPlan) {
+    let mut papers: BTreeMap<String, usize> = BTreeMap::new();
+    for sheet in &plan.sheets {
+        *papers.entry(paper_label(sheet)).or_default() += 1;
+    }
+    if !papers.is_empty() {
+        let list = papers.iter().map(|(paper, n)| format!("{paper} × {n}")).collect::<Vec<_>>().join(" · ");
+        ui.label(crate::tf!("Paper: {papers}", papers = list));
+    }
+}
+
+/// The paper a sheet prints on and which way round: "A1 landscape", "420 × 297 mm portrait".
+fn paper_label(sheet: &Sheet) -> String {
+    let [a, b] = sheet.paper_mm;
+    let name = sheet.paper_name.clone().filter(|name| !name.trim().is_empty()).unwrap_or_else(|| format!("{:.0} × {:.0} mm", a.max(b), a.min(b)));
+    if sheet.landscape { crate::tf!("{paper} landscape", paper = name) } else { crate::tf!("{paper} portrait", paper = name) }
 }
 
 fn thumbnails(app: &mut CadApp, ui: &mut egui::Ui, plan: &SheetPlan, state: &mut State, compact: bool) {
@@ -222,7 +287,7 @@ fn thumbnails(app: &mut CadApp, ui: &mut egui::Ui, plan: &SheetPlan, state: &mut
                                     }
                                 }
                             }
-                            ui.label(crate::tf!("Preview {order}", order = sheet.order));
+                            ui.label(crate::tf!("Sheet {order}", order = sheet.order)).on_hover_text(paper_label(sheet));
                         });
                     }
                 });

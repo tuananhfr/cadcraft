@@ -4411,3 +4411,19 @@ echo	no loaded pattern named `{name}`	немає завантаженого ша
 	Properties hidden; {key} shows it again	Властивості сховано; {key} покаже їх знову
 	Palettes hidden; {key} shows them again	Палітри сховано; {key} покаже їх знову
 	RGB {r},{g},{b}	RGB {r},{g},{b}
+	Pages to print	Сторінки для друку
+	all, or 3-5,10,14-15	усі, або 3-5,10,14-15
+	All pages	Усі сторінки
+	Plot colours	Кольори друку
+	As drawn	Як на кресленні
+	Black and white	Чорно-білий
+	Paper: {papers}	Папір: {papers}
+	{paper} landscape	{paper} альбомна
+	{paper} portrait	{paper} книжкова
+	Sheet {order}	Аркуш {order}
+	All layouts	Усі макети
+	Print All Layouts...	Друкувати всі макети...
+echo	PAGES_INVALID: `{text}` is not a list of sheet numbers such as 3-5,10,14-15	PAGES_INVALID: `{text}` не є списком номерів аркушів, наприклад 3-5,10,14-15
+echo	PAGES_INVALID: more than {MAX_SCAN_FRAMES} sheets	PAGES_INVALID: більше ніж {MAX_SCAN_FRAMES} аркушів
+echo	PLOT_STYLE_UNKNOWN: no plot style table `{name}`	PLOT_STYLE_UNKNOWN: немає таблиці стилів друку `{name}`
+echo	Sheet {key} is not in the pages to print.	Аркуша {key} немає серед сторінок для друку.

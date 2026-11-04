@@ -16,6 +16,7 @@ pub mod download;
 mod fullscreen;
 #[cfg(target_arch = "wasm32")]
 mod host;
+mod function_keys;
 #[cfg(target_arch = "wasm32")]
 mod leave_guard;
 
@@ -220,6 +221,7 @@ mod web {
             None => cadcraft_engine::cmd::file::set_deliver(crate::web_files::deliver),
         }
         let app_bridge = bridge.clone();
+        crate::function_keys::install();
         wasm_bindgen_futures::spawn_local(async move {
             let Some(document) = web_sys::window().and_then(|w| w.document()) else { return };
             let Some(canvas) = document.get_element_by_id(CANVAS_ID).and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok()) else {

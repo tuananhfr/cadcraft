@@ -117,13 +117,18 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{plan: SheetPlan, format?: json|csv (json)} → {rows: [{order, sheet_id, revision, frame_template_id, status, issue_codes}]} or {text: UTF-8 CSV with BOM}")
             .noundo(),
         CommandSpec::new("ubplot.scan", "Scan Plot Frames", run_scan)
-            .params("{mode: block|window|layout|last|plan|kcs, handles? (kcs: marker lines to plot, default all), windows?: [[[x1,y1],[x2,y2]] | [[x,y]×4]], layouts?, paper?, scale?: \"1:100\"|\"fit\", device?: name, revisions?: {sheet_id: revision}, overrides?: {sheet_key: {paper?, scale?, window?, sheetId?}}, exclude?: [sheet_key], plan? (mode plan)} → SheetPlan + summary")
+            .params("{mode: block|window|layout|last|plan|kcs, handles? (kcs: marker lines to plot, default all), windows?: [[[x1,y1],[x2,y2]] | [[x,y]×4]], layouts?, paper?, scale?: \"1:100\"|\"fit\", device?: name, revisions?: {sheet_id: revision}, overrides?: {sheet_key: {paper?, scale?, window?, sheetId?}}, exclude?: [sheet_key], pages?: \"3-5,10,14-15\" (sheet numbers to print), plotStyle?: \"monochrome.ctb\"|\"grayscale.ctb\"|\"None\", plan? (mode plan)} → SheetPlan + summary")
             .noundo()
             .enabled(has_doc),
         CommandSpec::new("ubplot.templates", "Plot Frame Templates", templates::run_templates)
             .params("{action: list|import|reset|audit|verify|exportLisp, text?, path? | name+data?, sha256?, picks?, approve?} → templates, AuditReport, issues or LISP text")
             .noundo(),
     ]
+}
+
+/// The PDF page a sheet of a plan prints as (paper, frame, scale, margins, plot style table).
+pub fn page_json(d: &cadcraft_doc::Drawing, sheet: &crate::sheetplan::Sheet) -> std::result::Result<Value, String> {
+    publish::page_for_drawing(d, sheet)
 }
 
 fn bad(command: &str, message: impl Into<String>) -> EngineError {
@@ -160,6 +165,8 @@ pub(crate) fn run_scan(s: &mut Session, params: &Value) -> Result<Value> {
         request.paper = incoming.paper.or(request.paper);
         request.scale = incoming.scale.or(request.scale);
         request.device = incoming.device.or(request.device);
+        request.plot_style = incoming.plot_style.or(request.plot_style);
+        request.pages = incoming.pages.or(request.pages);
         let unchanged = last.revision == revision && request == last.request;
         (request, unchanged.then(|| last.plan.clone()), !unchanged)
     } else {
