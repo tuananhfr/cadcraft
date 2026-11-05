@@ -5107,3 +5107,29 @@ echo	PAGES_INVALID: `{text}` is not a list of sheet numbers such as 3-5,10,14-15
 echo	PAGES_INVALID: more than {MAX_SCAN_FRAMES} sheets	PAGES_INVALID: nhiều hơn {MAX_SCAN_FRAMES} tờ
 echo	PLOT_STYLE_UNKNOWN: no plot style table `{name}`	PLOT_STYLE_UNKNOWN: không có bảng nét in `{name}`
 echo	Sheet {key} is not in the pages to print.	Tờ bản vẽ {key} không nằm trong các trang cần in.
+	Save to the drawing's own file every	Lưu vào chính tệp bản vẽ mỗi
+	Overwrites the opened file	Ghi đè tệp đang mở
+	Saves drawings with changes back to the file they were opened from. 0 turns it off.	Lưu bản vẽ có thay đổi vào đúng tệp đã mở. 0 là tắt.
+	saveToFileMinutes must be from 0 to {max} minutes	saveToFileMinutes phải từ 0 đến {max} phút
+	Saved {n} drawing(s) to their files	Đã lưu {n} bản vẽ vào tệp của chúng
+	{title} was not saved: {e}	{title} chưa được lưu: {e}
+	At startup	Khi khởi động
+	Load this file each time the app starts (Startup Suite)	Nạp tệp này mỗi lần mở ứng dụng (Startup Suite)
+	Startup Suite: the browser needs your permission to read {n} file(s) again.	Startup Suite: trình duyệt cần bạn cho phép đọc lại {n} tệp.
+	Allow and load	Cho phép và nạp
+	LISP folder	Thư mục LISP
+	Change folder...	Đổi thư mục...
+	Choose folder...	Chọn thư mục...
+	Choose the folder with your .lsp files once; it is remembered	Chọn một lần thư mục chứa các tệp .lsp; ứng dụng sẽ nhớ
+	This browser cannot keep a folder: use Browse...; a copy of each file is kept.	Trình duyệt này không giữ được thư mục: dùng Duyệt...; ứng dụng giữ một bản lưu của mỗi tệp.
+	No folder chosen yet.	Chưa chọn thư mục.
+	No .lsp or .dcl files in this folder	Thư mục này không có tệp .lsp hay .dcl
+	copy saved {when}	bản lưu lúc {when}
+	This browser cannot link to the file: the copy saved then is loaded. Browse... again to update it.	Trình duyệt này không liên kết được tới tệp: nạp bản lưu lúc đó. Duyệt... lại để cập nhật.
+	Startup Suite: {n} file(s) wait for your permission (APPLOAD ▸ Allow and load)	Startup Suite: {n} tệp đang chờ bạn cho phép (APPLOAD ▸ Cho phép và nạp)
+	APPLOAD: {name} is no longer kept; choose it with Browse...	APPLOAD: không còn giữ {name}; hãy chọn lại bằng Duyệt...
+	APPLOAD: can't list the LISP folder ({e})	APPLOAD: không liệt kê được thư mục LISP ({e})
+	APPLOAD: can't open the folder ({e})	APPLOAD: không mở được thư mục ({e})
+	APPLOAD: can't read {name} ({e})	APPLOAD: không đọc được {name} ({e})
+	APPLOAD: the browser was not allowed to read {name}; choose it again with Browse...	APPLOAD: trình duyệt không được phép đọc {name}; hãy chọn lại bằng Duyệt...
+	APPLOAD: can't read {name} ({e}); it may have been moved	APPLOAD: không đọc được {name} ({e}); có thể tệp đã bị chuyển đi

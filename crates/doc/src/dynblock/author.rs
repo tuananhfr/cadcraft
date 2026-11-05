@@ -672,14 +672,22 @@ pub fn copy(src: &Drawing, from: &str, d: &mut Drawing, to: &str, entities: &std
     if let Some(r) = src_record {
         map.insert(r, record);
     }
-    let copied = copy_owned(src, xdict, d, map);
+    let copied = copy_owned(&src.foreign, xdict, d, map, false);
     std::sync::Arc::make_mut(&mut d.foreign).records.entry(key).or_default().xdict = Some(copied);
 }
 
-/// Copy an owned dictionary tree with fresh handles and remapped external references.
-fn copy_owned(src: &Drawing, xdict: Handle, d: &mut Drawing, mut map: std::collections::HashMap<Handle, Handle>) -> Handle {
+/// Copy an owned dictionary tree with fresh handles and remapped external references. A
+/// reference `map` does not name becomes null, or, with `keep_unmapped` (a copy within the same
+/// drawing), stays as it is.
+fn copy_owned(
+    src: &crate::foreign::Foreign,
+    xdict: Handle,
+    d: &mut Drawing,
+    mut map: std::collections::HashMap<Handle, Handle>,
+    keep_unmapped: bool,
+) -> Handle {
     // The extension dictionary and every object it owns, down the graph.
-    let objects: std::collections::HashMap<Handle, &ForeignObject> = src.foreign.objects.iter().map(|o| (o.handle, o)).collect();
+    let objects: std::collections::HashMap<Handle, &ForeignObject> = src.objects.iter().map(|o| (o.handle, o)).collect();
     let mut todo = vec![xdict];
     let mut order: Vec<Handle> = Vec::new();
     let mut seen = HashSet::new();
@@ -703,7 +711,14 @@ fn copy_owned(src: &Drawing, xdict: Handle, d: &mut Drawing, mut map: std::colle
             .iter()
             .map(|t| {
                 if t.code == 5 || is_pointer(t.code) {
-                    let v = Handle::parse_hex(t.value.trim()).and_then(|x| map.get(&x)).map_or_else(|| "0".to_string(), |x| x.hex());
+                    let v = match Handle::parse_hex(t.value.trim()) {
+                        Some(x) => match map.get(&x) {
+                            Some(x) => x.hex(),
+                            None if keep_unmapped => t.value.clone(),
+                            None => "0".to_string(),
+                        },
+                        None => "0".to_string(),
+                    };
                     tag(t.code, v)
                 } else {
                     t.clone()
@@ -718,7 +733,7 @@ fn copy_owned(src: &Drawing, xdict: Handle, d: &mut Drawing, mut map: std::colle
         if f.classes.iter().any(|c| c.iter().any(|t| t.code == 1 && t.value.eq_ignore_ascii_case(&k))) {
             continue;
         }
-        if let Some(c) = src.foreign.classes.iter().find(|c| c.iter().any(|t| t.code == 1 && t.value.eq_ignore_ascii_case(&k))) {
+        if let Some(c) = src.classes.iter().find(|c| c.iter().any(|t| t.code == 1 && t.value.eq_ignore_ascii_case(&k))) {
             f.classes.push(c.clone());
         }
     }
@@ -784,6 +799,27 @@ pub fn copy_reference(src: &Drawing, from: Handle, d: &mut Drawing, to: Handle, 
     }
     let mut map = definition_map(src, d, renames);
     map.insert(from, to);
-    let copied = copy_owned(src, xdict, d, map);
+    let copied = copy_owned(&src.foreign, xdict, d, map, false);
+    std::sync::Arc::make_mut(&mut d.foreign).entities.entry(to).or_default().xdict = Some(copied);
+}
+
+/// Keep what a file gave an entity copied within its own drawing (COPY, ARRAY, MIRROR, ROTATE or
+/// SCALE with Copy…), as AutoCAD copies it: its colour book colour and other unmodelled
+/// properties, and a dynamic block reference's own representation data (its values and history,
+/// in its extension dictionary). Without the representation the copy is a plain reference to the
+/// anonymous block, with no custom properties or grips (LPC's rebar tags lost their stretch and
+/// lookup properties so). XDATA is part of the entity and follows it already.
+pub fn copy_within(d: &mut Drawing, from: Handle, to: Handle) {
+    let Some(extra) = d.foreign.entities.get(&from) else { return };
+    let (xdict, color_book, props) = (extra.xdict, extra.color_book.clone(), extra.props.clone());
+    if color_book.is_some() || !props.is_empty() {
+        let e = std::sync::Arc::make_mut(&mut d.foreign).entities.entry(to).or_default();
+        e.color_book = color_book;
+        e.props = props;
+    }
+    let Some(xdict) = xdict.filter(|x| entry(d, *x, "AcDbBlockRepresentation").is_some()) else { return };
+    let src = std::sync::Arc::clone(&d.foreign);
+    let map = std::collections::HashMap::from([(from, to)]);
+    let copied = copy_owned(&src, xdict, d, map, true);
     std::sync::Arc::make_mut(&mut d.foreign).entities.entry(to).or_default().xdict = Some(copied);
 }

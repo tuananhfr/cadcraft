@@ -4427,3 +4427,29 @@ echo	PAGES_INVALID: `{text}` is not a list of sheet numbers such as 3-5,10,14-15
 echo	PAGES_INVALID: more than {MAX_SCAN_FRAMES} sheets	PAGES_INVALID: більше ніж {MAX_SCAN_FRAMES} аркушів
 echo	PLOT_STYLE_UNKNOWN: no plot style table `{name}`	PLOT_STYLE_UNKNOWN: немає таблиці стилів друку `{name}`
 echo	Sheet {key} is not in the pages to print.	Аркуша {key} немає серед сторінок для друку.
+	Save to the drawing's own file every	Зберігати у власний файл креслення кожні
+	Overwrites the opened file	Перезаписує відкритий файл
+	Saves drawings with changes back to the file they were opened from. 0 turns it off.	Зберігає змінені креслення у файл, з якого їх відкрито. 0 вимикає.
+	saveToFileMinutes must be from 0 to {max} minutes	saveToFileMinutes має бути від 0 до {max} хвилин
+	Saved {n} drawing(s) to their files	Збережено креслень у їхні файли: {n}
+	{title} was not saved: {e}	{title} не збережено: {e}
+	At startup	Під час запуску
+	Load this file each time the app starts (Startup Suite)	Завантажувати цей файл під час кожного запуску (Startup Suite)
+	Startup Suite: the browser needs your permission to read {n} file(s) again.	Startup Suite: браузеру потрібен ваш дозвіл, щоб знову прочитати файлів: {n}.
+	Allow and load	Дозволити й завантажити
+	LISP folder	Тека LISP
+	Change folder...	Змінити теку...
+	Choose folder...	Вибрати теку...
+	Choose the folder with your .lsp files once; it is remembered	Виберіть теку з файлами .lsp один раз; її буде запам'ятано
+	This browser cannot keep a folder: use Browse...; a copy of each file is kept.	Цей браузер не може зберегти теку: скористайтеся «Огляд...»; зберігається копія кожного файлу.
+	No folder chosen yet.	Теку ще не вибрано.
+	No .lsp or .dcl files in this folder	У цій теці немає файлів .lsp або .dcl
+	copy saved {when}	копія від {when}
+	This browser cannot link to the file: the copy saved then is loaded. Browse... again to update it.	Цей браузер не може пов'язатися з файлом: завантажується збережена тоді копія. Щоб оновити, скористайтеся «Огляд...» ще раз.
+	Startup Suite: {n} file(s) wait for your permission (APPLOAD ▸ Allow and load)	Startup Suite: файлів чекають на ваш дозвіл: {n} (APPLOAD ▸ Дозволити й завантажити)
+	APPLOAD: {name} is no longer kept; choose it with Browse...	APPLOAD: {name} більше не зберігається; виберіть його через «Огляд...»
+	APPLOAD: can't list the LISP folder ({e})	APPLOAD: не вдалося переглянути теку LISP ({e})
+	APPLOAD: can't open the folder ({e})	APPLOAD: не вдалося відкрити теку ({e})
+	APPLOAD: can't read {name} ({e})	APPLOAD: не вдалося прочитати {name} ({e})
+	APPLOAD: the browser was not allowed to read {name}; choose it again with Browse...	APPLOAD: браузеру не дозволено читати {name}; виберіть його ще раз через «Огляд...»
+	APPLOAD: can't read {name} ({e}); it may have been moved	APPLOAD: не вдалося прочитати {name} ({e}); можливо, файл переміщено

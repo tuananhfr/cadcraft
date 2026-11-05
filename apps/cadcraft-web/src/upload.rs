@@ -2,6 +2,11 @@
 //! a path from, so the picker is a hidden `<input type="file">`; the chosen file (or one dropped on
 //! the page) is read in the background. Workspace files carry their purpose through that read
 //! so they cannot be mistaken for drawings.
+//!
+//! Where the browser has an open picker that links to the file (`showOpenFilePicker`: Chrome,
+//! Edge), drawings and LISP files are picked with it instead: a drawing's SAVE then writes back to
+//! the file it came from ([`crate::web_files::remember`]) and APPLOAD keeps the LISP file's link
+//! ([`crate::lisp_library::record`]). Elsewhere APPLOAD keeps a copy of the LISP source.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -21,12 +26,14 @@ type Upload = Result<(Purpose, String, Vec<u8>), String>;
 #[derive(Clone)]
 pub struct Inbox {
     files: Rc<Cell<Vec<Upload>>>,
+    /// Messages for the command line and status bar (not errors).
+    notices: Rc<Cell<Vec<String>>>,
     ctx: egui::Context,
 }
 
 impl Inbox {
     pub fn new(ctx: &egui::Context) -> Self {
-        Inbox { files: Rc::default(), ctx: ctx.clone() }
+        Inbox { files: Rc::default(), notices: Rc::default(), ctx: ctx.clone() }
     }
 
     /// Show the browser's file picker and return at once. A chosen file arrives through
@@ -36,6 +43,9 @@ impl Inbox {
     }
 
     pub fn pick_for(&self, purpose: Purpose) {
+        if matches!(purpose, Purpose::Drawing | Purpose::Lisp) && linking_picker() {
+            return self.show_linking_picker(purpose);
+        }
         if let Err(e) = self.show_picker(purpose) {
             self.push(Err(format!("Open: the browser's file picker is not available ({e})")));
         }
@@ -68,6 +78,61 @@ impl Inbox {
         body.append_child(&input).map_err(js_error)?;
         input.click();
         Ok(())
+    }
+
+    /// The browser's open picker that hands over the file's handle with the file. Cancelling it
+    /// does nothing; a picker refused (a cross-origin frame) falls back to the file input.
+    fn show_linking_picker(&self, purpose: Purpose) {
+        let Some(window) = web_sys::window() else { return };
+        let lisp = purpose == Purpose::Lisp;
+        let accept = js_sys::Object::new();
+        let extensions: js_sys::Array = upload_route::accept(&purpose).split(',').map(wasm_bindgen::JsValue::from_str).collect();
+        let _ = js_sys::Reflect::set(&accept, &"application/octet-stream".into(), &extensions);
+        let kind = js_sys::Object::new();
+        let _ = js_sys::Reflect::set(&kind, &"description".into(), &(if lisp { "AutoLISP" } else { "Drawing" }).into());
+        let _ = js_sys::Reflect::set(&kind, &"accept".into(), &accept);
+        let options = js_sys::Object::new();
+        let _ = js_sys::Reflect::set(&options, &"types".into(), &js_sys::Array::of1(&kind));
+        let _ = js_sys::Reflect::set(&options, &"id".into(), &(if lisp { "ubotcad-lisp" } else { "ubotcad-drawing" }).into());
+        // Opened now, while the click that asked still counts as the user's.
+        let picked = js_sys::Reflect::get(&window, &"showOpenFilePicker".into())
+            .ok()
+            .and_then(|f| f.dyn_into::<js_sys::Function>().ok())
+            .and_then(|f| f.call1(&window, &options).ok())
+            .and_then(|p| p.dyn_into::<js_sys::Promise>().ok());
+        let Some(picked) = picked else {
+            if let Err(e) = self.show_picker(purpose) {
+                self.push(Err(format!("Open: the browser's file picker is not available ({e})")));
+            }
+            return;
+        };
+        let inbox = self.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let handle = match wasm_bindgen_futures::JsFuture::from(picked).await {
+                Ok(handles) => js_sys::Array::from(&handles).get(0),
+                Err(e) if js_sys::Reflect::get(&e, &"name".into()).ok().and_then(|n| n.as_string()).as_deref() == Some("AbortError") => return,
+                Err(_) => {
+                    // Not allowed here (a cross-origin frame): the plain file input still works.
+                    if let Err(e) = inbox.show_picker(purpose) {
+                        inbox.push(Err(format!("Open: the browser's file picker is not available ({e})")));
+                    }
+                    return;
+                }
+            };
+            let getter = js_sys::Reflect::get(&handle, &"getFile".into()).ok().and_then(|f| f.dyn_into::<js_sys::Function>().ok());
+            let promise = getter.and_then(|get| get.call0(&handle).ok()).and_then(|p| p.dyn_into::<js_sys::Promise>().ok());
+            let file = match promise {
+                Some(p) => wasm_bindgen_futures::JsFuture::from(p).await.ok().and_then(|f| f.dyn_into::<web_sys::File>().ok()),
+                None => None,
+            };
+            match file {
+                Some(file) => {
+                    let name = file.name();
+                    inbox.read_linked(purpose, file, name, Some(handle));
+                }
+                None => inbox.push(Err("Open: could not read the chosen file".to_string())),
+            }
+        });
     }
 
     /// Pictures pasted on the page (Ctrl+V of a screenshot or a copied image): read and placed
@@ -122,6 +187,11 @@ impl Inbox {
 
     /// [`Self::read`] with the file known as `name`.
     fn read_as(&self, purpose: Purpose, file: web_sys::File, name: String) {
+        self.read_linked(purpose, file, name, None);
+    }
+
+    /// [`Self::read_as`] for a file picked with its `handle` (where the browser gives one).
+    fn read_linked(&self, purpose: Purpose, file: web_sys::File, name: String, handle: Option<wasm_bindgen::JsValue>) {
         // `File.size` is a whole number of bytes; anything else counts as too large.
         let size = file.size();
         let len = if size.is_finite() && size >= 0.0 { size as u64 } else { u64::MAX };
@@ -131,7 +201,15 @@ impl Inbox {
         let inbox = self.clone();
         wasm_bindgen_futures::spawn_local(async move {
             let r = match wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await {
-                Ok(buf) => Ok((purpose, name, js_sys::Uint8Array::new(&buf).to_vec())),
+                Ok(buf) => {
+                    let bytes = js_sys::Uint8Array::new(&buf).to_vec();
+                    match (&purpose, handle) {
+                        (Purpose::Drawing, Some(handle)) => crate::web_files::remember(&name, handle),
+                        (Purpose::Lisp, handle) if cadcraft_ui_egui::is_lisp_file(&name) => crate::lisp_library::record(&name, handle, &bytes),
+                        _ => {}
+                    }
+                    Ok((purpose, name, bytes))
+                }
                 Err(e) => Err(format!("Open: could not read {name}: {}", js_error(e))),
             };
             inbox.push(r);
@@ -145,6 +223,19 @@ impl Inbox {
             Some(e) => self.push(Err(e)),
             None => self.push(Ok((Purpose::Drawing, name, bytes))),
         }
+    }
+
+    /// A LISP file read by APPLOAD's library: loaded on the next frame as a picked one.
+    pub fn deliver_lisp(&self, name: String, bytes: Vec<u8>) {
+        self.push(Ok((Purpose::Lisp, name, bytes)));
+    }
+
+    /// A message for the command line and status bar on the next frame.
+    pub fn notice(&self, message: String) {
+        let mut notices = self.notices.take();
+        notices.push(message);
+        self.notices.set(notices);
+        self.ctx.request_repaint();
     }
 
     /// A file from elsewhere refused before it was read (`error` says why).
@@ -161,6 +252,10 @@ impl Inbox {
 
     /// Open what arrived since the last frame (or report why it couldn't be read).
     pub fn drain(&self, app: &mut CadApp) {
+        for message in self.notices.take() {
+            app.session.echo(message.clone());
+            app.set_status(message);
+        }
         for upload in self.files.take() {
             match upload {
                 Ok((Purpose::Drawing, name, bytes)) => app.open_bytes(&name, &bytes),
@@ -199,6 +294,11 @@ impl Inbox {
             }
         }
     }
+}
+
+/// Whether the browser has the open picker that links to the picked file (Chrome, Edge).
+fn linking_picker() -> bool {
+    web_sys::window().is_some_and(|w| js_sys::Reflect::get(&w, &"showOpenFilePicker".into()).is_ok_and(|f| f.is_function()))
 }
 
 fn js_error(e: wasm_bindgen::JsValue) -> String {

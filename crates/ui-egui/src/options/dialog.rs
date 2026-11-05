@@ -293,6 +293,20 @@ fn files(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
         }
         ui.end_row();
 
+        // Off (0) unless the user turns it on: it overwrites the drawing's own file.
+        ui.label(crate::tl!("Save to the drawing's own file every"));
+        let mut minutes = app.ui.save_to_file_minutes;
+        let max = crate::save_to_file::MAX_MINUTES;
+        ui.horizontal(|ui| {
+            if ui.add(egui::DragValue::new(&mut minutes).range(0..=max).suffix(format!(" {}", crate::tl!("min")))).changed() {
+                changes.insert("saveToFileMinutes".into(), json!(minutes));
+            }
+            let hint = if minutes == 0 { crate::tl!("Off") } else { crate::tl!("Overwrites the opened file") };
+            ui.label(egui::RichText::new(hint).weak())
+                .on_hover_text(crate::tl!("Saves drawings with changes back to the file they were opened from. 0 turns it off."));
+        });
+        ui.end_row();
+
         ui.label(crate::tl!("Automatic save file location"));
         // Edited as text; the folder changes when the field loses focus.
         let id = egui::Id::new("cc_options_savefilepath");

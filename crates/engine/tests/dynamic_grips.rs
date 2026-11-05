@@ -174,3 +174,32 @@ fn a_grip_drag_previews_the_reference_in_its_own_colours() {
     let blue = cadcraft_engine::doc::color::Color::True(cadcraft_engine::doc::color::Rgb(0x2f, 0x6b, 0xff));
     assert!(preview[n..].iter().all(|e| e.common.color == blue));
 }
+
+/// COPY (and ARRAY, MIRROR, ROTATE or SCALE with Copy) keeps a changed dynamic reference dynamic:
+/// the copy has the same values and grips, changes on its own, and stays dynamic after saving.
+#[test]
+fn a_copied_dynamic_reference_keeps_its_properties_and_grips() {
+    let (mut s, h) = session();
+    s.execute("blocks.reference.grip", &json!({ "handle": h.hex(), "node": 2, "part": "end", "to": [130.4, 7] })).unwrap();
+    assert_eq!(width(&mut s, h), "30.0000");
+    let r = s.execute("copy", &json!({ "handles": [h.hex()], "delta": [0, 50] })).unwrap();
+    let c = Handle::parse_hex(r["handles"][0].as_str().unwrap()).unwrap();
+    assert_eq!(width(&mut s, c), "30.0000", "the copy keeps the value it was copied with");
+    let grips = s.execute("blocks.reference.grips", &json!({ "handle": c.hex() })).unwrap();
+    assert_eq!(grips.as_array().map(Vec::len), Some(2), "the copy keeps its grips");
+    s.execute("blocks.reference.grip", &json!({ "handle": c.hex(), "node": 2, "part": "end", "to": [136.4, 57] })).unwrap();
+    assert_eq!(width(&mut s, c), "36.0000");
+    assert_eq!(width(&mut s, h), "30.0000", "changing the copy leaves the original");
+    let r = s.execute("mirror", &json!({ "handles": [h.hex()], "p1": [0, -100], "p2": [1, -100] })).unwrap();
+    let m = Handle::parse_hex(r["handles"][0].as_str().unwrap()).unwrap();
+    assert_eq!(width(&mut s, m), "30.0000");
+
+    // Saved and read again, the copy is still a reference to Door with its own value.
+    let text = cadcraft_io::write_dxf(s.doc().unwrap());
+    let d = cadcraft_io::read_dxf(text.as_bytes()).unwrap();
+    let mut s = Session::empty();
+    s.open_drawing(d, "door", None);
+    let r = s.execute("blocks.reference", &json!({ "handle": c.hex() })).unwrap();
+    assert_eq!(r["definition"], "Door");
+    assert_eq!(width(&mut s, c), "36.0000");
+}

@@ -63,6 +63,7 @@ pub mod plotstyles;
 pub mod quick;
 pub mod quick_access;
 pub mod ribbon;
+pub mod save_to_file;
 pub mod shortcut_menus;
 pub mod shortcuts;
 pub mod theme;
@@ -138,6 +139,14 @@ pub struct UiState {
     pub recent_files: Vec<String>,
     /// AutoLISP files loaded from a path, newest first (APPLOAD's History).
     pub recent_lisp: Vec<String>,
+    /// AutoLISP files (paths) loaded each time the app starts: APPLOAD's Startup Suite. Kept in
+    /// the prefs ([`CadApp::prefs_json`]), not in workspaces.
+    #[serde(skip)]
+    pub lisp_startup: Vec<String>,
+    /// Minutes between saves of drawings straight back to their own file (0: off, the default):
+    /// Options ▸ Open and Save ([`save_to_file`]). Kept in the prefs, not in workspaces.
+    #[serde(skip)]
+    pub save_to_file_minutes: u32,
     /// Drawings (by [`cadcraft_engine::DocState::uid`]) whose last save was a browser download.
     /// Not kept across runs: uids are per run.
     #[serde(skip)]
@@ -215,6 +224,8 @@ impl Default for UiState {
             save_version: SaveVersion::default().year().to_string(),
             recent_files: Vec::new(),
             recent_lisp: Vec::new(),
+            lisp_startup: Vec::new(),
+            save_to_file_minutes: 0,
             downloaded: std::collections::BTreeSet::new(),
         }
     }
@@ -241,6 +252,12 @@ pub struct Services {
     /// Sign-in and licence status of a host that gates the app; `None` on the web and in tests.
     pub account: Option<std::rc::Rc<dyn account::AccountHost>>,
     pub updates: Option<std::rc::Rc<dyn updates::UpdateHost>>,
+    /// Whether the drawing saved as `path` can be saved again without asking anything (the web:
+    /// the browser already lets the app write that file). `None`: any drawing with a path can.
+    pub saves_in_place: Option<Box<dyn Fn(&str) -> bool>>,
+    /// The browser's own APPLOAD library (History, LISP folder, Startup Suite); `None` where files
+    /// have paths ([`appload`]).
+    pub lisp_library: Option<std::rc::Rc<dyn appload::LispLibrary>>,
 }
 
 impl Services {
@@ -320,6 +337,10 @@ pub struct CadApp {
     /// The app may close although drawings have unsaved changes (they were dealt with, or the
     /// quit came from the control channel, which never asks).
     pub quit_confirmed: bool,
+    /// When [`save_to_file`] next saves (ms); `None` while the option is off.
+    pub(crate) save_to_file_due: Option<f64>,
+    /// The Startup Suite has been loaded this run ([`appload::startup_tick`]).
+    pub(crate) startup_suite_ran: bool,
     /// A close request waiting for "Save changes?" answers ([`closing`]).
     pub closing: Option<closing::Closing>,
     /// Autosave planner; enabled by the host after its storage is available.
@@ -387,6 +408,8 @@ impl CadApp {
             frame_ms: 0.0,
             quit_requested: false,
             quit_confirmed: false,
+            save_to_file_due: None,
+            startup_suite_ran: false,
             closing: None,
             autosave: None,
             browser_autosave: None,
@@ -533,6 +556,12 @@ impl CadApp {
         if !self.ui.recent_lisp.is_empty() {
             prefs["recentLisp"] = json!(self.ui.recent_lisp);
         }
+        if !self.ui.lisp_startup.is_empty() {
+            prefs["startupLisp"] = json!(self.ui.lisp_startup);
+        }
+        if self.ui.save_to_file_minutes > 0 {
+            prefs["saveToFileMinutes"] = json!(self.ui.save_to_file_minutes);
+        }
         let patterns = linepat::saved_text(self);
         if !patterns.is_empty() {
             prefs["userPatterns"] = json!(patterns);
@@ -567,6 +596,13 @@ impl CadApp {
         if let Some(files) = v.get("recentLisp").and_then(Value::as_array) {
             self.ui.recent_lisp =
                 files.iter().filter_map(Value::as_str).filter(|p| !p.is_empty()).take(appload::RECENT_LISP).map(str::to_string).collect();
+        }
+        if let Some(files) = v.get("startupLisp").and_then(Value::as_array) {
+            self.ui.lisp_startup =
+                files.iter().filter_map(Value::as_str).filter(|p| !p.is_empty()).take(appload::RECENT_LISP).map(str::to_string).collect();
+        }
+        if let Some(n) = v.get("saveToFileMinutes").and_then(Value::as_u64).filter(|n| *n <= u64::from(save_to_file::MAX_MINUTES)) {
+            self.ui.save_to_file_minutes = n as u32;
         }
         if let Some(text) = v.get("userPatterns").and_then(Value::as_str) {
             linepat::restore(self, text);
@@ -797,6 +833,8 @@ impl CadApp {
         ubplot::worker::tick(self, ctx);
         hatchdlg::resume(self);
         self.autosave_tick(ctx);
+        save_to_file::tick(self, ctx);
+        appload::startup_tick(self);
         wsprofile::apply::sync_scale(self, ctx);
         wsprofile::apply::remap_screen(self, ctx);
         wsprofile::tick(self, ctx);

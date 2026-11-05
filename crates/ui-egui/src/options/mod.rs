@@ -15,6 +15,7 @@
 //! | `saveVersion` | `"2000"` … `"2018"`: the version drawings with no file yet are saved in |
 //! | `SAVETIME` | minutes between automatic saves, 0–600 (0: off) |
 //! | `SAVEFILEPATH` | the folder automatic saves go to |
+//! | `saveToFileMinutes` | minutes between saves of drawings straight back to their own file, 0–600 (0: off, the default; [`crate::save_to_file`]) |
 //! | `timeSensitiveRightClick` | while a command runs, a quick right-click is Enter and holding the button opens the shortcut menu (default); `false`: a right-click always opens the menu |
 //! | `systemCursor` | keep the system cursor visible over the drawing area |
 //! | `historyLines` | command-line history lines, 0–12 |
@@ -148,6 +149,7 @@ struct UiChanges {
     snap_marker_size: Option<f32>,
     save_version: Option<crate::SaveVersion>,
     savetime: Option<u32>,
+    save_to_file_minutes: Option<u32>,
     savefilepath: Option<String>,
     qnew_template: Option<String>,
     time_sensitive_right_click: Option<bool>,
@@ -197,6 +199,14 @@ fn parse_ui(key: &str, v: &Value, c: &mut UiChanges) -> Result<bool, String> {
             let name = v.as_str().map_or_else(|| v.to_string(), str::to_string);
             c.save_version = Some(crate::SaveVersion::parse(name.trim()).ok_or("saveVersion must be 2000, 2004, 2007, 2010, 2013 or 2018")?);
         }
+        "saveToFileMinutes" => {
+            let max = crate::save_to_file::MAX_MINUTES;
+            let n = v
+                .as_f64()
+                .filter(|n| n.is_finite() && (0.0..=f64::from(max)).contains(n))
+                .ok_or_else(|| crate::tf!("saveToFileMinutes must be from 0 to {max} minutes", max = max))?;
+            c.save_to_file_minutes = Some(n.round() as u32);
+        }
         "timeSensitiveRightClick" => c.time_sensitive_right_click = Some(v.as_bool().ok_or("timeSensitiveRightClick must be true or false")?),
         k if k.eq_ignore_ascii_case("SAVETIME") => {
             let max = cadcraft_engine::autosave::MAX_SAVETIME;
@@ -238,6 +248,7 @@ fn ui_json(app: &CadApp) -> Map<String, Value> {
     m.insert("saveVersion".into(), json!(app.ui.save_version));
     m.insert("SAVETIME".into(), json!(cadcraft_engine::autosave::savetime()));
     m.insert("SAVEFILEPATH".into(), json!(cadcraft_engine::autosave::savefilepath()));
+    m.insert("saveToFileMinutes".into(), json!(app.ui.save_to_file_minutes));
     m.insert("QNEWTEMPLATE".into(), json!(cadcraft_engine::cmd::file::qnew_template()));
     m.insert("timeSensitiveRightClick".into(), json!(o.time_sensitive_right_click));
     m
@@ -311,6 +322,9 @@ fn run_json(app: &mut CadApp, params: &Value) -> Result<Value, String> {
     if let Some(m) = ui.savetime {
         cadcraft_engine::autosave::set_savetime(m);
     }
+    if let Some(m) = ui.save_to_file_minutes {
+        app.ui.save_to_file_minutes = m;
+    }
     if let Some(p) = &ui.savefilepath {
         cadcraft_engine::autosave::set_savefilepath(p);
     }
@@ -330,6 +344,7 @@ fn reset_ui(app: &mut CadApp) {
     app.ui.animations = d.animations;
     app.ui.save_format = d.save_format;
     app.ui.save_version = d.save_version;
+    app.ui.save_to_file_minutes = d.save_to_file_minutes;
     app.ui.system_cursor = d.system_cursor;
     app.ui.history_lines = d.history_lines;
     app.options = UiOptions::default();
