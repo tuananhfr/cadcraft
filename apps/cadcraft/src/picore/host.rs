@@ -1,0 +1,202 @@
+//! The desktop's [`PicoreHost`] (Help ▸ Connect to pi-core…): pairs on a worker thread, keeps the
+//! device token, and holds the [`Picore`] connection that the app drains every frame.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
+
+use cadcraft_ui_egui::CadApp;
+use cadcraft_ui_egui::picore::{PicoreHost, Problem, Status};
+
+use super::pairing::{self, Opener};
+use super::token_store::{Device, TokenStore};
+use super::{Picore, PicoreStatus, socket};
+
+/// The eframe storage key of the pi-core address (decision 11).
+pub const SERVER_KEY: &str = "picore.server";
+
+struct Pairing {
+    cancel: Arc<AtomicBool>,
+    result: Receiver<Result<Device, Problem>>,
+}
+
+struct Inner {
+    picore: Picore,
+    server: String,
+    pairing: Option<Pairing>,
+    /// Why the last pairing failed, until the next Connect or Disconnect.
+    problem: Option<Problem>,
+    /// The pi-core account of the token in use.
+    email: String,
+}
+
+pub struct DesktopPicore {
+    inner: RefCell<Inner>,
+    store: Arc<dyn TokenStore>,
+    open: Opener,
+    ctx: egui::Context,
+}
+
+fn normalize(server: &str) -> String {
+    server.trim().trim_end_matches('/').to_owned()
+}
+
+impl DesktopPicore {
+    pub fn new(ctx: egui::Context, store: Arc<dyn TokenStore>, open: Opener, server: &str) -> Self {
+        let mut picore = Picore::new(ctx.clone());
+        let revoked = store.clone();
+        picore.on_revoked(Box::new(move || {
+            if let Err(e) = revoked.clear() {
+                log::error!("pi-core: the revoked device token could not be removed: {e}");
+            }
+        }));
+        let inner = Inner { picore, server: normalize(server), pairing: None, problem: None, email: String::new() };
+        DesktopPicore { inner: RefCell::new(inner), store, open, ctx }
+    }
+
+    /// Connects without asking when a token is stored for the current address.
+    pub fn resume(&self) {
+        let device = match self.store.load() {
+            Ok(Some(device)) => device,
+            Ok(None) => return,
+            Err(e) => {
+                log::warn!("pi-core: {e}");
+                return;
+            }
+        };
+        let Ok(mut inner) = self.inner.try_borrow_mut() else { return };
+        // A token goes only to the server that issued it.
+        if inner.server.is_empty() || device.server != inner.server {
+            return;
+        }
+        inner.email = device.email;
+        inner.picore.connect(&device.server, &device.token, "");
+    }
+
+    /// Each frame, before [`Self::drain`]: a finished pairing connects.
+    pub fn poll(&self) {
+        let Ok(mut inner) = self.inner.try_borrow_mut() else { return };
+        let Some(pairing) = &inner.pairing else { return };
+        let outcome = match pairing.result.try_recv() {
+            Ok(outcome) => outcome,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err(Problem::Denied),
+        };
+        inner.pairing = None;
+        match outcome {
+            Ok(device) => {
+                inner.email = device.email;
+                inner.picore.connect(&device.server, &device.token, "");
+            }
+            Err(problem) => inner.problem = Some(problem),
+        }
+    }
+
+    pub fn drain(&self, app: &mut CadApp, ctx: &egui::Context) {
+        if let Ok(mut inner) = self.inner.try_borrow_mut() {
+            inner.picore.drain(app, ctx);
+        }
+    }
+
+    fn stop_pairing(inner: &mut Inner) {
+        if let Some(pairing) = inner.pairing.take() {
+            pairing.cancel.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+impl PicoreHost for DesktopPicore {
+    fn status(&self) -> Status {
+        // Only while this thread is inside `drain`, which draws nothing.
+        let Ok(inner) = self.inner.try_borrow() else { return Status::Connecting };
+        if inner.pairing.is_some() {
+            return Status::Pairing;
+        }
+        if let Some(problem) = &inner.problem {
+            return Status::Failed(problem.clone());
+        }
+        match inner.picore.status() {
+            PicoreStatus::Off => Status::Off,
+            PicoreStatus::Connecting => Status::Connecting,
+            PicoreStatus::Connected { email_or_name } => {
+                Status::Connected { account: if inner.email.is_empty() { email_or_name } else { inner.email.clone() } }
+            }
+            PicoreStatus::Revoked => Status::Revoked,
+            PicoreStatus::Failed(reason) => Status::Failed(Problem::Connection(reason)),
+        }
+    }
+
+    fn server(&self) -> String {
+        self.inner.try_borrow().map(|inner| inner.server.clone()).unwrap_or_default()
+    }
+
+    fn connect(&self, server: &str) {
+        let Ok(mut inner) = self.inner.try_borrow_mut() else { return };
+        Self::stop_pairing(&mut inner);
+        let server = normalize(server);
+        inner.server.clone_from(&server);
+        inner.problem = None;
+        if socket::ws_url(&server).is_err() {
+            inner.problem = Some(Problem::Address);
+            return;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = sync_channel(1);
+        let (store, open, ctx, cancelled) = (self.store.clone(), self.open.clone(), self.ctx.clone(), cancel.clone());
+        let spawned = std::thread::Builder::new().name("picore-pairing".into()).spawn(move || {
+            let result = pairing::pair(&server, "", &open, store.as_ref(), &cancelled, pairing::WAIT);
+            // Disconnect pressed while the code was being exchanged: the token it kept is not wanted.
+            if cancelled.load(Ordering::SeqCst) && result.is_ok() {
+                let _ = store.clear();
+            }
+            let _ = tx.send(result);
+            ctx.request_repaint();
+        });
+        match spawned {
+            Ok(_) => inner.pairing = Some(Pairing { cancel, result: rx }),
+            Err(e) => {
+                log::error!("pi-core: pairing did not start: {e}");
+                inner.problem = Some(Problem::NoPort);
+            }
+        }
+    }
+
+    fn disconnect(&self) {
+        let Ok(mut inner) = self.inner.try_borrow_mut() else { return };
+        Self::stop_pairing(&mut inner);
+        inner.problem = None;
+        inner.email.clear();
+        inner.picore.disconnect();
+        if let Err(e) = self.store.clear() {
+            log::error!("pi-core: the device token could not be removed: {e}");
+            inner.problem = Some(Problem::Store);
+        }
+    }
+}
+
+/// Gives `app` Help ▸ Connect to pi-core… and connects with a stored token.
+pub fn install(app: &mut CadApp, ctx: &egui::Context, server: &str, config_dir: Option<&std::path::Path>) -> Option<Rc<DesktopPicore>> {
+    #[cfg(windows)]
+    let store: Result<Arc<dyn TokenStore>, String> = {
+        let _ = config_dir;
+        super::token_store::KeyringStore::open().map(|store| Arc::new(store) as Arc<dyn TokenStore>)
+    };
+    #[cfg(not(windows))]
+    let store: Result<Arc<dyn TokenStore>, String> = config_dir
+        .map(|dir| Arc::new(super::token_store::FileStore::new(dir.join("picore-token.json"))) as Arc<dyn TokenStore>)
+        .ok_or_else(|| "no settings folder".to_owned());
+    let store = match store {
+        Ok(store) => store,
+        Err(e) => {
+            log::error!("pi-core: no place to keep the device token ({e}); live drawing is off");
+            return None;
+        }
+    };
+    let open: Opener = Arc::new(|url: &str| open::that(url).map_err(|e| e.to_string()));
+    let host = Rc::new(DesktopPicore::new(ctx.clone(), store, open, server));
+    host.resume();
+    app.services.picore = Some(host.clone());
+    Some(host)
+}

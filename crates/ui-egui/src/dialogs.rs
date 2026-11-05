@@ -22,6 +22,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         crate::ubplot::DIALOG => crate::ubplot::dialog(app, ctx, &mut open),
         crate::account::DIALOG => crate::account::dialog(app, ctx, &mut open),
         crate::updates::DIALOG => crate::updates::dialog(app, ctx, &mut open),
+        crate::picore::DIALOG => crate::picore::dialog(app, ctx, &mut open),
         "spacemouse" => crate::spacemouse::dialog(app, ctx, &mut open),
         "language" => language(app, ctx, &mut open),
         "layers" => crate::layers::dialog(app, ctx, &mut open),

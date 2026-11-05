@@ -4274,6 +4274,26 @@ echo	Requires a number.	Потрібне число.
 	Version {version} is available.	Доступна версія {version}.
 	Download Update	Завантажити оновлення
 	Save your drawings before running the installer.	Збережіть креслення перед запуском інсталятора.
+	Connect to pi-core…	Підключитися до pi-core…
+	pi-core Assistant	Асистент pi-core
+	Your pi-core assistant can draw in a tab of UbotCAD. Your browser opens pi-core to confirm this computer.	Ваш асистент pi-core може креслити у вкладці UbotCAD. Браузер відкриє pi-core, щоб ви підтвердили цей комп'ютер.
+	Server address	Адреса сервера
+	Connect	Підключити
+	Disconnect	Відключити
+	Not connected.	Не підключено.
+	Confirm this computer in your browser.	Підтвердьте цей комп'ютер у браузері.
+	Connecting to pi-core…	Підключення до pi-core…
+	Connected as {account}.	Підключено як {account}.
+	pi-core removed this computer. Press Connect to link it again.	pi-core видалив цей комп'ютер. Натисніть «Підключити», щоб під'єднати його знову.
+	The address must start with https://.	Адреса має починатися з https://.
+	Could not open a port on this computer for the browser.	Не вдалося відкрити порт на цьому комп'ютері для браузера.
+	Could not open the browser.	Не вдалося відкрити браузер.
+	The link was not confirmed in time. Press Connect to try again.	Підключення не підтверджено вчасно. Натисніть «Підключити», щоб спробувати знову.
+	pi-core did not accept the link or could not be reached. Try again.	pi-core не прийняв підключення або недоступний. Спробуйте знову.
+	Could not keep the pi-core key on this computer.	Не вдалося зберегти ключ pi-core на цьому комп'ютері.
+	Can't reach pi-core ({reason}). Trying again…	Немає зв'язку з pi-core ({reason}). Повторна спроба…
+	AI (pi-core) is drawing…	ШІ (pi-core) креслить…
+	pi-core is not available in this build.	У цій збірці немає pi-core.
 	Update Now	Оновити зараз
 	Download size: {size} MB	Розмір завантаження: {size} МБ
 	Downloading {received} of {total} MB	Завантажено {received} з {total} МБ

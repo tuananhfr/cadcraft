@@ -4934,6 +4934,26 @@ echo	Enter positive distances separated by commas.	Nhập các khoảng cách d�
 	Version {version} is available.	Đã có phiên bản {version}.
 	Download Update	Tải bản cập nhật
 	Save your drawings before running the installer.	Hãy lưu các bản vẽ trước khi chạy bộ cài.
+	Connect to pi-core…	Kết nối pi-core…
+	pi-core Assistant	Trợ lý pi-core
+	Your pi-core assistant can draw in a tab of UbotCAD. Your browser opens pi-core to confirm this computer.	Trợ lý pi-core của bạn có thể vẽ trong một thẻ của UbotCAD. Trình duyệt sẽ mở pi-core để bạn xác nhận máy tính này.
+	Server address	Địa chỉ máy chủ
+	Connect	Kết nối
+	Disconnect	Ngắt kết nối
+	Not connected.	Chưa kết nối.
+	Confirm this computer in your browser.	Hãy xác nhận máy tính này trong trình duyệt.
+	Connecting to pi-core…	Đang kết nối pi-core…
+	Connected as {account}.	Đã kết nối với tài khoản {account}.
+	pi-core removed this computer. Press Connect to link it again.	pi-core đã gỡ máy tính này. Bấm Kết nối để liên kết lại.
+	The address must start with https://.	Địa chỉ phải bắt đầu bằng https://.
+	Could not open a port on this computer for the browser.	Không mở được cổng trên máy tính này cho trình duyệt.
+	Could not open the browser.	Không mở được trình duyệt.
+	The link was not confirmed in time. Press Connect to try again.	Liên kết chưa được xác nhận kịp. Bấm Kết nối để thử lại.
+	pi-core did not accept the link or could not be reached. Try again.	pi-core không chấp nhận liên kết hoặc không liên lạc được. Hãy thử lại.
+	Could not keep the pi-core key on this computer.	Không lưu được khoá pi-core trên máy tính này.
+	Can't reach pi-core ({reason}). Trying again…	Không liên lạc được pi-core ({reason}). Đang thử lại…
+	AI (pi-core) is drawing…	AI (pi-core) đang vẽ…
+	pi-core is not available in this build.	Bản dựng này không có pi-core.
 	Checking your UbotCAD access…	Đang kiểm tra quyền dùng UbotCAD…
 	Sign in with your UbotBuild account (PI ID) to edit drawings. You can still open and save files.	Đăng nhập bằng tài khoản UbotBuild (PI ID) để chỉnh sửa bản vẽ. Bạn vẫn mở và lưu tệp được.
 	Confirm the sign-in on ubotbuild.com in your browser.	Hãy xác nhận đăng nhập trên ubotbuild.com trong trình duyệt.

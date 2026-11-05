@@ -67,9 +67,11 @@ if (-not $SkipBuild) {
   [Environment]::SetEnvironmentVariable($flagVar, '-C target-feature=+crt-static')
   # Fail the build (rather than warn) if the icon/VERSIONINFO can't be embedded.
   $env:CADCRAFT_REQUIRE_WINRES = '1'
-  # Off by default: the licence gate is opt-in until PI production keys are configured (the
+  # Help > Connect to pi-core... offers the company pi-core unless the build environment names another.
+  if (-not $env:UBOTCAD_PICORE_URL) { $env:UBOTCAD_PICORE_URL = 'https://pi-core.tekshot.ai' }
+  # The licence gate is off by default: opt-in until PI production keys are configured (the
   # licensing build fails to compile without them, on purpose).
-  $Features = if ($Licensing) { @('--features', 'cadcraft/licensing') } else { @() }
+  $Features = if ($Licensing) { @('--features', 'cadcraft/picore,cadcraft/licensing') } else { @('--features', 'cadcraft/picore') }
   Invoke-Native "cargo build ($Target)" { cargo build --release --locked -p cadcraft @Features --target $Target }
 }
 

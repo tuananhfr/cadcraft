@@ -190,6 +190,14 @@ fn cmd_ci() -> Result<(), String> {
             }),
         ),
         (
+            "clippy-picore",
+            Box::new(|| {
+                let mut c = cargo();
+                c.args(["clippy", "-p", "cadcraft", "--all-targets", "--features", "picore", "--", "-D", "warnings"]);
+                run(c, "cargo clippy -p cadcraft --all-targets --features picore -- -D warnings")
+            }),
+        ),
+        (
             "test",
             Box::new(|| {
                 let mut c = cargo();
@@ -203,6 +211,14 @@ fn cmd_ci() -> Result<(), String> {
                 let mut c = cargo();
                 c.args(["test", "-p", "cadcraft", "--features", "licensing"]);
                 run(c, "cargo test -p cadcraft --features licensing")
+            }),
+        ),
+        (
+            "test-picore",
+            Box::new(|| {
+                let mut c = cargo();
+                c.args(["test", "-p", "cadcraft", "--features", "picore"]);
+                run(c, "cargo test -p cadcraft --features picore")
             }),
         ),
         ("assets", Box::new(|| assets::run(&root()))),

@@ -147,6 +147,7 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.account.signin", "Sign in", &[], None),
     ("ui.account.cancel", "Cancel sign-in", &[], None),
     ("ui.updates", "Check for Updates", &["Help", "Check for Updates"], None),
+    ("ui.picore", "Connect to pi-core…", &["Help", "Connect to pi-core…"], None),
     ("ui.palette", "Command Palette...", &["Help", "Command Palette..."], None),
     ("ui.dialog.commands", "Command Reference", &["Help", "UbotCAD Help"], Some("F1")),
     ("ui.toggle.history", "Command History", &["Window", "Command History"], Some("F2")),
@@ -247,6 +248,9 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
         return Some(result);
     }
     if let Some(result) = crate::updates::route(app, id) {
+        return Some(result);
+    }
+    if let Some(result) = crate::picore::route(app, id) {
         return Some(result);
     }
     if let Some(result) = crate::spacemouse::route(app, id, params) {
@@ -760,10 +764,12 @@ pub fn tree(app: &CadApp) -> Vec<(String, Vec<Entry>)> {
         }
     }
     for (id, label, menu, sc) in UI_COMMANDS {
-        // Only a host with a sign-in has an Account item; the web and ungated builds match upstream.
+        // Only a host with a sign-in has an Account item, and only one with pi-core a pi-core item;
+        // the web and ungated builds match upstream.
         if !menu.is_empty()
             && (*id != crate::account::COMMAND || crate::account::enabled(app))
             && (*id != crate::updates::COMMAND || crate::updates::enabled(app))
+            && (*id != crate::picore::COMMAND || crate::picore::enabled(app))
         {
             add(menu, label, id, *sc, true);
         }

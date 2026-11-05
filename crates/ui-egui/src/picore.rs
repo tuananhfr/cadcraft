@@ -1,0 +1,226 @@
+//! Help ▸ Connect to pi-core…: the user's pi-core assistant draws in a tab of this app. The host
+//! pairs and holds the connection ([`PicoreHost`]); the portable UI never makes network requests.
+
+use serde_json::{Value, json};
+
+use crate::CadApp;
+
+pub const COMMAND: &str = "ui.picore";
+pub const DIALOG: &str = "picore";
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Status {
+    #[default]
+    Off,
+    /// The browser is open on pi-core, waiting for the user to confirm this computer.
+    Pairing,
+    Connecting,
+    Connected {
+        account: String,
+    },
+    /// pi-core no longer accepts this computer's token: the user removed it there, or paired another app.
+    Revoked,
+    Failed(Problem),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Problem {
+    /// Not `https://`; plain `http://` is only for this computer.
+    Address,
+    NoPort,
+    NoBrowser,
+    /// The browser did not hand the link back in time.
+    TimedOut,
+    /// pi-core refused the code or could not be reached.
+    Denied,
+    /// The token could not be kept on this computer.
+    Store,
+    /// The connection dropped or could not be made, as the network reported it; the host keeps trying.
+    Connection(String),
+}
+
+pub trait PicoreHost {
+    /// Cached state only: must never block the UI thread.
+    fn status(&self) -> Status;
+    /// The pi-core address in use, or the one to offer.
+    fn server(&self) -> String;
+    /// Pairs with `server` through the browser in the background, then connects.
+    fn connect(&self, server: &str);
+    /// Forgets this computer's token and closes the connection; the device stays listed in pi-core until removed there.
+    fn disconnect(&self);
+}
+
+#[derive(Default)]
+pub struct State {
+    /// The address being edited; `None` until the dialog first shows the host's.
+    address: Option<String>,
+}
+
+pub fn enabled(app: &CadApp) -> bool {
+    app.services.picore.is_some()
+}
+
+pub fn route(app: &mut CadApp, id: &str) -> Option<Result<Value, String>> {
+    if id != COMMAND {
+        return None;
+    }
+    if !enabled(app) {
+        return Some(Err(crate::tl!("pi-core is not available in this build.").into()));
+    }
+    app.picore.address = None;
+    app.ui.dialog = Some(DIALOG.into());
+    Some(Ok(json!(null)))
+}
+
+/// Shown after each pi-core request; requests run on this thread, so no frame is drawn while one runs.
+pub fn drawing(app: &mut CadApp) {
+    let text = crate::i18n::with_language(app.language(), || crate::tl!("AI (pi-core) is drawing…").to_owned());
+    app.set_status(text);
+}
+
+/// Pairing again replaces the connection, so it is offered only when there is none.
+fn linked(status: &Status) -> bool {
+    matches!(status, Status::Pairing | Status::Connecting | Status::Connected { .. } | Status::Failed(Problem::Connection(_)))
+}
+
+fn status_text(status: &Status) -> String {
+    match status {
+        Status::Off => crate::tl!("Not connected.").into(),
+        Status::Pairing => crate::tl!("Confirm this computer in your browser.").into(),
+        Status::Connecting => crate::tl!("Connecting to pi-core…").into(),
+        Status::Connected { account } => crate::tf!("Connected as {account}.", account = account),
+        Status::Revoked => crate::tl!("pi-core removed this computer. Press Connect to link it again.").into(),
+        Status::Failed(Problem::Address) => crate::tl!("The address must start with https://.").into(),
+        Status::Failed(Problem::NoPort) => crate::tl!("Could not open a port on this computer for the browser.").into(),
+        Status::Failed(Problem::NoBrowser) => crate::tl!("Could not open the browser.").into(),
+        Status::Failed(Problem::TimedOut) => crate::tl!("The link was not confirmed in time. Press Connect to try again.").into(),
+        Status::Failed(Problem::Denied) => crate::tl!("pi-core did not accept the link or could not be reached. Try again.").into(),
+        Status::Failed(Problem::Store) => crate::tl!("Could not keep the pi-core key on this computer.").into(),
+        Status::Failed(Problem::Connection(reason)) => crate::tf!("Can't reach pi-core ({reason}). Trying again…", reason = reason),
+    }
+}
+
+pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
+    let Some(host) = app.services.picore.clone() else {
+        *open = false;
+        return;
+    };
+    let status = host.status();
+    let linked = linked(&status);
+    let address = app.picore.address.get_or_insert_with(|| host.server());
+    egui::Window::new(crate::tl!("pi-core Assistant")).id(egui::Id::new(DIALOG)).open(open).default_width(420.0).collapsible(false).show(ctx, |ui| {
+        ui.label(crate::tl!("Your pi-core assistant can draw in a tab of UbotCAD. Your browser opens pi-core to confirm this computer."));
+        ui.label(crate::tl!("Server address"));
+        ui.add_enabled(!linked, egui::TextEdit::singleline(address).desired_width(f32::INFINITY));
+        ui.label(status_text(&status));
+        ui.separator();
+        if linked {
+            if ui.button(crate::tl!("Disconnect")).clicked() {
+                host.disconnect();
+            }
+        } else if ui.add_enabled(!address.trim().is_empty(), egui::Button::new(crate::tl!("Connect"))).clicked() {
+            host.connect(address.trim());
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+
+    use cadcraft_engine::Session;
+    use egui_kittest::{Harness, kittest::Queryable};
+    use serde_json::Value;
+
+    use super::*;
+    use crate::Services;
+    use crate::menus::Entry;
+
+    #[derive(Default)]
+    struct Fake {
+        status: RefCell<Status>,
+        server: String,
+        connects: RefCell<Vec<String>>,
+        disconnects: Cell<usize>,
+    }
+
+    impl PicoreHost for Fake {
+        fn status(&self) -> Status {
+            self.status.borrow().clone()
+        }
+        fn server(&self) -> String {
+            self.server.clone()
+        }
+        fn connect(&self, server: &str) {
+            self.connects.borrow_mut().push(server.to_owned());
+            *self.status.borrow_mut() = Status::Pairing;
+        }
+        fn disconnect(&self) {
+            self.disconnects.set(self.disconnects.get() + 1);
+            *self.status.borrow_mut() = Status::Off;
+        }
+    }
+
+    fn app_with(fake: &Rc<Fake>) -> CadApp {
+        let host: Rc<dyn PicoreHost> = fake.clone();
+        CadApp::new(Session::empty(), Services { picore: Some(host), ..Services::default() })
+    }
+
+    fn help_item(app: &CadApp) -> Option<bool> {
+        let tree = crate::menus::tree(app);
+        let (_, help) = tree.iter().find(|(menu, _)| menu == "Help")?;
+        help.iter().find_map(|entry| match entry {
+            Entry::Item { id, enabled, .. } if id == COMMAND => Some(*enabled),
+            _ => None,
+        })
+    }
+
+    fn harness(app: CadApp) -> Harness<'static, CadApp> {
+        Harness::builder().with_size(egui::vec2(800.0, 600.0)).build_ui_state(|ui, app: &mut CadApp| dialog(app, ui.ctx(), &mut true), app)
+    }
+
+    #[test]
+    fn picore_menu_hidden_without_host() {
+        let mut app = CadApp::new(Session::empty(), Services::default());
+        assert_eq!(help_item(&app), None, "the web and builds without pi-core have no item");
+        assert!(app.run(COMMAND, Value::Null).is_err());
+        assert_eq!(app.ui.dialog, None);
+    }
+
+    #[test]
+    fn the_menu_opens_the_dialog_and_connect_pairs_with_the_shown_address() {
+        let fake = Rc::new(Fake { server: "https://pi-core.example".into(), ..Fake::default() });
+        let mut app = app_with(&fake);
+        assert_eq!(help_item(&app), Some(true));
+        app.run(COMMAND, Value::Null).unwrap();
+        assert_eq!(app.ui.dialog.as_deref(), Some(DIALOG));
+        let mut h = harness(app);
+        h.run_steps(3);
+        assert!(h.query_by_label("Not connected.").is_some());
+        h.get_by_label("Connect").click();
+        h.run_steps(2);
+        assert_eq!(*fake.connects.borrow(), ["https://pi-core.example"]);
+        assert!(h.query_by_label("Confirm this computer in your browser.").is_some());
+    }
+
+    #[test]
+    fn a_connected_app_shows_the_account_and_disconnects() {
+        let fake = Rc::new(Fake { server: "https://pi-core.example".into(), ..Fake::default() });
+        *fake.status.borrow_mut() = Status::Connected { account: "an@example.com".into() };
+        let mut h = harness(app_with(&fake));
+        h.run_steps(3);
+        assert!(h.query_by_label("Connected as an@example.com.").is_some());
+        assert!(h.query_by_label("Connect").is_none(), "pairing again needs a disconnect first");
+        h.get_by_label("Disconnect").click();
+        h.run_steps(2);
+        assert_eq!(fake.disconnects.get(), 1);
+    }
+
+    #[test]
+    fn a_request_from_pi_core_shows_in_the_status_bar() {
+        let mut app = CadApp::new(Session::empty(), Services::default());
+        drawing(&mut app);
+        assert_eq!(app.status.as_ref().map(|s| s.0.as_str()), Some("AI (pi-core) is drawing…"));
+    }
+}

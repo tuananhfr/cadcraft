@@ -54,7 +54,7 @@ struct App {
     native_menu: Option<native_menu::NativeMenu>,
     /// The connection to the user's pi-core assistant, which draws in this app.
     #[cfg(all(feature = "picore", not(target_arch = "wasm32")))]
-    picore: Option<picore::Picore>,
+    picore: Option<std::rc::Rc<picore::DesktopPicore>>,
 }
 
 impl App {
@@ -98,7 +98,8 @@ impl eframe::App for App {
         }
         self.cad.system_animations = self.system_animations.current();
         #[cfg(all(feature = "picore", not(target_arch = "wasm32")))]
-        if let Some(picore) = &mut self.picore {
+        if let Some(picore) = &self.picore {
+            picore.poll();
             picore.drain(&mut self.cad, ctx);
         }
         self.cad.logic(ctx);
@@ -131,6 +132,11 @@ impl eframe::App for App {
         storage.set_string(cadcraft_ui_egui::options::PROFILE_KEY, self.cad.profile_json());
         storage.set_string(cadcraft_ui_egui::PREFS_KEY, self.cad.prefs_json());
         storage.set_string(cadcraft_ui_egui::autosave::PREFS_KEY, cadcraft_ui_egui::autosave::prefs_json());
+        #[cfg(all(feature = "picore", not(target_arch = "wasm32")))]
+        if let Some(picore) = &self.picore {
+            use cadcraft_ui_egui::picore::PicoreHost;
+            storage.set_string(picore::SERVER_KEY, picore.server());
+        }
     }
     fn persist_egui_memory(&self) -> bool {
         false
@@ -578,6 +584,15 @@ fn main() -> eframe::Result {
                 });
                 app.set_status(notice);
             }
+            // The address saved last, else the build's (packaging sets the company server); empty asks for one.
+            #[cfg(all(feature = "picore", not(target_arch = "wasm32")))]
+            let picore = {
+                let server = cc
+                    .storage
+                    .and_then(|s| s.get_string(picore::SERVER_KEY))
+                    .unwrap_or_else(|| option_env!("UBOTCAD_PICORE_URL").unwrap_or_default().to_owned());
+                picore::install(&mut app, &cc.egui_ctx, &server, config_dir().as_deref())
+            };
             let ctx = cc.egui_ctx.clone();
             let desktop_theme = desktop_theme::DesktopTheme::start(move || ctx.request_repaint());
             let ctx = cc.egui_ctx.clone();
@@ -591,7 +606,7 @@ fn main() -> eframe::Result {
                 #[cfg(target_os = "macos")]
                 native_menu: None,
                 #[cfg(all(feature = "picore", not(target_arch = "wasm32")))]
-                picore: Some(picore::Picore::new(cc.egui_ctx.clone())),
+                picore,
             }))
         }),
     )

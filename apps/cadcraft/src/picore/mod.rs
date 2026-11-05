@@ -3,19 +3,24 @@
 //! because of what pi-core sent; `cadcraft_engine::remote`).
 //!
 //! The socket lives on its own thread ([`socket`]); requests run one at a time on the egui
-//! thread in [`Picore::drain`] ([`runner`]).
-#![cfg_attr(not(test), expect(dead_code, reason = "the Help menu and startup connect it (U3); until then only the tests do"))]
+//! thread in [`Picore::drain`] ([`runner`]). Help ▸ Connect to pi-core… pairs this computer
+//! ([`pairing`], [`host`]).
 
 mod backend;
+mod host;
+mod pairing;
 mod protocol;
 mod runner;
 mod socket;
+mod token_store;
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender};
 
 use cadcraft_ui_egui::CadApp;
+
+pub use host::{DesktopPicore, SERVER_KEY, install};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PicoreStatus {
@@ -128,6 +133,7 @@ impl Picore {
                     let request = &job.request;
                     let reply = self.runner.run(app, ctx, &request.session, &request.tool, &request.arguments);
                     let _ = link.to_socket.send(socket::ToSocket::Reply { id: request.id.clone(), reply });
+                    cadcraft_ui_egui::picore::drawing(app);
                     ctx.request_repaint();
                 }
                 socket::ToApp::Revoked => revoked = true,

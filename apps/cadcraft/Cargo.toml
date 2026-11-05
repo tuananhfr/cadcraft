@@ -14,8 +14,9 @@ workspace = true
 # Licence gate on drawing edits (`src/licence`): a signed lease from ubotbuild.com, as for UbotBIM.
 licensing = ["dep:keyring", "dep:open", "dep:getrandom"]
 # Live drawing for the user's pi-core assistant (`src/picore`): one WebSocket to pi-core, whose
-# requests run as tool calls in a tab of this app.
-picore = ["dep:tungstenite", "dep:cadcraft-mcp", "dep:unicode-normalization"]
+# requests run as tool calls in a tab of this app. Pairing opens the browser and keeps the device
+# token in Windows Credential Manager, as the licence sign-in does.
+picore = ["dep:tungstenite", "dep:cadcraft-mcp", "dep:unicode-normalization", "dep:keyring", "dep:open", "dep:getrandom"]
 
 [dependencies]
 cadcraft-engine = { workspace = true }
@@ -71,7 +72,8 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 # Rust HID backends: no proprietary SDK or C HID library.
 [target.'cfg(target_os = "windows")'.dependencies]
 hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
-# The ubotbuild.com device credential (`src/licence/account.rs`), in Windows Credential Manager.
+# The ubotbuild.com device credential (`src/licence/account.rs`) and the pi-core device token
+# (`src/picore/token_store.rs`), in Windows Credential Manager.
 keyring = { version = "3.6", default-features = false, features = ["windows-native"], optional = true }
 # View ▸ Accessibility ▸ Animation Effects ▸ Use System Setting: Windows' Animation effects
 # setting (system_animations.rs). Already in Cargo.lock through wgpu's DirectX 12 backend.

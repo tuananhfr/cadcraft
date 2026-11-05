@@ -59,6 +59,7 @@ pub mod options;
 pub mod palette;
 pub mod palettes;
 pub mod parametric;
+pub mod picore;
 pub mod plotstyles;
 pub mod quick;
 pub mod quick_access;
@@ -260,6 +261,8 @@ pub struct Services {
     /// The browser's own APPLOAD library (History, LISP folder, Startup Suite); `None` where files
     /// have paths ([`appload`]).
     pub lisp_library: Option<std::rc::Rc<dyn appload::LispLibrary>>,
+    /// Live drawing for the user's pi-core assistant; `None` on the web and in builds without it.
+    pub picore: Option<std::rc::Rc<dyn picore::PicoreHost>>,
 }
 
 impl Services {
@@ -304,6 +307,7 @@ pub struct CadApp {
     pub spacemouse: spacemouse::State,
     pub account: account::State,
     pub updates: updates::State,
+    pub picore: picore::State,
     pub cmd: cmdline::CmdLine,
     pub status: Option<(String, f64)>,
     /// Drawings being read on worker threads ([`opening`]).
@@ -388,6 +392,7 @@ impl CadApp {
             spacemouse: spacemouse::State::default(),
             account: account::State::default(),
             updates: updates::State::default(),
+            picore: picore::State::default(),
             cmd: cmdline::CmdLine::default(),
             status: None,
             opening: opening::Opening::default(),
