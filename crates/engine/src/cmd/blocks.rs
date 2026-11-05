@@ -219,6 +219,20 @@ fn insert_entity(blk: &Block, at: Vec2, scale: Vec2, rotation: f64, base: Option
     ins
 }
 
+/// The attributes reference `ins` of `blk` gets with every value at its default, as a freshly
+/// inserted reference has them.
+pub(crate) fn default_attribs(blk: &Block, ins: &Insert) -> Vec<Attrib> {
+    let defs: Vec<&Attrib> = blk
+        .entities
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::AttDef(ad) if !ad.constant => Some(ad),
+            _ => None,
+        })
+        .collect();
+    attribs::synced(blk, &defs, &Insert { attribs: Vec::new(), ..ins.clone() })
+}
+
 /// [`insert`] with separate X/Y scale factors and an optional base point (see [`insert_entity`]).
 pub(crate) fn insert_with(
     s: &mut Session,

@@ -446,6 +446,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `unisolateobjects` | `cad.tools.unisolateobjects` | Tools | model, paper | available | edit |  |
 | `units` | `cad.format.units` | Format | model, paper | available | edit | un |
 | `updatefield` | `cad.tools.updatefield` | Tools | model, paper | available | edit |  |
+| `vbarun` | `cad.tools.vbarun` | Tools | model, paper | available | execute |  |
 | `view` | `cad.view.view` | View | model, paper | available | edit | v |
 | `view.get` | `cad.other.view.get` | Other | model, paper | available | read |  |
 | `view.set` | `cad.other.view.set` | Other | model, paper | available | read |  |

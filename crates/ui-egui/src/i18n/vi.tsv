@@ -411,6 +411,9 @@ menu	Help	Trợ giúp
 	List System Variables	Liệt kê biến hệ thống
 	List Text Styles	Liệt kê kiểu chữ
 	Load Application...	Nạp ứng dụng...
+	Macro	Macro
+	Macros...	Macro...
+	Macro name	Tên macro
 	Lock Toolbar	Khóa thanh công cụ
 	Make Object's Layer Current	Đặt lớp của đối tượng làm hiện hành
 	Make...	Tạo...
@@ -5107,3 +5110,21 @@ echo	PAGES_INVALID: `{text}` is not a list of sheet numbers such as 3-5,10,14-15
 echo	PAGES_INVALID: more than {MAX_SCAN_FRAMES} sheets	PAGES_INVALID: nhiều hơn {MAX_SCAN_FRAMES} tờ
 echo	PLOT_STYLE_UNKNOWN: no plot style table `{name}`	PLOT_STYLE_UNKNOWN: không có bảng nét in `{name}`
 echo	Sheet {key} is not in the pages to print.	Tờ bản vẽ {key} không nằm trong các trang cần in.
+	`macro` is required	cần có `macro`
+	`at` (the schedule's insertion point) is required	cần có `at` (điểm chèn bảng thống kê)
+	too many beams	quá nhiều dầm
+	too many diameters	quá nhiều đường kính
+	too many objects selected	chọn quá nhiều đối tượng
+	TKTHEP: no rebar blocks (tkt1…tkt12, *-ntluyen) among the selected objects	TKTHEP: không có block thép (tkt1…tkt12, *-ntluyen) nào trong các đối tượng đã chọn
+echo	VBA_UNSUPPORTED: UbotCAD does not run VBA; macro {shown} is not supported (rewritten: TUB12…TUB43, TKTHEP, SLD)	VBA_UNSUPPORTED: UbotCAD không chạy VBA; macro {shown} chưa được hỗ trợ (đã viết lại: TUB12…TUB43, TKTHEP, SLD)
+echo	{name}: the drawing has no block {to}; insert it from TEMPLATE THAY UBOT.dwg and run again	{name}: bản vẽ chưa có block {to}; chèn block mẫu từ TEMPLATE THAY UBOT.dwg rồi chạy lại
+echo	{name}: {to} is an external reference and cannot be swapped	{name}: {to} là tham chiếu ngoài, không thay được
+echo	TKTHEP: the drawing has no schedule block {missing}; insert it from TEMPLATE TKKL.dwg and run again	TKTHEP: bản vẽ chưa có block {missing} của bảng thống kê; chèn từ TEMPLATE TKKL.dwg rồi chạy lại
+echo	SLD: the drawing has no beam schedule block {missing}; insert it and run again	SLD: bản vẽ chưa có block {missing} của bảng dầm; chèn block mẫu rồi chạy lại
+echo	SLD: no {SLD_BLOCK} blocks among the selected objects	SLD: không có block {SLD_BLOCK} nào trong các đối tượng đã chọn
+echo	TKTHEP: {blocks} rebar blocks, {rows} rows, total {total} t	TKTHEP: {blocks} block thép, {rows} dòng, tổng {total} T
+echo	Values that are not numbers, counted as 0: {count}	Giá trị không phải số, tính là 0: {count}
+echo	SLD: {rows} beam rows	SLD: {rows} dòng dầm
+echo	{name}: {from} → {to}, replaced: {replaced}	{name}: {from} → {to}, đã thay: {replaced}
+echo	Skipped, not {from} (explode box-layout blocks and arrays first): {skipped}	Bỏ qua, không phải {from} (block rải hộp, mảng: EXPLODE trước): {skipped}
+echo	Skipped on locked layers: {locked}	Bỏ qua trên lớp khoá: {locked}

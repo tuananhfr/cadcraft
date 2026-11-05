@@ -15,6 +15,9 @@ CADCraft runs AutoLISP routines (`.lsp` files). What is here and what is not yet
   APPLOAD loaded is found again by its name, also on the web where there is no file system.
 - **`(defun c:NAME …)`** defines a command: type `NAME` at the command line. Built-in commands
   keep their names.
+- **VBA** does not run. `VBARUN` / `-VBARUN` (what `(command "_-vbarun" "macro")` wrappers call)
+  runs the LPC macros rewritten as commands (TUB12…TUB43, TKTHEP, SLD) and refuses any other
+  macro by name: [lpc-tools.md](lpc-tools.md).
 - **At the command line**, `(expression)` evaluates and shows the value, and `!variable` shows a
   variable. Typed at a command's prompt (not a free-text one), an expression's value answers it:
   `CIRCLE 0,0 (* 2 r)`.
