@@ -20,9 +20,10 @@ pub fn clamp_layout(layout: &mut Layout<Panel>, content: egui::Rect) -> bool {
         && let Some(path) = canvas_path(root)
     {
         let mut node = root;
+        let mut available = content.size();
         for second_branch in path {
             let Node::Split { axis, size, first, second } = node else { break };
-            let total = if *axis == SplitAxis::Horizontal { content.width() } else { content.height() };
+            let total = if *axis == SplitAxis::Horizontal { available.x } else { available.y };
             let next = match *size {
                 SplitSize::Ratio(ratio) => SplitSize::Ratio(ratio.clamp(MIN_RATIO, MAX_RATIO)),
                 SplitSize::FixedFirst(points) => SplitSize::FixedFirst(points.clamp(MIN_RATIO * total, MAX_RATIO * total)),
@@ -31,6 +32,17 @@ pub fn clamp_layout(layout: &mut Layout<Panel>, content: egui::Rect) -> bool {
             if *size != next {
                 *size = next;
                 changed = true;
+            }
+            let first_size = match next {
+                SplitSize::Ratio(ratio) => total * ratio,
+                SplitSize::FixedFirst(points) => points,
+                SplitSize::FixedSecond(points) => total - points,
+            };
+            let child_size = if second_branch { total - first_size } else { first_size };
+            if *axis == SplitAxis::Horizontal {
+                available.x = child_size;
+            } else {
+                available.y = child_size;
             }
             node = if second_branch { second } else { first };
         }

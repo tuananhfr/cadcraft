@@ -10,6 +10,8 @@
 //! |---|---|
 //! | `theme` | `"system"`, `"light"` or `"dark"` |
 //! | `animations` | `"system"`, `"on"` or `"off"`: dialog and menu fades and smoothed scrolling |
+//! | `fileTabsAtTop` | drawing tabs above the ribbon (true); false restores the previous placement |
+//! | `coalesceNavigation` | defer view-only tessellation until navigation settles (true); false restores immediate rebuilds |
 //! | `interfaceLanguage` | `"auto"`, `"en"`, `"uk"`, `"pt-BR"`, `"de"`, `"es"`, `"cs"`, `"ru"`, `"fr"`, `"zh"`, `"it"`, `"ko"`, `"sv"`, `"ar"`, `"hu"`, `"tr"` or `"el"` |
 //! | `saveFormat` | `"dxf"` or `"dwg"`: the format Save As suggests for new drawings |
 //! | `saveVersion` | `"2000"` … `"2018"`: the version drawings with no file yet are saved in |
@@ -136,6 +138,9 @@ pub fn route(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value,
 /// The interface preferences a JSON call may set, parsed before anything changes.
 #[derive(Default)]
 struct UiChanges {
+    view_history_limit: Option<usize>,
+    file_tabs_at_top: Option<bool>,
+    coalesce_navigation: Option<bool>,
     theme: Option<ThemePref>,
     animations: Option<AnimationPref>,
     language: Option<crate::i18n::Preference>,
@@ -184,6 +189,11 @@ fn parse_ui(key: &str, v: &Value, c: &mut UiChanges) -> Result<bool, String> {
             let n = v.as_u64().filter(|n| *n <= crate::cmdline::MAX_LINES as u64).ok_or("historyLines must be a whole number from 0 to 12")?;
             c.history_lines = Some(n as usize);
         }
+        "fileTabsAtTop" => c.file_tabs_at_top = Some(v.as_bool().ok_or("fileTabsAtTop must be a boolean")?),
+        "viewHistoryLimit" => {
+            c.view_history_limit = Some(v.as_u64().filter(|n| (1..=100).contains(n)).ok_or("viewHistoryLimit must be from 1 to 100")? as usize)
+        }
+        "coalesceNavigation" => c.coalesce_navigation = Some(v.as_bool().ok_or("coalesceNavigation must be a boolean")?),
         "modelBackground" => c.model_background = Some(color_param(key, v)?),
         "paperBackground" => c.paper_background = Some(color_param(key, v)?),
         "selectionColor" => c.selection_color = Some(color_param(key, v)?),
@@ -235,6 +245,9 @@ fn ui_json(app: &CadApp) -> Map<String, Value> {
     let mut m = Map::new();
     m.insert("theme".into(), json!(app.ui.theme.as_str()));
     m.insert("animations".into(), json!(app.ui.animations.as_str()));
+    m.insert("fileTabsAtTop".into(), json!(app.ui.file_tabs_at_top));
+    m.insert("coalesceNavigation".into(), json!(app.ui.coalesce_navigation));
+    m.insert("viewHistoryLimit".into(), json!(app.ui.view_history_limit));
     m.insert("interfaceLanguage".into(), json!(app.ui.interface_language.code()));
     m.insert("saveFormat".into(), json!(app.ui.save_format.as_str()));
     m.insert("systemCursor".into(), json!(app.ui.system_cursor));
@@ -287,6 +300,18 @@ fn run_json(app: &mut CadApp, params: &Value) -> Result<Value, String> {
     }
     if let Some(a) = ui.animations {
         app.ui.animations = a;
+    }
+    if let Some(on) = ui.file_tabs_at_top {
+        app.ui.file_tabs_at_top = on;
+    }
+    if let Some(on) = ui.coalesce_navigation {
+        app.ui.coalesce_navigation = on;
+    }
+    if let Some(n) = ui.view_history_limit {
+        app.ui.view_history_limit = n;
+        for doc in &mut app.session.docs {
+            doc.view_history.set_limit(n);
+        }
     }
     if let Some(l) = ui.language {
         app.pseudo_locale = false;
@@ -342,6 +367,12 @@ fn reset_ui(app: &mut CadApp) {
     let d = crate::UiState::default();
     app.ui.theme = d.theme;
     app.ui.animations = d.animations;
+    app.ui.file_tabs_at_top = d.file_tabs_at_top;
+    app.ui.coalesce_navigation = d.coalesce_navigation;
+    app.ui.view_history_limit = d.view_history_limit;
+    for doc in &mut app.session.docs {
+        doc.view_history.set_limit(d.view_history_limit);
+    }
     app.ui.save_format = d.save_format;
     app.ui.save_version = d.save_version;
     app.ui.save_to_file_minutes = d.save_to_file_minutes;

@@ -300,7 +300,7 @@ fn ribbon_presets_carry_the_expected_tabs() {
         let standard: Vec<&str> = ribbon.tabs.iter().filter(|tab| tab.contextual.is_none()).map(|tab| tab.label.as_str()).collect();
         let expected: &[&str] = if *id == "CAD_MANAGER" {
             &["Home", "Standards", "Fonts", "Xref", "Plot"]
-        } else if *id == "UBOTBUILD" {
+        } else if matches!(*id, "UBOTBUILD" | "BEGINNER") {
             &["Home", "Draw", "Modify", "Annotate", "Layers", "Insert", "Properties", "View", "Layout", "Output", "Utilities"]
         } else {
             &["Home", "Insert", "Annotate", "Layers", "View", "Layout", "Tools", "Output"]

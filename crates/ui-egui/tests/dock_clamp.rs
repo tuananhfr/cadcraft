@@ -47,6 +47,19 @@ fn ratios_on_the_canvas_path_are_clamped() {
 }
 
 #[test]
+fn nested_fixed_panels_use_their_actual_parent_size_after_monitor_resize() {
+    let inner = split(SplitAxis::Horizontal, SplitSize::FixedSecond(900.0), tabs(Panel::Canvas), tabs(Panel::Properties));
+    let mut tree = layout(split(SplitAxis::Horizontal, SplitSize::FixedFirst(900.0), tabs(Panel::Layers), inner));
+    clamp_layout(&mut tree, content());
+    let Node::Split { second, size: SplitSize::FixedFirst(left), .. } = tree.root.as_ref().unwrap() else { panic!("outer split") };
+    let available = content().width() - left;
+    let Node::Split { size: SplitSize::FixedSecond(right), .. } = second.as_ref() else { panic!("inner split") };
+    assert!(*right <= available * MAX_RATIO + 0.01, "right {right}, parent {available}");
+    assert!(available - right > 0.0, "canvas must keep real width");
+    assert!(!clamp_layout(&mut tree, content()), "reclamping must be stable");
+}
+
+#[test]
 fn fixed_sizes_are_clamped_against_content() {
     for axis in [SplitAxis::Horizontal, SplitAxis::Vertical] {
         let (minimum, maximum) = if axis == SplitAxis::Horizontal { (204.9, 1161.1) } else { (115.2, 652.8) };
@@ -152,7 +165,7 @@ fn canvas_parent(node: &Node<Panel>, path: Vec<bool>) -> Vec<bool> {
 }
 
 #[test]
-fn fifty_dock_cycles_keep_canvas_usable_h02_tc02() {
+fn hundred_dock_cycles_keep_canvas_usable_h02_tc02() {
     let _guard = test_lock();
     let mut h = harness();
     let preset = h.state().ui.docking.layout.clone();
@@ -160,7 +173,7 @@ fn fifty_dock_cycles_keep_canvas_usable_h02_tc02() {
     let dirty = h.state().session.state().unwrap().is_dirty();
     let camera = h.state().session.state().unwrap().view();
     let selection = h.state().session.selection();
-    for cycle in 0..50 {
+    for cycle in 0..100 {
         h.state_mut().run("ui.dock", json!({"operation":"float","panel":"properties","rect":[450,220,300,240]})).unwrap();
         h.run_steps(3);
         let from = h.get_by_role_and_label(egui::accesskit::Role::Tab, "Properties").rect().center();

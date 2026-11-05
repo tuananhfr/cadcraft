@@ -205,7 +205,8 @@ fn a_dynamic_block_stays_dynamic_when_copied_to_another_drawing() {
         if system {
             assert!(cadcraft_engine::cmd::clipboard::load_system_text(&mut s, &text));
         }
-        let pasted = s.execute("pasteclip", &json!({ "at": [50, 50] })).unwrap();
+        // This contract tests block authoring in source units; unit conversion is separate.
+        let pasted = s.execute("pasteclip", &json!({ "at": [50, 50], "unitScale": 1 })).unwrap();
         let p = s.selection()[0];
         let m = dynamic_block(s.doc().unwrap(), "Door").unwrap_or_else(|| panic!("system {system}: {pasted}"));
         let ActionKind::Stretch { vertices, .. } = &m.actions[0].kind else { panic!() };
@@ -224,7 +225,7 @@ fn changed_dynamic_references_keep_values_and_grips_when_pasted() {
         write: |d, n| cadcraft_io::write(d, n).map_err(|e| e.to_string()),
         plot: None,
     });
-    for system in [false, true] {
+    for (system, convert) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut s = Session::new();
         let (leaf, side, _) = door(&mut s);
         s.execute("bparameter", &json!({"type":"linear","base":[0,-4],"end":[30,-4],"label":"Width"})).unwrap();
@@ -238,11 +239,13 @@ fn changed_dynamic_references_keep_values_and_grips_when_pasted() {
         if system {
             assert!(cadcraft_engine::cmd::clipboard::load_system_text(&mut s, &text));
         }
-        s.execute("pasteclip", &json!({"at":[50,50]})).unwrap();
+        let params = if convert { json!({"at":[50,50]}) } else { json!({"at":[50,50],"unitScale":1}) };
+        s.execute("pasteclip", &params).unwrap();
+        let units = if convert { 25.4 } else { 1.0 }; // source inches, destination millimetres
         let p = s.selection()[0];
-        assert_eq!(property(&mut s, p, "Width")["value"], "40.0000", "system={system}");
+        assert_eq!(property(&mut s, p, "Width")["value"], format!("{:.4}", 40.0 * units), "system={system}, convert={convert}");
         assert!(shown(&s, p).contains(&[40.0, 0.0, 40.0, 5.0]));
-        s.execute("blocks.reference.set", &json!({"handle":p.hex(),"name":"Width","value":"45"})).unwrap();
+        s.execute("blocks.reference.set", &json!({"handle":p.hex(),"name":"Width","value":(45.0 * units).to_string()})).unwrap();
         assert!(shown(&s, p).contains(&[45.0, 0.0, 45.0, 5.0]));
         assert_eq!(s.execute("blocks.reference.grips", &json!({"handle":p.hex()})).unwrap().as_array().unwrap().len(), 1);
         for name in ["copy.dxf", "copy.dwg"] {
@@ -251,7 +254,7 @@ fn changed_dynamic_references_keep_values_and_grips_when_pasted() {
             let mut reopened = Session::empty();
             reopened.open_drawing(back, "copy", None);
             let p = reopened.doc().unwrap().model.iter().find(|e| matches!(e.kind, EntityKind::Insert(_))).unwrap().handle;
-            assert_eq!(property(&mut reopened, p, "Width")["value"], "45.0000", "{name}, system={system}");
+            assert_eq!(property(&mut reopened, p, "Width")["value"], format!("{:.4}", 45.0 * units), "{name}, system={system}, convert={convert}");
         }
     }
 }

@@ -151,13 +151,12 @@ fn zooming_the_drawing_with_the_wheel_never_glides_with_animation_effects_off() 
         let zoom = wheel_zoom(&mut a, egui::Modifiers::NONE);
         assert!(notch > 1.0 && zoom.iter().all(|z| (z - notch).abs() < 1e-9), "{system:?}: {zoom:?}");
     }
-    // ⌘/Ctrl+wheel (a touchpad pinch, on Windows) is egui's zoom gesture, which glides there…
+    // Navigation consumes raw pinch input immediately, regardless of UI animation effects.
     let whole = f64::from((o.scroll_zoom_speed * o.line_scroll_speed).exp());
     let mut a = app();
-    let glide = wheel_zoom(&mut a, egui::Modifiers::COMMAND);
-    assert!(glide[0] > 1.0 && glide[0] < glide[1] && glide[1] < whole, "{glide:?}");
-    assert!((glide[39] - whole).abs() < 1e-3, "{glide:?}");
-    // …and with animation effects off gets to the same zoom at once.
+    let zoom = wheel_zoom(&mut a, egui::Modifiers::COMMAND);
+    assert!(zoom.iter().all(|z| (z - whole).abs() < 1e-5), "{zoom:?}");
+    // Turning UI animations off keeps the same immediate camera response.
     a.start("ui.animations.off");
     let zoom = wheel_zoom(&mut a, egui::Modifiers::COMMAND);
     assert!(zoom.iter().all(|z| (z - whole).abs() < 1e-5), "{zoom:?}");

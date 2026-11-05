@@ -1,5 +1,10 @@
 # CADCraft roadmap
 
+**UbotCAD V6.6 candidate (2026-11-05):** the 0.10.9 branch covers workspace,
+LISP lifecycle, clipboard units/styles, font diagnostics and navigation changes.
+The [ticket register and evidence](docs/ubotcad-v6-6-audit.md) distinguish automated
+checks from pending professional UAT and hardware acceptance.
+
 **Stage: pre-alpha** · next: alpha, ~2 points (38% → 40% ready for real work) and ~125–190 Opus 5.5 hours away (the four failing core workflows of the [alpha gate](docs/roadmap.md#alpha-gate))
 
 > **Last reviewed:** 2026-10-10 · **Last updated:** 2026-10-14 · **Change:** minor (HATCHEDIT boundary add/remove progress) · **Target:** Autodesk AutoCAD 2027

@@ -5154,3 +5154,22 @@ echo	SLD: {rows} beam rows	SLD: {rows} dòng dầm
 echo	{name}: {from} → {to}, replaced: {replaced}	{name}: {from} → {to}, đã thay: {replaced}
 echo	Skipped, not {from} (explode box-layout blocks and arrays first): {skipped}	Bỏ qua, không phải {from} (block rải hộp, mảng: EXPLODE trước): {skipped}
 echo	Skipped on locked layers: {locked}	Bỏ qua trên lớp khoá: {locked}
+	Notifications	Thông báo
+	No notifications	Chưa có thông báo
+	Clear history	Xoá lịch sử
+	Beginner	Mới dùng
+	Expert	Thành thạo
+	Expanded ribbon and visible palettes with a short command history.	Ribbon mở rộng, các bảng công cụ và lịch sử lệnh ngắn.
+	Compact ribbon, full drawing area and a single command line.	Ribbon gọn, vùng vẽ rộng và dòng lệnh đơn.
+	File tabs above ribbon	Tab bản vẽ trên ribbon
+	Restore detail after navigation	Khôi phục chi tiết sau Pan/Zoom
+	Add font folder...	Thêm thư mục font...
+	Previous views to keep	Số view trước cần giữ
+	{styles}; object IDs: {ids}	{styles}; mã đối tượng: {ids}
+	Clipboard units unknown. Enter unit scale	Chưa rõ đơn vị clipboard. Nhập tỷ lệ đổi đơn vị
+echo	Clipboard transform exceeds finite drawing coordinates	Phép biến đổi clipboard vượt giới hạn tọa độ hữu hạn
+echo	unitScale must be finite and between 1e-12 and 1e12	unitScale phải hữu hạn và từ 1e-12 đến 1e12
+echo	Clipboard units are unknown. Supply unitScale explicitly (1 keeps drawing units).	Chưa rõ đơn vị clipboard. Cần nhập unitScale (1 giữ nguyên đơn vị bản vẽ).
+echo	Clipboard units: scale factor {scale}	Đơn vị clipboard: hệ số tỷ lệ {scale}
+echo	Requires a positive unit scale between 1e-12 and 1e12	Cần tỷ lệ đổi đơn vị dương từ 1e-12 đến 1e12
+echo	Drawing extents include very distant objects. Review outliers; all visible objects remain included.	Phạm vi bản vẽ có đối tượng ở rất xa. Hãy kiểm tra; mọi đối tượng hiển thị vẫn được tính.

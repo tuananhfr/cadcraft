@@ -75,7 +75,7 @@ struct Wheel {
 fn wheel(events: &[egui::Event], opts: &egui::InputOptions, page: f32) -> Wheel {
     let (mut scroll, mut zoom_points) = (egui::Vec2::ZERO, 0.0);
     for e in events {
-        let egui::Event::MouseWheel { unit, delta, phase: egui::TouchPhase::Move, modifiers } = e else { continue };
+        let egui::Event::MouseWheel { unit, delta, phase: egui::TouchPhase::Start | egui::TouchPhase::Move, modifiers } = e else { continue };
         let per = match unit {
             egui::MouseWheelUnit::Point => 1.0,
             egui::MouseWheelUnit::Line => opts.line_scroll_speed,

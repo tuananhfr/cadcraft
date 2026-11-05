@@ -9,6 +9,42 @@ fn session() -> Session {
     Session::new()
 }
 
+#[test]
+fn failed_appload_reload_keeps_previous_source_and_registered_commands() {
+    let mut s = session();
+    s.new_drawing(true);
+    let good = "(defun c:V66KEEP () 17)";
+    assert!(matches!(s.lisp_load_once("v66.lsp", good, true).unwrap(), Some(Ok(_))));
+    let malformed = "(defun c:V66KEEP () 20";
+    let err = s.lisp_load_once("v66.lsp", malformed, true).unwrap_err().to_string();
+    assert!(err.contains("line 1") && err.contains("column"), "{err}");
+    assert_eq!(s.lisp_file("v66.lsp").as_deref(), Some(good));
+    assert_eq!(ok(&mut s, "(c:V66KEEP)"), "17");
+    let failed = "(defun c:V66KEEP () 99) (defun c:V66PARTIAL () 1) (/ 1 0)";
+    assert!(matches!(s.lisp_load_once("v66.lsp", failed, true).unwrap(), Some(Err(_))));
+    assert_eq!(s.lisp_file("v66.lsp").as_deref(), Some(good));
+    assert_eq!(ok(&mut s, "(c:V66KEEP)"), "17");
+    assert!(eval(&mut s, "(c:V66PARTIAL)").is_err());
+}
+
+#[test]
+fn interactive_infinite_lisp_has_a_step_budget_and_rolls_back_its_drawing() {
+    let mut s = session();
+    s.new_drawing(true);
+    s.lisp.limits.steps = super::SLICE;
+    let before = s.doc().unwrap().clone();
+    let code = "(entmake '((0 . \"LINE\") (10 0 0 0) (11 5 0 0))) (while T (+ 1 2))";
+    assert!(s.lisp_eval(code, false, false, Vec::new()).unwrap().is_none());
+    for _ in 0..4 {
+        s.lisp_tick();
+    }
+    assert!(!s.lisp_busy() && !s.lisp.active);
+    assert_eq!(s.doc().unwrap().model.len(), before.model.len());
+    assert!(s.state().unwrap().undo.is_empty());
+    assert!(s.log.iter().any(|line| line.contains("routine stopped after")), "{:?}", s.log);
+    assert_eq!(ok(&mut s, "(+ 1 2)"), "3");
+}
+
 /// Evaluate `code` to the end; its value as `prin1` shows it, or the error message.
 fn eval(s: &mut Session, code: &str) -> Result<String, String> {
     eval_with(s, code, Vec::new())

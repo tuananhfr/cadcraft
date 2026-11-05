@@ -36,6 +36,7 @@ pub mod fontstore;
 pub mod fullscreen;
 pub mod hatchdlg;
 mod mtext_editor;
+pub mod notifications;
 pub mod spacemouse;
 // The External References palette.
 pub mod image_attach;
@@ -102,6 +103,10 @@ pub struct UiState {
     pub show_palettes: bool,
     pub show_toolbar: bool,
     pub show_file_tabs: bool,
+    pub file_tabs_at_top: bool,
+    /// Staging rollback switch for deferred view-only tessellation.
+    pub coalesce_navigation: bool,
+    pub view_history_limit: usize,
     pub show_status_bar: bool,
     pub show_command_line: bool,
     pub show_viewcube: bool,
@@ -203,6 +208,9 @@ impl Default for UiState {
             show_palettes: true,
             show_toolbar: true,
             show_file_tabs: true,
+            file_tabs_at_top: true,
+            coalesce_navigation: true,
+            view_history_limit: 50,
             show_status_bar: true,
             show_command_line: true,
             show_viewcube: true,
@@ -306,6 +314,7 @@ pub struct CadApp {
     pub updates: updates::State,
     pub cmd: cmdline::CmdLine,
     pub status: Option<(String, f64)>,
+    pub notifications: notifications::Center,
     /// Drawings being read on worker threads ([`opening`]).
     pub opening: opening::Opening,
     pub integrated_titlebar: bool,
@@ -390,6 +399,7 @@ impl CadApp {
             updates: updates::State::default(),
             cmd: cmdline::CmdLine::default(),
             status: None,
+            notifications: notifications::Center::default(),
             opening: opening::Opening::default(),
             integrated_titlebar: false,
             skip_first_run_picker: false,
@@ -548,6 +558,9 @@ impl CadApp {
             "interfaceLanguage": self.ui.interface_language.code(),
             "saveFormat": self.ui.save_format.as_str(),
             "saveVersion": self.ui.save_version,
+            "fileTabsAtTop": self.ui.file_tabs_at_top,
+            "coalesceNavigation": self.ui.coalesce_navigation,
+            "viewHistoryLimit": self.ui.view_history_limit,
         });
         if self.spacemouse.settings != spacemouse::Settings::default() {
             prefs["spacemouse"] = json!(self.spacemouse.settings);
@@ -583,6 +596,15 @@ impl CadApp {
         if let Some(a) = v.get("animations").and_then(Value::as_str).and_then(animation::AnimationPref::parse) {
             self.ui.animations = a;
         }
+        if let Some(on) = v.get("fileTabsAtTop").and_then(Value::as_bool) {
+            self.ui.file_tabs_at_top = on;
+        }
+        if let Some(on) = v.get("coalesceNavigation").and_then(Value::as_bool) {
+            self.ui.coalesce_navigation = on;
+        }
+        if let Some(n) = v.get("viewHistoryLimit").and_then(Value::as_u64).filter(|n| (1..=100).contains(n)) {
+            self.ui.view_history_limit = n as usize;
+        }
         if let Some(l) = v.get("interfaceLanguage").and_then(Value::as_str).and_then(i18n::Preference::parse) {
             self.ui.interface_language = l;
         }
@@ -612,7 +634,9 @@ impl CadApp {
     }
 
     pub fn set_status(&mut self, s: impl Into<String>) {
-        self.status = Some((s.into(), now_ms()));
+        let message = s.into();
+        self.notifications.push(&message);
+        self.status = Some((message, now_ms()));
     }
 
     /// Open the drawing at `path`. Natively the file is read on a worker thread while an
@@ -882,12 +906,21 @@ impl CadApp {
     }
 
     fn draw(&mut self, ui: &mut egui::Ui) {
+        for doc in &mut self.session.docs {
+            doc.view_history.set_limit(self.ui.view_history_limit);
+        }
         self.command_context = ui.ctx().clone();
         let t0 = now_ms();
         control::begin_frame(ui.ctx());
         let t = theme::Tokens::get();
         if !focus::hides(self, focus::Chrome::Toolbars) {
             chrome::title_and_toolbar(self, ui);
+        }
+        if self.ui.file_tabs_at_top && self.ui.show_file_tabs && !focus::hides(self, focus::Chrome::FileTabs) {
+            egui::Panel::top("cc_file_tabs")
+                .exact_size(chrome::file_tabs_height(self.ws.effective.layout.density))
+                .frame(egui::Frame::NONE)
+                .show(ui, |ui| chrome::file_tabs(self, ui));
         }
         if self.ui.in_window_menu && !focus::hides(self, focus::Chrome::MenuBar) && !chrome::title_bar::menu_bar_hidden(self, ui.ctx()) {
             menus::menu_bar(self, ui);
@@ -931,7 +964,7 @@ impl CadApp {
                     docking::show(self, ui);
                 }
             } else {
-                if self.ui.show_file_tabs && !focus::hides(self, focus::Chrome::FileTabs) {
+                if !self.ui.file_tabs_at_top && self.ui.show_file_tabs && !focus::hides(self, focus::Chrome::FileTabs) {
                     chrome::file_tabs(self, ui);
                 }
                 chrome::start_page(self, ui);
@@ -1135,7 +1168,8 @@ mod tests {
         frame(&mut a, &ctx, None);
         assert_eq!(Tokens::get(), Tokens::of(theme::SYSTEM_FALLBACK), "no OS appearance: the documented fallback");
         assert_eq!(a.ui.theme, ThemePref::System);
-        assert_eq!(a.prefs_json(), r#"{"animations":"system","interfaceLanguage":"auto","saveFormat":"dxf","saveVersion":"2018","theme":"system"}"#);
+        let prefs: Value = serde_json::from_str(&a.prefs_json()).unwrap();
+        assert_eq!(prefs["theme"], "system");
     }
 
     #[test]

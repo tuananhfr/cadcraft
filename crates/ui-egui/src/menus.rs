@@ -143,6 +143,7 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.dialog.parameters", "Parameters Manager", &["Window", "Parameters Manager"], None),
     ("ui.dialog.dsettings", "Drafting Settings...", &[], None),
     ("ui.dialog.about", "About UbotCAD", &["Help", "About UbotCAD"], None),
+    ("ui.dialog.notifications", "Notifications", &["Help", "Notifications"], None),
     ("ui.account", "Account...", &["Help", "Account..."], None),
     ("ui.account.signin", "Sign in", &[], None),
     ("ui.account.cancel", "Cancel sign-in", &[], None),
@@ -570,6 +571,7 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
         | "ui.dialog.layers"
         | "ui.dialog.dsettings"
         | "ui.dialog.about"
+        | "ui.dialog.notifications"
         | "ui.dialog.commands"
         | "ui.dialog.qselect"
         | "ui.dialog.parameters" => {

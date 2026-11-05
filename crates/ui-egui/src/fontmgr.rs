@@ -26,14 +26,47 @@ pub type PickFontResult = Result<Option<(String, Vec<u8>)>, String>;
 
 /// Reads a font file chosen by the user: its name and contents. Set by a host with a file picker.
 pub type PickFont = Box<dyn Fn() -> PickFontResult>;
+pub type PickFontFolder = Box<dyn Fn() -> Result<Vec<(String, Vec<u8>)>, String>>;
+
+/// Admission before any selected font is read, shared by desktop and browser pickers.
+#[derive(Default)]
+pub struct FolderBudget {
+    names: std::collections::BTreeSet<String>,
+    bytes: u64,
+}
+
+impl FolderBudget {
+    pub fn is_font(name: &str) -> bool {
+        let key = name.to_ascii_lowercase();
+        [".ttf", ".otf", ".ttc", ".otc", ".shx"].iter().any(|ext| key.ends_with(ext))
+    }
+
+    pub fn accept(&mut self, name: &str, bytes: u64) -> Result<bool, String> {
+        let key = name.rsplit(['/', '\\']).next().unwrap_or(name).to_lowercase();
+        if !Self::is_font(name) {
+            return Ok(false);
+        }
+        if self.names.contains(&key) {
+            return Err(format!("Duplicate font file name: {name}. Choose a folder with unique names."));
+        }
+        if self.names.len() >= 64 || bytes > ttf::MAX_USER_FONT_BYTES as u64 || self.bytes.saturating_add(bytes) > 128 << 20 {
+            return Err("Choose a smaller font folder (at most 64 files, 48 MB per file and 128 MB total).".into());
+        }
+        self.bytes += bytes;
+        self.names.insert(key);
+        Ok(true)
+    }
+}
 
 #[derive(Default)]
 pub struct State {
     changes: Vec<FontChange>,
     /// The web host shows its own picker when this is set (see [`CadApp::take_font_pick_request`]).
     pick_wanted: bool,
+    folder_wanted: bool,
     /// The desktop host's picker; `None` where the host has none.
     pub pick_file: Option<PickFont>,
+    pub pick_folder: Option<PickFontFolder>,
     /// The browser can list the fonts installed on the computer (Chromium's `queryLocalFonts`);
     /// set by the web host.
     pub local_supported: bool,
@@ -45,7 +78,7 @@ pub struct State {
     /// What the last add or remove said.
     note: Option<String>,
     /// The report the dialog shows, and the revision and table it was made for.
-    report: Option<(u64, usize, Value)>,
+    report: Option<(u64, u64, usize, Value)>,
 }
 
 impl CadApp {
@@ -87,6 +120,27 @@ impl CadApp {
     /// Whether the user asked to add a font file and the host has no picker of its own.
     pub fn take_font_pick_request(&mut self) -> bool {
         std::mem::take(&mut self.fontmgr.pick_wanted)
+    }
+
+    pub fn take_font_folder_request(&mut self) -> bool {
+        std::mem::take(&mut self.fontmgr.folder_wanted)
+    }
+
+    fn request_font_folder(&mut self) {
+        let Some(pick) = self.fontmgr.pick_folder.as_ref() else {
+            self.fontmgr.folder_wanted = true;
+            return;
+        };
+        match pick() {
+            Ok(files) => {
+                for (name, bytes) in files {
+                    if let Err(error) = self.add_font(&name, bytes) {
+                        self.font_add_failed(error);
+                    }
+                }
+            }
+            Err(error) => self.font_add_failed(error),
+        }
     }
 
     /// Whether the user asked to list the installed fonts (the web host asks the browser).
@@ -195,6 +249,7 @@ struct Row {
     with: Option<String>,
     mapped: bool,
     legacy: Option<String>,
+    object_ids: Vec<String>,
 }
 
 fn rows(report: &Value) -> Vec<Row> {
@@ -209,8 +264,10 @@ fn rows(report: &Value) -> Vec<Row> {
             with: s["with"].as_str().map(str::to_string),
             mapped: s["mapped"] == true,
             legacy: s["legacy"].as_str().map(str::to_string),
+            object_ids: Vec::new(),
         });
         row.styles.push(s["style"].as_str().unwrap_or_default().to_string());
+        row.object_ids.extend(s["objectIds"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)));
         row.used |= s["used"] == true;
     }
     let mut rows: Vec<Row> = by_font.into_values().collect();
@@ -224,19 +281,21 @@ enum Act {
     Map(String, String),
     Alt(String),
     Add,
+    AddFolder,
     Remove(String),
     ListLocal,
     AddLocal(String),
 }
 
 pub fn report(app: &mut CadApp) -> Value {
+    let uid = app.session.state().map_or(0, |st| st.uid);
     let revision = app.session.state().map_or(0, |st| st.revision);
     let table = cadcraft_fonts::font_map().len();
-    let stale = !matches!(&app.fontmgr.report, Some((r, t, _)) if *r == revision && *t == table);
+    let stale = !matches!(&app.fontmgr.report, Some((u, r, t, _)) if *u == uid && *r == revision && *t == table);
     if stale {
-        app.fontmgr.report = Some((revision, table, cadcraft_engine::cmd::fonts::report(&app.session)));
+        app.fontmgr.report = Some((uid, revision, table, cadcraft_engine::cmd::fonts::report(&app.session)));
     }
-    app.fontmgr.report.as_ref().map(|r| r.2.clone()).unwrap_or(Value::Null)
+    app.fontmgr.report.as_ref().map(|r| r.3.clone()).unwrap_or(Value::Null)
 }
 
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
@@ -249,6 +308,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         .pivot(egui::Align2::CENTER_CENTER)
         .default_pos(ctx.content_rect().center())
         .show(ctx, |ui| body(ui, app));
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        *open = false;
+    }
 }
 
 pub fn body(ui: &mut egui::Ui, app: &mut CadApp) {
@@ -323,6 +385,9 @@ pub fn body(ui: &mut egui::Ui, app: &mut CadApp) {
         if local_supported && ui.button(crate::tl!("Add installed font...")).clicked() {
             act = Some(Act::ListLocal);
         }
+        if (app.fontmgr.pick_folder.is_some() || cfg!(target_arch = "wasm32")) && ui.button(crate::tl!("Add font folder...")).clicked() {
+            act = Some(Act::AddFolder);
+        }
         if let Some(n) = &note {
             ui.label(RichText::new(n).color(t.text_dim));
         }
@@ -332,6 +397,7 @@ pub fn body(ui: &mut egui::Ui, app: &mut CadApp) {
         Some(Act::Map(font, to)) => apply(app, json!({ "map": { font: to } })),
         Some(Act::Alt(name)) => apply(app, json!({ "alt": name })),
         Some(Act::Add) => app.request_font_file(),
+        Some(Act::AddFolder) => app.request_font_folder(),
         Some(Act::Remove(stem)) => app.remove_font(&stem),
         Some(Act::ListLocal) => app.fontmgr.local_wanted = true,
         Some(Act::AddLocal(name)) => app.fontmgr.local_chosen.push(name),
@@ -353,7 +419,9 @@ fn font_row(ui: &mut egui::Ui, r: &Row, act: &mut Option<Act>) {
     ui.label(dim(name.to_string()));
     let styles = r.styles.join(", ");
     let shown = if r.used { styles.clone() } else { crate::tf!("{styles} (unused)", styles = styles) };
-    ui.label(dim(shown)).on_hover_text(styles);
+    let details =
+        if r.object_ids.is_empty() { styles } else { crate::tf!("{styles}; object IDs: {ids}", styles = styles, ids = r.object_ids.join(", ")) };
+    ui.label(dim(shown)).on_hover_text(details);
     let (text, color) = match r.state.as_str() {
         "found" => (crate::tl!("Found"), t.text),
         "stroke" => (crate::tl!("Stroke font"), t.text),

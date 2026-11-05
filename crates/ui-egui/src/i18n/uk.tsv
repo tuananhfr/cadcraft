@@ -4456,3 +4456,15 @@ echo	Sheet {key} is not in the pages to print.	Аркуша {key} немає с�
 	APPLOAD: can't read {name} ({e})	APPLOAD: не вдалося прочитати {name} ({e})
 	APPLOAD: the browser was not allowed to read {name}; choose it again with Browse...	APPLOAD: браузеру не дозволено читати {name}; виберіть його ще раз через «Огляд»...
 	APPLOAD: can't read {name} ({e}); it may have been moved	APPLOAD: не вдалося прочитати {name} ({e}); можливо, файл переміщено
+	Notifications	Сповіщення
+	No notifications	Немає сповіщень
+	Clear history	Очистити історію
+	Beginner	Початківець
+	Expert	Досвідчений користувач
+	Expanded ribbon and visible palettes with a short command history.	Розгорнута стрічка, видимі палітри та коротка історія команд.
+	Compact ribbon, full drawing area and a single command line.	Компактна стрічка, повна область креслення та один командний рядок.
+	File tabs above ribbon	Вкладки файлів над стрічкою
+	Restore detail after navigation	Відновлювати деталізацію після навігації
+	Add font folder...	Додати теку шрифтів...
+	Previous views to keep	Кількість попередніх видів
+	{styles}; object IDs: {ids}	{styles}; ідентифікатори об’єктів: {ids}

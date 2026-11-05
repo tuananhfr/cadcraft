@@ -527,7 +527,7 @@ pub(crate) fn body(app: &mut crate::CadApp, ui: &mut egui::Ui, panel: Panel) {
     match panel {
         Panel::Canvas => {
             // Drawing tabs head the drawing itself, not the palettes docked beside it.
-            if app.ui.show_file_tabs && !crate::focus::hides(app, crate::focus::Chrome::FileTabs) {
+            if !app.ui.file_tabs_at_top && app.ui.show_file_tabs && !crate::focus::hides(app, crate::focus::Chrome::FileTabs) {
                 crate::chrome::file_tabs(app, ui);
             }
             ui.painter().rect_filled(ui.available_rect_before_wrap(), 0.0, crate::theme::Tokens::get().canvas);
