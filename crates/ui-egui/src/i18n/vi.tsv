@@ -5129,7 +5129,7 @@ echo	Sheet {key} is not in the pages to print.	Tờ bản vẽ {key} không nằ
 	No .lsp or .dcl files in this folder	Thư mục này không có tệp .lsp hay .dcl
 	copy saved {when}	bản lưu lúc {when}
 	This browser cannot link to the file: the copy saved then is loaded. Browse... again to update it.	Trình duyệt này không liên kết được tới tệp: nạp bản lưu lúc đó. Duyệt... lại để cập nhật.
-	Startup Suite: {n} file(s) wait for your permission (APPLOAD ▸ Allow and load)	Startup Suite: {n} tệp đang chờ bạn cho phép (APPLOAD ▸ Cho phép và nạp)
+	Startup Suite: {n} file(s) wait for your permission (APPLOAD ▸ Allow and load)	Startup Suite: {n} tệp đang chờ bạn cho phép (APPLOAD > Cho phép và nạp)
 	APPLOAD: {name} is no longer kept; choose it with Browse...	APPLOAD: không còn giữ {name}; hãy chọn lại bằng Duyệt...
 	APPLOAD: can't list the LISP folder ({e})	APPLOAD: không liệt kê được thư mục LISP ({e})
 	APPLOAD: can't open the folder ({e})	APPLOAD: không mở được thư mục ({e})

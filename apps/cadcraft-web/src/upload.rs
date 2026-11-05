@@ -20,7 +20,7 @@ use crate::upload_route::{self, Purpose};
 /// The hidden file input (one at a time; a cancelled pick leaves it until the next one).
 const INPUT_ID: &str = "cadcraft_open_input";
 /// The purpose must survive asynchronous reads even when another picker opens in the meantime.
-type Upload = Result<(Purpose, String, Vec<u8>), String>;
+type Upload = Result<(Purpose, String, Vec<u8>, Option<wasm_bindgen::JsValue>), String>;
 
 /// Files read in the background, waiting for the app's next frame.
 #[derive(Clone)]
@@ -203,12 +203,15 @@ impl Inbox {
             let r = match wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await {
                 Ok(buf) => {
                     let bytes = js_sys::Uint8Array::new(&buf).to_vec();
-                    match (&purpose, handle) {
-                        (Purpose::Drawing, Some(handle)) => crate::web_files::remember(&name, handle),
-                        (Purpose::Lisp, handle) if cadcraft_ui_egui::is_lisp_file(&name) => crate::lisp_library::record(&name, handle, &bytes),
-                        _ => {}
-                    }
-                    Ok((purpose, name, bytes))
+                    let drawing_handle = match (&purpose, handle) {
+                        (Purpose::Drawing, handle) => handle,
+                        (Purpose::Lisp, handle) if cadcraft_ui_egui::is_lisp_file(&name) => {
+                            crate::lisp_library::record(&name, handle, &bytes);
+                            None
+                        }
+                        _ => None,
+                    };
+                    Ok((purpose, name, bytes, drawing_handle))
                 }
                 Err(e) => Err(format!("Open: could not read {name}: {}", js_error(e))),
             };
@@ -221,13 +224,13 @@ impl Inbox {
     pub fn receive(&self, name: String, bytes: Vec<u8>) {
         match CadApp::open_size_error(&name, bytes.len() as u64) {
             Some(e) => self.push(Err(e)),
-            None => self.push(Ok((Purpose::Drawing, name, bytes))),
+            None => self.push(Ok((Purpose::Drawing, name, bytes, None))),
         }
     }
 
     /// A LISP file read by APPLOAD's library: loaded on the next frame as a picked one.
     pub fn deliver_lisp(&self, name: String, bytes: Vec<u8>) {
-        self.push(Ok((Purpose::Lisp, name, bytes)));
+        self.push(Ok((Purpose::Lisp, name, bytes, None)));
     }
 
     /// A message for the command line and status bar on the next frame.
@@ -258,31 +261,61 @@ impl Inbox {
         }
         for upload in self.files.take() {
             match upload {
-                Ok((Purpose::Drawing, name, bytes)) => app.open_bytes(&name, &bytes),
-                Ok((Purpose::Lisp, name, bytes)) => match upload_route::route(&Purpose::Lisp, &name, &bytes) {
+                Ok((Purpose::Drawing, name, bytes, handle)) => {
+                    let name = if app.services.save_pending.is_some() {
+                        let mut used = crate::web_files::pending_names();
+                        for d in &app.session.docs {
+                            if let Some(path) = &d.path {
+                                used.push(path.rsplit(['/', '\\']).next().unwrap_or(path).to_string());
+                            }
+                            for format in cadcraft_ui_egui::SaveFormat::ALL {
+                                used.push(format.suggested_name(Some(&d.title)));
+                            }
+                        }
+                        let Some(name) = upload_route::distinct_drawing_name(&name, used.iter().map(String::as_str)) else {
+                            app.open_failed("Open: could not read the chosen file");
+                            continue;
+                        };
+                        name
+                    } else {
+                        name
+                    };
+                    let before = app.session.state().ok().map(|d| d.uid);
+                    app.open_bytes(&name, &bytes);
+                    if let Some(handle) = handle
+                        && let Ok(d) = app.session.state_mut()
+                        && Some(d.uid) != before
+                    {
+                        // Byte imports normally have no path. A linked file needs its name as
+                        // the save path, or QSAVE invokes Save As and discards the open handle.
+                        d.path = Some(name.clone());
+                        crate::web_files::remember(&name, handle);
+                    }
+                }
+                Ok((Purpose::Lisp, name, bytes, _)) => match upload_route::route(&Purpose::Lisp, &name, &bytes) {
                     Ok(_) => app.open_bytes(&name, &bytes),
                     Err(error) => app.open_failed(error),
                 },
-                Ok((Purpose::Xref { doc, name: xref }, name, bytes)) => app.attach_xref_file(doc, &xref, &name, &bytes),
-                Ok((Purpose::Image, name, bytes)) => app.attach_image_bytes(&name, bytes),
-                Ok((purpose @ (Purpose::Linetype | Purpose::Pattern), name, bytes)) => match upload_route::route(&purpose, &name, &bytes) {
+                Ok((Purpose::Xref { doc, name: xref }, name, bytes, _)) => app.attach_xref_file(doc, &xref, &name, &bytes),
+                Ok((Purpose::Image, name, bytes, _)) => app.attach_image_bytes(&name, bytes),
+                Ok((purpose @ (Purpose::Linetype | Purpose::Pattern), name, bytes, _)) => match upload_route::route(&purpose, &name, &bytes) {
                     Ok(_) => cadcraft_ui_egui::linepat::received(app, &name, &bytes),
                     Err(error) => app.open_failed(error),
                 },
-                Ok((Purpose::LayoutTemplate, name, bytes)) => {
+                Ok((Purpose::LayoutTemplate, name, bytes, _)) => {
                     // `layout.import` says on the command line which layouts it added.
                     if let Err(error) = upload_route::route(&Purpose::LayoutTemplate, &name, &bytes).and_then(|(id, params)| app.run(&id, params)) {
                         app.open_failed(error);
                     }
                 }
-                Ok((Purpose::PlotStyle, name, bytes)) => {
+                Ok((Purpose::PlotStyle, name, bytes, _)) => {
                     // The Plot Style Manager shows the loaded table; a refused file says why.
                     match upload_route::route(&Purpose::PlotStyle, &name, &bytes).and_then(|(id, params)| app.run(&id, params)) {
                         Ok(_) => app.set_status(cadcraft_ui_egui::tf!("Plot style table {name} loaded", name = name)),
                         Err(error) => app.open_failed(error),
                     }
                 }
-                Ok((Purpose::Workspace, name, bytes)) => match upload_route::route(&Purpose::Workspace, &name, &bytes) {
+                Ok((Purpose::Workspace, name, bytes, _)) => match upload_route::route(&Purpose::Workspace, &name, &bytes) {
                     Ok((_, params)) => {
                         if let Some(text) = params.get("text").and_then(serde_json::Value::as_str) {
                             app.open_import_preview(text.to_string());

@@ -317,7 +317,12 @@ pub(crate) fn build_plan_with_context(d: &Drawing, req: &ScanRequest, ctx: &Pref
             continue;
         }
         if pages.as_ref().is_some_and(|pages| !pages.contains(&sheet.order)) {
-            plan.issues.push(issue(Severity::Info, codes::SHEET_EXCLUDED, format!("Sheet {key} is not in the pages to print."), Some(&sheet.sheet_id)));
+            plan.issues.push(issue(
+                Severity::Info,
+                codes::SHEET_EXCLUDED,
+                format!("Sheet {key} is not in the pages to print."),
+                Some(&sheet.sheet_id),
+            ));
             continue;
         }
         sheet.plot_style_table = plot_style.map(str::to_string);

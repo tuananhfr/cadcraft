@@ -4,6 +4,7 @@
 /// Most files the library keeps (as the desktop History).
 pub const MAX_FILES: usize = cadcraft_ui_egui::appload::RECENT_LISP;
 /// Largest LISP source kept as a copy where the browser cannot link to the file.
+#[cfg(target_arch = "wasm32")]
 pub const MAX_COPY_BYTES: usize = 4 << 20;
 
 /// What the library keeps about one file, besides its link or copy.

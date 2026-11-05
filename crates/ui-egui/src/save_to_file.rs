@@ -44,7 +44,7 @@ fn saves(app: &CadApp, i: usize) -> bool {
     let Some(d) = app.session.docs.get(i) else { return false };
     let Some(path) = d.path.as_deref().filter(|_| d.is_dirty()) else { return false };
     // The Block Editor's open changes are the user's to save (BSAVE) first.
-    if d.block_edit.is_some() {
+    if d.block_edit.is_some() || app.drawing_save_pending(d) {
         return false;
     }
     app.services.saves_in_place.as_ref().is_none_or(|f| f(path))
@@ -87,6 +87,8 @@ mod tests {
 
     /// Drawings named `titles`; those in `files` have a file in the temp folder.
     fn app_with(titles: &[&str], files: &[&str]) -> (CadApp, Vec<std::path::PathBuf>) {
+        static NEXT_CASE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let case = NEXT_CASE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         set_io(IoHooks { read: |_, _| Err("no reader in tests".into()), write: |d, _| Ok(cadcraft_io::write_dxf(d).into_bytes()), plot: None });
         let mut app = CadApp::new(Session::empty(), Services::default());
         let mut paths = Vec::new();
@@ -95,7 +97,7 @@ mod tests {
             let d = app.session.docs.last_mut().unwrap();
             d.title = (*t).to_string();
             if files.contains(t) {
-                let path = std::env::temp_dir().join(format!("cadcraft-save-to-file-{}-{t}.dxf", std::process::id()));
+                let path = std::env::temp_dir().join(format!("cadcraft-save-to-file-{}-{case}-{t}.dxf", std::process::id()));
                 let _ = std::fs::remove_file(&path);
                 d.path = Some(path.to_string_lossy().to_string());
                 paths.push(path);

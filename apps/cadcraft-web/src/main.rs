@@ -166,17 +166,11 @@ mod web {
         web_sys::UrlSearchParams::new_with_str(&query()).ok()?.get(key)
     }
 
-    /// Save As from the menu (and the close prompt) saves under the drawing's current name: where
+    /// Save As uses a free drawing name so it cannot take another drawing's file link. Where
     /// the browser can write files, its save picker then asks where (Save As always asks again);
     /// elsewhere the drawing is downloaded. `saveas {"path": "name.dxf"}` picks another name.
     fn services() -> Services {
-        Services {
-            pick_save: Some(Box::new(|name: &str| {
-                crate::web_files::forget(name);
-                Some(name.to_string())
-            })),
-            ..Services::default()
-        }
+        Services { pick_save: Some(Box::new(crate::web_files::save_as_name)), ..Services::default() }
     }
 
     fn print_clock() -> u64 {
@@ -301,7 +295,7 @@ mod web {
                                 if !message.is_empty() {
                                     message.push(' ');
                                 }
-                                message.push_str(&notice);
+                                message.push_str(notice);
                                 app.set_status(notice);
                             }
                         }
@@ -361,6 +355,10 @@ mod web {
                         // already lets the page write; a framing page stores what it is sent itself.
                         app.services.saves_in_place =
                             Some(if app_bridge.is_some() { Box::new(|_: &str| false) } else { Box::new(crate::web_files::writes_silently) });
+                        if app_bridge.is_none() {
+                            crate::web_files::install(&cc.egui_ctx);
+                            app.services.save_pending = Some(Box::new(crate::web_files::pending));
+                        }
                         let picker = inbox.clone();
                         app.services.pick_open = Some(Box::new(move || {
                             picker.pick();

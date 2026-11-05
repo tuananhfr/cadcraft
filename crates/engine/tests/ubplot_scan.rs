@@ -446,11 +446,14 @@ fn scan_pages_and_plot_style_pick_the_sheets_and_their_colours() {
 #[test]
 fn a_monochrome_sheet_prints_black() {
     let (mut s, handles) = scan_setup(1);
-    s.doc_mut().unwrap().add(&Space::Model, Common { color: cadcraft_doc::color::Color::Index(1), ..Default::default() }, EntityKind::Line(Line {
-        a: cadcraft_geom::Vec3::new(10.0, 10.0, 0.0),
-        b: cadcraft_geom::Vec3::new(400.0, 280.0, 0.0),
-    }))
-    .unwrap();
+    s.doc_mut()
+        .unwrap()
+        .add(
+            &Space::Model,
+            Common { color: cadcraft_doc::color::Color::Index(1), ..Default::default() },
+            EntityKind::Line(Line { a: cadcraft_geom::Vec3::new(10.0, 10.0, 0.0), b: cadcraft_geom::Vec3::new(400.0, 280.0, 0.0) }),
+        )
+        .unwrap();
     let plan = typed(&scan(&mut s, json!({"mode": "block", "handles": handles, "plotStyle": "monochrome.ctb"})));
     let page = cadcraft_engine::cmd::ubplot::page_json(s.doc().unwrap(), &plan.sheets[0]).unwrap();
     assert_eq!(page.get("plotStyleTable").and_then(Value::as_str), Some("monochrome.ctb"));

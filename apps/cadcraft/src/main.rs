@@ -262,6 +262,7 @@ fn services() -> Services {
         pick_xref_file: None,
         account: None,
         updates: None,
+        ..Services::default()
     }
 }
 

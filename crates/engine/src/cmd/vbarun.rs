@@ -101,7 +101,9 @@ fn lookup(typed: &str) -> Result<Macro> {
         return Ok(Macro::Sld);
     }
     let shown: String = typed.chars().take(80).collect();
-    Err(EngineError::Other(format!("VBA_UNSUPPORTED: UbotCAD does not run VBA; macro {shown} is not supported (rewritten: TUB12…TUB43, TKTHEP, SLD)")))
+    Err(EngineError::Other(format!(
+        "VBA_UNSUPPORTED: UbotCAD does not run VBA; macro {shown} is not supported (rewritten: TUB12…TUB43, TKTHEP, SLD)"
+    )))
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
@@ -271,7 +273,9 @@ fn tkthep(s: &mut Session, handles: &[Handle], at: Vec2) -> Result<Value> {
     let missing = missing_blocks(s, &TKTHEP_TABLE)?;
     if !missing.is_empty() {
         let missing = missing.join(", ");
-        return Err(EngineError::Other(format!("TKTHEP: the drawing has no schedule block {missing}; insert it from TEMPLATE TKKL.dwg and run again")));
+        return Err(EngineError::Other(format!(
+            "TKTHEP: the drawing has no schedule block {missing}; insert it from TEMPLATE TKKL.dwg and run again"
+        )));
     }
     let (rows, used, not_numbers) = steel_rows(s.doc()?, handles)?;
     if rows.is_empty() {

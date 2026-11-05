@@ -41,7 +41,12 @@ pub struct Closing {
 impl CadApp {
     /// Whether any open drawing has changes that are not saved yet.
     pub fn has_unsaved_drawings(&self) -> bool {
-        self.session.docs.iter().any(|d| d.is_dirty())
+        self.session.docs.iter().any(|d| d.is_dirty() || self.drawing_save_pending(d))
+    }
+
+    /// Whether the host is still saving this drawing asynchronously.
+    pub(crate) fn drawing_save_pending(&self, d: &cadcraft_engine::DocState) -> bool {
+        d.path.as_deref().is_some_and(|path| self.services.save_pending.as_ref().is_some_and(|pending| pending(path)))
     }
 
     /// Close one drawing (`None`: the active one) as the user asked for it: a drawing with unsaved
@@ -120,6 +125,12 @@ impl CadApp {
                 // drawing is saved with them.
                 let r = if self.session.state().is_ok_and(|st| st.block_unsaved()) { self.run("bsave", json!({})) } else { Ok(Value::Null) };
                 let r = r.and_then(|_| self.run("qsave", Value::Null));
+                if r.is_ok() && self.doc_index(uid).and_then(|i| self.session.docs.get(i)).is_some_and(|d| self.drawing_save_pending(d)) {
+                    if let Some(c) = &mut self.closing {
+                        c.asking = None;
+                    }
+                    return;
+                }
                 let saved = r.is_ok() && self.doc_index(uid).and_then(|i| self.session.docs.get(i)).is_some_and(|d| !d.is_dirty());
                 match (saved, self.doc_index(uid)) {
                     (true, Some(i)) => {
@@ -182,6 +193,9 @@ impl CadApp {
                 }
                 continue;
             };
+            if self.session.docs.get(i).is_some_and(|d| self.drawing_save_pending(d)) {
+                return;
+            }
             if self.session.docs.get(i).is_some_and(|d| d.is_dirty()) {
                 // Show the drawing being asked about.
                 if self.session.active != i {
@@ -205,6 +219,7 @@ pub fn prompt(app: &mut CadApp, ctx: &egui::Context) {
     }
     let Some(title) = app.close_prompt().map(str::to_string) else {
         app.advance_close();
+        ctx.request_repaint_after(std::time::Duration::from_millis(100));
         return;
     };
     let t = Tokens::get();
@@ -267,6 +282,77 @@ mod tests {
 
     fn titles(app: &CadApp) -> Vec<String> {
         app.session.docs.iter().map(|d| d.title.clone()).collect()
+    }
+
+    #[test]
+    fn save_answer_waits_for_the_host_to_finish() {
+        use cadcraft_engine::cmd::file::{IoHooks, set_io};
+        use std::{cell::Cell, rc::Rc};
+        set_io(IoHooks { read: |_, _| Err("no reader in tests".into()), write: |d, _| Ok(cadcraft_io::write_dxf(d).into_bytes()), plot: None });
+        let mut app = app_with(&["A"]);
+        let path = std::env::temp_dir().join(format!("cadcraft-close-pending-{}.dxf", std::process::id()));
+        app.session.docs[0].path = Some(path.to_string_lossy().into_owned());
+        dirty(&mut app, 0);
+        let uid = app.session.docs[0].uid;
+        let pending = Rc::new(Cell::new(false));
+        let status = pending.clone();
+        app.services.save_pending = Some(Box::new(move |_| status.get()));
+        app.request_close(None);
+        assert_eq!(app.close_prompt(), Some("A"));
+        pending.set(true);
+        app.answer_close(Choice::Save);
+        assert_eq!(app.session.docs.len(), 1);
+        assert_eq!(app.session.docs[0].uid, uid);
+        assert!(!app.session.docs[0].is_dirty());
+        assert!(app.has_unsaved_drawings());
+        app.advance_close();
+        assert_eq!(app.session.docs.len(), 1);
+        assert_eq!(app.session.docs[0].uid, uid);
+        pending.set(false);
+        app.advance_close();
+        assert!(app.session.docs.is_empty());
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_pending_browser_save_keeps_the_drawing_until_success() {
+        use std::{cell::Cell, rc::Rc};
+        let mut app = app_with(&["A", "B"]);
+        app.session.docs[0].path = Some("A.dwg".into());
+        let pending = Rc::new(Cell::new(true));
+        let status = pending.clone();
+        app.services.save_pending = Some(Box::new(move |_| status.get()));
+        // The engine has marked this drawing clean, but the browser is still writing it.
+        assert!(!app.session.docs[0].is_dirty());
+        assert!(app.has_unsaved_drawings());
+        app.request_close(Some(0));
+        app.advance_close();
+        assert_eq!(titles(&app), ["A", "B"]);
+        assert!(app.close_prompt().is_none());
+        pending.set(false);
+        app.advance_close();
+        assert_eq!(titles(&app), ["B"]);
+    }
+
+    #[test]
+    fn a_cancelled_browser_save_restores_the_close_prompt() {
+        use std::{cell::Cell, rc::Rc};
+        let mut app = app_with(&["A"]);
+        app.session.docs[0].path = Some("A.dwg".into());
+        let pending = Rc::new(Cell::new(true));
+        let status = pending.clone();
+        app.services.save_pending = Some(Box::new(move |_| status.get()));
+        assert!(app.request_quit());
+        assert!(!app.quit_requested);
+        // Mirrors web_files::after_frame: failed/cancelled saves restore the dirty flag.
+        app.session.docs[0].saved = std::sync::Arc::new((*app.session.docs[0].saved).clone());
+        pending.set(false);
+        app.advance_close();
+        assert_eq!(app.close_prompt(), Some("A"));
+        assert!(!app.quit_requested);
+        app.answer_close(Choice::Cancel);
+        assert_eq!(titles(&app), ["A"]);
+        assert!(app.session.docs[0].is_dirty());
     }
 
     #[test]

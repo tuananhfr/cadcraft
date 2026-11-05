@@ -282,6 +282,7 @@ impl CadApp {
                     browser.waiting = None;
                 }
                 browser.sink.delete(&_item.path);
+                #[cfg(not(target_arch = "wasm32"))]
                 return;
             }
             #[cfg(not(target_arch = "wasm32"))]
@@ -293,6 +294,7 @@ impl CadApp {
     pub fn autosave_tick(&mut self, _ctx: &egui::Context) {
         if self.browser_autosave.is_some() {
             crate::i18n::with_language(self.language(), || self.browser_autosave_tick(_ctx, false));
+            #[cfg(not(target_arch = "wasm32"))]
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -324,6 +326,7 @@ impl CadApp {
 
     /// The app closes normally: this app's autosave files are not needed any more.
     pub fn shutdown_autosave(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
         if self.browser_autosave.is_some() {
             return;
         }

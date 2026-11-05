@@ -38,8 +38,15 @@ thread_local! {
     /// The file each drawing saves to, by the name the engine saves it under (lower case).
     static HANDLES: RefCell<HashMap<String, JsValue>> = RefCell::new(HashMap::new());
     static OUTCOMES: RefCell<Vec<Outcome>> = const { RefCell::new(Vec::new()) };
+    static PENDING: RefCell<HashMap<String, usize>> = RefCell::new(HashMap::new());
+    static REPAINT: RefCell<Option<egui::Context>> = const { RefCell::new(None) };
     /// The files (by [`key`]) the browser lets the page write without asking.
     static WRITABLE: RefCell<std::collections::HashSet<String>> = RefCell::new(std::collections::HashSet::new());
+}
+
+/// Wake the app when an asynchronous save finishes, including when the UI is otherwise idle.
+pub fn install(ctx: &egui::Context) {
+    REPAINT.with(|repaint| *repaint.borrow_mut() = Some(ctx.clone()));
 }
 
 fn key(name: &str) -> String {
@@ -57,7 +64,7 @@ fn supported() -> bool {
     web_sys::window().is_some_and(|w| js_sys::Reflect::get(&w, &"showSaveFilePicker".into()).is_ok_and(|f| f.is_function()))
 }
 
-/// SAVE AS: the next save of `name` asks where to save again.
+/// Forget an unusable file link so the next save asks where to save again.
 pub fn forget(name: &str) {
     HANDLES.with(|h| h.borrow_mut().remove(&key(name)));
     WRITABLE.with(|w| w.borrow_mut().remove(&key(name)));
@@ -88,6 +95,25 @@ pub fn writes_silently(name: &str) -> bool {
     supported() && WRITABLE.with(|w| w.borrow().contains(&key(name)))
 }
 
+/// Whether the drawing is waiting for the browser's picker or file write.
+pub fn pending(path: &str) -> bool {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    PENDING.with(|p| p.borrow().contains_key(&key(name)))
+}
+
+/// Names whose asynchronous writes still have to be reported, even if a drawing was closed.
+pub fn pending_names() -> Vec<String> {
+    PENDING.with(|p| p.borrow().keys().cloned().collect())
+}
+
+/// Save As always uses a fresh logical key. It must not forget a different drawing's handle
+/// merely because the suggested filename happens to match that drawing.
+pub fn save_as_name(name: &str) -> Option<String> {
+    let mut used = HANDLES.with(|h| h.borrow().keys().cloned().collect::<Vec<_>>());
+    used.extend(pending_names());
+    crate::upload_route::distinct_drawing_name(name, used.iter().map(String::as_str))
+}
+
 /// The engine's delivery hook ([`cadcraft_engine::cmd::file::set_deliver`]).
 pub fn deliver(name: &str, mime: &str, bytes: &[u8]) -> Result<(), String> {
     let Some(ext) = extension(name) else { return crate::download::download(name, mime, bytes) };
@@ -101,9 +127,15 @@ pub fn deliver(name: &str, mime: &str, bytes: &[u8]) -> Result<(), String> {
         Some(h) => Ok(Target::File(h)),
         None => pick(&name, &ext).map(Target::Picker),
     };
+    PENDING.with(|p| *p.borrow_mut().entry(key(&name)).or_default() += 1);
     wasm_bindgen_futures::spawn_local(async move {
         let outcome = save(&name, &mime, &bytes, target).await;
         OUTCOMES.with(|o| o.borrow_mut().push(outcome));
+        REPAINT.with(|repaint| {
+            if let Some(ctx) = repaint.borrow().as_ref() {
+                ctx.request_repaint();
+            }
+        });
     });
     Ok(())
 }
@@ -206,6 +238,19 @@ fn js_error(e: &JsValue) -> String {
 pub fn after_frame(app: &mut CadApp) {
     let outcomes = OUTCOMES.with(|o| std::mem::take(&mut *o.borrow_mut()));
     for outcome in outcomes {
+        let name = match &outcome {
+            Outcome::Saved(name, _) | Outcome::Downloaded(name, _) | Outcome::Cancelled(name) | Outcome::Failed(name, _) => name,
+        };
+        PENDING.with(|p| {
+            let mut pending = p.borrow_mut();
+            let k = key(name);
+            if let Some(count) = pending.get_mut(&k) {
+                *count = count.saturating_sub(1);
+                if *count == 0 {
+                    pending.remove(&k);
+                }
+            }
+        });
         match outcome {
             Outcome::Saved(name, file) => {
                 // Saved to a file, not downloaded: the status bar says so.

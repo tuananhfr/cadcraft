@@ -4,9 +4,9 @@
 
 use std::sync::Arc;
 
-use cadcraft_engine::geom::{Bounds2, Vec2, Vec3};
-use cadcraft_engine::doc::{Block, Common, Entity, EntityKind, HAlign, Handle, Insert, Line, Space, Text, VAlign};
 use cadcraft_engine::Session;
+use cadcraft_engine::doc::{Block, Common, Entity, EntityKind, HAlign, Handle, Insert, Line, Space, Text, VAlign};
+use cadcraft_engine::geom::{Bounds2, Vec2, Vec3};
 
 fn line(a: (f64, f64), b: (f64, f64)) -> EntityKind {
     EntityKind::Line(Line { a: Vec3::new(a.0, a.1, 0.0), b: Vec3::new(b.0, b.1, 0.0) })
@@ -60,7 +60,16 @@ fn crossing(s: &Session, lo: (f64, f64), hi: (f64, f64)) -> Vec<Handle> {
 fn a_crossing_box_inside_a_title_block_selects_only_what_it_touches() {
     let mut s = Session::new();
     // A title block frame round the sheet, and a plan block with two grid lines.
-    define(&mut s, "FRAME", vec![line((0.0, 0.0), (1000.0, 0.0)), line((1000.0, 0.0), (1000.0, 700.0)), line((1000.0, 700.0), (0.0, 700.0)), line((0.0, 700.0), (0.0, 0.0))]);
+    define(
+        &mut s,
+        "FRAME",
+        vec![
+            line((0.0, 0.0), (1000.0, 0.0)),
+            line((1000.0, 0.0), (1000.0, 700.0)),
+            line((1000.0, 700.0), (0.0, 700.0)),
+            line((0.0, 700.0), (0.0, 0.0)),
+        ],
+    );
     define(&mut s, "PLAN", vec![line((100.0, 100.0), (100.0, 600.0)), line((100.0, 100.0), (900.0, 100.0))]);
     let d = s.doc_mut().unwrap();
     let frame = d.add(&Space::Model, Common::default(), insert("FRAME")).unwrap();

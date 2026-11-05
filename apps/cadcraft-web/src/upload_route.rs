@@ -89,8 +89,36 @@ pub fn route(purpose: &Purpose, name: &str, bytes: &[u8]) -> Result<(String, Val
     }
 }
 
+/// A distinct logical filename keeps browser file handles attached to the right drawing.
+/// Numbered names are also visible in the tabs when files from different folders share a name.
+pub fn distinct_drawing_name<'a>(name: &str, used: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let used: std::collections::HashSet<String> = used.into_iter().map(|s| s.trim().to_lowercase()).collect();
+    if !used.contains(&name.trim().to_lowercase()) {
+        return Some(name.to_string());
+    }
+    let (stem, extension) = name.rsplit_once('.').map_or((name, String::new()), |(stem, ext)| (stem, format!(".{ext}")));
+    for n in 2..=used.len().saturating_add(2) {
+        let candidate = format!("{stem} ({n}){extension}");
+        if !used.contains(&candidate.trim().to_lowercase()) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_free_browser_drawing_name_is_kept() {
+        assert_eq!(super::distinct_drawing_name("plan.dwg", ["other.dwg"]), Some("plan.dwg".into()));
+    }
+
+    #[test]
+    fn files_with_the_same_name_get_distinct_save_keys_and_tabs() {
+        assert_eq!(super::distinct_drawing_name("plan.dxf", ["PLAN.DXF", "plan (2).dxf"]), Some("plan (3).dxf".into()));
+        assert_eq!(super::distinct_drawing_name("untitled", ["Untitled"]), Some("untitled (2)".into()));
+    }
+
     use super::*;
     use cadcraft_engine::cmd::file::base64_decode;
 

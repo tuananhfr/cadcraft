@@ -255,6 +255,8 @@ pub struct Services {
     /// Whether the drawing saved as `path` can be saved again without asking anything (the web:
     /// the browser already lets the app write that file). `None`: any drawing with a path can.
     pub saves_in_place: Option<Box<dyn Fn(&str) -> bool>>,
+    /// A host is still writing this drawing. Keep it open until the host reports the outcome.
+    pub save_pending: Option<Box<dyn Fn(&str) -> bool>>,
     /// The browser's own APPLOAD library (History, LISP folder, Startup Suite); `None` where files
     /// have paths ([`appload`]).
     pub lisp_library: Option<std::rc::Rc<dyn appload::LispLibrary>>,
