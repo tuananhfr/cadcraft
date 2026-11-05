@@ -1,0 +1,115 @@
+//! The pi-core origin: while a request from the user's pi-core assistant runs, no file on disk is
+//! read or written because of a path in that request (parameters, typed input, LISP, xref paths in
+//! a drawing it sent). Files reach pi-core only as `open {data}` and `document.bytes`.
+
+use std::cell::Cell;
+
+use serde_json::Value;
+
+use crate::cmd::registry::{EXECUTE_IDS, FILE_IDS};
+
+pub const REFUSAL: &str = "Files are not available from pi-core; attach them in the chat.";
+
+/// System variables whose value is a file or folder the app later reads or writes.
+pub const PATH_SYSVARS: &[&str] = &["SAVEFILEPATH", "QNEWTEMPLATE"];
+
+/// Commands outside the registry's file and execute classes that read or write files by path:
+/// support files (hatch patterns, aliases, plot styles), images, data files. HATCH and LINETYPE
+/// stay allowed: their file reads go through `read_support_file`, which refuses.
+pub const REMOTE_FILE_IDS: &[&str] = &[
+    "imageattach",
+    "hatch.patterns",
+    "aliasedit",
+    "reinit",
+    "stylesmanager",
+    "plottermanager",
+    "layout.import",
+    "ubplot.templates",
+    "dataextraction",
+    "eattext",
+    "tableexport",
+    "pdfbook",
+    "datalink",
+    "datalinkupdate",
+    "compare",
+    "drawingrecovery",
+    // A remote request works on the tab it is bound to; switching would act on another drawing.
+    "document.switch",
+];
+
+/// UBPLOT commands that only work on the drawing and plans in memory (no path in or out).
+/// `ubplot.approve` is not one: approving warnings is the user's decision, and `by` is self-declared.
+pub const REMOTE_UBPLOT_IDS: &[&str] = &["ubplot.scan", "ubplot.compare", "ubplot.report"];
+
+thread_local! {
+    static REMOTE_INPUT: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn remote_input() -> bool {
+    REMOTE_INPUT.get()
+}
+
+/// Scope the origin through nested commands, script tokens and LISP; restore it even after unwinding.
+pub fn with_remote_input<T>(run: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            REMOTE_INPUT.set(self.0);
+        }
+    }
+    let _restore = Restore(REMOTE_INPUT.replace(true));
+    run()
+}
+
+/// The command id `command` names: its id, a namespaced id or an alias.
+fn command_id(command: &str) -> String {
+    let lower = command.trim().trim_start_matches(['_', '.', '\'']).to_ascii_lowercase();
+    crate::find_command(&lower).or_else(|| crate::find_command(&crate::cmd::resolve_alias(&lower))).map_or(lower, |spec| spec.id.to_string())
+}
+
+fn given(params: &Value, key: &str) -> bool {
+    params.get(key).is_some_and(|v| !v.is_null())
+}
+
+/// `Some(REFUSAL)` when a request from pi-core may not run `command_id` with `params`; it does not
+/// look at the origin flag, so hosts can also use it to list what pi-core may call.
+pub fn refusal(command_id: &str, params: &Value) -> Option<String> {
+    let id = self::command_id(command_id);
+    let denied = match id.as_str() {
+        "open" => !(given(params, "data") && !given(params, "path")),
+        "new" => given(params, "template"),
+        "document.bytes" => false,
+        // A block already in the drawing; a file is refused here and when typed at the prompt.
+        "insert" => given(params, "file"),
+        id if REMOTE_UBPLOT_IDS.contains(&id) => false,
+        // Its file access is refused inside LISP itself, so drawing routines still run.
+        "lisp" => false,
+        id => {
+            id.starts_with("ui.") || id.starts_with("ubplot.") || FILE_IDS.contains(&id) || EXECUTE_IDS.contains(&id) || REMOTE_FILE_IDS.contains(&id)
+        }
+    };
+    denied.then(|| REFUSAL.to_string())
+}
+
+pub(crate) fn check_command(command_id: &str, params: &Value) -> crate::Result<()> {
+    match remote_input().then(|| refusal(command_id, params)).flatten() {
+        Some(message) => Err(crate::EngineError::Other(message)),
+        None => Ok(()),
+    }
+}
+
+/// Refuse reading another drawing (or script) by path, whatever command or prompt named it.
+pub(crate) fn check_path_read(command_id: &str) -> crate::Result<()> {
+    if remote_input() {
+        return Err(crate::cmd::bad(command_id, REFUSAL));
+    }
+    Ok(())
+}
+
+/// Refuse setting a path-valued system variable from pi-core.
+pub(crate) fn check_sysvar(name: &str) -> crate::Result<()> {
+    if remote_input() && PATH_SYSVARS.iter().any(|v| v.eq_ignore_ascii_case(name.trim())) {
+        return Err(crate::EngineError::Other(REFUSAL.into()));
+    }
+    Ok(())
+}

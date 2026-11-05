@@ -245,6 +245,7 @@ pub fn format_angle_list(angles: &[f64]) -> String {
 
 pub fn set(s: &mut Session, name: &str, v: &Value) -> Result<()> {
     let n = name.trim().to_ascii_uppercase();
+    crate::remote::check_sysvar(&n)?;
     if is_read_only(&n) {
         return Err(EngineError::BadParams { cmd: "setvar".into(), msg: format!("{n} is read-only") });
     }

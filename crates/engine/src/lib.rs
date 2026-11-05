@@ -25,6 +25,7 @@ pub mod mtext_edit;
 pub mod pointmod;
 pub mod prompt;
 mod recent;
+pub mod remote;
 pub mod sample;
 pub mod select;
 pub mod sheetplan;
@@ -949,6 +950,7 @@ impl Session {
         run: &mut dyn FnMut(&mut Session, &Value) -> Result<Value>,
     ) -> Result<Value> {
         lisp::trust::check_command(self, spec.id, params)?;
+        remote::check_command(spec.id, params)?;
         (spec.enabled)(self).map_err(|m| EngineError::Disabled(spec.id.into(), m))?;
         self.gate(spec, params)?;
         if let Some(why) = cmd::blocks::bedit::refused_in_editor(self, spec.id) {
@@ -1070,6 +1072,7 @@ impl Session {
             }
         }
         lisp::trust::check_command(self, spec.id, &Value::Null)?;
+        remote::check_command(spec.id, &Value::Null)?;
         // Before cancel(): a refused command must not abort the one already running.
         self.gate(spec, &Value::Null)?;
         let nested = transparent && spec.transparent && self.running.is_some() && spec.interactive.is_some();

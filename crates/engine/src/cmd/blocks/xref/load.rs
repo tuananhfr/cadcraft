@@ -202,7 +202,8 @@ fn candidates(path: &str, host: Option<&Path>, chosen: bool) -> (Vec<PathBuf>, O
 /// The file a referenced drawing at `path` (saved in the drawing at `host`, or just `chosen` by
 /// the user) is loaded from.
 pub(crate) fn find(path: &str, host: Option<&Path>, chosen: bool) -> Result<PathBuf, Missing> {
-    if path.trim().is_empty() {
+    // A drawing sent by pi-core may name any file on this disk.
+    if path.trim().is_empty() || crate::remote::remote_input() {
         return Err(Missing::NotFound);
     }
     let (files, refused) = candidates(path, host, chosen);
@@ -219,6 +220,9 @@ pub(crate) fn find(path: &str, host: Option<&Path>, chosen: bool) -> Result<Path
 /// Read a drawing file through the host's io hooks, counting its bytes against the load's total.
 fn read(file: &Path, cx: &mut Ctx) -> Result<Drawing, String> {
     super::super::super::file::io().ok_or("file formats are not available in this build")?;
+    if crate::remote::remote_input() {
+        return Err(crate::remote::REFUSAL.into());
+    }
     #[cfg(not(target_arch = "wasm32"))]
     {
         use std::io::Read;

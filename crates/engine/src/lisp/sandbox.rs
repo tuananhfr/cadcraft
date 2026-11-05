@@ -52,6 +52,9 @@ pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
 }
 
 pub fn check_write(path: &str) -> Result<PathBuf, String> {
+    if crate::remote::remote_input() {
+        return Err(crate::remote::REFUSAL.into());
+    }
     let refuse = || blocked(path);
     if path.is_empty() || path.len() > 4096 {
         return Err(refuse());

@@ -913,6 +913,10 @@ fn open(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
         "a" => (true, true),
         _ => return Err(LispError::new(format!("bad argument value: file mode {mode}"))),
     };
+    if crate::remote::remote_input() {
+        ctx.s.echo(crate::remote::REFUSAL);
+        return Ok(Flow::Value(Value::Nil));
+    }
     let mut f = LispFile { path: path.clone(), writing, append, lines: Default::default(), text: String::new() };
     if !writing {
         match read_text_file(&path) {
@@ -966,12 +970,18 @@ fn write_line(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
 
 fn findfile(a: &[Value]) -> R {
     arity(a, 1, 1)?;
+    if crate::remote::remote_input() {
+        return Err(LispError::new(crate::remote::REFUSAL));
+    }
     let p = string(&a[0])?;
     Ok(if file_exists(&p) { Value::Str(p) } else { Value::Nil })
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn read_text_file(path: &str) -> Option<String> {
+    if crate::remote::remote_input() {
+        return None;
+    }
     let bytes = std::fs::read(path).ok()?;
     // Cap what a routine can pull into memory.
     if bytes.len() > 64 * 1024 * 1024 {
@@ -1219,6 +1229,9 @@ fn exit(_ctx: &mut Ctx<'_>, _a: Vec<Value>) -> Result<Flow, LispError> {
 /// `(load file [onfailure])`: evaluate a file's forms; its last value is the result.
 fn load(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
     arity(&a, 1, 2)?;
+    if crate::remote::remote_input() {
+        return Err(LispError::new(crate::remote::REFUSAL));
+    }
     let name = string(&a[0])?.to_string();
     let text = super::load_source(ctx.s, &name);
     match text {

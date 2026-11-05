@@ -172,6 +172,7 @@ fn import_drawing(s: &mut Session, src: &Drawing, at: Vec2, scale: f64, file: &s
 }
 
 fn read_file(_path: &str) -> Result<Vec<u8>> {
+    crate::remote::check_path_read("import")?;
     #[cfg(not(target_arch = "wasm32"))]
     {
         std::fs::read(_path).map_err(|e| bad("import", format!("{_path}: {e}")))

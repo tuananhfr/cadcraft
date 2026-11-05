@@ -176,6 +176,8 @@ struct Run {
     /// Cons cells alive when the run started: cells the drawing's variables already hold don't
     /// stop a run (it can still set them to nil) unless it adds more.
     cells_at_start: usize,
+    /// Started by a request from pi-core: it keeps that origin when it resumes on a later frame.
+    remote: bool,
 }
 
 /// Steps per slice before the interface gets a frame.
@@ -274,6 +276,7 @@ impl Session {
             handler: false,
             string_bytes: 0,
             cells_at_start: value::live_cells(),
+            remote: crate::remote::remote_input(),
         }));
         self.lisp_drive();
         if blocking {
@@ -331,7 +334,10 @@ impl Session {
             let outcome = {
                 let machine = &mut run.machine;
                 let mut ctx = Ctx { s: self, env: &mut env, depth: 0 };
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| machine.run(&mut ctx, SLICE)))
+                let remote = run.remote;
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    if remote { crate::remote::with_remote_input(|| machine.run(&mut ctx, SLICE)) } else { machine.run(&mut ctx, SLICE) }
+                }))
             };
             run.string_bytes = value::string_bytes_used();
             let outcome = match outcome {

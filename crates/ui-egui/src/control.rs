@@ -290,10 +290,62 @@ fn key_from(name: &str) -> Option<egui::Key> {
 }
 
 pub fn handle(app: &mut CadApp, ctx: &egui::Context, req: &ControlRequest) -> Outcome {
+    if req.params.get("remoteInput").and_then(Value::as_bool) == Some(true) {
+        let mut params = req.params.clone();
+        if let Some(p) = params.as_object_mut() {
+            p.remove("remoteInput");
+        }
+        let req = ControlRequest { method: req.method.clone(), params, reply: req.reply.clone(), state: req.state.clone() };
+        return cadcraft_engine::remote::with_remote_input(|| handle_origin(app, ctx, &req));
+    }
+    handle_origin(app, ctx, req)
+}
+
+fn handle_origin(app: &mut CadApp, ctx: &egui::Context, req: &ControlRequest) -> Outcome {
     if req.params.get("mcpInput").and_then(Value::as_bool) == Some(true) {
         return cadcraft_engine::lisp::trust::with_mcp_input(|| handle_inner(app, ctx, req));
     }
     handle_inner(app, ctx, req)
+}
+
+/// Methods a pi-core request may call: drawing work only. The rest reach files, dialogs, the
+/// window or the mouse (synthetic clicks could open a file picker; pi-core never moves the mouse).
+const REMOTE_METHODS: &[&str] = &[
+    "engine.execute",
+    "command",
+    "cmdline.input",
+    "cmdline.script",
+    "cmdline.key",
+    "cmdline.state",
+    "engine.commands",
+    "drawing.inspect",
+    "document.inspect",
+    "ui.render",
+    "control.methods",
+    "ping",
+];
+
+/// The refusal for a pi-core request that would reach a file or the user's interface.
+fn remote_refusal(app: &CadApp, req: &ControlRequest) -> Option<String> {
+    use cadcraft_engine::remote::{REFUSAL, refusal};
+    let p = &req.params;
+    let s = |k: &str| p.get(k).and_then(Value::as_str);
+    match req.method.as_str() {
+        m if !REMOTE_METHODS.contains(&m) => Some(REFUSAL.into()),
+        "engine.execute" | "command" => {
+            let id = s("command").or(s("id"))?;
+            refusal(id, p.get("params").unwrap_or(&Value::Null))
+        }
+        "ui.render" if p.get("path").is_some_and(|path| !path.is_null()) => Some(REFUSAL.into()),
+        // Typed ui.fullscreen bypasses the command line's UI routing.
+        "cmdline.input"
+            if !app.session.prompting()
+                && s("text").and_then(|t| t.split_whitespace().next()).is_some_and(|id| id.to_ascii_lowercase().starts_with("ui.")) =>
+        {
+            Some(REFUSAL.into())
+        }
+        _ => None,
+    }
 }
 
 fn handle_inner(app: &mut CadApp, ctx: &egui::Context, req: &ControlRequest) -> Outcome {
@@ -302,6 +354,12 @@ fn handle_inner(app: &mut CadApp, ctx: &egui::Context, req: &ControlRequest) -> 
         && matches!(req.method.as_str(), "cmdline.input" | "cmdline.script" | "cmdline.key" | "ui.pointer")
     {
         return err("Only the user can answer APPLOADTRUST");
+    }
+    if cadcraft_engine::remote::remote_input()
+        && let Some(refusal) = remote_refusal(app, req)
+    {
+        app.session.echo(refusal.clone());
+        return wrap(Dispatched { outcome: CommandOutcome::PermissionDenied, result: Err(refusal) });
     }
     app.command_context = ctx.clone();
     let p = &req.params;

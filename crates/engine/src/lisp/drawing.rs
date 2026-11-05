@@ -983,6 +983,9 @@ pub fn trans(_ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
 /// What `(load name)` reads: a file loaded through APPLOAD (the web), or one on disk, with
 /// `.lsp` added when the name has no extension.
 pub fn load_source(s: &Session, name: &str) -> Option<String> {
+    if crate::remote::remote_input() {
+        return None;
+    }
     if let Some(t) = s.lisp_file(name) {
         return Some(t);
     }

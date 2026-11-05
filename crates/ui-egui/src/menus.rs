@@ -169,6 +169,13 @@ pub fn is_ui_command(id: &str) -> bool {
 
 /// Run a UI-only command. `None` if `id` isn't one.
 pub fn run_ui_command(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
+    // A pi-core request never reaches the interface (pickers, dialogs, panels). Other engine ids
+    // fall through to the engine, which runs them without a dialog.
+    if cadcraft_engine::remote::remote_input() {
+        let lower = id.to_ascii_lowercase();
+        let refused = lower.starts_with("ui.") || is_ui_command(&lower) || cadcraft_engine::remote::refusal(&lower, params).is_some();
+        return refused.then(|| Err(cadcraft_engine::remote::REFUSAL.to_string()));
+    }
     if id == "ui.fullscreen" {
         return Some(app.dispatch(id, params.clone()).result);
     }

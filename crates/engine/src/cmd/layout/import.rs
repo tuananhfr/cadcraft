@@ -30,6 +30,7 @@ fn file(p: &Value) -> Result<(Vec<u8>, String)> {
         return Ok((bytes, str_param(p, "name").map(file_name).unwrap_or_else(|| "Template.dwt".into())));
     }
     let Some(_path) = str_param(p, "path") else { return Err(bad(CMD, "`path` or `data` is required")) };
+    crate::remote::check_path_read(CMD)?;
     #[cfg(not(target_arch = "wasm32"))]
     {
         let meta = std::fs::metadata(_path).map_err(|e| bad(CMD, format!("{_path}: {e}")))?;
