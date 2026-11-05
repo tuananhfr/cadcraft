@@ -1697,8 +1697,11 @@ impl Session {
             {
                 return self.input(Input::Point(from + dir * dist));
             }
-            // Direct distance entry along the rubber band.
-            if let (Some(base), Some(dist)) = (prompt.base, units::parse_distance(tt))
+            // Direct distance entry along the rubber band. At an initial point prompt,
+            // AutoCAD uses LASTPOINT even before a rubber band exists (LINE, 0, Enter
+            // repeats the previous point). Keep selection and raw LISP prompts unchanged.
+            let distance_base = prompt.base.or_else(|| (!prompt.accept.select && !prompt.raw).then_some(self.last_point));
+            if let (Some(base), Some(dist)) = (distance_base, units::parse_distance(tt))
                 && !prompt.accept.number
             {
                 let mut c = self.cursor;

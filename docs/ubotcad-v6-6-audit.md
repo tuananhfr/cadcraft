@@ -161,6 +161,44 @@ Tech Lead và người dùng chuyên môn duyệt trước production.”
 
 ## Candidate diagnostic evidence
 
+### Installed AutoCAD comparison follow-up
+
+Keyboard-driven black-box checks on the installed AutoCAD 2025 now have Windows
+desktop captures under the ignored `plan/autocad/screenshots/` directory. A fresh
+synthetic drawing accepted `LINE`, first point `0`, direct distance `10`, then Esc.
+`ZOOM` Extents fitted that segment and Previous restored its earlier view. A later
+first-point distance `1` also advanced to the next-point prompt, visibly starting
+near the preceding segment's endpoint. This supports LASTPOINT-based direct
+distance at an initial point prompt; it is not a rule mapping every `0` to UCS origin.
+
+The packaged `d1c4f0203672` candidate rejected the initial `0`. The follow-up source
+uses LASTPOINT when a point prompt has no rubber-band base, while retaining the
+existing tracking precedence, explicit UCS coordinates, numeric prompts and
+selection/raw-prompt handling. Regression tests cover the initial and subsequent
+distance entries, zero length, rotated UCS coordinates, numeric radius and Undo.
+Validation of this follow-up and its rebuilt artefacts must be recorded separately
+from the earlier 0.10.9 checksums and test totals.
+
+The local `d1c4f0203672-local-input-review` GUI was rebuilt with licensing and
+visually checked using actual key events and Windows captures: initial `0` advances
+to the next-point prompt, distance `10` creates a segment, Esc keeps it, Extents
+fits it and Previous restores the earlier view. Reference and candidate pointer
+positions and default views differ; this is a command-behaviour comparison, not
+pixel-identical geometry or cursor-anchor certification. The follow-up passed357
+engine unit tests,54 affected integration tests, strict native engine all-target
+and WASM Clippy,16-package formatting,26 asset attributions,16-crate layering and
+11-library WASM checks. The full native workspace with desktop licensing then
+passed3707 tests across440 targets (11 manual/corpus cases ignored), followed by
+strict workspace/all-target Clippy. Follow-up logs use the
+`v66-reference-input-` prefix outside the source tree. This follow-up changes the
+review branch and local GUI; the earlier MSI/ZIP and web staging hashes above still
+identify their earlier source and are not silently promoted to this revision.
+
+Windows desktop capture works via CopyFromScreen. The Computer Use window capture
+still times out, and indexed mouse clicks fail because coordinate input geometry
+is unavailable. Keyboard actions are verified by before/after captures; mouse
+Pan/wheel anchoring and drag selection remain unverified on the installed reference.
+
 The browser regression batch passed49 checks:45 existing update/clipboard/dynamic
 block/image/xref/save/APPLOAD/keyboard/same-name checks plus4 new font-folder checks.
 The latter checks directory selection, duplicate names before reading bytes, a
