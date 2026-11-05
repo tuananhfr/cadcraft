@@ -3,6 +3,12 @@
 //! path; the dialog also lists the files loaded in this session and, on the desktop, the files
 //! loaded before (History), each loadable again with one click. `appload path` typed with its
 //! path, scripts and JSON calls keep the command-line and JSON forms.
+//!
+//! The Startup Suite: files ticked "At startup" load each time the app starts. On the desktop
+//! they are paths ([`crate::UiState::lisp_startup`]); in the browser, where a file has no path,
+//! the host keeps a library instead ([`LispLibrary`]): the files loaded before (linked to the file
+//! where the browser allows it, else a copy saved at that time), a LISP folder chosen once, and the
+//! Startup Suite, which the browser may make wait until the user allows reading the files again.
 
 use egui::{RichText, vec2};
 
@@ -13,6 +19,51 @@ pub const DIALOG: &str = "appload";
 
 /// Most files the History keeps.
 pub const RECENT_LISP: usize = 20;
+
+/// One file in the browser's library.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LibraryFile {
+    pub name: String,
+    /// Loaded each time the app starts.
+    pub startup: bool,
+    /// `Some(ms)`: the browser keeps a copy of the file as it was then (it cannot link to the
+    /// file itself: Firefox, Safari); `None`: linked to the file, read afresh when loaded.
+    pub copy_saved_at: Option<f64>,
+}
+
+/// The browser's APPLOAD library (History, LISP folder, Startup Suite), kept by the host. Files it
+/// loads arrive as any opened LISP file does (`open_bytes`); refusals are reported the same way.
+pub trait LispLibrary {
+    /// History, newest first.
+    fn files(&self) -> Vec<LibraryFile>;
+    /// Load a History file again (the browser may ask to allow reading it).
+    fn load(&self, name: &str);
+    fn forget(&self, name: &str);
+    fn set_startup(&self, name: &str, on: bool);
+    /// Whether the browser can keep a folder (Chrome, Edge).
+    fn folders_supported(&self) -> bool;
+    /// The chosen LISP folder: its name and its .lsp and .dcl files. `None`: none chosen yet.
+    fn folder(&self) -> Option<(String, Vec<String>)>;
+    /// Choose the LISP folder (once; it is remembered).
+    fn choose_folder(&self);
+    /// Load `name` from the LISP folder.
+    fn load_from_folder(&self, name: &str);
+    /// Startup Suite files the browser has not allowed reading yet this session.
+    fn waiting(&self) -> Vec<String>;
+    /// Ask the browser to allow reading the waiting files, and load them.
+    fn allow_waiting(&self);
+}
+
+/// The first frame: load the Startup Suite (desktop paths; the browser's library loads its own).
+pub fn startup_tick(app: &mut CadApp) {
+    if app.startup_suite_ran {
+        return;
+    }
+    app.startup_suite_ran = true;
+    for path in app.ui.lisp_startup.clone() {
+        load(app, &path);
+    }
+}
 
 pub fn open(app: &mut CadApp) {
     app.ui.dialog = Some(DIALOG.into());
@@ -55,6 +106,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     // What was clicked: a file to load, a History entry to forget, Browse.
     let mut load_path: Option<String> = None;
     let mut forget: Option<String> = None;
+    let mut startup: Option<(String, bool)> = None;
+    let library = app.services.lisp_library.clone();
     let mut pick = false;
     let mut close = false;
     egui::Window::new(crate::tl!("Load/Unload Applications"))
@@ -130,11 +183,22 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                                 if ui.small_button("×").on_hover_text(crate::tl!("Remove from History")).clicked() {
                                     forget = Some(path.clone());
                                 }
+                                let mut on = app.ui.lisp_startup.contains(path);
+                                if ui
+                                    .checkbox(&mut on, crate::tl!("At startup"))
+                                    .on_hover_text(crate::tl!("Load this file each time the app starts (Startup Suite)"))
+                                    .changed()
+                                {
+                                    startup = Some((path.clone(), on));
+                                }
                                 ui.label(path).on_hover_text(path);
                             });
                         });
                     }
                 });
+            }
+            if let Some(library) = &library {
+                library_sections(ui, library.as_ref(), &t);
             }
             ui.separator();
             ui.horizontal(|ui| {
@@ -148,6 +212,13 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         });
     if let Some(path) = forget {
         app.ui.recent_lisp.retain(|p| *p != path);
+        app.ui.lisp_startup.retain(|p| *p != path);
+    }
+    if let Some((path, on)) = startup {
+        app.ui.lisp_startup.retain(|p| *p != path);
+        if on {
+            app.ui.lisp_startup.push(path);
+        }
     }
     // On the web the picker returns nothing: the file arrives later and shows under Loaded.
     if pick && let Some(path) = app.services.open_file(&crate::LISP_FILE) {
@@ -163,4 +234,140 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         *open = false;
     }
     ctx.data_mut(|d| d.insert_temp(id, state));
+}
+
+/// The browser's library in the dialog: files waiting for permission, the LISP folder, History.
+fn library_sections(ui: &mut egui::Ui, library: &dyn LispLibrary, t: &Tokens) {
+    let waiting = library.waiting();
+    if !waiting.is_empty() {
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(crate::tf!("Startup Suite: the browser needs your permission to read {n} file(s) again.", n = waiting.len()));
+            if ui.button(RichText::new(crate::tl!("Allow and load")).strong()).on_hover_text(waiting.join(", ")).clicked() {
+                library.allow_waiting();
+            }
+        });
+    }
+    ui.separator();
+    let folder = library.folder();
+    ui.horizontal(|ui| {
+        ui.strong(crate::tl!("LISP folder"));
+        if library.folders_supported() {
+            let label = if folder.is_some() { crate::tl!("Change folder...") } else { crate::tl!("Choose folder...") };
+            if ui.small_button(label).on_hover_text(crate::tl!("Choose the folder with your .lsp files once; it is remembered")).clicked() {
+                library.choose_folder();
+            }
+        }
+    });
+    match (library.folders_supported(), folder) {
+        (false, _) => {
+            ui.label(RichText::new(crate::tl!("This browser cannot keep a folder: use Browse...; a copy of each file is kept.")).color(t.text_dim));
+        }
+        (true, None) => {
+            ui.label(RichText::new(crate::tl!("No folder chosen yet.")).color(t.text_dim));
+        }
+        (true, Some((name, files))) => {
+            ui.label(RichText::new(name).color(t.text_dim));
+            egui::ScrollArea::vertical().id_salt("appload-folder").max_height(120.0).auto_shrink([false, true]).show(ui, |ui| {
+                if files.is_empty() {
+                    ui.label(RichText::new(crate::tl!("No .lsp or .dcl files in this folder")).color(t.text_dim));
+                }
+                for file in &files {
+                    ui.push_id(file, |ui| {
+                        ui.horizontal(|ui| {
+                            // DCL files are read by the routines that use them, not loaded alone.
+                            let lisp = crate::is_lisp_file(file);
+                            if ui.add_enabled(lisp, egui::Button::new(crate::tl!("Load")).small()).clicked() {
+                                library.load_from_folder(file);
+                            }
+                            ui.label(file);
+                        });
+                    });
+                }
+            });
+        }
+    }
+    ui.separator();
+    ui.strong(crate::tl!("History"));
+    let files = library.files();
+    egui::ScrollArea::vertical().id_salt("appload-library").max_height(140.0).auto_shrink([false, true]).show(ui, |ui| {
+        if files.is_empty() {
+            ui.label(RichText::new(crate::tl!("Files you load appear here.")).color(t.text_dim));
+        }
+        for f in &files {
+            ui.push_id(&f.name, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.small_button(crate::tl!("Load")).clicked() {
+                        library.load(&f.name);
+                    }
+                    if ui.small_button("×").on_hover_text(crate::tl!("Remove from History")).clicked() {
+                        library.forget(&f.name);
+                    }
+                    let mut on = f.startup;
+                    if ui
+                        .checkbox(&mut on, crate::tl!("At startup"))
+                        .on_hover_text(crate::tl!("Load this file each time the app starts (Startup Suite)"))
+                        .changed()
+                    {
+                        library.set_startup(&f.name, on);
+                    }
+                    ui.label(&f.name);
+                    if let Some(at) = f.copy_saved_at {
+                        ui.label(RichText::new(crate::tf!("copy saved {when}", when = saved_at(at))).color(t.text_dim)).on_hover_text(crate::tl!(
+                            "This browser cannot link to the file: the copy saved then is loaded. Browse... again to update it."
+                        ));
+                    }
+                });
+            });
+        }
+    });
+}
+
+/// `ms` since 1970 as "YYYY-MM-DD HH:MM" (UTC).
+fn saved_at(ms: f64) -> String {
+    let secs = (ms / 1000.0).max(0.0) as i64;
+    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    // The civil date from days since 1970-01-01 (H. Hinnant's days_from_civil, inverted).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", rem / 3600, rem % 3600 / 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use cadcraft_engine::Session;
+
+    use crate::{CadApp, Services};
+
+    #[test]
+    fn saved_at_reads_as_a_date() {
+        assert_eq!(super::saved_at(0.0), "1970-01-01 00:00");
+        assert_eq!(super::saved_at(1_762_300_800_000.0), "2025-11-05 00:00");
+    }
+
+    #[test]
+    fn startup_suite_is_kept_and_loads_once_at_the_first_frame() {
+        let dir = std::env::temp_dir().join(format!("cadcraft-startup-suite-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("hello.lsp");
+        std::fs::write(&path, "(setq startup-suite-loaded 42)").unwrap();
+        let p = path.to_string_lossy().to_string();
+        let mut app = CadApp::new(Session::empty(), Services::default());
+        app.load_prefs(&serde_json::json!({ "startupLisp": [p] }).to_string());
+        assert_eq!(app.ui.lisp_startup, vec![p.clone()]);
+        assert!(app.prefs_json().contains("startupLisp"));
+        super::startup_tick(&mut app);
+        assert_eq!(app.ui.recent_lisp.first(), Some(&p), "loaded (and so in History)");
+        app.ui.recent_lisp.clear();
+        super::startup_tick(&mut app);
+        assert!(app.ui.recent_lisp.is_empty(), "only once per run");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

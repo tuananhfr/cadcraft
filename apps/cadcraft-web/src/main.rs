@@ -14,9 +14,9 @@
 pub mod download;
 #[cfg(target_arch = "wasm32")]
 mod fullscreen;
+mod function_keys;
 #[cfg(target_arch = "wasm32")]
 mod host;
-mod function_keys;
 #[cfg(target_arch = "wasm32")]
 mod leave_guard;
 
@@ -355,6 +355,12 @@ mod web {
                         // chosen file in the background (`upload.rs`), so the picker returns none.
                         let inbox = crate::upload::Inbox::new(&cc.egui_ctx);
                         inbox.listen_paste();
+                        // APPLOAD's History, LISP folder and Startup Suite (`lisp_library.rs`).
+                        app.services.lisp_library = Some(std::rc::Rc::new(crate::lisp_library::Library::open(inbox.clone(), &cc.egui_ctx)));
+                        // Timed saves to the drawing's own file write only files the browser
+                        // already lets the page write; a framing page stores what it is sent itself.
+                        app.services.saves_in_place =
+                            Some(if app_bridge.is_some() { Box::new(|_: &str| false) } else { Box::new(crate::web_files::writes_silently) });
                         let picker = inbox.clone();
                         app.services.pick_open = Some(Box::new(move || {
                             picker.pick();
@@ -450,6 +456,10 @@ pub mod idb_profile_store;
 mod idb_schema;
 #[cfg(any(target_arch = "wasm32", test))]
 pub mod job_store;
+#[cfg(target_arch = "wasm32")]
+mod lisp_library;
+#[cfg(any(target_arch = "wasm32", test))]
+mod lisp_list;
 #[cfg(any(target_arch = "wasm32", test))]
 mod persistent_kv;
 #[cfg(any(target_arch = "wasm32", test))]

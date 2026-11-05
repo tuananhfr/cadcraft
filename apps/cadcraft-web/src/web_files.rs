@@ -6,6 +6,12 @@
 //! The engine's delivery hook is synchronous; the picker and the write are not. A save counts as
 //! done when it starts, as a download does. When the user cancels the picker, the drawing gets
 //! its unsaved changes back on the next frame ([`after_frame`]), so closing still asks.
+//!
+//! A drawing opened through the browser's open picker ([`crate::upload`]) comes with its file's
+//! handle ([`remember`]): its first SAVE writes straight to that file too (the browser asks once
+//! whether the page may save changes to it). [`writes_silently`] tells the timed "save to the
+//! drawing's own file" ([`cadcraft_ui_egui::save_to_file`]) which files it may write without a
+//! click: those the browser already lets the page write.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -32,6 +38,8 @@ thread_local! {
     /// The file each drawing saves to, by the name the engine saves it under (lower case).
     static HANDLES: RefCell<HashMap<String, JsValue>> = RefCell::new(HashMap::new());
     static OUTCOMES: RefCell<Vec<Outcome>> = const { RefCell::new(Vec::new()) };
+    /// The files (by [`key`]) the browser lets the page write without asking.
+    static WRITABLE: RefCell<std::collections::HashSet<String>> = RefCell::new(std::collections::HashSet::new());
 }
 
 fn key(name: &str) -> String {
@@ -52,6 +60,32 @@ fn supported() -> bool {
 /// SAVE AS: the next save of `name` asks where to save again.
 pub fn forget(name: &str) {
     HANDLES.with(|h| h.borrow_mut().remove(&key(name)));
+    WRITABLE.with(|w| w.borrow_mut().remove(&key(name)));
+}
+
+/// The drawing `name` was opened from the file `handle` links to: SAVE writes back to it.
+pub fn remember(name: &str, handle: JsValue) {
+    if extension(name).is_none() {
+        return;
+    }
+    let k = key(name);
+    WRITABLE.with(|w| w.borrow_mut().remove(&k));
+    HANDLES.with(|h| h.borrow_mut().insert(k.clone(), handle.clone()));
+    // Writable already (allowed on an earlier visit)? Then timed saves need no click either.
+    wasm_bindgen_futures::spawn_local(async move {
+        let options = js_sys::Object::new();
+        let _ = set(&options, "mode", &"readwrite".into());
+        let Ok(p) = call(&handle, "queryPermission", &[options.into()]) else { return };
+        if JsFuture::from(p).await.ok().and_then(|s| s.as_string()).as_deref() == Some("granted") {
+            WRITABLE.with(|w| w.borrow_mut().insert(k));
+        }
+    });
+}
+
+/// Whether a save of `name` would write its file without the browser asking anything.
+pub fn writes_silently(name: &str) -> bool {
+    let name = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    supported() && WRITABLE.with(|w| w.borrow().contains(&key(name)))
 }
 
 /// The engine's delivery hook ([`cadcraft_engine::cmd::file::set_deliver`]).
@@ -94,6 +128,7 @@ async fn save(name: &str, mime: &str, bytes: &[u8], target: Result<Target, Strin
         Ok(()) => {
             let shown = js_sys::Reflect::get(&handle, &"name".into()).ok().and_then(|n| n.as_string()).unwrap_or_else(|| name.to_string());
             HANDLES.with(|h| h.borrow_mut().insert(key(name), handle));
+            WRITABLE.with(|w| w.borrow_mut().insert(key(name)));
             Outcome::Saved(name.to_string(), shown)
         }
         Err(e) => {
