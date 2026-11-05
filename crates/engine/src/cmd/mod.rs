@@ -49,6 +49,7 @@ mod txt2mtxt;
 pub mod ubplot;
 pub use txt2mtxt::Txt2MtxtOptions;
 mod utility;
+mod vbarun;
 mod view;
 
 pub mod curves;
@@ -227,6 +228,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(txt2mtxt::specs());
         v.extend(constraints::specs());
         v.extend(lisp::specs());
+        v.push(vbarun::spec());
         // One audited list instead of a marker on ~200 spec definitions.
         v.into_iter().map(|s| if crate::licence::is_view_only_id(s.id) { s.viewonly() } else { s }).collect()
     })

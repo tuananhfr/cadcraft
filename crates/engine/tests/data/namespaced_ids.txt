@@ -430,6 +430,7 @@ union	cad.modify.union
 unisolateobjects	cad.tools.unisolateobjects
 units	cad.format.units
 updatefield	cad.tools.updatefield
+vbarun	cad.tools.vbarun
 view	cad.view.view
 view.get	cad.other.view.get
 view.set	cad.other.view.set
