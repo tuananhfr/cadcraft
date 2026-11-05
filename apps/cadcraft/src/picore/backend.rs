@@ -32,6 +32,22 @@ fn remote_catalog(commands: Value) -> Value {
     )
 }
 
+const USER_INPUT_KEYS: &[&str] = &["history", "buffer", "historyExpanded"];
+
+fn without_user_input(mut result: Value) -> Value {
+    if let Some(object) = result.as_object_mut() {
+        for key in USER_INPUT_KEYS {
+            object.remove(*key);
+        }
+        if let Some(state) = object.get_mut("state").and_then(Value::as_object_mut) {
+            for key in USER_INPUT_KEYS {
+                state.remove(*key);
+            }
+        }
+    }
+    result
+}
+
 pub struct AppBackend<'a> {
     pub app: &'a mut CadApp,
     pub ctx: &'a egui::Context,
@@ -56,7 +72,8 @@ impl cadcraft_mcp::Backend for AppBackend<'_> {
         if reply.get("ok").and_then(Value::as_bool) != Some(true) {
             return Err(reply.get("error").and_then(Value::as_str).unwrap_or("error").to_owned());
         }
-        let result = reply.get("result").cloned().unwrap_or(Value::Null);
+        // Another tab's commands and what the user typed are not pi-core's.
+        let result = without_user_input(reply.get("result").cloned().unwrap_or(Value::Null));
         Ok(if method == "engine.commands" { remote_catalog(result) } else { result })
     }
     /// No screenshots or clicks from pi-core.
@@ -104,5 +121,24 @@ mod tests {
         let catalog = json!([{"id": "circle"}, {"id": "saveas"}, {"id": "ui.open", "ui": true}, {"id": "x", "ui": true}, {"label": "no id"}]);
         assert_eq!(remote_catalog(catalog), json!([{"id": "circle"}]));
         assert_eq!(remote_catalog(json!({"not": "a list"})), json!({"not": "a list"}));
+    }
+
+    #[test]
+    fn pi_core_never_sees_history_or_buffer() {
+        let want = json!({
+            "output": ["Command: circle 0,0 5"],
+            "prompt": "Command:",
+            "running": null,
+            "state": {"prompt": "Command:", "keywords": [], "output": ["x"]},
+        });
+        let mut result = want.clone();
+        for (key, value) in
+            [("history", json!(["Command: circle 500,500 7"])), ("buffer", json!("typed by the user")), ("historyExpanded", json!(true))]
+        {
+            result[key] = value.clone();
+            result["state"][key] = value;
+        }
+        assert_eq!(without_user_input(result), want);
+        assert_eq!(without_user_input(json!(["not", "an object"])), json!(["not", "an object"]));
     }
 }

@@ -324,3 +324,51 @@ fn release_forgets_binding() {
     assert_eq!(error, ErrorCode::NoDrawing);
     assert!(matches!(run(&mut runner, &mut app, "unknown", "release", json!({})), Reply::Done { .. }), "always ok");
 }
+
+#[test]
+fn command_result_has_no_user_history() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = bound(&mut runner, &mut app);
+    app.session.execute("document.switch", &json!({"index": 0})).unwrap();
+    assert!(app.cmdline("circle 500,500 7").is_none());
+    assert_eq!(entities(&app, 0), 1);
+    app.session.execute("document.switch", &json!({"index": index})).unwrap();
+    app.cmd.buffer = "typed by the user".into();
+    let text = done(&run(&mut runner, &mut app, "s1", "command_line", json!({"text": "circle 0,0 5"})));
+    assert!(!text.contains("500,500"), "{text}");
+    assert!(!text.contains("typed by the user"), "{text}");
+    // The log echoes `Command: CIRCLE`, not the typed coordinates, so `history` is checked by key too.
+    let result: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(result["output"], json!(["Command: CIRCLE"]), "the call's own output stays: {text}");
+    assert!(result.get("history").is_none(), "{text}");
+}
+
+fn view_center(app: &CadApp, index: usize) -> (f64, f64) {
+    let center = app.session.docs[index].view().center;
+    (center.x, center.y)
+}
+
+#[test]
+fn a_change_zooms_to_extents() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = bound(&mut runner, &mut app);
+    assert!(app.cmdline("zoom w 0,0 1,1").is_none());
+    let (x, y) = view_center(&app, index);
+    assert!((x - 0.5).abs() < 0.01 && (y - 0.5).abs() < 0.01, "{x},{y}");
+    done(&run(&mut runner, &mut app, "s1", "command_line", json!({"text": "circle 1000,1000 50"})));
+    let (x, y) = view_center(&app, index);
+    assert!((x - 1000.0).abs() < 1.0 && (y - 1000.0).abs() < 1.0, "{x},{y}");
+}
+
+#[test]
+fn no_change_keeps_the_view() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = bound(&mut runner, &mut app);
+    app.session.execute("circle", &json!({"center": [100, 100], "radius": 10})).unwrap();
+    let revision = app.session.docs[index].revision;
+    done(&run(&mut runner, &mut app, "s1", "command_line", json!({"text": "zoom w 0,0 1,1"})));
+    assert_eq!(app.session.docs[index].revision, revision);
+    let (x, y) = view_center(&app, index);
+    assert!((x - 0.5).abs() < 0.01 && (y - 0.5).abs() < 0.01, "the window the call set: {x},{y}");
+    assert!(app.session.docs[index].view().height < 2.0);
+}

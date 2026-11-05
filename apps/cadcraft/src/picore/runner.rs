@@ -46,6 +46,10 @@ fn active_uid(app: &CadApp) -> Option<u64> {
     app.session.state().ok().map(|doc| doc.uid)
 }
 
+fn tab_revision(app: &CadApp) -> Option<(u64, u64)> {
+    app.session.state().ok().map(|doc| (doc.uid, doc.revision))
+}
+
 /// An MCP text result, as `call_tool` builds it.
 fn text_result(value: &Value) -> Value {
     json!({"content": [{"type": "text", "text": serde_json::to_string_pretty(value).unwrap_or_default()}]})
@@ -108,6 +112,7 @@ impl Runner {
         {
             return refused;
         }
+        let before = if matches!(tool, "command_line" | "script" | "execute") { tab_revision(app) } else { None };
         let reply = match tool {
             "open" => self.open(app, ctx, session, args),
             "save" => save(app, ctx, args),
@@ -127,6 +132,13 @@ impl Runner {
                 Err(message) => bad_request(message),
             },
         };
+        // Also after an error reply: a refused line may still have drawn something.
+        if let (Some((uid, revision)), Some((uid_after, revision_after))) = (before, tab_revision(app))
+            && uid_after == uid
+            && revision_after > revision
+        {
+            let _ = app.session.zoom_extents();
+        }
         self.own_prompt = if app.session.prompting() { active_prompt(app) } else { None };
         hide_reply_paths(app, reply)
     }
