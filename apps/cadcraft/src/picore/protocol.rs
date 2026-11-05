@@ -9,6 +9,7 @@ pub const PROTOCOL: u32 = 1;
 pub const TIMEOUT_MESSAGE: &str = "The command took longer than 60 s; it may or may not have been applied. Inspect the drawing first.";
 pub const NO_DRAWING_MESSAGE: &str = "No drawing is open. Call cad_new or cad_open first.";
 pub const BUSY_MESSAGE: &str = "The user is in the middle of a command in UbotCAD; try again in a moment.";
+pub const TOO_MANY_MESSAGE: &str = "UbotCAD has too many pi-core requests waiting; try again in a moment.";
 
 /// The `error` of a refused request; pi-core maps each to an HTTP-like status.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -113,7 +114,10 @@ pub enum ServerFrame {
         id: String,
         message: String,
     },
-    Bye,
+    /// pi-core ends the link: the device was removed, or another window connected with the same token.
+    Bye {
+        replaced: bool,
+    },
     /// Not JSON, an unknown `t`, or a `req` without an id: nothing to answer.
     Ignored,
 }
@@ -121,7 +125,7 @@ pub enum ServerFrame {
 pub fn parse(text: &str) -> ServerFrame {
     let Ok(Value::Object(frame)) = serde_json::from_str::<Value>(text) else { return ServerFrame::Ignored };
     match frame.get("t").and_then(Value::as_str) {
-        Some("bye") => ServerFrame::Bye,
+        Some("bye") => ServerFrame::Bye { replaced: frame.get("reason").and_then(Value::as_str) == Some("replaced") },
         Some("req") => {
             let Some(id) = frame.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()).map(str::to_owned) else {
                 return ServerFrame::Ignored;
@@ -175,9 +179,16 @@ mod tests {
         assert!(matches!(parse(r#"{"t":"req","id":"1","session":"s","tool":"t","arguments":[1]}"#), ServerFrame::BadRequest { .. }));
         assert!(matches!(parse(r#"{"t":"req","id":"1","tool":"t"}"#), ServerFrame::BadRequest { .. }));
         assert_eq!(parse(r#"{"t":"req","session":"s","tool":"t"}"#), ServerFrame::Ignored);
-        assert_eq!(parse(r#"{"t":"bye","reason":"revoked"}"#), ServerFrame::Bye);
         for junk in ["", "[]", "nope", r#"{"t":"other"}"#, "{\"t\":1}"] {
             assert_eq!(parse(junk), ServerFrame::Ignored, "{junk}");
+        }
+    }
+
+    #[test]
+    fn bye_says_whether_another_window_took_over() {
+        assert_eq!(parse(r#"{"t":"bye","reason":"replaced"}"#), ServerFrame::Bye { replaced: true });
+        for other in [r#"{"t":"bye","reason":"revoked"}"#, r#"{"t":"bye","reason":"other"}"#, r#"{"t":"bye","reason":1}"#, r#"{"t":"bye"}"#] {
+            assert_eq!(parse(other), ServerFrame::Bye { replaced: false }, "{other}");
         }
     }
 }

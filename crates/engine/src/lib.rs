@@ -158,6 +158,9 @@ pub struct DocState {
     pub block_edit: Option<blockedit::BlockEdit>,
     /// The coordinate systems UCS Previous goes back to, newest last, with the space each was in.
     pub ucs_previous: Vec<(Space, ucs::Frame, String)>,
+    /// Opened from a drawing pi-core sent (`open {data}`): the xref paths in it are pi-core's, so
+    /// they are never followed, even when the user asks for a reload.
+    pub from_remote: bool,
 }
 
 static NEXT_UID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -186,6 +189,7 @@ impl DocState {
             disk: None,
             block_edit: None,
             ucs_previous: Vec::new(),
+            from_remote: false,
         }
     }
     /// The drawing has changes not saved to its file, or the Block Editor has changes not yet

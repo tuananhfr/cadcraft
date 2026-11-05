@@ -124,6 +124,7 @@ impl PicoreHost for DesktopPicore {
                 Status::Connected { account: if inner.email.is_empty() { email_or_name } else { inner.email.clone() } }
             }
             PicoreStatus::Revoked => Status::Revoked,
+            PicoreStatus::Replaced => Status::Replaced,
             PicoreStatus::Failed(reason) => Status::Failed(Problem::Connection(reason)),
         }
     }

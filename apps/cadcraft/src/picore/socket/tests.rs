@@ -11,9 +11,16 @@ use tungstenite::handshake::server::{ErrorResponse, Request as Upgrade, Response
 
 use super::*;
 use crate::picore::Picore;
+use crate::picore::token_store::{Device, FileStore, TokenStore};
 
 fn fast() -> Timing {
-    Timing { reply: Duration::from_millis(100), backoff_start: Duration::from_millis(50), backoff_max: Duration::from_millis(400) }
+    Timing {
+        reply: Duration::from_millis(100),
+        backoff_start: Duration::from_millis(50),
+        backoff_max: Duration::from_millis(400),
+        idle: Duration::from_secs(10),
+        ping: Duration::from_secs(10),
+    }
 }
 
 fn listen() -> (TcpListener, String) {
@@ -214,6 +221,114 @@ fn bye_revokes_and_stops() {
     std::thread::sleep(Duration::from_millis(400));
     assert!(listener.accept().is_err(), "the app connected again after bye");
     assert_eq!(picore.status(), PicoreStatus::Revoked);
+}
+
+#[test]
+fn replaced_keeps_the_token() {
+    let (listener, server) = listen();
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(FileStore::new(dir.path().join("picore-token.json")));
+    let device = Device { server: server.clone(), token: "device-token-0123456789".into(), email: "an@example.com".into() };
+    store.save(&device).unwrap();
+    let mut picore = Picore::with_timing(egui::Context::default(), fast());
+    let cleared = store.clone();
+    picore.on_revoked(Box::new(move || cleared.clear().unwrap()));
+    picore.connect(&server, &device.token, "PC");
+    let (mut socket, _) = accept(&listener);
+    next_frame(&mut socket);
+    socket.send(Message::text(r#"{"t":"bye","reason":"replaced"}"#)).unwrap();
+    let _ = socket.close(Some(CloseFrame { code: CloseCode::from(CLOSE_REVOKED), reason: Utf8Bytes::from_static("replaced") }));
+    let _ = socket.flush();
+    assert_eq!(wait_for(&picore, |s| *s == PicoreStatus::Replaced), PicoreStatus::Replaced);
+    picore.drain(&mut app(), &egui::Context::default());
+    listener.set_nonblocking(true).unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(listener.accept().is_err(), "the app connected again after bye replaced");
+    assert_eq!(picore.status(), PicoreStatus::Replaced);
+    assert_eq!(store.load().unwrap(), Some(device), "the other window's link does not remove this computer's key");
+}
+
+#[test]
+fn silence_ends_the_connection() {
+    let (listener, server) = listen();
+    let idle = Duration::from_millis(300);
+    let mut picore = Picore::with_timing(egui::Context::default(), Timing { idle, backoff_start: Duration::from_millis(500), ..fast() });
+    picore.connect(&server, "t", "PC");
+    // Kept open but never read or written, as a connection dropped without a FIN.
+    let (_silent, _) = accept(&listener);
+    assert!(matches!(wait_for(&picore, |s| matches!(s, PicoreStatus::Connected { .. })), PicoreStatus::Connected { .. }));
+    let connected = Instant::now();
+    assert_eq!(wait_for(&picore, |s| matches!(s, PicoreStatus::Failed(_))), PicoreStatus::Failed("no answer from pi-core".into()));
+    assert!(connected.elapsed() >= idle - Duration::from_millis(50), "{:?}", connected.elapsed());
+    let (mut second, _) = accept(&listener);
+    assert_eq!(next_frame(&mut second)["t"], "hello");
+    picore.disconnect();
+}
+
+#[test]
+fn pings_while_idle() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), Timing { ping: Duration::from_millis(100), ..fast() });
+    picore.connect(&server, "t", "PC");
+    let (mut socket, _) = accept(&listener);
+    let started = Instant::now();
+    socket.get_mut().set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    let pinged = loop {
+        match socket.read() {
+            Ok(Message::Ping(_)) => break true,
+            Ok(_) if started.elapsed() < Duration::from_secs(1) => {}
+            _ => break false,
+        }
+    };
+    assert!(pinged && started.elapsed() < Duration::from_secs(1), "no ping within 1 s: {:?}", started.elapsed());
+    picore.disconnect();
+}
+
+#[test]
+fn any_frame_keeps_it_alive() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), Timing { idle: Duration::from_millis(300), ..fast() });
+    picore.connect(&server, "t", "PC");
+    let (mut socket, _) = accept(&listener);
+    socket.get_mut().set_read_timeout(Some(Duration::from_millis(20))).unwrap();
+    let started = Instant::now();
+    let mut pinged = started - Duration::from_secs(1);
+    while started.elapsed() < Duration::from_secs(1) {
+        if pinged.elapsed() >= Duration::from_millis(100) {
+            socket.send(Message::Ping(Vec::new().into())).unwrap();
+            pinged = Instant::now();
+        }
+        match socket.read() {
+            Ok(Message::Close(frame)) => panic!("the app closed a live connection: {frame:?}"),
+            Ok(_) => {}
+            Err(Error::Io(error)) if matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+            Err(error) => panic!("the connection ended: {error}"),
+        }
+    }
+    assert!(matches!(picore.status(), PicoreStatus::Connected { .. }), "{:?}", picore.status());
+    listener.set_nonblocking(true).unwrap();
+    assert!(listener.accept().is_err(), "the app reconnected");
+    picore.disconnect();
+}
+
+#[test]
+fn too_many_waiting_requests_are_busy() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), Timing { reply: Duration::from_secs(30), ..fast() });
+    picore.connect(&server, "t", "PC");
+    let (mut socket, _) = accept(&listener);
+    next_frame(&mut socket);
+    for n in 0..=MAX_PENDING {
+        let request = json!({"t": "req", "id": format!("r{n}"), "session": "s", "tool": "new_drawing", "arguments": {}});
+        socket.send(Message::text(request.to_string())).unwrap();
+    }
+    let reply = next_frame(&mut socket);
+    assert_eq!(
+        reply,
+        json!({"t": "res", "id": format!("r{MAX_PENDING}"), "ok": false, "error": "busy", "message": "UbotCAD has too many pi-core requests waiting; try again in a moment."})
+    );
+    assert_ne!(protocol::TOO_MANY_MESSAGE, protocol::BUSY_MESSAGE);
+    picore.disconnect();
 }
 
 #[test]

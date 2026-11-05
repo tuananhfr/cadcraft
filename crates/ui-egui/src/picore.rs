@@ -20,6 +20,8 @@ pub enum Status {
     },
     /// pi-core no longer accepts this computer's token: the user removed it there, or paired another app.
     Revoked,
+    /// Another UbotCAD window connected with this computer's key; this one stopped and keeps the key.
+    Replaced,
     Failed(Problem),
 }
 
@@ -90,6 +92,7 @@ fn status_text(status: &Status) -> String {
         Status::Connecting => crate::tl!("Connecting to pi-core…").into(),
         Status::Connected { account } => crate::tf!("Connected as {account}.", account = account),
         Status::Revoked => crate::tl!("pi-core removed this computer. Press Connect to link it again.").into(),
+        Status::Replaced => crate::tl!("Another UbotCAD window is now connected to pi-core. Press Connect to use this one.").into(),
         Status::Failed(Problem::Address) => crate::tl!("The address must start with https://.").into(),
         Status::Failed(Problem::NoPort) => crate::tl!("Could not open a port on this computer for the browser.").into(),
         Status::Failed(Problem::NoBrowser) => crate::tl!("Could not open the browser.").into(),
@@ -215,6 +218,16 @@ mod tests {
         h.get_by_label("Disconnect").click();
         h.run_steps(2);
         assert_eq!(fake.disconnects.get(), 1);
+    }
+
+    #[test]
+    fn a_replaced_app_says_another_window_took_over() {
+        let fake = Rc::new(Fake { server: "https://pi-core.example".into(), ..Fake::default() });
+        *fake.status.borrow_mut() = Status::Replaced;
+        let mut h = harness(app_with(&fake));
+        h.run_steps(3);
+        assert!(h.query_by_label("Another UbotCAD window is now connected to pi-core. Press Connect to use this one.").is_some());
+        assert!(h.query_by_label("Connect").is_some(), "this window can take the link back");
     }
 
     #[test]

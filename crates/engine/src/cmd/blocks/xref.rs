@@ -61,7 +61,11 @@ pub(crate) fn after_open(s: &mut Session, i: usize) {
         return;
     }
     let path = st.path.clone();
-    let out = load::load_all(Arc::make_mut(&mut st.doc), path.as_deref());
+    let out = if st.from_remote {
+        crate::remote::with_remote_input(|| load::load_all(Arc::make_mut(&mut st.doc), path.as_deref()))
+    } else {
+        load::load_all(Arc::make_mut(&mut st.doc), path.as_deref())
+    };
     st.saved = st.doc.clone();
     let ext = st.doc.extents(&cadcraft_doc::Space::Model);
     if !ext.is_empty() {
@@ -73,6 +77,18 @@ pub(crate) fn after_open(s: &mut Session, i: usize) {
 /// The open drawing's path (xref paths are relative to its folder).
 fn host(s: &Session) -> Option<String> {
     s.state().ok().and_then(|st| st.path.clone())
+}
+
+fn from_remote(s: &Session) -> bool {
+    s.state().is_ok_and(|st| st.from_remote)
+}
+
+/// Refuse following a path on a tab pi-core sent: whoever asks, the path came from pi-core.
+fn check_paths(s: &Session, cmd: &str) -> Result<()> {
+    if from_remote(s) {
+        return Err(bad(cmd, crate::remote::REFUSAL));
+    }
+    Ok(())
 }
 
 /// The file name without folders and extension (either separator, so Windows paths work anywhere).
@@ -103,12 +119,16 @@ fn reference_count(d: &Drawing, key: &str) -> usize {
         + d.blocks.values().filter(|b| !b.name.contains('|')).map(|b| refs(&b.entities)).sum::<usize>()
 }
 
-/// One xref as `?` and the palette list it.
-fn describe(d: &Drawing, b: &Block, host: Option<&str>) -> Value {
+/// One xref as `?` and the palette list it; `follow` looks for its file on disk.
+fn describe(d: &Drawing, b: &Block, host: Option<&str>, follow: bool) -> Value {
     let refs = reference_count(d, &b.name);
     let status = if refs == 0 && b.xref_status == XrefStatus::Loaded { "Unreferenced" } else { b.xref_status.label() };
-    let found =
-        b.xref_path.as_deref().and_then(|p| load::find(p, host.map(std::path::Path::new), false).ok()).map(|f| f.to_string_lossy().into_owned());
+    let found = b
+        .xref_path
+        .as_deref()
+        .filter(|_| follow)
+        .and_then(|p| load::find(p, host.map(std::path::Path::new), false).ok())
+        .map(|f| f.to_string_lossy().into_owned());
     json!({
         "name": b.name,
         "path": b.xref_path,
@@ -137,6 +157,9 @@ fn attach(s: &mut Session, name: &str, path: &str, overlay: bool, picked: Option
     }
     if !valid_block_name(name) {
         return Err(bad("xattach", format!("\"{name}\" is not a valid xref name")));
+    }
+    if picked.is_none() {
+        check_paths(s, "xattach")?;
     }
     if let Some(b) = s.doc()?.block(name) {
         return match &b.xref_path {
@@ -194,7 +217,7 @@ fn run_xattach(s: &mut Session, p: &Value) -> Result<Value> {
     let h = insert_with(s, &key, at, scale, rotation, None, &serde_json::Map::new())?;
     let host = host(s);
     let d = s.doc()?;
-    let info = d.block(&key).map(|b| describe(d, b, host.as_deref()));
+    let info = d.block(&key).map(|b| describe(d, b, host.as_deref(), !from_remote(s)));
     Ok(json!({ "name": key, "handle": h.hex(), "xref": info }))
 }
 
@@ -243,12 +266,14 @@ fn run_dash_xref(s: &mut Session, p: &Value) -> Result<Value> {
     match option.as_str() {
         "?" | "list" => {
             let pattern = str_param(p, "names").unwrap_or("*");
+            let follow = !from_remote(s);
             let d = s.doc()?;
             let names = matching(d, pattern);
-            let list: Vec<Value> = names.iter().filter_map(|n| d.block(n)).map(|b| describe(d, b, host.as_deref())).collect();
+            let list: Vec<Value> = names.iter().filter_map(|n| d.block(n)).map(|b| describe(d, b, host.as_deref(), follow)).collect();
             Ok(json!({ "xrefs": list }))
         }
         "reload" | "r" => {
+            check_paths(s, "-xref")?;
             let names = named(s, "-xref", p)?;
             let out = load::load_each(s.doc_mut()?, &names, host.as_deref(), false);
             echo_all(s, &out);
@@ -288,6 +313,7 @@ fn run_dash_xref(s: &mut Session, p: &Value) -> Result<Value> {
             Ok(json!({ "bound": names }))
         }
         "path" | "p" => {
+            check_paths(s, "-xref")?;
             let path = str_param(p, "path").map(str::trim).filter(|t| !t.is_empty()).ok_or_else(|| bad("-xref", "`path` is required"))?.to_string();
             let names = named(s, "-xref", p)?;
             let d = s.doc_mut()?;
@@ -368,6 +394,7 @@ fn run_xbind(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn run_xopen(s: &mut Session, p: &Value) -> Result<Value> {
+    check_paths(s, "xopen")?;
     let d = s.doc()?;
     let name = match str_param(p, "name") {
         Some(n) => n.to_string(),

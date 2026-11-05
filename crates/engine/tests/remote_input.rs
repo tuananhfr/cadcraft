@@ -334,6 +334,46 @@ fn xref_paths_are_not_loaded_for_remote_open() {
 }
 
 #[test]
+fn a_tab_opened_from_pi_core_never_follows_its_xref_paths() {
+    let mut s = setup();
+    let dir = folder("xref-tab");
+    let secret = marked_file(&dir, "secret.dwg");
+    let mut host = Drawing::new_metric();
+    let mut b = Block::new("secret");
+    b.xref_path = Some(text(&secret));
+    host.blocks.insert("secret".into(), Arc::new(b));
+    let bytes = cadcraft_io::write(&host, "host.dxf").unwrap();
+    let loaded = |s: &Session| s.doc().unwrap().block("secret").map_or(0, |b| b.entities.len());
+    with_remote_input(|| s.execute("open", &json!({"data": base64_encode(&bytes), "name": "host.dxf"}))).unwrap();
+    assert!(s.docs[s.active].from_remote);
+    // The user's own Reload, Path and Attach on that tab, outside any pi-core request.
+    for (id, params) in [
+        ("-xref", json!({"option": "reload", "names": "secret"})),
+        ("-xref", json!({"option": "path", "names": "secret", "path": text(&secret)})),
+        ("-xref", json!({"option": "attach", "path": text(&secret), "name": "other"})),
+        ("xattach", json!({"path": text(&secret), "name": "other"})),
+        ("xopen", json!({"name": "secret"})),
+    ] {
+        let r = s.execute(id, &params);
+        assert_refused(id, &r);
+        assert_eq!(loaded(&s), 0, "{id}");
+    }
+    let r = s.execute("-xref", &json!({"option": "?"})).unwrap();
+    assert_eq!(r["xrefs"][0]["foundAt"], Value::Null, "{r}");
+    assert!(!dxf(&s).contains(MARK));
+    assert_eq!(s.doc().unwrap().block("secret").and_then(|b| b.xref_path.clone()), Some(text(&secret)), "saving writes the path back");
+    assert!(dxf(&s).contains("secret.dwg"));
+    // A tab the user opened from disk still reloads its xrefs.
+    let local = dir.join("host.dxf");
+    std::fs::write(&local, &bytes).unwrap();
+    s.execute("open", &json!({"path": text(&local)})).unwrap();
+    assert!(!s.docs[s.active].from_remote);
+    assert!(loaded(&s) > 0, "{:?}", s.log);
+    let r = s.execute("-xref", &json!({"option": "reload", "names": "secret"})).unwrap();
+    assert_eq!(r["xrefs"][0]["status"], "Loaded", "{r}");
+}
+
+#[test]
 fn path_sysvars_are_refused() {
     let mut s = setup();
     let dir = folder("sysvars");

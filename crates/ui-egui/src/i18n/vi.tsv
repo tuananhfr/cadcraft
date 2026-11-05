@@ -4945,6 +4945,7 @@ echo	Enter positive distances separated by commas.	Nhập các khoảng cách d�
 	Connecting to pi-core…	Đang kết nối pi-core…
 	Connected as {account}.	Đã kết nối với tài khoản {account}.
 	pi-core removed this computer. Press Connect to link it again.	pi-core đã gỡ máy tính này. Bấm Kết nối để liên kết lại.
+	Another UbotCAD window is now connected to pi-core. Press Connect to use this one.	Một cửa sổ UbotCAD khác đang kết nối với pi-core. Bấm Kết nối để dùng cửa sổ này.
 	The address must start with https://.	Địa chỉ phải bắt đầu bằng https://.
 	Could not open a port on this computer for the browser.	Không mở được cổng trên máy tính này cho trình duyệt.
 	Could not open the browser.	Không mở được trình duyệt.

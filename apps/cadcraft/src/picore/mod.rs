@@ -26,8 +26,12 @@ pub use host::{DesktopPicore, SERVER_KEY, install};
 pub enum PicoreStatus {
     Off,
     Connecting,
-    Connected { email_or_name: String },
+    Connected {
+        email_or_name: String,
+    },
     Revoked,
+    /// Another window connected with this computer's token; this one stopped and keeps the token.
+    Replaced,
     Failed(String),
 }
 

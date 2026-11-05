@@ -118,6 +118,27 @@ fn busy_when_user_command_running() {
     assert_eq!(entities(&app, index), 0);
 }
 
+/// A routine long enough to give the interface frames before it ends.
+const LONG_LISP: &str = "(repeat 100000000 (setq n 1))";
+
+#[test]
+fn user_lisp_counts_as_busy() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = bound(&mut runner, &mut app);
+    let _ = app.cmdline(LONG_LISP);
+    assert!(app.session.lisp_busy() && !app.session.prompting(), "the routine yields without a prompt");
+    let (error, message) = refused(&run(&mut runner, &mut app, "s1", "command_line", json!({"text": "circle 0,0 5"})));
+    assert_eq!((error, message.as_str()), (ErrorCode::Busy, BUSY_MESSAGE));
+    assert_eq!(entities(&app, index), 0);
+    assert!(app.session.lisp_busy(), "the user's routine goes on");
+    app.session.cancel();
+    // pi-core's own routine still running is not someone else's work.
+    done(&run(&mut runner, &mut app, "s1", "command_line", json!({"text": LONG_LISP})));
+    assert!(app.session.lisp_busy());
+    let reply = run(&mut runner, &mut app, "s1", "command_line", json!({"text": "circle 0,0 5"}));
+    assert!(!matches!(reply, Reply::Refused { error: ErrorCode::Busy, .. }), "{reply:?}");
+}
+
 #[test]
 fn own_running_command_is_not_busy() {
     let (mut runner, mut app) = (Runner::default(), app());

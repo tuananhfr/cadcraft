@@ -417,6 +417,11 @@ fn run_open(s: &mut Session, p: &Value) -> Result<Value> {
     let bytes = base64_decode(data).ok_or_else(|| bad("open", "invalid base64"))?;
     let name = str_param(p, "name").unwrap_or("Drawing.dxf");
     let i = open_bytes(s, &bytes, name, None)?;
+    if crate::remote::remote_input()
+        && let Some(st) = s.docs.get_mut(i)
+    {
+        st.from_remote = true;
+    }
     super::blocks::xref::after_open(s, i);
     Ok(opened(s, i, false))
 }

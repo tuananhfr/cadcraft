@@ -34,6 +34,8 @@ pub struct Runner {
     /// The tab and command a pi-core call left waiting for input: answering its own prompt is not
     /// interrupting the user.
     own_prompt: Option<(u64, Option<String>)>,
+    /// The tab where a pi-core call left a LISP routine running on later frames.
+    own_lisp: Option<u64>,
 }
 
 /// The active tab and the command waiting in it, if any.
@@ -104,7 +106,10 @@ impl Runner {
         if !MCP_TOOLS.contains(&tool) && !matches!(tool, "open" | "save") {
             return bad_request(format!("Unknown tool `{tool}`."));
         }
-        if app.session.prompting() && active_prompt(app) != self.own_prompt {
+        // A running routine shows no prompt, but it is still the user's work in progress.
+        let user_prompt = app.session.prompting() && active_prompt(app) != self.own_prompt;
+        let user_lisp = app.session.lisp_busy() && active_uid(app) != self.own_lisp;
+        if user_prompt || user_lisp {
             return Reply::refused(ErrorCode::Busy, BUSY_MESSAGE);
         }
         if !matches!(tool, "new_drawing" | "open" | "list_commands")
@@ -140,6 +145,7 @@ impl Runner {
             let _ = app.session.zoom_extents();
         }
         self.own_prompt = if app.session.prompting() { active_prompt(app) } else { None };
+        self.own_lisp = if app.session.lisp_busy() { active_uid(app) } else { None };
         hide_reply_paths(app, reply)
     }
 

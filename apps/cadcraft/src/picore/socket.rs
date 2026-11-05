@@ -1,7 +1,7 @@
 //! The pi-core WebSocket, on its own thread: connects with the device token, says hello, hands
 //! each `req` to the egui thread and sends back its reply, or `timeout` once the reply limit has
 //! passed (the request runs on the egui thread, so it cannot be interrupted; its late result is
-//! dropped). Reconnects with backoff until stopped or revoked.
+//! dropped). Reconnects with backoff until stopped, revoked or replaced.
 
 use std::collections::HashMap;
 use std::convert::Infallible;
@@ -38,11 +38,22 @@ pub struct Timing {
     pub reply: Duration,
     pub backoff_start: Duration,
     pub backoff_max: Duration,
+    /// No frame for this long means the connection is dead: a dropped network sends nothing to read.
+    pub idle: Duration,
+    /// Nothing sent for this long sends a ping, so the gateway and proxies see the app is alive.
+    pub ping: Duration,
 }
 
 impl Default for Timing {
     fn default() -> Self {
-        Timing { reply: Duration::from_secs(60), backoff_start: Duration::from_secs(1), backoff_max: Duration::from_secs(30) }
+        Timing {
+            reply: Duration::from_secs(60),
+            backoff_start: Duration::from_secs(1),
+            backoff_max: Duration::from_secs(30),
+            // Two and a half of the gateway's 30 s pings.
+            idle: Duration::from_secs(75),
+            ping: Duration::from_secs(30),
+        }
     }
 }
 
@@ -131,7 +142,12 @@ pub fn start(config: Config, shared: Arc<Shared>, to_app: Sender<ToApp>, from_ap
 enum End {
     Stop,
     Revoked,
-    Lost { reason: String, greeted: bool },
+    /// Another window connected with the same token: it stays valid, so it is kept.
+    Replaced,
+    Lost {
+        reason: String,
+        greeted: bool,
+    },
 }
 
 fn lost(reason: impl std::fmt::Display, greeted: bool) -> End {
@@ -148,6 +164,11 @@ fn run(config: &Config, shared: &Shared, to_app: &Sender<ToApp>, from_app: &Rece
             End::Revoked => {
                 shared.set_status(PicoreStatus::Revoked);
                 let _ = to_app.send(ToApp::Revoked);
+                wake();
+                return;
+            }
+            End::Replaced => {
+                shared.set_status(PicoreStatus::Replaced);
                 wake();
                 return;
             }
@@ -238,7 +259,7 @@ fn connection(config: &Config, shared: &Shared, to_app: &Sender<ToApp>, from_app
     shared.set_status(PicoreStatus::Connected { email_or_name: config.name.clone() });
     wake();
     let mut pending = Pending::new();
-    let end = match serve(&mut socket, &mut pending, config.timing.reply, to_app, from_app, wake) {
+    let end = match serve(&mut socket, &mut pending, &config.timing, to_app, from_app, wake) {
         Err(end) => end,
         Ok(never) => match never {},
     };
@@ -253,18 +274,21 @@ fn connection(config: &Config, shared: &Shared, to_app: &Sender<ToApp>, from_app
 /// Requests sent to the egui thread and not yet answered: id -> (reply deadline, state).
 type Pending = HashMap<String, (Instant, Arc<AtomicU8>)>;
 
-fn send(socket: &mut Socket, text: String) -> Result<(), End> {
-    socket.send(Message::text(text)).map_err(|error| lost(error, true))
+fn send(socket: &mut Socket, sent: &mut Instant, message: Message) -> Result<(), End> {
+    socket.send(message).map_err(|error| lost(error, true))?;
+    *sent = Instant::now();
+    Ok(())
 }
 
 fn serve(
     socket: &mut Socket,
     pending: &mut Pending,
-    reply_timeout: Duration,
+    timing: &Timing,
     to_app: &Sender<ToApp>,
     from_app: &Receiver<ToSocket>,
     wake: &(dyn Fn() + Send + Sync),
 ) -> Result<Infallible, End> {
+    let (mut received, mut sent) = (Instant::now(), Instant::now());
     loop {
         loop {
             match from_app.try_recv() {
@@ -273,11 +297,11 @@ fn serve(
                     let _ = socket.flush();
                     return Err(End::Stop);
                 }
-                Ok(ToSocket::State(can_edit)) => send(socket, protocol::state(can_edit))?,
+                Ok(ToSocket::State(can_edit)) => send(socket, &mut sent, Message::text(protocol::state(can_edit)))?,
                 // A reply after its timeout was already answered.
                 Ok(ToSocket::Reply { id, reply }) => {
                     if pending.remove(&id).is_some() {
-                        send(socket, protocol::res(&id, &reply))?;
+                        send(socket, &mut sent, Message::text(protocol::res(&id, &reply)))?;
                     }
                 }
                 Err(TryRecvError::Empty) => break,
@@ -288,42 +312,55 @@ fn serve(
         for id in expired {
             if let Some((_, state)) = pending.remove(&id) {
                 state.store(DROPPED, Ordering::Release);
-                send(socket, protocol::res(&id, &Reply::refused(ErrorCode::Timeout, protocol::TIMEOUT_MESSAGE)))?;
+                send(socket, &mut sent, Message::text(protocol::res(&id, &Reply::refused(ErrorCode::Timeout, protocol::TIMEOUT_MESSAGE))))?;
             }
         }
-        match socket.read() {
-            Ok(Message::Text(text)) => match protocol::parse(text.as_str()) {
-                ServerFrame::Request(request) if !pending.contains_key(&request.id) => {
-                    if pending.len() >= MAX_PENDING {
-                        send(socket, protocol::res(&request.id, &Reply::refused(ErrorCode::Busy, protocol::BUSY_MESSAGE)))?;
-                        continue;
-                    }
-                    let state = Arc::new(AtomicU8::new(QUEUED));
-                    pending.insert(request.id.clone(), (now + reply_timeout, state.clone()));
-                    if to_app.send(ToApp::Job(Job { request, state })).is_err() {
-                        return Err(End::Stop);
-                    }
-                    wake();
-                }
-                ServerFrame::BadRequest { id, message } => send(socket, protocol::res(&id, &Reply::refused(ErrorCode::BadRequest, message)))?,
-                ServerFrame::Bye => return Err(End::Revoked),
-                ServerFrame::Request(_) | ServerFrame::Ignored => {}
-            },
-            Ok(Message::Close(frame)) => {
-                return Err(match frame {
-                    Some(frame) if u16::from(frame.code) == CLOSE_REVOKED => End::Revoked,
-                    Some(frame) => lost(format!("pi-core closed the connection ({})", u16::from(frame.code)), true),
-                    None => lost("pi-core closed the connection", true),
-                });
-            }
-            Ok(_) => {}
-            Err(Error::Io(error)) if matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+        if now.duration_since(received) >= timing.idle {
+            return Err(lost("no answer from pi-core", true));
+        }
+        if now.duration_since(sent) >= timing.ping {
+            send(socket, &mut sent, Message::Ping(Default::default()))?;
+        }
+        let frame = match socket.read() {
+            Ok(frame) => frame,
+            Err(Error::Io(error)) if matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => continue,
             Err(Error::Capacity(error)) => {
                 let _ = socket.close(Some(CloseFrame { code: CloseCode::Size, reason: Utf8Bytes::from_static("message too big") }));
                 let _ = socket.flush();
                 return Err(lost(error, true));
             }
             Err(error) => return Err(lost(error, true)),
+        };
+        received = Instant::now();
+        match frame {
+            Message::Text(text) => match protocol::parse(text.as_str()) {
+                ServerFrame::Request(request) if !pending.contains_key(&request.id) => {
+                    if pending.len() >= MAX_PENDING {
+                        let busy = Reply::refused(ErrorCode::Busy, protocol::TOO_MANY_MESSAGE);
+                        send(socket, &mut sent, Message::text(protocol::res(&request.id, &busy)))?;
+                        continue;
+                    }
+                    let state = Arc::new(AtomicU8::new(QUEUED));
+                    pending.insert(request.id.clone(), (now + timing.reply, state.clone()));
+                    if to_app.send(ToApp::Job(Job { request, state })).is_err() {
+                        return Err(End::Stop);
+                    }
+                    wake();
+                }
+                ServerFrame::BadRequest { id, message } => {
+                    send(socket, &mut sent, Message::text(protocol::res(&id, &Reply::refused(ErrorCode::BadRequest, message))))?;
+                }
+                ServerFrame::Bye { replaced } => return Err(if replaced { End::Replaced } else { End::Revoked }),
+                ServerFrame::Request(_) | ServerFrame::Ignored => {}
+            },
+            Message::Close(frame) => {
+                return Err(match frame {
+                    Some(frame) if u16::from(frame.code) == CLOSE_REVOKED => End::Revoked,
+                    Some(frame) => lost(format!("pi-core closed the connection ({})", u16::from(frame.code)), true),
+                    None => lost("pi-core closed the connection", true),
+                });
+            }
+            _ => {}
         }
     }
 }

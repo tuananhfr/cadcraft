@@ -4285,6 +4285,7 @@ echo	Requires a number.	Потрібне число.
 	Connecting to pi-core…	Підключення до pi-core…
 	Connected as {account}.	Підключено як {account}.
 	pi-core removed this computer. Press Connect to link it again.	pi-core видалив цей комп'ютер. Натисніть «Підключити», щоб під'єднати його знову.
+	Another UbotCAD window is now connected to pi-core. Press Connect to use this one.	Інше вікно UbotCAD тепер підключене до pi-core. Натисніть «Підключити», щоб використовувати це вікно.
 	The address must start with https://.	Адреса має починатися з https://.
 	Could not open a port on this computer for the browser.	Не вдалося відкрити порт на цьому комп'ютері для браузера.
 	Could not open the browser.	Не вдалося відкрити браузер.
