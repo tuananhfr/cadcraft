@@ -15,6 +15,7 @@ mod tools;
 pub use backend::{Backend, Headless, Remote};
 pub use cadcraft_engine::lisp::trust::USER_ONLY_COMMANDS;
 pub use server::{PROTOCOL_VERSION, Server};
+pub use tools::call_tool;
 
 #[cfg(test)]
 mod tests;

@@ -13,6 +13,9 @@ workspace = true
 [features]
 # Licence gate on drawing edits (`src/licence`): a signed lease from ubotbuild.com, as for UbotBIM.
 licensing = ["dep:keyring", "dep:open", "dep:getrandom"]
+# Live drawing for the user's pi-core assistant (`src/picore`): one WebSocket to pi-core, whose
+# requests run as tool calls in a tab of this app.
+picore = ["dep:tungstenite", "dep:cadcraft-mcp", "dep:unicode-normalization"]
 
 [dependencies]
 cadcraft-engine = { workspace = true }
@@ -43,6 +46,16 @@ sys-locale = "0.3"
 ureq = { version = "3.4", default-features = false, features = ["rustls"] }
 open = { version = "5.4", optional = true }
 getrandom = { version = "0.3", optional = true }
+# The tool -> control method mapping of the headless MCP server, so pi-core gets the same replies
+# from the app as from its drawing service (`src/picore`).
+cadcraft-mcp = { workspace = true, optional = true }
+# The pi-core WebSocket (`src/picore/socket.rs`): a blocking client fits its own thread. TLS uses
+# the rustls 0.23 that ureq already brings, with the webpki roots. 0.29 rather than 0.30, which
+# would add a second sha1/digest stack to Cargo.lock.
+tungstenite = { version = "0.29", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"], optional = true }
+# NFC for pi-core save names (`src/picore/runner.rs`), as pi-core's drawing service checks them:
+# decomposed Vietnamese marks would otherwise fail the letter check. Already in Cargo.lock.
+unicode-normalization = { version = "0.1.26", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 tempfile = "3"

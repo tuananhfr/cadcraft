@@ -23,6 +23,8 @@ mod licence;
 mod logging;
 #[cfg(target_os = "macos")]
 mod native_menu;
+#[cfg(all(feature = "picore", not(target_arch = "wasm32")))]
+mod picore;
 #[cfg(not(target_arch = "wasm32"))]
 mod printers;
 mod profile_store;
@@ -50,6 +52,9 @@ struct App {
     fonts: Option<cadcraft_ui_egui::fontstore::FontStore>,
     #[cfg(target_os = "macos")]
     native_menu: Option<native_menu::NativeMenu>,
+    /// The connection to the user's pi-core assistant, which draws in this app.
+    #[cfg(all(feature = "picore", not(target_arch = "wasm32")))]
+    picore: Option<picore::Picore>,
 }
 
 impl App {
@@ -92,6 +97,10 @@ impl eframe::App for App {
             }
         }
         self.cad.system_animations = self.system_animations.current();
+        #[cfg(all(feature = "picore", not(target_arch = "wasm32")))]
+        if let Some(picore) = &mut self.picore {
+            picore.drain(&mut self.cad, ctx);
+        }
         self.cad.logic(ctx);
         self.spacemouse.poll(&mut self.cad, ctx);
         if std::mem::take(&mut self.cad.quit_requested) {
@@ -581,6 +590,8 @@ fn main() -> eframe::Result {
                 fonts,
                 #[cfg(target_os = "macos")]
                 native_menu: None,
+                #[cfg(all(feature = "picore", not(target_arch = "wasm32")))]
+                picore: Some(picore::Picore::new(cc.egui_ctx.clone())),
             }))
         }),
     )

@@ -1,0 +1,342 @@
+//! The pi-core WebSocket, on its own thread: connects with the device token, says hello, hands
+//! each `req` to the egui thread and sends back its reply, or `timeout` once the reply limit has
+//! passed (the request runs on the egui thread, so it cannot be interrupted; its late result is
+//! dropped). Reconnects with backoff until stopped or revoked.
+
+use std::collections::HashMap;
+use std::convert::Infallible;
+use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use tungstenite::client::IntoClientRequest;
+use tungstenite::http::header::{AUTHORIZATION, HeaderValue};
+use tungstenite::protocol::frame::coding::CloseCode;
+use tungstenite::protocol::{CloseFrame, WebSocketConfig};
+use tungstenite::stream::MaybeTlsStream;
+use tungstenite::{Error, HandshakeError, Message, Utf8Bytes, WebSocket};
+
+use super::PicoreStatus;
+use super::protocol::{self, ErrorCode, Reply, Request, ServerFrame};
+
+/// Largest WebSocket message either way: a 50 MiB file in base64 plus the frame around it.
+pub const MAX_MESSAGE_BYTES: usize = 72 * 1024 * 1024;
+/// pi-core closes a revoked or replaced device's socket with this code, after `bye`.
+const CLOSE_REVOKED: u16 = 4401;
+/// How long a read waits before the thread looks at replies, state changes and timeouts.
+const POLL: Duration = Duration::from_millis(20);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
+/// Requests waiting for the egui thread; a server that sends more gets `busy`.
+const MAX_PENDING: usize = 64;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Timing {
+    pub reply: Duration,
+    pub backoff_start: Duration,
+    pub backoff_max: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Timing { reply: Duration::from_secs(60), backoff_start: Duration::from_secs(1), backoff_max: Duration::from_secs(30) }
+    }
+}
+
+const QUEUED: u8 = 0;
+const STARTED: u8 = 1;
+const DROPPED: u8 = 2;
+
+/// A request for the egui thread.
+pub struct Job {
+    pub request: Request,
+    state: Arc<AtomicU8>,
+}
+
+impl Job {
+    /// False when the request timed out while queued: pi-core was told so, and must not see it run.
+    pub fn begin(&self) -> bool {
+        self.state.compare_exchange(QUEUED, STARTED, Ordering::AcqRel, Ordering::Acquire).is_ok()
+    }
+}
+
+pub enum ToApp {
+    Job(Job),
+    Revoked,
+}
+
+pub enum ToSocket {
+    Reply { id: String, reply: Reply },
+    State(bool),
+    Stop,
+}
+
+/// What the socket thread and the egui thread both see.
+pub struct Shared {
+    status: Mutex<PicoreStatus>,
+    /// The hello's `canEdit`; the egui thread keeps it current.
+    pub can_edit: AtomicBool,
+}
+
+impl Shared {
+    pub fn new(status: PicoreStatus) -> Self {
+        Shared { status: Mutex::new(status), can_edit: AtomicBool::new(false) }
+    }
+    pub fn status(&self) -> PicoreStatus {
+        self.status.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+    pub fn set_status(&self, status: PicoreStatus) {
+        *self.status.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = status;
+    }
+}
+
+pub struct Config {
+    pub url: String,
+    pub token: String,
+    pub name: String,
+    pub timing: Timing,
+}
+
+/// The WebSocket URL of a pi-core server address. Plain `ws://` only to this computer (dev and tests).
+pub fn ws_url(server: &str) -> Result<String, String> {
+    let server = server.trim().trim_end_matches('/');
+    if let Some(rest) = server.strip_prefix("https://").filter(|rest| !rest.is_empty()) {
+        return Ok(format!("wss://{rest}/api/cad-device/ws"));
+    }
+    if let Some(rest) = server.strip_prefix("http://") {
+        let authority = rest.split('/').next().unwrap_or("");
+        let host = match authority.strip_prefix('[') {
+            Some(v6) => v6.split(']').next().unwrap_or(""),
+            None => authority.split(':').next().unwrap_or(""),
+        };
+        if ["127.0.0.1", "localhost", "::1"].contains(&host) {
+            return Ok(format!("ws://{rest}/api/cad-device/ws"));
+        }
+    }
+    Err(format!("The pi-core address must start with https:// ({server})"))
+}
+
+/// Starts the socket thread; it runs until `Stop`, until `from_app` is dropped, or until revoked.
+pub fn start(config: Config, shared: Arc<Shared>, to_app: Sender<ToApp>, from_app: Receiver<ToSocket>, wake: Arc<dyn Fn() + Send + Sync>) {
+    let status = shared.clone();
+    let spawned = std::thread::Builder::new().name("picore".into()).spawn(move || run(&config, &shared, &to_app, &from_app, wake.as_ref()));
+    if let Err(error) = spawned {
+        status.set_status(PicoreStatus::Failed(error.to_string()));
+    }
+}
+
+enum End {
+    Stop,
+    Revoked,
+    Lost { reason: String, greeted: bool },
+}
+
+fn lost(reason: impl std::fmt::Display, greeted: bool) -> End {
+    End::Lost { reason: reason.to_string(), greeted }
+}
+
+fn run(config: &Config, shared: &Shared, to_app: &Sender<ToApp>, from_app: &Receiver<ToSocket>, wake: &(dyn Fn() + Send + Sync)) {
+    let mut backoff = config.timing.backoff_start;
+    loop {
+        shared.set_status(PicoreStatus::Connecting);
+        wake();
+        match connection(config, shared, to_app, from_app, wake) {
+            End::Stop => return,
+            End::Revoked => {
+                shared.set_status(PicoreStatus::Revoked);
+                let _ = to_app.send(ToApp::Revoked);
+                wake();
+                return;
+            }
+            End::Lost { reason, greeted } => {
+                log::warn!("pi-core: {reason}");
+                shared.set_status(PicoreStatus::Failed(reason));
+                wake();
+                // A connection that worked starts the backoff over.
+                if greeted {
+                    backoff = config.timing.backoff_start;
+                }
+            }
+        }
+        if stopped_while_waiting(from_app, backoff) {
+            return;
+        }
+        backoff = backoff.saturating_mul(2).min(config.timing.backoff_max);
+    }
+}
+
+/// Waits `delay` for a `Stop`; replies and state changes for a lost connection are dropped.
+fn stopped_while_waiting(from_app: &Receiver<ToSocket>, delay: Duration) -> bool {
+    let until = Instant::now() + delay;
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        match from_app.recv_timeout(left) {
+            Ok(ToSocket::Stop) | Err(RecvTimeoutError::Disconnected) => return true,
+            Ok(_) => {}
+            Err(RecvTimeoutError::Timeout) => return false,
+        }
+    }
+}
+
+fn tcp_connect(uri: &tungstenite::http::Uri) -> std::io::Result<TcpStream> {
+    let host = uri.host().unwrap_or("").trim_start_matches('[').trim_end_matches(']');
+    let port = uri.port_u16().unwrap_or(if uri.scheme_str() == Some("wss") { 443 } else { 80 });
+    let mut last = std::io::Error::new(std::io::ErrorKind::NotFound, format!("cannot resolve {host}"));
+    for address in (host, port).to_socket_addrs()? {
+        match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
+            Ok(stream) => return Ok(stream),
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
+}
+
+type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
+
+fn connection(config: &Config, shared: &Shared, to_app: &Sender<ToApp>, from_app: &Receiver<ToSocket>, wake: &(dyn Fn() + Send + Sync)) -> End {
+    let mut request = match config.url.as_str().into_client_request() {
+        Ok(request) => request,
+        Err(error) => return lost(error, false),
+    };
+    let Ok(bearer) = HeaderValue::from_str(&format!("Bearer {}", config.token)) else { return lost("the device token is not valid", false) };
+    request.headers_mut().insert(AUTHORIZATION, bearer);
+    let tcp = match tcp_connect(request.uri()) {
+        Ok(tcp) => tcp,
+        Err(error) => return lost(error, false),
+    };
+    let _ = tcp.set_nodelay(true);
+    if let Err(error) = tcp.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).and_then(|()| tcp.set_write_timeout(Some(WRITE_TIMEOUT))) {
+        return lost(error, false);
+    }
+    let limits = WebSocketConfig::default().max_message_size(Some(MAX_MESSAGE_BYTES)).max_frame_size(Some(MAX_MESSAGE_BYTES));
+    let mut socket = match tungstenite::client_tls_with_config(request, tcp, Some(limits), None) {
+        Ok((socket, _)) => socket,
+        // The token was revoked or never valid: connecting again cannot help.
+        Err(HandshakeError::Failure(Error::Http(response))) if response.status() == 401 => return End::Revoked,
+        Err(error) => return lost(error, false),
+    };
+    // A short read timeout lets one thread both wait for frames and send replies. Set on the
+    // socket's own stream: on Windows a `try_clone` does not share it.
+    let tcp = match socket.get_mut() {
+        MaybeTlsStream::Plain(tcp) => tcp,
+        MaybeTlsStream::Rustls(tls) => &mut tls.sock,
+        _ => return lost("unsupported TLS stream", false),
+    };
+    if let Err(error) = tcp.set_read_timeout(Some(POLL)) {
+        return lost(error, false);
+    }
+    let hello = protocol::hello(env!("CARGO_PKG_VERSION"), shared.can_edit.load(Ordering::Acquire), &config.name);
+    if let Err(error) = socket.send(Message::text(hello)) {
+        return lost(error, false);
+    }
+    shared.set_status(PicoreStatus::Connected { email_or_name: config.name.clone() });
+    wake();
+    let mut pending = Pending::new();
+    let end = match serve(&mut socket, &mut pending, config.timing.reply, to_app, from_app, wake) {
+        Err(end) => end,
+        Ok(never) => match never {},
+    };
+    // pi-core gave up on these with the connection: running one now could change the drawing
+    // after the model was told the call failed, and its retry would apply it twice.
+    for (_, state) in pending.into_values() {
+        state.store(DROPPED, Ordering::Release);
+    }
+    end
+}
+
+/// Requests sent to the egui thread and not yet answered: id -> (reply deadline, state).
+type Pending = HashMap<String, (Instant, Arc<AtomicU8>)>;
+
+fn send(socket: &mut Socket, text: String) -> Result<(), End> {
+    socket.send(Message::text(text)).map_err(|error| lost(error, true))
+}
+
+fn serve(
+    socket: &mut Socket,
+    pending: &mut Pending,
+    reply_timeout: Duration,
+    to_app: &Sender<ToApp>,
+    from_app: &Receiver<ToSocket>,
+    wake: &(dyn Fn() + Send + Sync),
+) -> Result<Infallible, End> {
+    loop {
+        loop {
+            match from_app.try_recv() {
+                Ok(ToSocket::Stop) | Err(TryRecvError::Disconnected) => {
+                    let _ = socket.close(None);
+                    let _ = socket.flush();
+                    return Err(End::Stop);
+                }
+                Ok(ToSocket::State(can_edit)) => send(socket, protocol::state(can_edit))?,
+                // A reply after its timeout was already answered.
+                Ok(ToSocket::Reply { id, reply }) => {
+                    if pending.remove(&id).is_some() {
+                        send(socket, protocol::res(&id, &reply))?;
+                    }
+                }
+                Err(TryRecvError::Empty) => break,
+            }
+        }
+        let now = Instant::now();
+        let expired: Vec<String> = pending.iter().filter(|(_, (deadline, _))| *deadline <= now).map(|(id, _)| id.clone()).collect();
+        for id in expired {
+            if let Some((_, state)) = pending.remove(&id) {
+                state.store(DROPPED, Ordering::Release);
+                send(socket, protocol::res(&id, &Reply::refused(ErrorCode::Timeout, protocol::TIMEOUT_MESSAGE)))?;
+            }
+        }
+        match socket.read() {
+            Ok(Message::Text(text)) => match protocol::parse(text.as_str()) {
+                ServerFrame::Request(request) if !pending.contains_key(&request.id) => {
+                    if pending.len() >= MAX_PENDING {
+                        send(socket, protocol::res(&request.id, &Reply::refused(ErrorCode::Busy, protocol::BUSY_MESSAGE)))?;
+                        continue;
+                    }
+                    let state = Arc::new(AtomicU8::new(QUEUED));
+                    pending.insert(request.id.clone(), (now + reply_timeout, state.clone()));
+                    if to_app.send(ToApp::Job(Job { request, state })).is_err() {
+                        return Err(End::Stop);
+                    }
+                    wake();
+                }
+                ServerFrame::BadRequest { id, message } => send(socket, protocol::res(&id, &Reply::refused(ErrorCode::BadRequest, message)))?,
+                ServerFrame::Bye => return Err(End::Revoked),
+                ServerFrame::Request(_) | ServerFrame::Ignored => {}
+            },
+            Ok(Message::Close(frame)) => {
+                return Err(match frame {
+                    Some(frame) if u16::from(frame.code) == CLOSE_REVOKED => End::Revoked,
+                    Some(frame) => lost(format!("pi-core closed the connection ({})", u16::from(frame.code)), true),
+                    None => lost("pi-core closed the connection", true),
+                });
+            }
+            Ok(_) => {}
+            Err(Error::Io(error)) if matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+            Err(Error::Capacity(error)) => {
+                let _ = socket.close(Some(CloseFrame { code: CloseCode::Size, reason: Utf8Bytes::from_static("message too big") }));
+                let _ = socket.flush();
+                return Err(lost(error, true));
+            }
+            Err(error) => return Err(lost(error, true)),
+        }
+    }
+}
+
+/// This computer's name for the device list in pi-core.
+pub fn computer_name() -> String {
+    let from_env = |key: &str| std::env::var(key).ok().map(|name| name.trim().to_owned()).filter(|name| !name.is_empty());
+    let name = from_env("COMPUTERNAME")
+        .or_else(|| from_env("HOSTNAME"))
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok().map(|name| name.trim().to_owned()).filter(|name| !name.is_empty()))
+        .unwrap_or_else(|| "UbotCAD".to_owned());
+    name.chars().take(64).collect()
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,273 @@
+//! The socket against a local tungstenite server on `127.0.0.1:0`, with short timings.
+#![expect(clippy::result_large_err, reason = "tungstenite's handshake callback returns its HTTP response as the error")]
+
+use std::cell::Cell;
+use std::io::Write;
+use std::net::TcpListener;
+use std::rc::Rc;
+
+use serde_json::{Value, json};
+use tungstenite::handshake::server::{ErrorResponse, Request as Upgrade, Response};
+
+use super::*;
+use crate::picore::Picore;
+
+fn fast() -> Timing {
+    Timing { reply: Duration::from_millis(100), backoff_start: Duration::from_millis(50), backoff_max: Duration::from_millis(400) }
+}
+
+fn listen() -> (TcpListener, String) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let server = format!("http://{}", listener.local_addr().unwrap());
+    (listener, server)
+}
+
+/// Accepts one WebSocket and returns it with the request's `Authorization`.
+fn accept(listener: &TcpListener) -> (WebSocket<TcpStream>, Option<String>) {
+    let (stream, _) = listener.accept().unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut authorization = None;
+    let socket = tungstenite::accept_hdr(stream, |request: &Upgrade, response: Response| {
+        authorization = request.headers().get("authorization").and_then(|v| v.to_str().ok()).map(str::to_owned);
+        Ok(response)
+    })
+    .unwrap();
+    (socket, authorization)
+}
+
+/// The next JSON frame other than `state`.
+fn next_frame(socket: &mut WebSocket<TcpStream>) -> Value {
+    loop {
+        if let Message::Text(text) = socket.read().unwrap() {
+            let frame: Value = serde_json::from_str(text.as_str()).unwrap();
+            if frame["t"] != "state" {
+                return frame;
+            }
+        }
+    }
+}
+
+fn wait_for(picore: &Picore, want: impl Fn(&PicoreStatus) -> bool) -> PicoreStatus {
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let status = picore.status();
+        if want(&status) || Instant::now() > until {
+            return status;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn app() -> cadcraft_ui_egui::CadApp {
+    crate::install_io();
+    let mut app = cadcraft_ui_egui::CadApp::new(cadcraft_engine::Session::new(), cadcraft_ui_egui::Services::default());
+    app.session.new_drawing(true);
+    app
+}
+
+#[test]
+fn sends_hello_first() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), fast());
+    assert_eq!(picore.status(), PicoreStatus::Off);
+    picore.connect(&server, "device-token-1", "PC-1");
+    let (mut socket, authorization) = accept(&listener);
+    assert_eq!(authorization.as_deref(), Some("Bearer device-token-1"));
+    let Message::Text(first) = socket.read().unwrap() else { panic!("the first frame is not text") };
+    let hello: Value = serde_json::from_str(first.as_str()).unwrap();
+    assert_eq!(hello["t"], "hello");
+    assert_eq!(hello["protocol"], 1);
+    assert_eq!(hello["app"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(hello["name"], "PC-1");
+    assert!(hello["canEdit"].is_boolean());
+    assert_eq!(wait_for(&picore, |s| matches!(s, PicoreStatus::Connected { .. })), PicoreStatus::Connected { email_or_name: "PC-1".into() });
+    // The first drain reports this app's `canEdit`: no licence service, so edits are allowed.
+    let mut app = app();
+    picore.drain(&mut app, &egui::Context::default());
+    let Message::Text(state) = socket.read().unwrap() else { panic!("no state frame") };
+    assert_eq!(serde_json::from_str::<Value>(state.as_str()).unwrap(), json!({"t": "state", "canEdit": true}));
+    picore.disconnect();
+    assert_eq!(picore.status(), PicoreStatus::Off);
+}
+
+#[test]
+fn requests_run_on_the_egui_thread_and_are_answered() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), Timing { reply: Duration::from_secs(30), ..fast() });
+    picore.connect(&server, "t", "PC");
+    let (mut socket, _) = accept(&listener);
+    next_frame(&mut socket);
+    let request = json!({"t": "req", "id": "r1", "session": "s", "tool": "new_drawing", "arguments": {}});
+    socket.send(Message::text(request.to_string())).unwrap();
+    let mut app = app();
+    let docs = app.session.docs.len();
+    let until = Instant::now() + Duration::from_secs(10);
+    while app.session.docs.len() == docs && Instant::now() < until {
+        picore.drain(&mut app, &egui::Context::default());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(app.session.docs.len(), docs + 1);
+    let reply = next_frame(&mut socket);
+    assert_eq!(reply["t"], "res");
+    assert_eq!(reply["id"], "r1");
+    assert_eq!(reply["ok"], true);
+    assert!(reply["result"]["content"].is_array(), "{reply}");
+    socket.send(Message::text(r#"{"t":"req","id":"r2","tool":"render"}"#)).unwrap();
+    let reply = next_frame(&mut socket);
+    assert_eq!((reply["id"].as_str(), reply["error"].as_str()), (Some("r2"), Some("bad_request")), "{reply}");
+}
+
+#[test]
+fn requests_queued_when_the_connection_drops_never_run() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), Timing { reply: Duration::from_secs(30), ..fast() });
+    picore.connect(&server, "t", "PC");
+    let (mut socket, _) = accept(&listener);
+    next_frame(&mut socket);
+    let request = json!({"t": "req", "id": "orphan", "session": "s", "tool": "new_drawing", "arguments": {}});
+    socket.send(Message::text(request.to_string())).unwrap();
+    let link = picore.link.as_ref().unwrap();
+    let Ok(ToApp::Job(job)) = link.from_socket.recv_timeout(Duration::from_secs(10)) else { panic!("the request did not reach the app") };
+    assert_eq!(job.request.id, "orphan");
+    drop(socket);
+    // The next connection comes only after the lost one has ended.
+    let (mut second, _) = accept(&listener);
+    assert_eq!(next_frame(&mut second)["t"], "hello");
+    assert!(!job.begin(), "pi-core gave up on it with the connection");
+    let mut app = app();
+    let docs = app.session.docs.len();
+    picore.drain(&mut app, &egui::Context::default());
+    assert_eq!(app.session.docs.len(), docs);
+    second.get_mut().set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+    loop {
+        match second.read() {
+            Ok(Message::Text(text)) => assert!(!text.as_str().contains("orphan"), "{}", text.as_str()),
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    picore.disconnect();
+}
+
+#[test]
+fn reply_timeout_after_60s() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), fast());
+    picore.connect(&server, "t", "PC");
+    let (mut socket, _) = accept(&listener);
+    next_frame(&mut socket);
+    let request = json!({"t": "req", "id": "slow", "session": "s", "tool": "new_drawing", "arguments": {}});
+    socket.send(Message::text(request.to_string())).unwrap();
+    let reply = next_frame(&mut socket);
+    assert_eq!(
+        reply,
+        json!({"t": "res", "id": "slow", "ok": false, "error": "timeout", "message": "The command took longer than 60 s; it may or may not have been applied. Inspect the drawing first."})
+    );
+    // The egui thread reaches the request only now: pi-core was told it timed out, so it never runs.
+    let mut app = app();
+    let docs = app.session.docs.len();
+    picore.drain(&mut app, &egui::Context::default());
+    assert_eq!(app.session.docs.len(), docs);
+}
+
+#[test]
+fn reconnects_with_backoff() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), fast());
+    picore.connect(&server, "t", "PC");
+    // Each connection is dropped before the WebSocket handshake, so none succeeds.
+    let mut accepted = Vec::new();
+    for _ in 0..6 {
+        let (stream, _) = listener.accept().unwrap();
+        accepted.push(Instant::now());
+        drop(stream);
+    }
+    let gaps: Vec<Duration> = accepted.windows(2).map(|w| w[1] - w[0]).collect();
+    let ms = |gap: &Duration| gap.as_millis();
+    assert!(ms(&gaps[0]) >= 45, "{gaps:?}");
+    assert!(ms(&gaps[1]) >= 95, "{gaps:?}");
+    assert!(ms(&gaps[2]) >= 195, "{gaps:?}");
+    assert!(ms(&gaps[3]) >= 395, "{gaps:?}");
+    assert!(ms(&gaps[4]) >= 395 && ms(&gaps[4]) < 1500, "capped at the maximum: {gaps:?}");
+    assert!(matches!(picore.status(), PicoreStatus::Failed(_) | PicoreStatus::Connecting), "{:?}", picore.status());
+    picore.disconnect();
+}
+
+#[test]
+fn bye_revokes_and_stops() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), fast());
+    let revoked = Rc::new(Cell::new(0));
+    let seen = revoked.clone();
+    picore.on_revoked(Box::new(move || seen.set(seen.get() + 1)));
+    picore.connect(&server, "t", "PC");
+    let (mut socket, _) = accept(&listener);
+    next_frame(&mut socket);
+    socket.send(Message::text(r#"{"t":"bye","reason":"revoked"}"#)).unwrap();
+    let _ = socket.close(Some(CloseFrame { code: CloseCode::from(CLOSE_REVOKED), reason: Utf8Bytes::from_static("revoked") }));
+    let _ = socket.flush();
+    assert_eq!(wait_for(&picore, |s| *s == PicoreStatus::Revoked), PicoreStatus::Revoked);
+    picore.drain(&mut app(), &egui::Context::default());
+    assert_eq!(revoked.get(), 1);
+    // No reconnect, well past the backoff.
+    listener.set_nonblocking(true).unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(listener.accept().is_err(), "the app connected again after bye");
+    assert_eq!(picore.status(), PicoreStatus::Revoked);
+}
+
+#[test]
+fn unauthorized_token_revokes_and_stops() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), fast());
+    picore.connect(&server, "revoked-token", "PC");
+    let (stream, _) = listener.accept().unwrap();
+    let refused = tungstenite::accept_hdr(stream, |_: &Upgrade, _: Response| {
+        let mut response = ErrorResponse::new(Some("Invalid device token".into()));
+        *response.status_mut() = tungstenite::http::StatusCode::UNAUTHORIZED;
+        Err(response)
+    });
+    assert!(refused.is_err());
+    assert_eq!(wait_for(&picore, |s| *s == PicoreStatus::Revoked), PicoreStatus::Revoked);
+    listener.set_nonblocking(true).unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(listener.accept().is_err(), "the app connected again with a refused token");
+}
+
+#[test]
+fn message_over_limit_closes_1009() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), fast());
+    picore.connect(&server, "t", "PC");
+    let (mut socket, _) = accept(&listener);
+    next_frame(&mut socket);
+    // Only the header of a text frame one byte over the limit: the app must refuse it from the length alone.
+    let length = u64::try_from(MAX_MESSAGE_BYTES).unwrap() + 1;
+    let mut header = vec![0x81, 127];
+    header.extend_from_slice(&length.to_be_bytes());
+    socket.get_mut().write_all(&header).unwrap();
+    let code = loop {
+        match socket.read() {
+            Ok(Message::Close(frame)) => break frame.map(|frame| u16::from(frame.code)),
+            Ok(_) => {}
+            Err(error) => panic!("no close frame: {error}"),
+        }
+    };
+    assert_eq!(code, Some(1009));
+    picore.disconnect();
+}
+
+#[test]
+fn server_addresses() {
+    assert_eq!(ws_url("https://pi-core.tekshot.ai/").unwrap(), "wss://pi-core.tekshot.ai/api/cad-device/ws");
+    assert_eq!(ws_url(" http://127.0.0.1:8787 ").unwrap(), "ws://127.0.0.1:8787/api/cad-device/ws");
+    assert_eq!(ws_url("http://localhost:3000").unwrap(), "ws://localhost:3000/api/cad-device/ws");
+    assert_eq!(ws_url("http://[::1]:3000").unwrap(), "ws://[::1]:3000/api/cad-device/ws");
+    for refused in ["http://example.com", "http://127.0.0.1.example.com", "ftp://x", "", "https://", "pi-core.tekshot.ai"] {
+        assert!(ws_url(refused).is_err(), "{refused}");
+    }
+    let mut picore = Picore::new(egui::Context::default());
+    picore.connect("http://example.com", "t", "");
+    assert!(matches!(picore.status(), PicoreStatus::Failed(_)));
+    assert!(!computer_name().is_empty());
+}
