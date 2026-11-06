@@ -1,5 +1,11 @@
 # CADCraft roadmap
 
+**UbotCAD V6.7.4 requirements intake (2026-11-06):** the
+[data preservation audit](docs/ubotcad-v6-7-4-audit.md) records the supplied
+documents, LPC inventory and two clipboard block-reference regressions. The
+update is based on 0.10.10; full golden/UAT/performance and release gates remain
+open. Document revision V6.7.4 is not the application package version.
+
 **UbotCAD V6.6 integration candidate (2026-11-06):** the 0.10.10 branch combines
 Tuan Anh PHAM's pi-core integration from company main with workspace, LISP
 lifecycle, clipboard units/styles, font diagnostics, navigation and point-input changes.

@@ -235,6 +235,9 @@ impl Used {
             EntityKind::MLeader(m) => {
                 self.mleader_styles.insert(up(&m.style));
                 self.text_styles.extend(m.text.iter().map(|t| up(&t.style)));
+                if let Some(block) = &m.block {
+                    self.text_styles.extend(block.attribs.iter().map(|a| up(&a.text.style)));
+                }
                 blocks.extend(m.block.as_ref().map(|b| b.block.clone()));
             }
             EntityKind::Table(t) => {
@@ -529,7 +532,7 @@ fn merge(d: &mut Drawing, defs: &Drawing) -> CopiedDefs {
         dimscale: defs.header.f64("DIMSCALE", 1.0),
     };
     for (from, to) in &renames.blocks {
-        let Some(b) = defs.blocks.get(from) else { continue };
+        let Some(b) = defs.block(from) else { continue };
         let mut nb = (**b).clone();
         nb.name = to.clone();
         nb.entities = Default::default();
@@ -578,7 +581,9 @@ fn block_names(d: &Drawing, defs: &Drawing) -> BTreeMap<String, String> {
             continue;
         };
         taken.insert(up(&to));
-        out.insert(name.clone(), to);
+        // CAD table names are case-insensitive, including references whose spelling
+        // differs from the definition. Keep lookup keys canonical like style maps.
+        out.insert(upper, to);
     }
     out
 }
@@ -608,17 +613,12 @@ fn adopt(d: &mut Drawing, e: &Entity, renames: &CopiedDefs, src: Option<&Drawing
             if let Some(text) = &mut m.text {
                 remap(&mut text.style, &renames.text_styles);
             }
+            if let Some(block) = &mut m.block {
+                remap_insert(block, renames);
+            }
         }
         EntityKind::Insert(i) => {
-            if let Some(n) = renames.blocks.get(&i.block) {
-                i.block = n.clone();
-            }
-            for a in &mut i.attribs {
-                remap(&mut a.text.style, &renames.text_styles);
-                if a.field.as_ref().is_some_and(|f| !f.reads_only_self()) {
-                    a.field = None;
-                }
-            }
+            remap_insert(i, renames);
         }
         EntityKind::Image(i) => {
             if let Some(path) = renames.images.get(&i.path) {
@@ -639,8 +639,8 @@ fn adopt(d: &mut Drawing, e: &Entity, renames: &CopiedDefs, src: Option<&Drawing
                 }
             }
             dm.assoc.clear();
-            if let Some(n) = dm.block.as_ref().and_then(|b| renames.blocks.get(b)) {
-                dm.block = Some(n.clone());
+            if let Some(block) = &mut dm.block {
+                remap(block, &renames.blocks);
             }
         }
         _ => {}
@@ -649,4 +649,15 @@ fn adopt(d: &mut Drawing, e: &Entity, renames: &CopiedDefs, src: Option<&Drawing
         cadcraft_doc::dynblock::author::copy_reference(src, old_handle, d, e.handle, &renames.blocks);
     }
     e
+}
+
+/// INSERT and block-content MLEADER carry the same block/attribute dependencies.
+fn remap_insert(insert: &mut cadcraft_doc::Insert, renames: &CopiedDefs) {
+    remap(&mut insert.block, &renames.blocks);
+    for attribute in &mut insert.attribs {
+        remap(&mut attribute.text.style, &renames.text_styles);
+        if attribute.field.as_ref().is_some_and(|field| !field.reads_only_self()) {
+            attribute.field = None;
+        }
+    }
 }
