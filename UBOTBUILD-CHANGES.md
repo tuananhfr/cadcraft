@@ -2,6 +2,8 @@
 
 The company `main` branch is UbotCAD, the UbotBuild build of [CADCraft](https://github.com/storytold/cadcraft), based on CADCraft by the ArtCraft team, licensed MIT OR Apache-2.0 (see `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE`). Changes from upstream (Apache-2.0 §4b):
 
+- 0.10.10 integration candidate (2026-11-06): combines Tuan Anh PHAM's company-main pi-core work through `6748a8b` with the V6.6 branch through `1aeb9ba`. Windows builds enable both `picore` and `licensing`; the V6.6 changes and first-point direct-distance fix remain included. This local build does not mark the outstanding professional/device/soak acceptance complete; see `docs/ubotcad-v6-6-audit.md`.
+
 - Desktop company handover: account and pi-mock keep tag v0.4.2 but fetch from `lpcteam/erpcons-account` on GitLab using the developer's SSH configuration. `packaging/windows/build-desktop.ps1` builds licensed x64 MSI/ZIP locally; separate prepare/publish scripts create checksums and optionally upload to the company GitLab. See `docs/desktop-company-handover.md`. No website or automatic CI publication changes.
 
 - Windows x64 update checks: Help and About provide Check for Updates, with a background startup/four-hour check, numeric version comparison and a company-hosted MSI download. Checks never block drafting or install software in the background. `prepare-desktop-update.ps1` generates the public feed from a validated licensed package; see `docs/desktop-updates.md`.

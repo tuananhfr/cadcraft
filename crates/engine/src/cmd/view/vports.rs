@@ -415,7 +415,6 @@ impl Session {
         if let Some(t) = tiles.get(index) {
             st.set_view_quiet(view_of(t));
         }
-        self.touch();
         Ok(())
     }
 

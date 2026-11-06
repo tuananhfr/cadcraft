@@ -136,11 +136,13 @@ pub(crate) struct Limits {
     pub cells: usize,
     /// Bytes of strings, printed text and files read per run.
     pub string_bytes: u64,
+    /// Interpreter steps per run, including interactive/background runs.
+    pub steps: u64,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { cells: value::MAX_CELLS, string_bytes: value::STRING_BUDGET }
+        Limits { cells: value::MAX_CELLS, string_bytes: value::STRING_BUDGET, steps: BLOCKING_CAP }
     }
 }
 
@@ -154,6 +156,7 @@ impl std::fmt::Debug for LispState {
 struct Run {
     machine: Machine,
     loaded_file: Option<String>,
+    load_backup: Option<LoadBackup>,
     /// The drawing it runs in.
     uid: u64,
     waiting: Option<Need>,
@@ -167,7 +170,7 @@ struct Run {
     inputs: std::collections::VecDeque<Value>,
     /// Run to the end without waiting (programmatic calls): `get…` without an input gets nil.
     blocking: bool,
-    /// Steps taken, for the cap on blocking runs.
+    /// Steps taken, for the cap on all runs.
     steps: u64,
     /// The `*error*` handler is the one running.
     handler: bool,
@@ -184,6 +187,12 @@ struct Run {
 const SLICE: u64 = 400_000;
 /// Steps a blocking run (a programmatic call) may take before it is stopped.
 const BLOCKING_CAP: u64 = 500_000_000;
+
+struct LoadBackup {
+    key: String,
+    source: Option<String>,
+    globals: HashMap<Sym, Value>,
+}
 
 impl Session {
     /// The LISP environment of the active drawing.
@@ -265,6 +274,7 @@ impl Session {
         self.lisp.run = Some(Box::new(Run {
             machine,
             loaded_file: None,
+            load_backup: None,
             uid,
             waiting: None,
             print,
@@ -370,12 +380,16 @@ impl Session {
                 }
                 Outcome::Wait(Need::Yield) => {
                     run.steps = run.steps.saturating_add(SLICE);
+                    if run.steps > self.lisp.limits.steps {
+                        // A quota violation cannot be caught by an untrusted *error* handler
+                        // that restarts the same loop or keeps half of its edits.
+                        self.lisp_roll_back(&mut run);
+                        run.handler = true;
+                        self.lisp.run = Some(run);
+                        self.lisp_error(LispError::quit(format!("routine stopped after {} steps", self.lisp.limits.steps)));
+                        return;
+                    }
                     if run.blocking {
-                        if run.steps > BLOCKING_CAP {
-                            self.lisp.run = Some(run);
-                            self.lisp_error(LispError::quit(format!("routine stopped after {BLOCKING_CAP} steps")));
-                            return;
-                        }
                         self.lisp.run = Some(run);
                         continue;
                     }
@@ -445,6 +459,19 @@ impl Session {
         let mut env = self.lisp.envs.remove(&run.uid).unwrap_or_default();
         self.lisp_flush(&mut env, true);
         env.audit_source = None;
+        if (result.is_err() || run.handler)
+            && let Some(backup) = run.load_backup
+        {
+            env.globals = backup.globals;
+            match backup.source {
+                Some(source) => {
+                    self.lisp.files.insert(backup.key, source);
+                }
+                None => {
+                    self.lisp.files.remove(&backup.key);
+                }
+            }
+        }
         self.lisp.envs.insert(run.uid, env);
         if let (Ok(v), true) = (&result, run.print) {
             let text = value::to_text(v, true);
@@ -685,15 +712,37 @@ impl Session {
         if let Some(msg) = compiled_refusal(name, text) {
             return Err(crate::EngineError::Other(msg));
         }
-        self.lisp.files.insert(file_key(name), text.to_string());
         let forms = read::read_all(text).map_err(|e| crate::EngineError::Other(format!("; error: {}", e.msg)))?;
+        if self.lisp.active {
+            return Err(crate::EngineError::Other("a LISP routine is already running".into()));
+        }
+        let uid = self.state()?.uid;
+        let key = file_key(name);
+        let backup = LoadBackup {
+            source: self.lisp.files.insert(key.clone(), text.to_string()),
+            key,
+            globals: self.lisp.envs.get(&uid).map(|env| env.globals.clone()).unwrap_or_default(),
+        };
         let source = audit::Source::loaded(name, text);
-        let r = self.lisp_start(Machine::forms(forms), false, blocking, Vec::new(), "LISP".into(), Some(source))?;
+        let result = self.lisp_start(Machine::forms(forms), false, blocking, Vec::new(), "LISP".into(), Some(source));
+        if matches!(&result, Err(_) | Ok(Some(Err(_)))) {
+            self.lisp.envs.entry(uid).or_default().globals = backup.globals.clone();
+            match &backup.source {
+                Some(source) => {
+                    self.lisp.files.insert(backup.key.clone(), source.clone());
+                }
+                None => {
+                    self.lisp.files.remove(&backup.key);
+                }
+            }
+        }
+        let r = result?;
         match &r {
             Some(Ok(_)) => self.lisp_loaded(name),
             None => {
                 if let Some(run) = self.lisp.run.as_mut() {
                     run.loaded_file = Some(name.to_string());
+                    run.load_backup = Some(backup);
                 }
             }
             Some(Err(_)) => {}

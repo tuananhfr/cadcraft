@@ -139,9 +139,7 @@ pub(crate) fn zoom(s: &mut Session, p: &Value) -> Result<Value> {
         }
         "previous" | "p" => {
             let st = s.state_mut()?;
-            if let Some(v) = st.view_history.pop() {
-                st.set_view_quiet(v);
-            } else {
+            if !st.previous_view() {
                 return Ok(json!({"message": "No previous view saved."}));
             }
         }
@@ -337,6 +335,7 @@ const REALTIME_PROMPT: &str = "Drag up to zoom in or down to zoom out; press Esc
 struct DynBox {
     /// The screen view and the zoom frame before the overview.
     screen: View,
+    history: View,
     frame: View,
     /// The drawing extents (the limits when empty).
     extents: Bounds2,
@@ -368,11 +367,7 @@ impl ZoomM {
     /// Start Realtime: one view history entry for the whole drag session (Zoom Previous).
     fn realtime(&mut self, s: &mut Session) -> Result<Step> {
         let st = s.state_mut()?;
-        let v = st.view();
-        st.view_history.push(v);
-        if st.view_history.len() > 50 {
-            st.view_history.remove(0);
-        }
+        st.remember_view();
         self.stage = ZoomStage::Realtime;
         Ok(Step::Continue)
     }
@@ -382,12 +377,14 @@ impl ZoomM {
         let (w, h) = s.viewport_px;
         let st = s.state()?;
         let (screen, frame) = (st.view(), st.zoom_frame());
+        let history = st.navigation_view();
         let aspect = st.zoom_aspect(w / h.max(1.0)).max(1e-6);
         let ext = ext_bounds(s)?;
         let extents = if ext.is_empty() { s.zoom_limits()? } else { ext };
         let all = extents.union(&DynBox::rect(frame.center, frame.height, aspect));
         fit(s, all.expand(all.height().max(all.width()) * 0.05))?;
-        self.stage = ZoomStage::Dynamic(DynBox { screen, frame, extents, center: frame.center, height: frame.height, aspect, sizing: false });
+        self.stage =
+            ZoomStage::Dynamic(DynBox { screen, history, frame, extents, center: frame.center, height: frame.height, aspect, sizing: false });
         Ok(Step::Continue)
     }
 }
@@ -437,9 +434,7 @@ impl Interactive for ZoomM {
                 // Back to the view before the overview without a history entry, then zoom from it.
                 let st = s.state_mut()?;
                 st.set_view_quiet(b.screen);
-                if st.view_history.last() == Some(&b.screen) {
-                    st.view_history.pop();
-                }
+                st.discard_navigation_view(b.history);
                 st.set_zoom_frame(View { center: b.center, height: b.height });
                 return Ok(Step::Done);
             }
@@ -565,7 +560,6 @@ impl Session {
         let st = self.state_mut()?;
         let v = st.view();
         st.set_view_quiet(View { center: v.center, height: (v.height / f).clamp(1e-9, 1e12) });
-        self.touch();
         Ok(())
     }
     /// The zoom of a mouse wheel scroll by `delta` points (up zooms in): ZOOMFACTOR scales it

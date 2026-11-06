@@ -6,7 +6,7 @@
 //! drops one), `{"alt": "Arial"}` sets FONTALT, `{"fallback": "..."}` FONTFALLBACK. The app saves
 //! [`profile`] between runs and reads it back with [`restore`].
 
-use cadcraft_doc::{Drawing, TextStyle};
+use cadcraft_doc::{Drawing, EntityKind, TextStyle};
 use cadcraft_fonts::{FontInfo, FontState, LegacyVi, font_info, font_map, set_font_map, ttf};
 use serde_json::{Map, Value, json};
 
@@ -98,9 +98,11 @@ pub fn report(s: &Session) -> Value {
     let mut styles = Vec::new();
     let mut missing = 0;
     if let Ok(doc) = s.doc() {
+        let objects = style_objects(doc);
         let in_use = super::props::text_styles_in_use(doc);
         let current = doc.header.str("TEXTSTYLE", "Standard");
         for (st, info) in style_infos(doc) {
+            let refs = objects.get(&st.name.to_ascii_lowercase());
             let used = st.name.eq_ignore_ascii_case(&current) || in_use.iter().any(|n| n.eq_ignore_ascii_case(&st.name));
             if used && info.state == FontState::Missing {
                 missing += 1;
@@ -113,6 +115,9 @@ pub fn report(s: &Session) -> Value {
                 "with": info.with,
                 "mapped": info.mapped,
                 "legacy": info.legacy.map(legacy_label),
+                "objectCount": refs.map_or(0, |r| r.0),
+                "objectIds": refs.map(|r| &r.1).cloned().unwrap_or_default(),
+                "objectIdsTruncated": refs.is_some_and(|r| r.0 > r.1.len()),
             }));
         }
     }
@@ -123,6 +128,37 @@ pub fn report(s: &Session) -> Value {
         "alt": ttf::font_alt(),
         "fallback": ttf::fallback_fonts(),
     })
+}
+
+/// A bounded sample plus an exact count, including text inside block definitions. No entity
+/// or TextStyle is rewritten to produce the resolver report.
+fn style_objects(d: &Drawing) -> std::collections::BTreeMap<String, (usize, Vec<String>)> {
+    let mut out = std::collections::BTreeMap::<String, (usize, Vec<String>)>::new();
+    let stores = std::iter::once(&d.model).chain(d.layouts.iter().map(|l| &l.entities)).chain(d.blocks.values().map(|b| &b.entities));
+    for store in stores {
+        for entity in store.iter() {
+            let mut styles: Vec<&str> = match &entity.kind {
+                EntityKind::Text(t) => vec![&t.style],
+                EntityKind::MText(t) => vec![&t.style],
+                EntityKind::AttDef(a) => vec![&a.text.style],
+                EntityKind::Insert(i) => i.attribs.iter().map(|a| a.text.style.as_str()).collect(),
+                EntityKind::Dimension(dim) => d.dim_style(&dim.style).map(|ds| vec![ds.text_style.as_str()]).unwrap_or_default(),
+                EntityKind::Tolerance(t) => d.dim_style(&t.style).map(|ds| vec![ds.text_style.as_str()]).unwrap_or_default(),
+                EntityKind::MLeader(m) => m.text.iter().map(|t| t.style.as_str()).collect(),
+                _ => Vec::new(),
+            };
+            styles.sort_unstable();
+            styles.dedup();
+            for style in styles {
+                let (count, ids) = out.entry(style.to_ascii_lowercase()).or_default();
+                *count += 1;
+                if ids.len() < 64 {
+                    ids.push(entity.handle.hex());
+                }
+            }
+        }
+    }
+    out
 }
 
 fn run_fonts(s: &mut Session, p: &Value) -> Result<Value> {

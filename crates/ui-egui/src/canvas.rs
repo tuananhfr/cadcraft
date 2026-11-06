@@ -96,6 +96,7 @@ pub struct CanvasState {
     /// The polar or object snap tracking path(s) the cursor is on.
     pub track: Option<snap::tracking::Track>,
     pan_last: Option<Pos2>,
+    navigation: navigation::Navigation,
     /// True when the latest scroll came from a trackpad (or other precise-scrolling device):
     /// scrolling then pans and pinch zooms. A notched mouse wheel clears it so the wheel zooms.
     scroll_pans: bool,
@@ -162,6 +163,11 @@ impl CanvasState {
     /// shows the previous list until it lands).
     pub fn building(&self) -> bool {
         self.job.is_some()
+    }
+
+    /// Counts display-list rebuilds, including view-only ones, for navigation traces.
+    pub fn rebuild_count(&self) -> u64 {
+        self.list_gen
     }
 
     /// Put a finished background build in place, with its GPU vertex data when it has some.
@@ -337,6 +343,13 @@ fn ensure_list(app: &mut CadApp, xf: &Xf, views: &[(Bounds2, f64)], ctx: &egui::
     }
     // Only the view moved: keep drawing the current list and build the new one in the background.
     let view_only = app.canvas.list.is_some() && same_content(&app.canvas.key, &key);
+    if view_only
+        && app.ui.coalesce_navigation
+        && let Some(remaining) = app.canvas.navigation.settle_remaining(ctx.input(|i| i.time))
+    {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(remaining));
+        return;
+    }
     if view_only && app.canvas.job.as_ref().is_some_and(|j| j.serves(&key, &visible)) {
         return;
     }
@@ -1371,8 +1384,8 @@ fn wheel_zoom_points(events: &[egui::Event], opts: &egui::InputOptions, page: f3
     let points: f32 = events
         .iter()
         .filter_map(|e| match e {
-            egui::Event::MouseWheel { unit, delta, modifiers, .. }
-                if !modifiers.matches_any(opts.zoom_modifier) && !modifiers.matches_any(opts.horizontal_scroll_modifier) =>
+            egui::Event::MouseWheel { unit, delta, phase: egui::TouchPhase::Start | egui::TouchPhase::Move, modifiers }
+                if delta.y.is_finite() && !modifiers.matches_any(opts.zoom_modifier) && !modifiers.matches_any(opts.horizontal_scroll_modifier) =>
             {
                 let per = match unit {
                     egui::MouseWheelUnit::Point => 1.0,
@@ -1404,6 +1417,11 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     }
     let Ok(st) = app.session.state() else { return };
     let view = st.view();
+    let target = st.navigation_target();
+    if app.canvas.navigation.follow(target, view) {
+        app.canvas.pan_last = None;
+    }
+    let now = ui.input(|i| i.time);
     let scale = f64::from(rect.height()) / view.height.max(1e-12);
     let xf = Xf { rect, center: view.center, scale };
     app.canvas.xf = Some(xf);
@@ -1442,6 +1460,9 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         // Two-finger swipe pans: the drawing follows the fingers, like a middle-drag.
         // Pinch (and Cmd+scroll) still zoom via `zoom_delta` below.
         if let Ok(st) = app.session.state_mut() {
+            if app.canvas.navigation.step(navigation::Gesture::Wheel, now) {
+                st.remember_view();
+            }
             let v = st.view();
             st.set_view_quiet(cadcraft_engine::View {
                 center: v.center - Vec2::new(f64::from(scroll.x) / scale, -f64::from(scroll.y) / scale),
@@ -1458,17 +1479,31 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     {
         // Zoom with the mouse wheel about the cursor, each notch at once.
         let f = app.session.wheel_zoom_factor(f64::from(wheel));
+        if f != 1.0
+            && app.canvas.navigation.step(navigation::Gesture::Wheel, now)
+            && let Ok(st) = app.session.state_mut()
+        {
+            st.remember_view();
+        }
         let about = xf.to_world(hp);
         let _ = app.session.zoom_about(f, about);
     }
-    let zoom_pinch = ui.input(|i| crate::animation::zoom_delta(i, &opts, app.shows_animations()));
+    // CAD camera gestures follow raw input even when menus use animated scrolling.
+    let zoom_pinch = ui.input(|i| crate::animation::zoom_delta(i, &opts, false));
     if inside
         && (zoom_pinch - 1.0).abs() > 1e-4
         && let Some(hp) = hover_pos
     {
+        let current = app.session.state().map(|st| st.view()).unwrap_or(view);
+        let xf = Xf { rect, center: current.center, scale: f64::from(rect.height()) / current.height.max(1e-12) };
+        if app.canvas.navigation.step(navigation::Gesture::Wheel, now)
+            && let Ok(st) = app.session.state_mut()
+        {
+            st.remember_view();
+        }
         let _ = app.session.zoom_about(f64::from(zoom_pinch), xf.to_world(hp));
     }
-    // Pan with the middle button (or Shift+right-drag / two-finger drag on trackpads is scroll).
+    // Middle-button pan stays captured outside the canvas until release/cancel/focus loss.
     let middle_pressed = ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Middle));
     let focused = ui.input(|i| i.focused);
     if middle_down
@@ -1479,6 +1514,9 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         if let Some(last) = app.canvas.pan_last {
             let d = hp - last;
             if let Ok(st) = app.session.state_mut() {
+                if d != egui::Vec2::ZERO && app.canvas.navigation.step(navigation::Gesture::Pan, now) {
+                    st.remember_view();
+                }
                 let v = st.view();
                 st.set_view_quiet(cadcraft_engine::View {
                     center: v.center - Vec2::new(f64::from(d.x) / scale, -f64::from(d.y) / scale),
@@ -1489,6 +1527,10 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         app.canvas.pan_last = Some(hp);
     } else {
         app.canvas.pan_last = None;
+        app.canvas.navigation.release_pan();
+        if !focused {
+            app.canvas.navigation.cancel();
+        }
     }
     if dbl_middle && inside {
         let _ = app.session.zoom_extents();
@@ -1511,6 +1553,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     }
     // Re-read the view after navigation.
     let view = app.session.state().map(|s| s.view()).unwrap_or(view);
+    app.canvas.navigation.observe(view, now);
     let scale = f64::from(rect.height()) / view.height.max(1e-12);
     let xf = Xf { rect, center: view.center, scale };
     app.canvas.xf = Some(xf);
@@ -3000,6 +3043,7 @@ mod blockedit;
 mod compare;
 /// The pixels of raster images kept in the drawing.
 mod images;
+mod navigation;
 
 /// Background rebuilds of the display list for a new view.
 mod rebuild;

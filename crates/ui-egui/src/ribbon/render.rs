@@ -51,7 +51,8 @@ pub fn rendered_mode(app: &CadApp, available_height: f32) -> RibbonMode {
     if app.ui.show_status_bar {
         reserved += crate::chrome::STATUS_BAR_HEIGHT;
     }
-    if app.ui.show_file_tabs {
+    // Top tabs have already consumed their height before this panel is measured.
+    if app.ui.show_file_tabs && !app.ui.file_tabs_at_top {
         reserved += crate::chrome::file_tabs_height(app.ws.effective.layout.density);
     }
     if app.ui.show_command_line && app.ws.effective.layout.command_line.dock != crate::wsprofile::schema::Dock::Floating {

@@ -241,6 +241,38 @@ fn pick_font() -> cadcraft_ui_egui::fontmgr::PickFontResult {
     Ok(Some((name, bytes)))
 }
 
+fn pick_font_folder() -> Result<Vec<(String, Vec<u8>)>, String> {
+    let Some(folder) = rfd::FileDialog::new().pick_folder() else { return Ok(Vec::new()) };
+    let mut files = Vec::new();
+    let mut budget = cadcraft_ui_egui::fontmgr::FolderBudget::default();
+    for (index, entry) in std::fs::read_dir(folder).map_err(|e| e.to_string())?.enumerate() {
+        if index >= 4096 {
+            return Err("Choose a font folder with at most 4096 entries.".into());
+        }
+        let entry = entry.map_err(|e| e.to_string())?;
+        // Do not follow links out of the explicitly selected folder.
+        if !entry.file_type().map_err(|e| e.to_string())?.is_file() {
+            continue;
+        }
+        let path = entry.path();
+        if !budget.accept(&entry.file_name().to_string_lossy(), entry.metadata().map_err(|e| e.to_string())?.len())? {
+            continue;
+        }
+        files.push(path);
+    }
+    files.sort();
+    if files.is_empty() {
+        return Err("No font files found in the selected folder.".into());
+    }
+    files
+        .into_iter()
+        .map(|path| {
+            let name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            cadcraft_ui_egui::fontstore::read_font_file(&path).map(|bytes| (name, bytes)).map_err(|e| e.to_string())
+        })
+        .collect()
+}
+
 fn services() -> Services {
     Services {
         fullscreen: None,
@@ -552,6 +584,7 @@ fn main() -> eframe::Result {
                 app.session.set_lisp_support_dir(Some(support));
             }
             app.fontmgr.pick_file = Some(Box::new(pick_font));
+            app.fontmgr.pick_folder = Some(Box::new(pick_font_folder));
             let fonts = config_dir().map(|d| cadcraft_ui_egui::fontstore::FontStore::new(d.join("fonts")));
             if let Some(store) = &fonts {
                 store.load(&mut app);

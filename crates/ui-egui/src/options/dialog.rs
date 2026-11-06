@@ -213,6 +213,27 @@ fn display(app: &mut CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>
         }
         ui.end_row();
 
+        ui.label(crate::tl!("File tabs above ribbon"));
+        let mut top = app.ui.file_tabs_at_top;
+        if ui.checkbox(&mut top, crate::tl!("On")).changed() {
+            changes.insert("fileTabsAtTop".into(), json!(top));
+        }
+        ui.end_row();
+
+        ui.label(crate::tl!("Restore detail after navigation"));
+        let mut settled = app.ui.coalesce_navigation;
+        if ui.checkbox(&mut settled, crate::tl!("On")).changed() {
+            changes.insert("coalesceNavigation".into(), json!(settled));
+        }
+        ui.end_row();
+
+        ui.label(crate::tl!("Previous views to keep"));
+        let mut limit = app.ui.view_history_limit;
+        if ui.add(egui::Slider::new(&mut limit, 1..=100)).changed() {
+            changes.insert("viewHistoryLimit".into(), json!(limit));
+        }
+        ui.end_row();
+
         ui.label(crate::tl!("Interface scale"));
         let scale = app.options.interface_scale;
         let percent = |s: f32| format!("{} %", (s * 100.0).round());
