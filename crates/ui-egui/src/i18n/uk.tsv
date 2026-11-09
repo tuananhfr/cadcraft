@@ -2038,6 +2038,10 @@ menu	Display Mode	Режим відображення
 	Layout restored	Компонування відновлено
 	Safe mode	Безпечний режим
 	Saving drawing…	Збереження креслення…
+	Saving to UbotCAD Cloud…	Збереження в UbotCAD Cloud…
+	Saved to UbotCAD Cloud	Збережено в UbotCAD Cloud
+	Could not save to UbotCAD Cloud: {0}	Не вдалося зберегти в UbotCAD Cloud: {0}
+	The page holding this drawing did not answer; it was not saved.	Сторінка з кресленням не відповіла; креслення не збережено.
 	Drawing autosaved	Креслення автозбережено
 	Safe Mode	Безпечний режим
 	Restart in safe mode: add ?safe to the address / --safe-mode	Перезапустіть у безпечному режимі: додайте ?safe до адреси / --safe-mode
@@ -2993,8 +2997,8 @@ echo	`{name}` has no style `{rm}`	`{name}` не має стиль `{rm}`
 echo	`{name}` has no style `{sname}` (colour-dependent styles are Color_1 to Color_255)	`{name}` не має стиль `{sname}` (залежні від кольору стилі є Color_1 до Color_255)
 echo	the drawing keeps no plot style table `{name}` (built-in tables can't be deleted)	креслення не містить таблиці стилів друку `{name}` (вбудовані таблиці неможливо видалити)
 echo	{_path}: the plot style table file is too large	{_path}: файл таблиці стилів друку надто великий
-	files can't be read here: pass `text`	неможливо прочитати файли тут: передайте `text`
-	`path` or `text` is required	потрібно `path` або `text`
+	files can't be read here: pass `data` or `text`	неможливо прочитати файли тут: передайте `data` або `text`
+	`path`, `data` or `text` is required	потрібно `path`, `data` або `text`
 	the table has no name: pass `name`	таблиця не має назви: передайте `name`
 	files can't be written here: leave out `path` to get `text`	неможливо записати файли тут: пропустіть `path`, щоб отримати `text`
 echo	unknown action `{other}` (list, get, new, set, delete, load, save)	невідома дія `{other}` (list, get, new, set, delete, load, save)
@@ -4477,3 +4481,21 @@ echo	Sheet {key} is not in the pages to print.	Аркуша {key} немає с�
 	APPLOAD: can't read {name} ({e})	APPLOAD: не вдалося прочитати {name} ({e})
 	APPLOAD: the browser was not allowed to read {name}; choose it again with Browse...	APPLOAD: браузеру не дозволено читати {name}; виберіть його ще раз через «Огляд»...
 	APPLOAD: can't read {name} ({e}); it may have been moved	APPLOAD: не вдалося прочитати {name} ({e}); можливо, файл переміщено
+# AutoCAD .ctb/.stb import (STYLESMANAGER).
+	Import .ctb/.stb…	Імпортувати .ctb/.stb…
+	Load an AutoCAD plot style table (.ctb or .stb) into the drawing	Завантажити таблицю стилів друку AutoCAD (.ctb або .stb) у креслення
+	Plot style tables (CTB, STB)	Таблиці стилів друку (CTB, STB)
+	Plot style import: {name} is larger than {limit} bytes	Імпорт стилів друку: {name} перевищує {limit} байтів
+echo	Plot style table {name} imported	Таблицю стилів друку {name} імпортовано
+echo	Plot style table {name} imported; {count} styles print with the object linetype (plot style linetypes are not supported yet)	Таблицю стилів друку {name} імпортовано; стилів, що друкуються типом лінії об'єкта: {count} (типи ліній стилів друку ще не підтримуються)
+
+# Quick Plot print colours and lineweights.
+	Original colors	Оригінальні кольори
+	By plot style table	За таблицею стилів друку
+	Plot lineweights	Друкувати товщини ліній
+	PLOT_PROFILE_MISSING	Таблицю стилів друку не знайдено
+	The plot style table is not in this drawing or built in: choose another table	Цієї таблиці стилів друку немає ні в кресленні, ні серед вбудованих: виберіть іншу таблицю
+	As page setup	Як у параметрах сторінки
+	Includes acadrust (DWG reading and writing), used unmodified under the Mozilla Public License 2.0. Its source code:	Містить acadrust (читання та запис DWG), використану без змін за ліцензією Mozilla Public License 2.0. Її вихідний код:
+echo	Not saved in the DWG file (data attached to records that its writer can't write; DXF keeps it): {value1}	Не збережено у DWG (дані, прикріплені до записів, які його засіб запису не вміє зберігати; DXF їх зберігає): {value1}
+echo	A save to UbotCAD Cloud is still in progress; try again when it finishes.	Збереження в UbotCAD Cloud ще триває; спробуйте ще раз, коли воно завершиться.

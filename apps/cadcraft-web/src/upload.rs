@@ -22,18 +22,22 @@ const INPUT_ID: &str = "cadcraft_open_input";
 /// The purpose must survive asynchronous reads even when another picker opens in the meantime.
 type Upload = Result<(Purpose, String, Vec<u8>, Option<wasm_bindgen::JsValue>), String>;
 
+/// The host's answer to a drawing save: the id it was sent under and whether it is stored.
+pub type HostSave = (u64, Result<(), String>);
+
 /// Files read in the background, waiting for the app's next frame.
 #[derive(Clone)]
 pub struct Inbox {
     files: Rc<Cell<Vec<Upload>>>,
     /// Messages for the command line and status bar (not errors).
     notices: Rc<Cell<Vec<String>>>,
+    saves: Rc<Cell<Vec<HostSave>>>,
     ctx: egui::Context,
 }
 
 impl Inbox {
     pub fn new(ctx: &egui::Context) -> Self {
-        Inbox { files: Rc::default(), notices: Rc::default(), ctx: ctx.clone() }
+        Inbox { files: Rc::default(), notices: Rc::default(), saves: Rc::default(), ctx: ctx.clone() }
     }
 
     /// Show the browser's file picker and return at once. A chosen file arrives through
@@ -246,6 +250,14 @@ impl Inbox {
         self.push(Err(error));
     }
 
+    /// The parent page's answer to a drawing save, handed to the app on the next frame.
+    pub fn settle_save(&self, id: u64, result: Result<(), String>) {
+        let mut saves = self.saves.take();
+        saves.push((id, result));
+        self.saves.set(saves);
+        self.ctx.request_repaint();
+    }
+
     fn push(&self, upload: Upload) {
         let mut files = self.files.take();
         files.push(upload);
@@ -255,6 +267,9 @@ impl Inbox {
 
     /// Open what arrived since the last frame (or report why it couldn't be read).
     pub fn drain(&self, app: &mut CadApp) {
+        for (id, result) in self.saves.take() {
+            app.push_host_save(id, result);
+        }
         for message in self.notices.take() {
             app.session.echo(message.clone());
             app.set_status(message);

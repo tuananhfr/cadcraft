@@ -198,6 +198,13 @@ mod web {
         cadcraft_engine::cmd::file::set_write_as(|d, name, o| {
             cadcraft_io::write_with(d, name, &cadcraft_io::SaveOptions { version: o.version, binary: o.binary }).map_err(|e| e.to_string())
         });
+        cadcraft_engine::cmd::file::set_write_reported(|d, name, o| {
+            cadcraft_io::write_reported(d, name, &cadcraft_io::SaveOptions { version: o.version, binary: o.binary })
+                .map(|(bytes, dropped)| {
+                    (bytes, cadcraft_engine::cmd::file::WriterLosses { entities: dropped.entities, objects: dropped.objects, data: dropped.data })
+                })
+                .map_err(|e| e.to_string())
+        });
         // AutoLISP's entget, entmake and entmod see entities as DXF groups.
         cadcraft_engine::cmd::file::set_entity_codec(cadcraft_engine::cmd::file::EntityCodec {
             groups: cadcraft_io::entity_groups,
@@ -206,11 +213,19 @@ mod web {
         // `?host=parent`: a same-origin page framing CADCraft (such as a Nextcloud app) opens
         // drawings in it and stores what it saves. Otherwise there is no file system here: saved
         // files reach the user as browser downloads.
-        let bridge = if query_param("host").as_deref() == Some("parent") { crate::host::Bridge::new() } else { None };
+        // `ack=1` (only with `host=parent`): the parent confirms each drawing save before it counts.
+        let ack = query_param("ack").as_deref() == Some("1");
+        let bridge = if query_param("host").as_deref() == Some("parent") { crate::host::Bridge::new(ack) } else { None };
         match &bridge {
             Some(bridge) => {
                 bridge.install();
-                cadcraft_engine::cmd::file::set_deliver(crate::host::deliver);
+                if bridge.ack() {
+                    // The parent stores drawings only; exports are ordinary browser downloads.
+                    cadcraft_engine::cmd::file::set_deliver(crate::download::download);
+                    cadcraft_engine::cmd::file::set_store_drawing(crate::host::store_drawing);
+                } else {
+                    cadcraft_engine::cmd::file::set_deliver(crate::host::deliver);
+                }
             }
             None => cadcraft_engine::cmd::file::set_deliver(crate::web_files::deliver),
         }

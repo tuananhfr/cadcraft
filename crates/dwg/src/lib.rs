@@ -1,6 +1,7 @@
 //! DWG support through a DXF bridge.
 //!
-//! DWG files are read with the `acadrust` crate (MPL-2.0, used unmodified as a dependency) and
+//! DWG files are read with the `acadrust` crate (MPL-2.0, vendored with UbotCAD's fixes in
+//! `third_party/acadrust`) and
 //! converted to DXF bytes, which CADCraft's own DXF reader maps to its document model; saving
 //! goes the other way. Keeping the dependency behind this byte-level API isolates it: nothing
 //! else in CADCraft depends on its types. It works from bytes in memory, so the web build has it too.
@@ -41,17 +42,37 @@ impl Limits {
     pub const WEB: Limits = Limits { max_dwg_bytes: 90 << 20, max_dxf_bytes: 640 << 20 };
 }
 
+/// What a DXF→DWG conversion left out because the DWG writer can't write it: other programs'
+/// custom entities and objects, counted by DXF type name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Dropped {
+    pub entities: std::collections::BTreeMap<String, usize>,
+    pub objects: std::collections::BTreeMap<String, usize>,
+    /// Data attached to records that are kept while the data is not, keyed "<kind> on <record
+    /// type>" (e.g. "reactors on LAYER").
+    pub data: std::collections::BTreeMap<String, usize>,
+}
+
+impl Dropped {
+    /// The DWG keeps everything the DXF had.
+    pub fn is_empty(&self) -> bool {
+        self.entities.is_empty() && self.objects.is_empty() && self.data.is_empty()
+    }
+}
+
 /// A byte count in megabytes for messages ("9.9 MB", "1024 MB").
 fn mb(n: u64) -> String {
     let m = n as f64 / f64::from(1u32 << 20);
     if m >= 100.0 { format!("{m:.0} MB") } else { format!("{m:.1} MB") }
 }
 
+mod record_data;
+
 mod native {
     use std::io::{Cursor, Write};
     use std::panic::AssertUnwindSafe;
 
-    use super::{Limits, mb};
+    use super::{Dropped, Limits, mb};
 
     /// Read DWG bytes and return an ASCII DXF rendition, within [`Limits::DEFAULT`].
     pub fn dwg_to_dxf(bytes: &[u8]) -> Result<Vec<u8>, String> {
@@ -345,15 +366,18 @@ mod native {
     /// Leave out what acadrust can't write as this DWG version: other programs' custom entities
     /// and objects without raw DWG data of that version. acadrust 0.6.4 refuses the whole file
     /// for one of them (0.6.3 left them out); CADCraft already tells the user which entity types
-    /// a DWG doesn't keep (`not_saved`), so the rest of the drawing is written. Returns how many.
-    fn drop_unwritable(doc: &mut acadrust::CadDocument) -> usize {
+    /// a DWG doesn't keep (`not_saved`), so the rest of the drawing is written. Returns what was
+    /// left out, so the caller can tell the user.
+    fn drop_unwritable(doc: &mut acadrust::CadDocument) -> Dropped {
         let version = doc.version;
+        let mut dropped = Dropped::default();
         let unwritable: Vec<acadrust::Handle> = doc
             .entities()
             .filter_map(|e| match e {
                 acadrust::entities::EntityType::Unknown(u)
                     if u.raw_dwg_data.is_none() || u.dwg_source_version.is_some_and(|v| v != version) || version == acadrust::DxfVersion::AC1009 =>
                 {
+                    *dropped.entities.entry(u.dxf_name.clone()).or_default() += 1;
                     Some(u.common.handle)
                 }
                 _ => None,
@@ -366,9 +390,10 @@ mod native {
             .objects
             .iter()
             .filter_map(|(h, o)| match o {
-                acadrust::objects::ObjectType::Unknown { raw_dwg_data, raw_dwg_version, .. }
+                acadrust::objects::ObjectType::Unknown { type_name, raw_dwg_data, raw_dwg_version, .. }
                     if raw_dwg_data.is_none() || raw_dwg_version.is_some_and(|v| v != version) || version == acadrust::DxfVersion::AC1009 =>
                 {
+                    *dropped.objects.entry(type_name.clone()).or_default() += 1;
                     Some(*h)
                 }
                 _ => None,
@@ -377,7 +402,7 @@ mod native {
         for h in &objects {
             doc.objects.remove(h);
         }
-        unwritable.len() + objects.len()
+        dropped
     }
 
     /// Header variables the DWG reader fills in but acadrust's DXF writer (0.6.3) leaves out of
@@ -476,13 +501,23 @@ mod native {
     /// Convert DXF bytes into a DWG file of the DXF's version, and at least AutoCAD 2004
     /// (AC1018).
     pub fn dxf_to_dwg(dxf: &[u8]) -> Result<Vec<u8>, String> {
-        convert(dxf, None)
+        convert(dxf, None).map(|(dwg, _)| dwg)
     }
 
     /// Convert DXF bytes into a DWG file of `version`, a code from [`super::VERSIONS`] ("AC1032"),
     /// whatever version the DXF declares.
     pub fn dxf_to_dwg_as(dxf: &[u8], version: &str) -> Result<Vec<u8>, String> {
-        let v = match version.trim().to_ascii_uppercase().as_str() {
+        convert(dxf, Some(write_version(version)?)).map(|(dwg, _)| dwg)
+    }
+
+    /// [`dxf_to_dwg_as`] (or [`dxf_to_dwg`] without a version), also returning what the DWG
+    /// leaves out.
+    pub fn dxf_to_dwg_reported(dxf: &[u8], version: Option<&str>) -> Result<(Vec<u8>, Dropped), String> {
+        convert(dxf, version.map(write_version).transpose()?)
+    }
+
+    fn write_version(version: &str) -> Result<acadrust::DxfVersion, String> {
+        Ok(match version.trim().to_ascii_uppercase().as_str() {
             "AC1015" => acadrust::DxfVersion::AC1015,
             "AC1018" => acadrust::DxfVersion::AC1018,
             "AC1021" => acadrust::DxfVersion::AC1021,
@@ -490,8 +525,7 @@ mod native {
             "AC1027" => acadrust::DxfVersion::AC1027,
             "AC1032" => acadrust::DxfVersion::AC1032,
             _ => return Err(super::unsupported(version)),
-        };
-        convert(dxf, Some(v))
+        })
     }
 
     /// The current dimension and text styles' names from their handles: a DWG stores the
@@ -518,8 +552,22 @@ mod native {
         }
     }
 
-    fn convert(dxf: &[u8], version: Option<acadrust::DxfVersion>) -> Result<Vec<u8>, String> {
-        let data = dxf.to_vec();
+    fn convert(dxf: &[u8], version: Option<acadrust::DxfVersion>) -> Result<(Vec<u8>, Dropped), String> {
+        // Below AC1018 a named colour fails the write (entities) or vanishes (layers), so the
+        // books are taken out of the bridge DXF and reported rather than lost or refused.
+        let below_2004 = version.is_some_and(|v| v < acadrust::DxfVersion::AC1018);
+        let mut lost = std::collections::BTreeMap::new();
+        let data = if below_2004 {
+            // Lossy decoding would rewrite bytes the stripper never meant to touch.
+            let text =
+                std::str::from_utf8(dxf).map_err(|_| "the DXF isn't UTF-8, so its colour books can't be taken out for a pre-2004 DWG".to_string())?;
+            let (stripped, books) = super::record_data::strip_colour_books(text);
+            lost = books;
+            lost.extend(super::record_data::true_colour_losses(text));
+            stripped.into_bytes()
+        } else {
+            dxf.to_vec()
+        };
         let mut doc = std::panic::catch_unwind(move || acadrust::DxfReader::from_reader(Cursor::new(data)).and_then(|r| r.read()))
             .map_err(|_| "the DXF→DWG conversion failed".to_string())?
             .map_err(|e| format!("DXF: {e}"))?;
@@ -534,11 +582,14 @@ mod native {
         other_layout_owners(&mut doc);
         table_style_rows(&mut doc, true);
         dimension_flags(&mut doc);
-        drop_unwritable(&mut doc);
+        let mut dropped = drop_unwritable(&mut doc);
+        dropped.data = super::record_data::record_data_losses(&String::from_utf8_lossy(dxf));
+        dropped.data.extend(lost);
         current_dimstyle(&mut doc);
-        std::panic::catch_unwind(AssertUnwindSafe(|| acadrust::DwgWriter::write_to_vec(&doc)))
+        let dwg = std::panic::catch_unwind(AssertUnwindSafe(|| acadrust::DwgWriter::write_to_vec(&doc)))
             .map_err(|_| "the DWG writer failed on this drawing".to_string())?
-            .map_err(|e| format!("DWG write: {e}"))
+            .map_err(|e| format!("DWG write: {e}"))?;
+        Ok((dwg, dropped))
     }
 
     /// Entities of a layout other than the one in `*Paper_Space` are written owned by their block
@@ -567,7 +618,7 @@ mod native {
     }
 }
 
-pub use native::{dwg_to_dxf, dwg_to_dxf_noted, dwg_to_dxf_with, dxf_to_dwg, dxf_to_dwg_as};
+pub use native::{dwg_to_dxf, dwg_to_dxf_noted, dwg_to_dxf_with, dxf_to_dwg, dxf_to_dwg_as, dxf_to_dwg_reported};
 
 /// The error for a DWG version CADCraft can't write.
 fn unsupported(version: &str) -> String {

@@ -163,6 +163,18 @@ impl LegacyVi {
         (stem.starts_with("vn") || stem.starts_with("vh")).then_some(LegacyVi::Guess { upper: stem.starts_with("vh") })
     }
 
+    /// The encoding `s` is decoded with: a guess settled on the whole string, so the parts of
+    /// it decoded one by one agree. `None`: shown as typed.
+    pub(crate) fn settled(self, s: &str) -> Option<LegacyVi> {
+        match self {
+            LegacyVi::Guess { upper } => match guess(s)? {
+                LegacyVi::Vni => Some(LegacyVi::Vni),
+                _ => Some(LegacyVi::Tcvn3 { upper }),
+            },
+            l => Some(l),
+        }
+    }
+
     /// `s` as the font would show it, in Unicode.
     pub fn decode(self, s: &str) -> Cow<'_, str> {
         match self {
@@ -300,6 +312,19 @@ mod tests {
         assert_eq!(LegacyVi::from_name("VNI Cambodia"), None);
         assert_eq!(LegacyVi::from_name("arial.ttf"), None);
         assert_eq!(LegacyVi::from_name(""), None);
+    }
+
+    #[test]
+    fn chhbg_reads_tcvn3_as_capitals() {
+        // AutoCAD plots `m¸c` in `chhbg.shx` as `MÁC` and `b25` as `B25`.
+        let upper = Some(LegacyVi::Guess { upper: true });
+        for name in ["chhbg.shx", "CHHBG.SHX", "C:\\Fonts\\chhbg.shx", "chhbg"] {
+            assert_eq!(LegacyVi::from_name(name), upper, "{name}");
+        }
+        assert_eq!(LegacyVi::from_name("chhbgx.shx"), None);
+        let Some(l) = LegacyVi::from_name("chhbg.shx") else { panic!("chhbg.shx is known") };
+        assert_eq!(l.decode(&bytes(b"m\xb8c b25")), "MÁC B25");
+        assert_eq!(l.decode(&bytes(b"\xae\xe9 s\xf4t")), "ĐỘ SỤT");
     }
 
     #[test]

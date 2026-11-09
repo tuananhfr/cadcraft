@@ -137,6 +137,9 @@ pub struct DocState {
     pub selection: Vec<Handle>,
     pub previous_selection: Vec<Handle>,
     pub path: Option<String>,
+    /// The file the drawing was opened from: unlike `path`, SAVEAS doesn't change it. A save over
+    /// it must not leave out what that file holds.
+    pub source_path: Option<String>,
     pub title: String,
     pub saved: Arc<Drawing>,
     pub revision: u64,
@@ -176,6 +179,7 @@ impl DocState {
             undo_ctl: undoctl::UndoCtl::default(),
             selection: Vec::new(),
             previous_selection: Vec::new(),
+            source_path: path.clone(),
             path,
             title: title.into(),
             revision: 1,
@@ -735,6 +739,8 @@ pub struct Session {
     /// params (`gradient: true` for a gradient) with the dialog's earlier `points` and `handles`.
     pub hatch_pick_style: Option<serde_json::Value>,
     pub(crate) edit_policy: Option<Box<dyn EditPolicy>>,
+    /// Drawing saves the host has accepted but not yet confirmed.
+    pub(crate) pending_stores: Vec<cmd::file::PendingStore>,
 }
 
 impl Default for Session {
@@ -793,6 +799,7 @@ impl Session {
             hatch_picks: None,
             hatch_pick_style: None,
             edit_policy: None,
+            pending_stores: Vec::new(),
         }
     }
     pub fn new_drawing(&mut self, metric: bool) -> usize {

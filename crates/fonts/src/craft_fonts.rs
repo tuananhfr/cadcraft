@@ -55,6 +55,8 @@ mod tests {
 
     #[test]
     fn a_static_font_is_found_by_name_and_loaded_on_use() {
+        // Registering resets the fallback faces that other tests lay text out with.
+        let _serial = crate::ttf::test_lock();
         crate::ttf::register_static("cadcraftstatictest-regular", &TINY_SFNT);
         let face = crate::ttf::find("CADCraft Static Test").map(|f| f.bytes.as_slice().to_vec());
         assert_eq!(face.as_deref(), Some(&TINY_SFNT[..]));

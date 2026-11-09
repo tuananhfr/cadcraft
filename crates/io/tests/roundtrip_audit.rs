@@ -59,6 +59,49 @@ const TABLES: &str = "
 0 SECTION
 2 TABLES
 0 TABLE
+2 LTYPE
+5 6
+330 0
+100 AcDbSymbolTable
+70 3
+0 LTYPE
+5 16
+102 {ACAD_REACTORS
+330 41
+102 }
+330 6
+100 AcDbSymbolTableRecord
+100 AcDbLinetypeTableRecord
+2 ByBlock
+70 0
+3
+72 65
+73 0
+40 0
+0 LTYPE
+5 17
+330 6
+100 AcDbSymbolTableRecord
+100 AcDbLinetypeTableRecord
+2 ByLayer
+70 0
+3
+72 65
+73 0
+40 0
+0 LTYPE
+5 18
+330 6
+100 AcDbSymbolTableRecord
+100 AcDbLinetypeTableRecord
+2 Continuous
+70 0
+3 Solid line
+72 65
+73 0
+40 0
+0 ENDTAB
+0 TABLE
 2 LAYER
 5 2
 102 {ACAD_XDICTIONARY
@@ -81,6 +124,12 @@ const TABLES: &str = "
 6 Continuous
 0 LAYER
 5 11
+102 {ACAD_REACTORS
+330 40
+102 }
+102 {ACAD_XDICTIONARY
+360 70
+102 }
 330 2
 100 AcDbSymbolTableRecord
 100 AcDbLayerTableRecord
@@ -285,6 +334,7 @@ const ENTITIES: &str = "
 5 2A
 102 {ACAD_REACTORS
 330 42
+330 40
 102 }
 102 {ACAD_XDICTIONARY
 360 2B
@@ -509,6 +559,20 @@ const OBJECTS: &str = "
 330 63
 100 AcDbXrecord
 1 layer-xdict-data
+0 DICTIONARY
+5 70
+330 11
+100 AcDbDictionary
+281 1
+3 ADSK_XREC_LAYER_COLOR_OVR
+360 71
+0 XRECORD
+5 71
+330 70
+100 AcDbXrecord
+280 1
+1 layer-color-override
+70 3
 0 DICTIONARY
 5 65
 330 1D
@@ -954,8 +1018,8 @@ fn hostile_raw_data_never_panics() {
 }
 
 /// Through the DWG bridge (acadrust): what the DWG writer and reader keep of the same data.
-/// Entities and objects of custom classes, xdata on table records and blocks, entities' colour
-/// book names and reactors are not kept there (acadrust gaps); the rest is.
+/// Entities and objects of custom classes are not kept there (acadrust gap); see
+/// `dwg_preserves_or_reports_record_data` for the measured table.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn dwg_keeps_extension_dictionaries_xrecords_and_entity_xdata() {
@@ -978,4 +1042,57 @@ fn dwg_keeps_extension_dictionaries_xrecords_and_entity_xdata() {
     assert_eq!(s(o.named("LAYER", "WALLS"), 430), "RAL$RAL 3020");
     assert_eq!(d.block("DOOR").map(|b| b.description.as_str()), Some("A door leaf"));
     assert!(d.ucss.iter().any(|u| u.name == "TILTED"));
+}
+
+/// Record data through the DWG writer and reader (acadrust 0.6.4), measured on the fixture after
+/// two DXF -> DWG -> DXF trips. Only the kept items are asserted here; the lost ones are to be
+/// detected and reported by the save loss report (P1 Task 2), which owns their tests.
+///
+/// | # | Item                                      | DWG  |
+/// |---|-------------------------------------------|------|
+/// | 1 | xdata ACME on LAYER WALLS                 | kept |
+/// | 2 | xdata ACME on BLOCK_RECORD DOOR           | kept |
+/// | 3 | xdata ACME on BLOCK DOOR (entity `BLOCK`) | LOST |
+/// | 4 | 430 colour book name on LAYER WALLS       | kept |
+/// | 5 | 430 colour book name on LINE              | kept |
+/// | 6 | reactor on LAYER WALLS                    | LOST |
+/// | 7 | reactor on the first LTYPE                | LOST |
+/// | 8 | XRECORD ADSK_XREC_LAYER_COLOR_OVR in the LAYER WALLS extension dictionary | kept |
+/// | 9 | reactor on a LINE (pointing at an XRECORD) | kept |
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dwg_preserves_or_reports_record_data() {
+    let via_dwg = |d: &Drawing| cadcraft_io::read(&cadcraft_io::write(d, "x.dwg").expect("write DWG"), "x.dwg").expect("read DWG");
+    let source = read_dxf(fixture().as_bytes()).expect("read fixture");
+
+    // Control: the DXF path keeps the lost items, so their loss is the DWG bridge's.
+    let dxf_out = Out::new(&write_dxf(&read_dxf(write_dxf(&source).as_bytes()).expect("reopen")));
+    let find_in = |o: &Out, kind: &str, name: &str| o.of(kind).into_iter().find(|t| s(t, 2).eq_ignore_ascii_case(name)).map(<[Tag]>::to_vec);
+    assert_eq!(
+        xdata(&find_in(&dxf_out, "BLOCK", "DOOR").unwrap_or_default(), "ACME"),
+        vec![(1000, "block-entity-data".to_string())],
+        "control 3 via DXF"
+    );
+    assert!(!group(&find_in(&dxf_out, "LAYER", "WALLS").unwrap_or_default(), "ACAD_REACTORS").is_empty(), "control 6 via DXF");
+    let entity_reactors = |o: &Out| {
+        o.handle("2A").map(|x| group(x.1, "ACAD_REACTORS")).unwrap_or_default().iter().any(|r| o.handle(r).is_some_and(|x| x.0 == "XRECORD"))
+    };
+    assert!(entity_reactors(&dxf_out), "control 9 via DXF");
+    assert!(!group(dxf_out.of("LTYPE").first().copied().unwrap_or_default(), "ACAD_REACTORS").is_empty(), "control 7 via DXF");
+
+    let o = Out::new(&write_dxf(&via_dwg(&via_dwg(&source))));
+    let walls = find_in(&o, "LAYER", "WALLS").unwrap_or_default();
+    assert_eq!(xdata(&walls, "ACME"), vec![(1000, "layer-data".to_string()), (1070, "7".to_string())], "1 xdata ACME on LAYER WALLS");
+    assert_eq!(
+        xdata(&find_in(&o, "BLOCK_RECORD", "DOOR").unwrap_or_default(), "ACME"),
+        vec![(1000, "block-record-data".to_string())],
+        "2 xdata ACME on BLOCK_RECORD DOOR"
+    );
+    assert_eq!(s(&walls, 430), "RAL$RAL 3020", "4 430 on LAYER WALLS");
+    let line = o.handle("2A").map(|x| x.1).unwrap_or_default();
+    assert_eq!(s(line, 430), "RAL$RAL 3000", "5 430 on LINE");
+    let [xd] = group(&walls, "ACAD_XDICTIONARY").try_into().unwrap_or_default();
+    let record = o.handle(&xd).and_then(|(_, dict)| o.entry(dict, "ADSK_XREC_LAYER_COLOR_OVR")).map(|x| (x.0, s(x.1, 1)));
+    assert_eq!(record, Some(("XRECORD", "layer-color-override".to_string())), "8 XRECORD ADSK_XREC_LAYER_COLOR_OVR");
+    assert!(entity_reactors(&o), "9 reactor on a LINE");
 }
