@@ -1,5 +1,9 @@
 # Where CADCraft falls short of AutoCAD
 
+The UbotCAD 0.10.9 V6.6 candidate has a separate
+[A01–F07 and NAV01–10 register](ubotcad-v6-6-audit.md), including implementation
+evidence and the remaining hardware, drawing-golden and professional-review gaps.
+
 > **Last reviewed:** 2026-10-10 · **Last updated:** 2026-10-23 · **Change:** minor (GĐ4 local persistence and GĐ5 batch source coverage; lead gates pending) · **Target:** Autodesk AutoCAD 2027
 
 Every known shortfall, one row each, ranked within each section by user impact. This is the work

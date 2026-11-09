@@ -13,8 +13,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
-use cadcraft_doc::{Block, Drawing, Entity, EntityKind, HVal, Handle};
+use cadcraft_doc::{Block, Drawing, Entity, EntityKind, HVal, Handle, entity_bounds};
 use cadcraft_geom::{Mat3, Vec2};
+use serde_json::json;
 
 use super::{bad, has_doc};
 use crate::{Result, Session};
@@ -72,9 +73,23 @@ pub fn from_active(s: &Session) -> bool {
     s.clipboard_source.as_ref().is_some_and(|c| c.uid.is_some() && c.uid == active)
 }
 
+/// Physical source/target unit conversion. Unitless cross-document data requires a
+/// decision from the caller; copying within one document keeps its drawing units.
+pub(crate) fn automatic_scale(s: &Session) -> Option<f64> {
+    if from_active(s) {
+        return Some(1.0);
+    }
+    let Some(source) = &s.clipboard_source else { return Some(1.0) };
+    let from = cadcraft_render::paper::insunits_mm(source.defs.header.i64("INSUNITS", 0))?;
+    let to = cadcraft_render::paper::insunits_mm(s.doc().ok()?.header.i64("INSUNITS", 0))?;
+    let factor = from / to;
+    (factor.is_finite() && (1e-12..=1e12).contains(&factor)).then_some(factor)
+}
+
 /// Paste the clipboard into the active drawing's current space, moved by `m`; selects and
 /// returns the new objects.
 pub(crate) fn paste(s: &mut Session, m: &Mat3) -> Result<Vec<Handle>> {
+    validate_transform(s, m)?;
     let ents = s.clipboard.clone();
     let defs = s.clipboard_source.as_ref().map(|c| c.defs.clone());
     let space = s.space();
@@ -83,6 +98,7 @@ pub(crate) fn paste(s: &mut Session, m: &Mat3) -> Result<Vec<Handle>> {
     let mut out = Vec::new();
     for e in &ents {
         let mut e = adopt(d, e, &renames, defs.as_deref());
+        scale_annotations(d, &mut e.kind, m.scale_factor());
         e.kind.transform(m);
         d.ensure_layer(&e.common.layer);
         out.push(e.handle);
@@ -96,13 +112,15 @@ pub(crate) fn paste(s: &mut Session, m: &Mat3) -> Result<Vec<Handle>> {
 
 /// PASTEBLOCK: the clipboard becomes a new block (named `A$C…`, base point = the clipboard's), and
 /// a reference to it is inserted at `at`. Returns the block reference.
-pub(crate) fn paste_block(s: &mut Session, at: Vec2) -> Result<Handle> {
+pub(crate) fn paste_block(s: &mut Session, at: Vec2, scale: f64) -> Result<Handle> {
     let ents = s.clipboard.clone();
     if ents.is_empty() {
         return Err(bad("pasteblock", "the clipboard is empty"));
     }
     let defs = s.clipboard_source.as_ref().map(|c| c.defs.clone());
     let base = s.clipboard_base;
+    let matrix = Mat3::translate(at).then_before(Mat3::scale(scale, scale)).then_before(Mat3::translate(-base));
+    validate_transform(s, &matrix)?;
     let d = s.doc_mut()?;
     let renames = defs.as_ref().map(|x| merge(d, x)).unwrap_or_default();
     let seed = d.handseed;
@@ -118,7 +136,7 @@ pub(crate) fn paste_block(s: &mut Session, at: Vec2) -> Result<Handle> {
         b.entities.push(e);
     }
     d.blocks.insert(name.clone(), Arc::new(b));
-    let h = super::blocks::insert(s, &name, at, 1.0, 0.0, &serde_json::Map::new())?;
+    let h = super::blocks::insert(s, &name, at, scale, 0.0, &serde_json::Map::new())?;
     s.set_selection(vec![h]);
     Ok(h)
 }
@@ -217,6 +235,9 @@ impl Used {
             EntityKind::MLeader(m) => {
                 self.mleader_styles.insert(up(&m.style));
                 self.text_styles.extend(m.text.iter().map(|t| up(&t.style)));
+                if let Some(block) = &m.block {
+                    self.text_styles.extend(block.attribs.iter().map(|a| up(&a.text.style)));
+                }
                 blocks.extend(m.block.as_ref().map(|b| b.block.clone()));
             }
             EntityKind::Table(t) => {
@@ -277,6 +298,10 @@ fn defs_for(src: &Drawing, ents: &[Entity]) -> Drawing {
     for ms in src.mleader_styles.iter().filter(|t| used.mleader_styles.contains(&up(&t.name))) {
         used.text_styles.insert(up(&ms.text_style));
     }
+    for ts in src.table_styles.iter().filter(|t| used.table_styles.contains(&up(&t.name))) {
+        used.text_styles.insert(up("Standard"));
+        used.text_styles.extend(ts.cell_styles.iter().map(|c| up(&c.text_style)));
+    }
     fn pick<T: Clone>(all: &[T], used: &HashSet<String>, name: fn(&T) -> &str) -> Vec<T> {
         all.iter().filter(|t| used.contains(&up(name(t)))).cloned().collect()
     }
@@ -310,6 +335,131 @@ fn defs_for(src: &Drawing, ents: &[Entity]) -> Drawing {
 struct CopiedDefs {
     blocks: BTreeMap<String, String>,
     images: BTreeMap<String, String>,
+    text_styles: BTreeMap<String, String>,
+    dim_styles: BTreeMap<String, String>,
+    mleader_styles: BTreeMap<String, String>,
+    table_styles: BTreeMap<String, String>,
+    dimscale: f64,
+}
+
+/// Reject overflow before definitions, handles or entities are allocated in the destination.
+fn validate_transform(s: &Session, m: &Mat3) -> Result<()> {
+    let invalid = || bad("pasteclip", "Clipboard transform exceeds finite drawing coordinates");
+    if ![m.a, m.b, m.c, m.d, m.e, m.f].iter().all(|v| v.is_finite()) {
+        return Err(invalid());
+    }
+    let source = s.clipboard_source.as_ref().map(|c| c.defs.as_ref()).unwrap_or(s.doc()?);
+    for entity in &s.clipboard {
+        let b = entity_bounds(source, entity, 0);
+        if b.is_empty() {
+            continue;
+        }
+        for point in [b.min, b.max, Vec2::new(b.min.x, b.max.y), Vec2::new(b.max.x, b.min.y)] {
+            if !m.apply(point).is_finite() {
+                return Err(invalid());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Direct annotations scale with their points. Block definitions keep source units;
+/// their enclosing INSERT supplies the conversion instead.
+fn scale_annotations(d: &mut Drawing, kind: &mut EntityKind, factor: f64) {
+    if factor == 1.0 || !factor.is_finite() || factor <= 0.0 {
+        return;
+    }
+    let header = d.header.f64("DIMSCALE", 1.0);
+    match kind {
+        EntityKind::Dimension(dim) => {
+            let style = d.dim_style(&dim.style).cloned().unwrap_or_default().with_overrides(&dim.overrides);
+            let scale = style.effective_scale(d.header.f64("DIMSCALE", 1.0)) * factor;
+            if scale.is_finite() {
+                dim.overrides.insert("scale".into(), json!(scale));
+            }
+            if let Some(name) = scaled_fixed_font(d, &style.text_style, factor) {
+                dim.overrides.insert("textStyle".into(), json!(name));
+            }
+        }
+        EntityKind::Tolerance(t) => {
+            t.style = scaled_dim_style(d, &t.style, factor, header);
+        }
+        EntityKind::Leader(l) => {
+            l.style = scaled_dim_style(d, &l.style, factor, header);
+        }
+        EntityKind::MLeader(m) => {
+            m.arrow_size *= factor;
+            m.dogleg *= factor;
+        }
+        _ => {}
+    }
+}
+
+fn scaled_dim_style(d: &mut Drawing, name: &str, factor: f64, header: f64) -> String {
+    let Some(mut style) = d.dim_style(name).cloned() else { return name.to_string() };
+    if factor == 1.0 && style.effective_scale(header) == style.effective_scale(d.header.f64("DIMSCALE", 1.0)) {
+        return name.to_string();
+    }
+    let scale = style.effective_scale(header) * factor;
+    if !scale.is_finite() {
+        return name.to_string();
+    }
+    style.scale = scale;
+    if let Some(name) = scaled_fixed_font(d, &style.text_style, factor) {
+        style.text_style = name;
+    }
+    let names = merge_styles(&mut d.dim_styles, &[style], |s| &s.name, |s, n| s.name = n);
+    names.get(&up(name)).cloned().unwrap_or_else(|| name.to_string())
+}
+
+fn scaled_fixed_font(d: &mut Drawing, name: &str, factor: f64) -> Option<String> {
+    let mut style = d.text_style(name)?.clone();
+    if style.height <= 0.0 || !(style.height * factor).is_finite() {
+        return None;
+    }
+    style.height *= factor;
+    let names = merge_styles(&mut d.text_styles, &[style], |s| &s.name, |s, n| s.name = n);
+    names.get(&up(name)).cloned()
+}
+
+fn remap(name: &mut String, names: &BTreeMap<String, String>) {
+    if let Some(to) = names.get(&up(name)) {
+        *name = to.clone();
+    }
+}
+
+/// Preserve style semantics on a name collision. A second paste reuses the matching
+/// imported style instead of adding a new numbered style every time.
+fn merge_styles<T: Clone + PartialEq>(
+    ours: &mut Vec<T>,
+    theirs: &[T],
+    name: fn(&T) -> &str,
+    set_name: fn(&mut T, String),
+) -> BTreeMap<String, String> {
+    let mut names = BTreeMap::new();
+    for record in theirs {
+        let mut copy = record.clone();
+        let original = name(record).to_string();
+        // With N occupied names, at most N+1 candidates are needed to find a free one.
+        for i in 0..=ours.len() {
+            let candidate = if i == 0 { original.clone() } else { format!("{original}$UB{i}") };
+            set_name(&mut copy, candidate.clone());
+            match ours.iter().find(|other| name(other).eq_ignore_ascii_case(&candidate)) {
+                Some(other) => {
+                    set_name(&mut copy, name(other).to_string());
+                    if *other != copy {
+                        continue;
+                    }
+                }
+                None => {
+                    ours.push(copy.clone());
+                }
+            }
+            names.insert(up(&original), name(&copy).to_string());
+            break;
+        }
+    }
+    names
 }
 
 fn merge(d: &mut Drawing, defs: &Drawing) -> CopiedDefs {
@@ -321,11 +471,42 @@ fn merge(d: &mut Drawing, defs: &Drawing) -> CopiedDefs {
         }
     }
     add(&mut d.layers, &defs.layers, |l| &l.name);
-    add(&mut d.linetypes, &defs.linetypes, |l| &l.name);
-    add(&mut d.text_styles, &defs.text_styles, |t| &t.name);
-    add(&mut d.dim_styles, &defs.dim_styles, |t| &t.name);
-    add(&mut d.mleader_styles, &defs.mleader_styles, |t| &t.name);
-    add(&mut d.table_styles, &defs.table_styles, |t| &t.name);
+    let text_styles = merge_styles(&mut d.text_styles, &defs.text_styles, |t| &t.name, |t, n| t.name = n);
+    let mut linetypes = defs.linetypes.clone();
+    for linetype in &mut linetypes {
+        for part in &mut linetype.pattern {
+            if let Some(style) = &mut part.style {
+                remap(style, &text_styles);
+            }
+        }
+    }
+    add(&mut d.linetypes, &linetypes, |l| &l.name);
+    let mut dims = defs.dim_styles.clone();
+    for style in &mut dims {
+        remap(&mut style.text_style, &text_styles);
+    }
+    let dim_styles = merge_styles(&mut d.dim_styles, &dims, |t| &t.name, |t, n| t.name = n);
+    let mut leaders = defs.mleader_styles.clone();
+    for style in &mut leaders {
+        remap(&mut style.text_style, &text_styles);
+    }
+    let mleader_styles = merge_styles(&mut d.mleader_styles, &leaders, |t| &t.name, |t, n| t.name = n);
+    let mut tables = defs.table_styles.clone();
+    for style in &mut tables {
+        // Implicit row styles also use Standard: materialise them only when that
+        // font needs a collision name, so the imported table keeps its appearance.
+        if text_styles.get(&up("Standard")).is_some_and(|to| !to.eq_ignore_ascii_case("Standard")) {
+            for name in ["Title", "Header", "Data"] {
+                if !style.cell_styles.iter().any(|c| c.name.eq_ignore_ascii_case(name)) {
+                    style.cell_styles.push(style.cell_style(name));
+                }
+            }
+        }
+        for cell in &mut style.cell_styles {
+            remap(&mut cell.text_style, &text_styles);
+        }
+    }
+    let table_styles = merge_styles(&mut d.table_styles, &tables, |t| &t.name, |t, n| t.name = n);
     let mut images = BTreeMap::new();
     for (path, bytes) in &defs.images {
         let same = |p: &str| d.images.get(p).is_none_or(|b| b.as_slice() == bytes.as_slice());
@@ -341,9 +522,17 @@ fn merge(d: &mut Drawing, defs: &Drawing) -> CopiedDefs {
         d.images.entry(to.clone()).or_insert_with(|| bytes.clone());
         images.insert(path.clone(), to);
     }
-    let renames = CopiedDefs { blocks: block_names(d, defs), images };
+    let renames = CopiedDefs {
+        blocks: block_names(d, defs),
+        images,
+        text_styles,
+        dim_styles,
+        mleader_styles,
+        table_styles,
+        dimscale: defs.header.f64("DIMSCALE", 1.0),
+    };
     for (from, to) in &renames.blocks {
-        let Some(b) = defs.blocks.get(from) else { continue };
+        let Some(b) = defs.block(from) else { continue };
         let mut nb = (**b).clone();
         nb.name = to.clone();
         nb.entities = Default::default();
@@ -392,7 +581,9 @@ fn block_names(d: &Drawing, defs: &Drawing) -> BTreeMap<String, String> {
             continue;
         };
         taken.insert(up(&to));
-        out.insert(name.clone(), to);
+        // CAD table names are case-insensitive, including references whose spelling
+        // differs from the definition. Keep lookup keys canonical like style maps.
+        out.insert(upper, to);
     }
     out
 }
@@ -405,15 +596,29 @@ fn adopt(d: &mut Drawing, e: &Entity, renames: &CopiedDefs, src: Option<&Drawing
     let mut e = e.clone();
     e.handle = d.new_handle();
     match &mut e.kind {
+        EntityKind::Text(t) => remap(&mut t.style, &renames.text_styles),
+        EntityKind::MText(t) => remap(&mut t.style, &renames.text_styles),
+        EntityKind::AttDef(a) => remap(&mut a.text.style, &renames.text_styles),
+        EntityKind::Tolerance(t) => {
+            remap(&mut t.style, &renames.dim_styles);
+            t.style = scaled_dim_style(d, &t.style, 1.0, renames.dimscale);
+        }
+        EntityKind::Leader(l) => {
+            remap(&mut l.style, &renames.dim_styles);
+            l.style = scaled_dim_style(d, &l.style, 1.0, renames.dimscale);
+        }
+        EntityKind::Table(t) => remap(&mut t.style, &renames.table_styles),
+        EntityKind::MLeader(m) => {
+            remap(&mut m.style, &renames.mleader_styles);
+            if let Some(text) = &mut m.text {
+                remap(&mut text.style, &renames.text_styles);
+            }
+            if let Some(block) = &mut m.block {
+                remap_insert(block, renames);
+            }
+        }
         EntityKind::Insert(i) => {
-            if let Some(n) = renames.blocks.get(&i.block) {
-                i.block = n.clone();
-            }
-            for a in &mut i.attribs {
-                if a.field.as_ref().is_some_and(|f| !f.reads_only_self()) {
-                    a.field = None;
-                }
-            }
+            remap_insert(i, renames);
         }
         EntityKind::Image(i) => {
             if let Some(path) = renames.images.get(&i.path) {
@@ -422,9 +627,20 @@ fn adopt(d: &mut Drawing, e: &Entity, renames: &CopiedDefs, src: Option<&Drawing
             }
         }
         EntityKind::Dimension(dm) => {
+            remap(&mut dm.style, &renames.dim_styles);
+            if let Some(serde_json::Value::String(name)) = dm.overrides.get_mut("textStyle") {
+                remap(name, &renames.text_styles);
+            }
+            if renames.dimscale > 0.0 && renames.dimscale.is_finite() {
+                let style = d.dim_style(&dm.style).cloned().unwrap_or_default().with_overrides(&dm.overrides);
+                let source_scale = style.effective_scale(renames.dimscale);
+                if source_scale != style.effective_scale(d.header.f64("DIMSCALE", 1.0)) {
+                    dm.overrides.insert("scale".into(), json!(source_scale));
+                }
+            }
             dm.assoc.clear();
-            if let Some(n) = dm.block.as_ref().and_then(|b| renames.blocks.get(b)) {
-                dm.block = Some(n.clone());
+            if let Some(block) = &mut dm.block {
+                remap(block, &renames.blocks);
             }
         }
         _ => {}
@@ -433,4 +649,15 @@ fn adopt(d: &mut Drawing, e: &Entity, renames: &CopiedDefs, src: Option<&Drawing
         cadcraft_doc::dynblock::author::copy_reference(src, old_handle, d, e.handle, &renames.blocks);
     }
     e
+}
+
+/// INSERT and block-content MLEADER carry the same block/attribute dependencies.
+fn remap_insert(insert: &mut cadcraft_doc::Insert, renames: &CopiedDefs) {
+    remap(&mut insert.block, &renames.blocks);
+    for attribute in &mut insert.attribs {
+        remap(&mut attribute.text.style, &renames.text_styles);
+        if attribute.field.as_ref().is_some_and(|field| !field.reads_only_self()) {
+            attribute.field = None;
+        }
+    }
 }

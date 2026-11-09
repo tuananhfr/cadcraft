@@ -41,12 +41,16 @@ fn preset_name(id: &str) -> Option<&'static str> {
         "SHEET_PUBLISH" => crate::tl!("Sheets and Publishing"),
         "CAD_MANAGER" => crate::tl!("CAD Manager"),
         "MINIMAL" => crate::tl!("Minimal"),
+        "BEGINNER" => crate::tl!("Beginner"),
+        "EXPERT" => crate::tl!("Expert"),
         _ => return None,
     })
 }
 
 fn preset_description(id: &str) -> &'static str {
     match id {
+        "BEGINNER" => crate::tl!("Expanded ribbon and visible palettes with a short command history."),
+        "EXPERT" => crate::tl!("Compact ribbon, full drawing area and a single command line."),
         "SIMPLE" => crate::tl!("The UbotCAD window as it is today: tool bar, Tool Sets and palettes."),
         "UBOTBUILD" => crate::tl!("Ribbon with large buttons, a tool rail, Properties on the left and Layers with Command History on the right."),
         "AUTOCAD_FAMILIAR" => crate::tl!("Ribbon with tabs and groups in the order AutoCAD users expect."),

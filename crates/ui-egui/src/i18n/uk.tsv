@@ -4501,3 +4501,15 @@ echo	Not saved in the DWG file (data attached to records that its writer can't w
 echo	A save to UbotCAD Cloud is still in progress; try again when it finishes.	Збереження в UbotCAD Cloud ще триває; спробуйте ще раз, коли воно завершиться.
 	Drawing Package Manifest	Маніфест пакета креслення
 	larger than the {} MB a package reads	більший за {} МБ, які читає пакет
+	Notifications	Сповіщення
+	No notifications	Немає сповіщень
+	Clear history	Очистити історію
+	Beginner	Початківець
+	Expert	Досвідчений користувач
+	Expanded ribbon and visible palettes with a short command history.	Розгорнута стрічка, видимі палітри та коротка історія команд.
+	Compact ribbon, full drawing area and a single command line.	Компактна стрічка, повна область креслення та один командний рядок.
+	File tabs above ribbon	Вкладки файлів над стрічкою
+	Restore detail after navigation	Відновлювати деталізацію після навігації
+	Add font folder...	Додати теку шрифтів...
+	Previous views to keep	Кількість попередніх видів
+	{styles}; object IDs: {ids}	{styles}; ідентифікатори об’єктів: {ids}

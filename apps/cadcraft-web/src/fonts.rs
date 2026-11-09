@@ -60,9 +60,14 @@ impl Fonts {
     /// what was added or removed.
     pub fn frame(&self, app: &mut CadApp) {
         if app.take_font_pick_request()
-            && let Err(e) = self.show_picker()
+            && let Err(e) = self.show_picker(false)
         {
             app.font_add_failed(format!("The browser's file picker is not available ({e})"));
+        }
+        if app.take_font_folder_request()
+            && let Err(e) = self.show_picker(true)
+        {
+            app.font_add_failed(format!("The browser's folder picker is not available ({e})"));
         }
         if app.take_local_fonts_request() {
             self.list_local();
@@ -95,7 +100,7 @@ impl Fonts {
         }
     }
 
-    fn show_picker(&self) -> Result<(), String> {
+    fn show_picker(&self, folder: bool) -> Result<(), String> {
         let document = web_sys::window().and_then(|w| w.document()).ok_or("no browser document")?;
         let body = document.body().ok_or("the page has no body")?;
         if let Some(old) = document.get_element_by_id(INPUT_ID) {
@@ -108,13 +113,51 @@ impl Fonts {
             .map_err(|_| "could not create a file input".to_string())?;
         input.set_type("file");
         input.set_accept(ACCEPT);
+        if folder {
+            input.set_attribute("webkitdirectory", "").map_err(js_error)?;
+            input.set_multiple(true);
+        }
         input.set_id(INPUT_ID);
         input.set_attribute("style", "display:none").map_err(js_error)?;
         let (fonts, chosen) = (self.clone(), input.clone());
         // Called once, when a file was chosen (browsers don't fire `change` on cancel).
         let on_change = wasm_bindgen::closure::Closure::once_into_js(move || {
-            if let Some(file) = chosen.files().and_then(|f| f.get(0)) {
-                fonts.read(file);
+            if let Some(files) = chosen.files() {
+                if files.length() > 4096 {
+                    fonts.push(Err("Choose a font folder with at most 4096 entries.".into()));
+                    chosen.remove();
+                    return;
+                }
+                let mut selected = Vec::new();
+                let mut budget = cadcraft_ui_egui::fontmgr::FolderBudget::default();
+                for index in 0..files.length() {
+                    let Some(file) = files.get(index) else { continue };
+                    if !cadcraft_ui_egui::fontmgr::FolderBudget::is_font(&file.name()) {
+                        continue;
+                    }
+                    let size = file.size();
+                    if !size.is_finite() || !(0.0..=ttf::MAX_USER_FONT_BYTES as f64).contains(&size) {
+                        fonts.push(Err(format!("{} is too large to be a font.", file.name())));
+                        chosen.remove();
+                        return;
+                    }
+                    match budget.accept(&file.name(), size as u64) {
+                        Ok(false) => continue,
+                        Ok(true) => {}
+                        Err(error) => {
+                            fonts.push(Err(error));
+                            chosen.remove();
+                            return;
+                        }
+                    }
+                    selected.push(file);
+                }
+                if selected.is_empty() && folder {
+                    fonts.push(Err("No font files found in the selected folder.".into()));
+                }
+                for file in selected {
+                    fonts.read(file);
+                }
             }
             chosen.remove();
         });

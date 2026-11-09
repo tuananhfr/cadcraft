@@ -22,6 +22,7 @@ pub mod hash;
 pub mod licence;
 pub mod lisp;
 pub mod mtext_edit;
+pub mod navigation;
 pub mod pointmod;
 pub mod prompt;
 mod recent;
@@ -149,7 +150,7 @@ pub struct DocState {
     /// MSPACE: the layout viewport whose model space is being edited (None = paper space).
     pub mspace: Option<Handle>,
     pub views: Vec<(Space, View)>,
-    pub view_history: Vec<View>,
+    pub view_history: navigation::History,
     pub uid: u64,
     /// The drawing is saved as binary DXF (it was opened from one, or last saved as one).
     pub binary_dxf: bool,
@@ -187,7 +188,7 @@ impl DocState {
             tiles: ModelTiles::default(),
             mspace: None,
             views: Vec::new(),
-            view_history: Vec::new(),
+            view_history: navigation::History::default(),
             uid: NEXT_UID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             binary_dxf: false,
             disk: None,
@@ -262,6 +263,9 @@ impl DocState {
     /// A finite request can still map to a view too large to represent: then nothing changes and
     /// this returns false.
     fn store_view(&mut self, v: View) -> bool {
+        if v == self.view() {
+            return true;
+        }
         if let Some((h, vp)) = self.active_viewport() {
             let pv = self.paper_view();
             let k = v.height / pv.height.max(1e-12);
@@ -307,15 +311,12 @@ impl DocState {
         if !usable_view(&v) {
             return false;
         }
-        let old = self.view();
+        let old = self.navigation_view();
         if !self.store_view(v) {
             return false;
         }
-        if old != v {
-            self.view_history.push(old);
-            if self.view_history.len() > 50 {
-                self.view_history.remove(0);
-            }
+        if old != self.navigation_view() {
+            self.remember_navigation_view(old);
         }
         true
     }
@@ -1710,8 +1711,11 @@ impl Session {
             {
                 return self.input(Input::Point(from + dir * dist));
             }
-            // Direct distance entry along the rubber band.
-            if let (Some(base), Some(dist)) = (prompt.base, units::parse_distance(tt))
+            // Direct distance entry along the rubber band. At an initial point prompt,
+            // AutoCAD uses LASTPOINT even before a rubber band exists (LINE, 0, Enter
+            // repeats the previous point). Keep selection and raw LISP prompts unchanged.
+            let distance_base = prompt.base.or_else(|| (!prompt.accept.select && !prompt.raw).then_some(self.last_point));
+            if let (Some(base), Some(dist)) = (distance_base, units::parse_distance(tt))
                 && !prompt.accept.number
             {
                 let mut c = self.cursor;
@@ -1931,6 +1935,9 @@ impl Session {
         let ext = self.doc()?.extents(&space);
         let (w, h) = self.viewport_px;
         let ext = if ext.is_empty() { self.zoom_limits()? } else { ext };
+        if navigation::far_extents(self.doc()?, &space, &ext) {
+            self.echo("Drawing extents include very distant objects. Review outliers; all visible objects remain included.");
+        }
         let st = self.state_mut()?;
         let aspect = st.zoom_aspect(w / h.max(1.0));
         let height = ext.height().max(ext.width() / aspect.max(1e-6)).max(1e-6) * 1.05;
@@ -1940,14 +1947,14 @@ impl Session {
 
     /// Zoom by `factor` (> 1 zooms in) keeping `about` fixed on screen.
     pub fn zoom_about(&mut self, factor: f64, about: Vec2) -> Result<()> {
-        if !(factor.is_finite() && factor > 0.0) {
+        if !(factor.is_finite() && factor > 0.0 && about.is_finite()) || factor == 1.0 {
             return Ok(());
         }
         let st = self.state_mut()?;
         let v = st.view();
         let h = (v.height / factor).clamp(1e-9, 1e12);
         let k = h / v.height;
-        let c = about + (v.center - about) * k;
+        let c = v.center + (about - v.center) * (1.0 - k);
         st.set_view_quiet(View { center: c, height: h });
         Ok(())
     }

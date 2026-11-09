@@ -870,6 +870,7 @@ mod ttf_tests {
 
     #[test]
     fn hostile_collections_never_panic() {
+        let _serial = crate::ttf::test_lock();
         // A TTC header claiming many faces with bogus or truncated offsets.
         let mut ttc = b"ttcf\x00\x01\x00\x00\x7f\xff\xff\xff".to_vec();
         ttc.extend_from_slice(&[0xff; 16]);
@@ -879,8 +880,6 @@ mod ttf_tests {
             assert!(crate::ttf::Face::new(arc.clone(), 3).is_none());
             assert!(!crate::ttf::Face { bytes: arc, index: u32::MAX }.has_glyph('a'));
         }
-        // Registering resets the fallback faces that other tests lay text out with.
-        let _serial = crate::ttf::test_lock();
         crate::ttf::register("cadcraft-hostile-test.ttc", ttc);
         assert!(crate::ttf::find("cadcraft-hostile-test.ttc").is_none());
         let _ = crate::ttf::fallback_for('\u{4E2D}');
@@ -901,6 +900,7 @@ mod ttf_tests {
 
     #[test]
     fn cjk_falls_back_to_an_installed_font_when_available() {
+        let _serial = crate::ttf::test_lock();
         // Skips cleanly when no installed font covers CJK.
         if crate::ttf::fallback_for('\u{4E2D}').is_none() {
             return;
@@ -916,6 +916,7 @@ mod ttf_tests {
     /// height (which made them about 1.4 times too large and too widely spaced).
     #[test]
     fn cjk_in_stroke_text_fills_a_square_cell_like_a_big_font() {
+        let _serial = crate::ttf::test_lock();
         if crate::ttf::fallback_for('\u{4E2D}').is_none() {
             return;
         }
@@ -948,6 +949,7 @@ mod legacy_tests {
 
     #[test]
     fn text_for_a_missing_tcvn3_font_shows_in_unicode() {
+        let _serial = crate::ttf::test_lock();
         let f = TextFont::for_style("VHBLACK.TTF", ".VnBlackH");
         if f.legacy.is_none() {
             return; // The font is installed here: it draws the bytes itself.

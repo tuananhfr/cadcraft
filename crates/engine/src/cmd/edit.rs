@@ -41,20 +41,20 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("pasteclip", "Paste", run_paste)
             .menu(&["Edit", "Paste"])
             .key("Cmd+V")
-            .params("{at?: [x,y]} (where the base point lands; default: the original coordinates)")
+            .params("{at?: [x,y], unitScale?: positive number} (INSUNITS conversion; unitless cross-document data requires unitScale; default at: converted original coordinates)")
             .enabled(clipboard::has_clip)
-            .interactive(|_| Ok(Box::new(PasteM { mode: PasteMode::Clip }))),
+            .interactive(|_| Ok(Box::new(PasteM::new(PasteMode::Clip)))),
         CommandSpec::new("pasteblock", "Paste as Block", run_pasteblock)
             .menu(&["Edit", "Paste as Block"])
             .key("Cmd+Shift+V")
-            .params("{at?: [x,y]} (insertion point; default: the original coordinates)")
+            .params("{at?: [x,y], unitScale?: positive number} (INSUNITS conversion; unitless cross-document data requires unitScale)")
             .enabled(clipboard::has_clip)
-            .interactive(|_| Ok(Box::new(PasteM { mode: PasteMode::Block }))),
+            .interactive(|_| Ok(Box::new(PasteM::new(PasteMode::Block)))),
         CommandSpec::new("pasteorig", "Paste to Original Coordinates", run_pasteorig)
             .menu(&["Edit", "Paste to Original Coordinates"])
-            .params("{} (only into a drawing other than the one copied from)")
+            .params("{unitScale?: positive number} (converted original WCS coordinates; unitless data requires unitScale; only into another drawing)")
             .enabled(clipboard::can_paste_orig)
-            .interactive(|_| Ok(Box::new(PasteM { mode: PasteMode::Orig }))),
+            .interactive(|_| Ok(Box::new(PasteM::new(PasteMode::Orig)))),
         CommandSpec::new("erase.selection", "Clear", run_clear).menu(&["Edit", "Clear"]).key("Delete").enabled(has_selection).params("{}"),
         CommandSpec::new("selectall", "Select All", run_selectall).menu(&["Edit", "Select All"]).key("Cmd+A").alias(&["ai_selall"]).noundo(),
         CommandSpec::new("ai_deselect", "Deselect All", run_deselect).params("{}").noundo(),
@@ -471,35 +471,52 @@ fn run_cut(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// Paste the clipboard moved by `offset` (the clipboard brings the layers, styles and blocks its
 /// objects need).
-fn paste(s: &mut Session, offset: Vec2) -> Result<Vec<Handle>> {
-    clipboard::paste(s, &Mat3::translate(offset))
+fn paste_matrix(base: Vec2, at: Vec2, scale: f64) -> Mat3 {
+    Mat3::translate(at).then_before(Mat3::scale(scale, scale)).then_before(Mat3::translate(-base))
+}
+
+fn paste(s: &mut Session, at: Vec2, scale: f64) -> Result<Vec<Handle>> {
+    let matrix = paste_matrix(s.clipboard_base, at, scale);
+    clipboard::paste(s, &matrix)
+}
+
+fn paste_scale(s: &Session, p: &Value) -> Result<f64> {
+    if p.get("unitScale").is_some() {
+        let scale = f64_req("pasteclip", p, "unitScale")?;
+        if (1e-12..=1e12).contains(&scale) {
+            return Ok(scale);
+        }
+        return Err(bad("pasteclip", "unitScale must be finite and between 1e-12 and 1e12"));
+    }
+    clipboard::automatic_scale(s).ok_or_else(|| bad("pasteclip", "Clipboard units are unknown. Supply unitScale explicitly (1 keeps drawing units)."))
 }
 
 fn run_paste(s: &mut Session, p: &Value) -> Result<Value> {
     if s.clipboard.is_empty() {
         return Err(bad("pasteclip", "the clipboard is empty"));
     }
-    let off = match point_param(p, "at") {
-        Some(at) => at - s.clipboard_base,
-        None => Vec2::ZERO,
-    };
-    let r = paste(s, off)?;
-    Ok(json!({ "handles": r.iter().map(|h| h.hex()).collect::<Vec<_>>() }))
+    let scale = paste_scale(s, p)?;
+    let at = point_param(p, "at").unwrap_or(s.clipboard_base * scale);
+    let r = paste(s, at, scale)?;
+    Ok(json!({ "handles": r.iter().map(|h| h.hex()).collect::<Vec<_>>(), "unitScale": scale }))
 }
 
 fn run_pasteblock(s: &mut Session, p: &Value) -> Result<Value> {
-    let at = point_param(p, "at").unwrap_or(s.clipboard_base);
-    let h = clipboard::paste_block(s, at)?;
+    let scale = paste_scale(s, p)?;
+    let at = point_param(p, "at").unwrap_or(s.clipboard_base * scale);
+    let h = clipboard::paste_block(s, at, scale)?;
     let block = match s.doc()?.entity(h).map(|e| &e.kind) {
         Some(cadcraft_doc::EntityKind::Insert(i)) => i.block.clone(),
         _ => String::new(),
     };
-    Ok(json!({ "handle": h.hex(), "block": block }))
+    Ok(json!({ "handle": h.hex(), "block": block, "unitScale": scale }))
 }
 
-fn run_pasteorig(s: &mut Session, _p: &Value) -> Result<Value> {
-    let r = paste(s, Vec2::ZERO)?;
-    Ok(json!({ "handles": r.iter().map(|h| h.hex()).collect::<Vec<_>>() }))
+fn run_pasteorig(s: &mut Session, p: &Value) -> Result<Value> {
+    let scale = paste_scale(s, p)?;
+    let at = s.clipboard_base * scale;
+    let r = paste(s, at, scale)?;
+    Ok(json!({ "handles": r.iter().map(|h| h.hex()).collect::<Vec<_>>(), "unitScale": scale }))
 }
 
 fn run_clear(s: &mut Session, _p: &Value) -> Result<Value> {
@@ -570,6 +587,13 @@ enum PasteMode {
 
 struct PasteM {
     mode: PasteMode,
+    scale: Option<f64>,
+}
+
+impl PasteM {
+    fn new(mode: PasteMode) -> Self {
+        Self { mode, scale: None }
+    }
 }
 
 impl Interactive for PasteM {
@@ -585,24 +609,53 @@ impl Interactive for PasteM {
             s.echo("Clipboard is empty.");
             return Ok(Step::Done);
         }
-        if self.mode == PasteMode::Orig {
-            paste(s, Vec2::ZERO)?;
+        self.scale = clipboard::automatic_scale(s);
+        if let Some(scale) = self.scale
+            && scale != 1.0
+        {
+            s.echo(format!("Clipboard units: scale factor {scale}"));
+        }
+        if self.mode == PasteMode::Orig
+            && let Some(scale) = self.scale
+        {
+            let at = s.clipboard_base * scale;
+            paste(s, at, scale)?;
             return Ok(Step::Done);
         }
         Ok(Step::Continue)
     }
     fn prompt(&self, _s: &Session) -> Prompt {
+        if self.scale.is_none() {
+            return Prompt::new("Clipboard units unknown. Enter unit scale", Accept::NUMBER).default("1");
+        }
         Prompt::new("Specify insertion point", Accept::POINT)
     }
     fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
+        if self.scale.is_none() {
+            let scale = match &i {
+                Input::Cancel => return Ok(Step::Cancel),
+                Input::Enter => 1.0,
+                Input::Text(text) => super::machines::number(text)
+                    .filter(|n| (1e-12..=1e12).contains(n))
+                    .ok_or_else(|| bad("pasteclip", "Requires a positive unit scale between 1e-12 and 1e12"))?,
+                _ => return Ok(Step::Continue),
+            };
+            self.scale = Some(scale);
+            if self.mode == PasteMode::Orig {
+                let at = s.clipboard_base * scale;
+                paste(s, at, scale)?;
+                return Ok(Step::Done);
+            }
+            return Ok(Step::Continue);
+        }
+        let scale = self.scale.unwrap_or(1.0);
         match i {
             Input::Point(p) if self.mode == PasteMode::Block => {
-                clipboard::paste_block(s, p)?;
+                clipboard::paste_block(s, p, scale)?;
                 Ok(Step::Done)
             }
             Input::Point(p) => {
-                let base = s.clipboard_base;
-                paste(s, p - base)?;
+                paste(s, p, scale)?;
                 Ok(Step::Done)
             }
             Input::Enter => Ok(Step::Done),
@@ -610,13 +663,21 @@ impl Interactive for PasteM {
         }
     }
     fn drag(&self, s: &Session, c: Vec2) -> Option<crate::prompt::Drag> {
-        if self.mode == PasteMode::Orig || s.clipboard.is_empty() {
+        if self.mode == PasteMode::Orig || self.scale.is_none() || s.clipboard.is_empty() {
             return None;
         }
-        Some(crate::prompt::Drag { handles: Vec::new(), matrix: Mat3::translate(c - s.clipboard_base), extra: Vec::new(), clipboard: true })
+        Some(crate::prompt::Drag {
+            handles: Vec::new(),
+            matrix: paste_matrix(s.clipboard_base, c, self.scale.unwrap_or(1.0)),
+            extra: Vec::new(),
+            clipboard: true,
+        })
     }
     fn preview(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::EntityKind> {
-        let m = Mat3::translate(c - s.clipboard_base);
+        if self.scale.is_none() {
+            return Vec::new();
+        }
+        let m = paste_matrix(s.clipboard_base, c, self.scale.unwrap_or(1.0));
         s.clipboard
             .iter()
             .take(500)

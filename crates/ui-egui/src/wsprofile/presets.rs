@@ -15,6 +15,8 @@ pub const PRESET_IDS: &[&str] = &[
     "SHEET_PUBLISH",
     "CAD_MANAGER",
     "MINIMAL",
+    "BEGINNER",
+    "EXPERT",
 ];
 
 /// What startup falls back to when a profile cannot be used.
@@ -35,6 +37,8 @@ pub fn preset_json(id: &str) -> Option<&'static str> {
         "SHEET_PUBLISH" => include_str!("presets/SHEET_PUBLISH.json"),
         "CAD_MANAGER" => include_str!("presets/CAD_MANAGER.json"),
         "MINIMAL" => include_str!("presets/MINIMAL.json"),
+        "BEGINNER" => include_str!("presets/BEGINNER.json"),
+        "EXPERT" => include_str!("presets/EXPERT.json"),
         _ => return None,
     })
 }

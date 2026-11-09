@@ -60,6 +60,8 @@ fn harness(clipped: bool) -> Harness<'static, CadApp> {
     {
         let st = h.state_mut().session.state_mut().unwrap();
         let v = st.view();
+        // A no-op now preserves the shared drawing; prime with a real camera change.
+        st.set_view_quiet(cadcraft_engine::View { center: v.center + Vec2::new(0.001, 0.0), height: v.height });
         st.set_view_quiet(v);
     }
     h.run_steps(2);

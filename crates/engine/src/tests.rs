@@ -127,6 +127,49 @@ fn polar_and_direct_distance() {
 }
 
 #[test]
+fn direct_distance_at_first_point_reuses_last_point_without_changing_next_point_entry() {
+    // Observed in installed AutoCAD 2025: initial point prompts accept direct distance.
+    let mut s = Session::new();
+    s.last_point = Vec2::new(80.0, 90.0);
+    s.cursor = Vec2::new(30.0, 40.0);
+    s.cmdline("line 0").unwrap();
+    assert_eq!(s.current_prompt().unwrap().base, Some(Vec2::new(80.0, 90.0)));
+    s.cmdline("5,7").unwrap();
+    s.cmdline("0").unwrap(); // At a rubber-band prompt, zero remains a zero distance.
+    assert_eq!(s.doc().unwrap().model.len(), 1);
+    assert_eq!(s.current_prompt().unwrap().base, Some(Vec2::new(5.0, 7.0)));
+    s.cursor = Vec2::new(100.0, 7.0);
+    s.cmdline("10").unwrap();
+    s.cmdline("").unwrap();
+    let ends: Vec<_> = s.doc().unwrap().model.iter().map(|e| e.kind.grips()).collect();
+    assert!(ends[0][0].near(Vec2::new(80.0, 90.0), 1e-9));
+    assert!(ends[1][2].near(Vec2::new(15.0, 7.0), 1e-9));
+    s.undo().unwrap();
+    assert!(s.doc().unwrap().model.is_empty());
+}
+
+#[test]
+fn first_point_distance_uses_world_cursor_and_preserves_ucs_and_numeric_prompts() {
+    let mut s = Session::new();
+    s.execute("ucs", &json!({"origin": [20, 30], "xPoint": [20, 31]})).unwrap();
+    s.last_point = Vec2::new(3.0, 4.0);
+    s.cursor = Vec2::new(6.0, 8.0);
+    s.cmdline("line 5").unwrap();
+    assert_eq!(s.current_prompt().unwrap().base, Some(Vec2::new(6.0, 8.0)));
+    s.cmdline("1,0").unwrap();
+    s.cmdline("").unwrap();
+    let line = &s.doc().unwrap().model.iter().next().unwrap().kind;
+    assert!(line.grips()[2].near(Vec2::new(20.0, 31.0), 1e-9));
+
+    // A circle's numeric radius must not become a point at the UCS origin.
+    s.cmdline("circle 0,0").unwrap();
+    let radius_prompt = s.current_prompt().unwrap();
+    s.cmdline("0").unwrap(); // Invalid command input is echoed and re-prompts.
+    assert_eq!(s.current_prompt().unwrap(), radius_prompt);
+    assert_eq!(kinds(&s), vec!["Line"]);
+}
+
+#[test]
 fn circle_variants() {
     let mut s = Session::new();
     s.cmdline("circle 0,0 5").unwrap();
