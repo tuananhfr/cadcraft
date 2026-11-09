@@ -303,6 +303,7 @@ ortho	cad.other.ortho
 osnap	cad.other.osnap
 otrack	cad.other.otrack
 overkill	cad.modify.overkill
+package.manifest	cad.other.package.manifest
 pagesetup	cad.file.pagesetup
 pan	cad.view.pan
 pan.down	cad.view.pan.down

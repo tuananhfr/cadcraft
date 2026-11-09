@@ -303,6 +303,7 @@ ortho
 osnap
 otrack
 overkill
+package.manifest
 pagesetup
 pan
 pan.down

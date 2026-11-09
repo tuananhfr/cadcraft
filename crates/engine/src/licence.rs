@@ -24,7 +24,7 @@ const VIEW_ONLY_IDS: &[&str] = &[
     "ortho", "grid", "snap", "polar", "otrack", "dynmode", "lwdisplay", "isodraft", "isoplane", "transparencydisplay", "qpmode",
     "selectioncycling", "osnap", "dsettings", "setvar", "getvar", "sysvars",
     "audit", "recover", "drawingrecovery", "xref", "xopen",
-    "options", "aliasedit", "reinit", "fonts",
+    "options", "aliasedit", "reinit", "fonts", "package.manifest",
     "dist", "id", "list", "area", "time", "status", "drawing.inspect", "entities", "texts", "countlist", "count", "copyclip", "copybase",
     "select", "selectall", "ai_deselect", "qselect", "qselect.info", "compare", "lispaudit", "u", "undo", "redo", "mredo",
     "compare.next", "compare.previous", "compareclose", "kcsplotter", "tableexport", "wblock",

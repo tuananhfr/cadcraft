@@ -95,6 +95,7 @@ options
 ortho
 osnap
 otrack
+package.manifest
 pagesetup
 pan
 pan.down

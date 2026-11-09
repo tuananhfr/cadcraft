@@ -38,6 +38,7 @@ mod props;
 pub(crate) mod ucs;
 pub use draw2::breakline::BreaklineOptions;
 pub use props::MatchProps;
+pub mod package;
 mod qselect;
 mod selecttools;
 mod settings;
@@ -222,6 +223,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(settings::specs());
         v.extend(options::specs());
         v.extend(fonts::specs());
+        v.extend(package::specs());
         v.extend(utility::specs());
         v.extend(table::specs());
         v.extend(tolerance::specs());

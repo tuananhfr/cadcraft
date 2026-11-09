@@ -319,6 +319,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `osnap` | `cad.other.osnap` | Other | model, paper | available | read | os, ddosnap |
 | `otrack` | `cad.other.otrack` | Other | model, paper | available | read |  |
 | `overkill` | `cad.modify.overkill` | Modify | model, paper | available | edit | -overkill |
+| `package.manifest` | `cad.other.package.manifest` | Other | model, paper | available | read |  |
 | `pagesetup` | `cad.file.pagesetup` | File | model, paper | available | edit |  |
 | `pan` | `cad.view.pan` | View | model, paper | available | read | p |
 | `pan.down` | `cad.view.pan.down` | View | model, paper | available | read |  |

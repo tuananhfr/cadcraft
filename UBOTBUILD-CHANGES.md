@@ -521,3 +521,12 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - The drawing stays unsaved until the parent answers `cadcraft:saved { id, ok, error? }`: `ok` true once the file is durably stored, false with a short `error` otherwise. No answer within three minutes counts as a failure. A second save is refused while one is pending, and the app repaints while it waits. A confirmed save makes the app send `cadcraft:dirty` again, because the parent clears its own flag.
 - Exports (SVG, PNG, PDF, plots) are not posted in ack mode, since the parent can only store drawings: they download in the browser. Without `ack=1` the host protocol is unchanged.
 - Only the same-origin parent window is heard or answered; see the module doc of `apps/cadcraft-web/src/host.rs`.
+
+## UbotCAD Distributed Cloud: S0 audit and drawing package manifest
+
+2026-11-09 · Spec 03 "UbotCAD Distributed Cloud" (PI Production Engineering v2). Audit, decisions and open items: [docs/ubotcad-cloud-s0-audit.md](docs/ubotcad-cloud-s0-audit.md).
+
+- `wip/cloud` (host save acknowledgement, DWG save loss reports, Quick Plot plot styles) merged into main. Where main had since done the same work another way, main's version is kept: AutoCAD .ctb/.stb are read by `cadcraft_doc::plotstyle::acad` (the branch's `cadcraft_io::plot_style_file` and `set_plot_style_reader` are removed), hatch ellipse edges are converted by acadrust 0.6.8 (the branch's `hatch_edges.rs` would convert twice), and `chhbg.shx` stays a guessed upper-case legacy font.
+- Quick Plot has one colour choice, under Publish (Original colors, Black and white, Grayscale, By plot style table; locked by the company print profile), and keeps "Pages to print".
+- `package.manifest` (view-only): the root drawing (SHA-256 when saved), its xrefs with the ones nested in their files (package path relative to the root drawing's folder, SHA-256, units), fonts, plot style tables and raster images, and issues with a severity (`info`, `warn`, `block`) and the spec's QA id: `XREF_MISSING` (UB003), `XREF_CIRCULAR` (UB004), `PATH_TRAVERSAL` (UB011, the file is not read), `PATH_ABSOLUTE`, `PATH_CASE_MISMATCH`, `XREF_PATH_FALLBACK`, `UNITS_MISMATCH`, `FONT_MISSING`, `PLOT_STYLE_MISSING`, `IMAGE_NOT_EMBEDDED`, `UNDERLAY_UNSUPPORTED`, `ROOT_UNSAVED`… The schema `ubotcad.drawing-package/0.1` is a proposal: it is not sent to the Cloud service until that contract is signed.
+- Tests: `crates/engine/tests/package_manifest.rs`, `cmd::package::tests`.
