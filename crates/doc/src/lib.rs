@@ -31,7 +31,7 @@ pub use cadcraft_color as color;
 pub use cadcraft_geom as geom;
 pub use constraint::*;
 pub use entity::*;
-pub use extents::{MAX_BLOCK_DEPTH, entity_bounds};
+pub use extents::{BlockBounds, MAX_BLOCK_DEPTH, entity_bounds, entity_bounds_cached};
 pub use field::{FIELD_INDEX, Field, FieldNode, FieldProp, FieldValue, MAX_FIELD_PRECISION, NumFormat, SELF, eval_expr, parse_number};
 pub use gdt::*;
 pub use header::{HVal, Header};
@@ -369,10 +369,11 @@ impl Drawing {
     /// Bounds of all visible entities in a space.
     pub fn extents(&self, space: &Space) -> cadcraft_geom::Bounds2 {
         let mut b = cadcraft_geom::Bounds2::EMPTY;
+        let mut blocks = extents::BlockBounds::default();
         if let Some(store) = self.space(space) {
             for e in store.iter() {
                 if self.is_visible(e) {
-                    b = b.union(&entity_bounds(self, e, 0));
+                    b = b.union(&extents::entity_bounds_cached(self, e, 0, &mut blocks));
                 }
             }
         }

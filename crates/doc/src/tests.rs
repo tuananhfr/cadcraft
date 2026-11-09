@@ -621,3 +621,64 @@ fn space_names_its_tab() {
     assert_eq!(p.layout(), Some("Sheet A"));
     assert_eq!(p.tab_name(), "Sheet A");
 }
+
+#[test]
+fn block_bounds_shared_across_a_space_match_each_reference_measured_alone() {
+    // Extents and the spatial index expand each block definition once per space; every reference
+    // must still measure exactly as it does on its own (placement, scale, nesting, attributes).
+    let mut d = Drawing::new_imperial();
+    let ins = |block: &str, x: f64, y: f64, s: f64, rotation: f64, attribs: Vec<Attrib>| {
+        EntityKind::Insert(Insert {
+            block: block.into(),
+            insert: Vec3::new(x, y, 0.0),
+            scale: Vec3::new(s, s, 1.0),
+            rotation,
+            attribs,
+            cols: 1,
+            rows: 1,
+            col_spacing: 0.0,
+            row_spacing: 0.0,
+        })
+    };
+    let mut inner = Block::new("Inner");
+    inner.entities.push(Entity::new(Handle(1), line((0.0, 0.0), (3.0, 1.0))));
+    d.blocks.insert("Inner".into(), std::sync::Arc::new(inner));
+    let mut outer = Block::new("Outer");
+    outer.entities.push(Entity::new(Handle(2), ins("Inner", 5.0, 5.0, 2.0, 0.5, vec![])));
+    outer.entities.push(Entity::new(Handle(3), line((-1.0, -1.0), (0.0, 0.0))));
+    d.blocks.insert("Outer".into(), std::sync::Arc::new(outer));
+    let attrib = Attrib {
+        tag: "TAG".into(),
+        text: Text {
+            insert: Vec3::new(500.0, 40.0, 0.0),
+            align_pt: None,
+            height: 10.0,
+            value: "hello".into(),
+            rotation: 0.0,
+            width_factor: 1.0,
+            oblique: 0.0,
+            style: "Standard".into(),
+            halign: HAlign::Left,
+            valign: VAlign::Baseline,
+        },
+        invisible: false,
+        constant: false,
+        prompt: String::new(),
+        props: Default::default(),
+        multiline: None,
+        modes: Default::default(),
+        field: None,
+    };
+    for (i, (x, s, r)) in [(0.0, 1.0, 0.0), (100.0, 3.0, 1.0), (-50.0, 0.5, -2.0)].into_iter().enumerate() {
+        d.add(&Space::Model, Common::default(), ins("Outer", x, 10.0 * i as f64, s, r, vec![])).unwrap();
+        d.add(&Space::Model, Common::default(), ins("Inner", -x, x, s, r, if i == 1 { vec![attrib.clone()] } else { vec![] })).unwrap();
+    }
+    let mut cache = BlockBounds::default();
+    let mut alone = Bounds2::EMPTY;
+    for e in d.model.iter() {
+        let one = entity_bounds(&d, e, 0);
+        assert_eq!(entity_bounds_cached(&d, e, 0, &mut cache), one, "{:?}", e.handle);
+        alone = alone.union(&one);
+    }
+    assert_eq!(d.extents(&Space::Model), alone);
+}

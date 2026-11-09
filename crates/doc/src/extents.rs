@@ -76,15 +76,28 @@ fn mtext_box(t: &crate::MText) -> Bounds2 {
 }
 
 pub fn entity_bounds(d: &Drawing, e: &Entity, depth: usize) -> Bounds2 {
+    entity_bounds_cached(d, e, depth, &mut BlockBounds::default())
+}
+
+/// Bounds of block contents measured while measuring a drawing's entities, kept across
+/// [`entity_bounds_cached`] calls on the same drawing (unchanged in between). A block's contents
+/// measure the same for every reference (its attributes and placement are applied per reference),
+/// so measuring a whole space expands each definition once instead of once per reference: 15 000
+/// references to a few large blocks took seconds.
+#[derive(Default)]
+pub struct BlockBounds<'a>(HashMap<(&'a str, usize), Bounds2>);
+
+/// [`entity_bounds`] reusing (and filling) `cache` for the block definitions it expands.
+pub fn entity_bounds_cached<'a>(d: &'a Drawing, e: &Entity, depth: usize, cache: &mut BlockBounds<'a>) -> Bounds2 {
     // A top-level annotative object measures as it draws at the current annotation scale.
     if depth == 0 {
         match d.anno_draw(e) {
             crate::AnnoDraw::Plain => {}
             crate::AnnoDraw::Hidden => return Bounds2::EMPTY,
-            crate::AnnoDraw::Scaled(f) => return bounds_in(d, &crate::anno_scaled(e, f), 0, &mut HashMap::new()),
+            crate::AnnoDraw::Scaled(f) => return bounds_in(d, &crate::anno_scaled(e, f), 0, &mut cache.0),
         }
     }
-    bounds_in(d, e, depth, &mut HashMap::new())
+    bounds_in(d, e, depth, &mut cache.0)
 }
 
 /// [`entity_bounds`] with the bounds of block contents (in block coordinates) already computed,
