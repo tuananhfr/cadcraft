@@ -140,8 +140,7 @@ Sửa khi gộp để test đạt:
 - Phía UbotBuild (client): khoá idempotency cho tạo nhánh/thành viên/lease, kiểm SHA khi tải bản về, cờ
   tính năng riêng cho Cloud, hiển thị `branch_of`.
 - Golden DWG/CTB/PDF và AutoCAD tham chiếu của LPC cho UB001/UB005/UB008.
-- Giấy phép (S0): hộp About vẫn ghi acadrust "used unmodified under the Mozilla Public License 2.0"
-  (`crates/ui-egui/src/dialogs.rs:363`), trong khi main đã vendor và sửa acadrust (`third_party/acadrust`,
-  `NOTICE`). MPL-2.0 §3.2(a) yêu cầu cho người nhận biết cách lấy mã nguồn **của bản đã sửa**. Cần quyết định
-  câu chữ + nơi công bố mã nguồn các tệp acadrust đã sửa (câu này có bản dịch ở các gói ngôn ngữ). Chú thích
-  mã `crates/dwg/src/lib.rs` đã sửa cho đúng.
+- Giấy phép (S0) — đã xử lý 09/11: About ghi acadrust 0.6.8 "có sửa đổi của UbotCAD" theo MPL-2.0 và link tới
+  mã nguồn bản đi kèm (`https://ubotbuild.com/cad/third_party/acadrust/UBOTCAD-CHANGES.md`); bản web chép nguyên
+  `third_party/acadrust` cạnh nó (`apps/cadcraft-web/index.html`), NOTICE ghi rõ. Bản desktop dùng cùng link; MSI
+  chưa chép mã nguồn kèm.

@@ -789,6 +789,7 @@ const UNTRANSLATED_UI_TEXT: &[(&str, &str)] = &[
     ("ArtCraft", "brand name"),
     ("ubotbuild.com", "public website address"),
     ("https://github.com/hakanaktt/acadrust", "MPL-2.0 source address shown verbatim"),
+    ("https://ubotbuild.com/cad/third_party/acadrust/UBOTCAD-CHANGES.md", "MPL-2.0 modified source address shown verbatim"),
     ("https://mozilla.org/MPL/2.0/", "MPL-2.0 licence address shown verbatim"),
     ("ByLayer", "CAD property token"),
     ("ByBlock", "CAD property token"),

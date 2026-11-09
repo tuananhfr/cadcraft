@@ -9,7 +9,9 @@ Software dependencies are listed in Cargo.lock. One is under a weak-copyleft lic
 crate (DWG reading and writing, https://github.com/hakanaktt/acadrust) is licensed under the
 Mozilla Public License 2.0 and is used as a separate library (crates/dwg). UbotCAD includes its
 source, version 0.6.8 with fixes to its DXF reader and writer, in third_party/acadrust (changes in
-third_party/acadrust/UBOTCAD-CHANGES.md); those files remain under the MPL-2.0.
+third_party/acadrust/UBOTCAD-CHANGES.md); those files remain under the MPL-2.0. The web build
+publishes that directory next to itself (https://ubotbuild.com/cad/third_party/acadrust/), and
+About links to it.
 
 
 None: every bundled asset is original to CADCraft (icons, drafting font, hatch patterns and

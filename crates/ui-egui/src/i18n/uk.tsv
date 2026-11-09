@@ -4496,7 +4496,7 @@ echo	Plot style table {name} imported; {count} styles print with the object line
 	PLOT_PROFILE_MISSING	Таблицю стилів друку не знайдено
 	The plot style table is not in this drawing or built in: choose another table	Цієї таблиці стилів друку немає ні в кресленні, ні серед вбудованих: виберіть іншу таблицю
 	As page setup	Як у параметрах сторінки
-	Includes acadrust (DWG reading and writing), used unmodified under the Mozilla Public License 2.0. Its source code:	Містить acadrust (читання та запис DWG), використану без змін за ліцензією Mozilla Public License 2.0. Її вихідний код:
+	Includes acadrust 0.6.8 (DWG reading and writing) with UbotCAD's fixes, under the Mozilla Public License 2.0. The source code of the version included, with its list of changes, and the original:	Містить acadrust 0.6.8 (читання та запис DWG) з виправленнями UbotCAD за ліцензією Mozilla Public License 2.0. Вихідний код включеної версії зі списком змін, а також оригінал:
 echo	Not saved in the DWG file (data attached to records that its writer can't write; DXF keeps it): {value1}	Не збережено у DWG (дані, прикріплені до записів, які його засіб запису не вміє зберігати; DXF їх зберігає): {value1}
 echo	A save to UbotCAD Cloud is still in progress; try again when it finishes.	Збереження в UbotCAD Cloud ще триває; спробуйте ще раз, коли воно завершиться.
 	Drawing Package Manifest	Маніфест пакета креслення

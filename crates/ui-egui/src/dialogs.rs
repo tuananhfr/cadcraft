@@ -360,11 +360,14 @@ fn about(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                     ui.add_space(6.0);
                     ui.label(
                         RichText::new(crate::tl!(
-                            "Includes acadrust (DWG reading and writing), used unmodified under the Mozilla Public License 2.0. Its source code:"
+                            "Includes acadrust 0.6.8 (DWG reading and writing) with UbotCAD's fixes, under the Mozilla Public License 2.0. The source code of the version included, with its list of changes, and the original:"
                         ))
                         .small()
                         .color(t.text_faint),
                     );
+                    // The modified source the web build publishes next to itself (`apps/cadcraft-web/index.html`
+                    // copies `third_party/acadrust`); its UBOTCAD-CHANGES.md names every changed file.
+                    ui.hyperlink("https://ubotbuild.com/cad/third_party/acadrust/UBOTCAD-CHANGES.md");
                     ui.hyperlink("https://github.com/hakanaktt/acadrust");
                     ui.hyperlink("https://mozilla.org/MPL/2.0/");
                 }

@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
   <title>UbotCAD</title>
   <link data-trunk rel="rust" data-bin="cadcraft-web" data-wasm-opt="z" data-weak-refs />
+  <!-- MPL-2.0 §3.2(a): the modified acadrust source, linked from About (crates/ui-egui/src/dialogs.rs). -->
+  <link data-trunk rel="copy-dir" href="../../third_party/acadrust" data-target-path="third_party/acadrust" />
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #22282f; }
     #cadcraft_canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
