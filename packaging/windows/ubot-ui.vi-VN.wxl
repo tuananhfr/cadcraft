@@ -82,9 +82,9 @@
   <String Id="UbWaitForCosting" Value="Vui lòng đợi trình cài đặt tính xong dung lượng cần thiết." />
   <String Id="UbOutOfDiskTitle" Value="Không đủ dung lượng trống" />
   <String Id="UbOutOfDiskText" Value="Ổ đĩa được đánh dấu dưới đây không đủ chỗ. Hãy giải phóng dung lượng, hoặc quay lại và chọn thư mục trên ổ khác." />
-  <String Id="UbDiskCostButton" Value="Dung lượng ổ đĩa…" />
-  <String Id="UbDiskCostTitle" Value="Dung lượng các ổ đĩa" />
-  <String Id="UbDiskCostText" Value="Dung lượng trống của từng ổ và dung lượng bản cài cần ở thư mục đã chọn." />
+  <String Id="UbDiskCostButton" Value="Dung lượng ổ đĩa…" />
+  <String Id="UbDiskCostTitle" Value="Dung lượng các ổ đĩa" />
+  <String Id="UbDiskCostText" Value="Dung lượng trống của từng ổ và dung lượng bản cài cần ở thư mục đã chọn." />
   <String Id="UbBrowseTitle" Value="Chọn thư mục cài đặt" />
   <String Id="UbLookIn" Value="Tìm trong:" />
   <String Id="UbUp" Value="Lên" />
