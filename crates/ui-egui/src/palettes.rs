@@ -107,6 +107,20 @@ pub const DRAFTING: &[(&str, &[Tool], &[Tool])] = &[
     ),
     ("Table", &[(Icon::Table, "table", "Table")], &[]),
     (
+        // AutoCAD's Measure tools: area and perimeter, distance, radius, angle.
+        "Utilities",
+        &[(Icon::Area, "area", "Area"), (Icon::Distance, "dist", "Distance")],
+        &[
+            (Icon::Measure, "measuregeom", "Measure Geometry"),
+            (Icon::DimRadius, "radius.measure", "Radius"),
+            (Icon::DimAngular, "angle.measure", "Angle"),
+            (Icon::Point, "id", "ID Point"),
+            (Icon::List, "list", "List"),
+            (Icon::Area, "massprop", "Region/Mass Properties"),
+            (Icon::Count, "count", "Count"),
+        ],
+    ),
+    (
         "Parametric",
         &[
             (Icon::Constraint, "autoconstrain", "Auto Constrain"),
@@ -767,6 +781,21 @@ fn properties_header(app: &mut CadApp, ui: &mut egui::Ui) {
     }
 }
 
+/// The total area and perimeter of several objects when each is closed (as AREA's Object option
+/// measures it); `None` when any one is not, or there are none.
+fn cumulative_area<'a>(kinds: impl Iterator<Item = &'a EntityKind>) -> Option<(f64, f64)> {
+    let mut total: Option<(f64, f64)> = None;
+    for k in kinds {
+        if matches!(k, EntityKind::LwPolyline(pl) if !pl.closed) {
+            return None;
+        }
+        let (a, p) = cadcraft_engine::cmd::kind_area(k)?;
+        let (ta, tp) = total.unwrap_or_default();
+        total = Some((ta + a, tp + p));
+    }
+    total
+}
+
 pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     let t = Tokens::get();
     properties_header(app, ui);
@@ -1127,6 +1156,8 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
                 num(ui, crate::tl!("Radius"), "radius", len(a.radius), &mut set, &mut bad, &ids);
                 num(ui, crate::tl!("Start angle"), "startAngle", real(a.start.to_degrees()), &mut set, &mut bad, &ids);
                 num(ui, crate::tl!("End angle"), "endAngle", real(a.end.to_degrees()), &mut set, &mut bad, &ids);
+                let sweep = (a.end - a.start).rem_euclid(std::f64::consts::TAU);
+                prop_row(ui, crate::tl!("Arc length"), |ui| read_only(ui, &len(a.radius * sweep)));
             }
             EntityKind::Text(tx) => {
                 prop_row(ui, crate::tl!("Contents"), |ui| {
@@ -1151,8 +1182,9 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
                 num(ui, crate::tl!("Global width"), "width", len(pl.const_width), &mut set, &mut bad, &ids);
                 let g = cadcraft_geom::Polyline { vertices: pl.vertices.clone(), closed: pl.closed };
                 prop_row(ui, crate::tl!("Length"), |ui| read_only(ui, &len(g.len())));
-                if pl.closed {
-                    prop_row(ui, crate::tl!("Area"), |ui| read_only(ui, &format!("{:.4}", g.area().abs())));
+                // As AutoCAD shows it, an open polyline's area too (measured as if closed).
+                if let Some((a, _)) = cadcraft_engine::cmd::kind_area(&e.kind) {
+                    prop_row(ui, crate::tl!("Area"), |ui| read_only(ui, &real(a)));
                 }
                 prop_row(ui, crate::tl!("Closed"), |ui| {
                     let mut c = pl.closed;
@@ -1173,6 +1205,15 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
                 });
                 num(ui, crate::tl!("Scale"), "scale", real(hh.scale), &mut set, &mut bad, &ids);
                 num(ui, crate::tl!("Angle"), "angle", real(hh.angle.to_degrees()), &mut set, &mut bad, &ids);
+                if let Some((a, _)) = cadcraft_engine::cmd::kind_area(&e.kind) {
+                    prop_row(ui, crate::tl!("Area"), |ui| read_only(ui, &real(a)));
+                }
+            }
+            EntityKind::Ellipse(_) | EntityKind::Region(_) => {
+                if let Some((a, per)) = cadcraft_engine::cmd::kind_area(&e.kind) {
+                    prop_row(ui, crate::tl!("Area"), |ui| read_only(ui, &real(a)));
+                    prop_row(ui, crate::tl!("Perimeter"), |ui| read_only(ui, &len(per)));
+                }
             }
             EntityKind::Dimension(dm) => {
                 prop_row(ui, crate::tl!("Text override"), |ui| {
@@ -1272,6 +1313,12 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
             }
             _ => {}
         }
+    } else if let Some((area, perimeter)) = cumulative_area(sel.iter().filter_map(|h| d.entity(*h)).map(|e| &e.kind)) {
+        // Several closed objects (hatches, closed polylines, circles...): their total, as
+        // AutoCAD's Cumulative Area.
+        group(ui, crate::tl!("Geometry"));
+        prop_row(ui, crate::tl!("Cumulative Area"), |ui| read_only(ui, &format!("{area:.4}")));
+        prop_row(ui, crate::tl!("Cumulative Perimeter"), |ui| read_only(ui, &len(perimeter)));
     }
     if let Some(n) = load_linetype
         && let Err(e) = app.run("linetype", json!({ "load": n }))
@@ -1355,6 +1402,21 @@ mod tests {
     use crate::Services;
     use cadcraft_engine::Session;
     use egui::{Color32, Shape};
+
+    #[test]
+    fn cumulative_area_adds_closed_objects_only() {
+        let mut s = Session::new();
+        s.execute("rectang", &json!({"p1": [0, 0], "p2": [4, 5]})).unwrap();
+        s.execute("circle", &json!({"center": [10, 0], "radius": 1})).unwrap();
+        s.execute("pline", &json!({"vertices": [[0, 10], [5, 10], [5, 12]]})).unwrap();
+        let kinds: Vec<EntityKind> = s.doc().unwrap().model.iter().map(|e| e.kind.clone()).collect();
+        let (a, p) = cumulative_area(kinds[..2].iter()).unwrap();
+        assert!((a - (20.0 + std::f64::consts::PI)).abs() < 1e-9, "{a}");
+        assert!((p - (18.0 + std::f64::consts::TAU)).abs() < 1e-9, "{p}");
+        // An open polyline, or nothing at all, has no cumulative area.
+        assert_eq!(cumulative_area(kinds.iter()), None);
+        assert_eq!(cumulative_area([].iter()), None);
+    }
 
     fn contains_swatch(shape: &Shape, color: Color32) -> bool {
         match shape {

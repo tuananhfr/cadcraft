@@ -551,6 +551,16 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
   - Test: `hardware_acceleration_and_gpu_faults_choose_the_renderer`.
 - Options ▸ Open and Save ▸ PDF and plot file location (`plotFolder`, desktop only, with Browse...): the save dialogs of Plot, Export PDF, Publish and UBPlot publish open in that folder, with the drawing's name suggested (`CadApp::plot_file_name`). Empty keeps the dialog's own choice. The browser downloads instead, so the web has no folder. Tests: `the_pdf_folder_is_checked_kept_and_suggested`, `plot_and_print_open_the_plot_dialog_and_exportpdf_asks_for_a_file`.
 
+## Area and perimeter; Ctrl+1 and Ctrl+8 hide their palettes
+
+2026-11-10 · Requested: area and perimeter as in AutoCAD (AREA was only in Tools > Inquiry, out of sight in the default Tool Sets layout), and Ctrl+1 should hide Properties again; check the other display keys.
+
+- Tool Sets > Drafting has a Utilities group: Area and Distance, then Measure Geometry, Radius, Angle, ID Point, List, Region/Mass Properties and Count.
+- AREA's Arc option works (it said "not available yet"): from the last point an arc tangent to the boundary so far, until Line; Undo and Total as for lines. The boundary's area and perimeter follow the arcs exactly (`Polyline::area`/`len`).
+- Properties: Area for every polyline (open ones measured as if closed, as AutoCAD), hatches, full ellipses and regions (with Perimeter), Arc length for arcs. With several closed objects selected: Cumulative Area and Cumulative Perimeter.
+- Keys: the shortcut handler ran `ui.panel.*` with `{}`, which only ever opens a palette, so Ctrl+1 never hid Properties. Palette keys now act as their Window menu item. Ctrl+8 (shown beside QuickCalc in the menu but never bound) opens and hides QuickCalc. Ctrl+3, Ctrl+9, Ctrl+0 and Ctrl+Shift+H already toggled (now tested by key); F2 toggles the history the same way.
+- Tests: `inquiry_keywords::area_arc_continues_the_boundary_with_a_tangent_arc`, `palettes::tests::cumulative_area_adds_closed_objects_only`, `docking_workflows::display_keys_hide_what_they_show_on_a_second_press`, and the duplicate List label in `ws_toolbars` (Tool Sets now has one).
+
 ## Layout tabs: several selected; crosshair only on the sheet
 
 2026-11-10 · Requested: select several layouts on the tabs as in AutoCAD, and on a layout show the crosshair and pickbox only over the sheet (the arrow elsewhere).

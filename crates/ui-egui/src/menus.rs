@@ -311,6 +311,11 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
     }
     // QUICKCALC typed or from a menu opens the palette; with parameters it is CAL.
     if id == "ui.panel.quickcalc" || (matches!(id, "quickcalc" | "qc") && params.is_null()) {
+        // Ctrl+8 and the Window menu hide it again, as in AutoCAD.
+        let panel = crate::docking::Panel::QuickCalc;
+        if id == "ui.panel.quickcalc" && params.is_null() && crate::docking::showing(&app.ui.docking.layout, panel) {
+            return Some(crate::docking::command(app, false, &json!({"operation":"close", "panel":panel.id()})));
+        }
         return Some(crate::palettes::quickcalc::open(app));
     }
     if let Some(r) = crate::plotstyles::route(app, id, params) {
@@ -981,7 +986,13 @@ pub fn shortcuts(app: &mut CadApp, ctx: &egui::Context) {
         }
         // Toggles run transparently (they don't cancel the active command).
         let transparent = ["osnap", "grid", "ortho", "snap", "polar", "otrack", "dynmode", "pickstyle"].contains(&id);
-        if transparent || id.starts_with("ui.") {
+        // A palette key acts as its Window menu item (no parameters): Ctrl+1 and Ctrl+8 hide the
+        // palette when it shows. `run_transparent`'s `{}` would only ever open it.
+        if id.starts_with("ui.panel.") {
+            if let Err(e) = app.run(id, Value::Null) {
+                app.session.echo(e);
+            }
+        } else if transparent || id.starts_with("ui.") {
             run_transparent(app, id);
         } else {
             activate(app, id);

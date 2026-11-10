@@ -41,10 +41,18 @@ fn area_object_on_an_open_polyline_closes_the_area_but_not_the_perimeter() {
 }
 
 #[test]
-fn area_unsupported_keywords_say_so_and_length_extends_the_last_segment() {
-    let (s, log) = run(&["area", "0,0", "a"]);
-    assert!(has(&log, "not available yet"), "{log:?}");
-    assert!(s.running.is_some());
+fn area_arc_continues_the_boundary_with_a_tangent_arc() {
+    // 0,0 -> 10,0, then an arc on to 10,10 (a half circle of radius 5 bulging to +X), then lines.
+    let (s, log) = run(&["area", "0,0", "10,0", "a", "10,10", "l", "0,10", ""]);
+    assert!(has(&log, "Area = 139.2699, Perimeter = 45.7080"), "{log:?}");
+    assert!(s.running.is_none(), "{}", s.prompt_text());
+    // Undo takes the arc back off; the rest is the 10 x 10 square.
+    let (_, log) = run(&["area", "0,0", "10,0", "a", "10,10", "u", "l", "10,10", "0,10", ""]);
+    assert!(has(&log, "Area = 100.0000, Perimeter = 40.0000"), "{log:?}");
+}
+
+#[test]
+fn area_length_extends_the_last_segment() {
     // Length continues along the previous segment: 0,0 -> 4,0 -> +6 -> 10,0, then 10,10.
     let (_, log) = run(&["area", "0,0", "4,0", "l", "6", "10,10", ""]);
     assert!(has(&log, "Area = 50.0000"), "{log:?}");

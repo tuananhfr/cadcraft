@@ -359,3 +359,38 @@ fn collapsed_tool_sets_leave_a_visible_control_that_expands_them() {
     h.run_steps(4);
     assert!(h.state().ui.show_toolsets);
 }
+
+#[test]
+fn display_keys_hide_what_they_show_on_a_second_press() {
+    use cadcraft_ui_egui::docking::showing;
+    let mut h = harness(None, 1280.0, 1.0);
+    h.run_steps(2);
+    let shown = |h: &Harness<'_, CadApp>, panel| showing(&h.state().ui.docking.layout, panel);
+    assert!(shown(&h, Panel::Properties));
+    // The keys act as the Window menu items: a second press hides what the first showed.
+    for expected in [false, true, false] {
+        h.key_press_modifiers(Modifiers::COMMAND, egui::Key::Num1);
+        h.run_steps(3);
+        assert_eq!(shown(&h, Panel::Properties), expected, "Ctrl+1");
+    }
+    for expected in [true, false] {
+        h.key_press_modifiers(Modifiers::COMMAND, egui::Key::Num8);
+        h.run_steps(3);
+        assert_eq!(shown(&h, Panel::QuickCalc), expected, "Ctrl+8");
+    }
+    // The other display keys toggle too: Tool Sets, the command line, the palettes, focus mode.
+    let keys: [(Modifiers, egui::Key, fn(&CadApp) -> bool); 4] = [
+        (Modifiers::COMMAND, egui::Key::Num3, |a| a.ui.show_toolsets),
+        (Modifiers::COMMAND, egui::Key::Num9, |a| a.ui.show_command_line),
+        (Modifiers::COMMAND | Modifiers::SHIFT, egui::Key::H, |a| a.ui.show_palettes),
+        (Modifiers::COMMAND, egui::Key::Num0, |a| a.focus.active()),
+    ];
+    for (mods, key, on) in keys {
+        let before = on(h.state());
+        for expected in [!before, before] {
+            h.key_press_modifiers(mods, key);
+            h.run_steps(3);
+            assert_eq!(on(h.state()), expected, "{mods:?} {key:?}");
+        }
+    }
+}

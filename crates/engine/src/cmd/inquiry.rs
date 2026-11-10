@@ -313,7 +313,7 @@ pub(super) fn object_area(s: &Session, h: Handle) -> Result<(f64, f64)> {
 }
 
 /// Area and perimeter of a closed object kind; `None` when it has no area.
-pub(crate) fn kind_area(k: &EntityKind) -> Option<(f64, f64)> {
+pub fn kind_area(k: &EntityKind) -> Option<(f64, f64)> {
     Some(match k {
         EntityKind::Circle(c) => (c.radius * c.radius * cadcraft_geom::PI, c.radius * cadcraft_geom::TAU),
         EntityKind::LwPolyline(pl) => {
@@ -778,12 +778,48 @@ enum AreaMode {
 #[derive(Default)]
 pub(super) struct AreaM {
     pts: Vec<Vec2>,
+    /// The bulge of the segment from each point to the next (0: straight), as a polyline's.
+    bulges: Vec<f64>,
     mode: AreaMode,
     total: f64,
     /// Selecting objects (the Object option).
     object: bool,
     /// Asking for the length of a segment (the Length option).
     length: bool,
+    /// Picking arc endpoints (the Arc option, until Line).
+    arc: bool,
+}
+
+/// The bulge of an arc from the last of `pts` to `to`, tangent to the segment before it (to +X
+/// after the first point), as the Arc option of PLINE and AREA continues the boundary.
+fn tangent_bulge(pts: &[Vec2], bulges: &[f64], to: Vec2) -> f64 {
+    let Some(&last) = pts.last() else { return 0.0 };
+    let along = match pts.len().checked_sub(2) {
+        Some(i) => (last - pts[i]).angle() + 2.0 * bulges.get(i).copied().unwrap_or(0.0).atan(),
+        None => 0.0,
+    };
+    let chord = to - last;
+    if chord.len() < 1e-12 {
+        return 0.0;
+    }
+    let turn = (chord.angle() - along + cadcraft_geom::PI).rem_euclid(cadcraft_geom::TAU) - cadcraft_geom::PI;
+    let b = (turn / 2.0).tan();
+    if b.is_finite() { b } else { 0.0 }
+}
+
+/// Area and perimeter of the closed boundary through `pts`, its segments bulged by `bulges`; the
+/// closing segment is straight.
+fn bulged_area(pts: &[Vec2], bulges: &[f64]) -> (f64, f64) {
+    if bulges.iter().all(|b| *b == 0.0) {
+        return area_of(pts);
+    }
+    let mut vertices: Vec<cadcraft_geom::PolyVertex> =
+        pts.iter().enumerate().map(|(i, p)| cadcraft_geom::PolyVertex::with_bulge(*p, bulges.get(i).copied().unwrap_or(0.0))).collect();
+    if let Some(v) = vertices.last_mut() {
+        v.bulge = 0.0;
+    }
+    let g = Polyline { vertices, closed: true };
+    (g.area().abs(), g.len())
 }
 
 impl AreaM {
@@ -808,11 +844,25 @@ impl AreaM {
     /// Close the boundary picked so far (Enter or Total at the next-point prompt).
     fn close(&mut self, s: &mut Session) -> Step {
         let pts = std::mem::take(&mut self.pts);
-        if pts.len() < 3 {
+        let bulges = std::mem::take(&mut self.bulges);
+        self.arc = false;
+        // Two points joined by an arc still enclose an area.
+        if pts.len() < 3 && !(pts.len() == 2 && bulges.first().is_some_and(|b| *b != 0.0)) {
             return if self.mode == AreaMode::Single { Step::Done } else { Step::Continue };
         }
-        let (a, per) = area_of(&pts);
+        let (a, per) = bulged_area(&pts, &bulges);
         self.measured(s, a, per)
+    }
+    /// Add the next boundary point: an arc from the last one in Arc mode, else a line.
+    fn push(&mut self, p: Vec2) {
+        if self.arc {
+            let b = tangent_bulge(&self.pts, &self.bulges, p);
+            if let Some(last) = self.bulges.last_mut() {
+                *last = b;
+            }
+        }
+        self.pts.push(p);
+        self.bulges.push(0.0);
     }
 }
 
@@ -826,6 +876,14 @@ impl Interactive for AreaM {
         }
         if self.length {
             return length_prompt();
+        }
+        if self.arc && !self.pts.is_empty() {
+            let end = Prompt::tf("{mode}Specify endpoint of arc", vec![("mode", PromptArg::Key(self.mode_prefix()))], Accept::POINT);
+            return match self.pts.len() {
+                1 => end.kw(&["Line", "Undo"]),
+                _ => end.kw(&["Line", "Undo", "Total"]).default("Total"),
+            }
+            .base_opt(self.pts.last().copied());
         }
         let next = Prompt::tf("{mode}Specify next point", vec![("mode", PromptArg::Key(self.mode_prefix()))], Accept::POINT);
         match (self.pts.len(), self.mode) {
@@ -867,19 +925,27 @@ impl Interactive for AreaM {
         if self.length {
             if let Some(p) = length_input(&self.pts, i)? {
                 self.pts.push(p);
+                self.bulges.push(0.0);
             }
             self.length = false;
             return Ok(Step::Continue);
         }
         match i {
-            Input::Point(p) => self.pts.push(p),
+            Input::Point(p) => self.push(p),
             Input::Keyword(k) => match k.as_str() {
                 "Object" => self.object = true,
                 "Add area" => self.mode = AreaMode::Add,
                 "Subtract area" => self.mode = AreaMode::Subtract,
                 "Undo" => {
                     self.pts.pop();
+                    self.bulges.pop();
+                    // The segment that started at the new last point is gone.
+                    if let Some(b) = self.bulges.last_mut() {
+                        *b = 0.0;
+                    }
                 }
+                "Arc" if !self.pts.is_empty() => self.arc = true,
+                "Line" => self.arc = false,
                 "Length" => self.length = true,
                 "Total" => return Ok(self.close(s)),
                 _ => s.echo(format!("{k}: not available yet")),
@@ -898,7 +964,13 @@ impl Interactive for AreaM {
         if self.pts.is_empty() || self.object || self.length {
             return Vec::new();
         }
-        let mut v: Vec<cadcraft_geom::PolyVertex> = self.pts.iter().map(|p| cadcraft_geom::PolyVertex::new(*p)).collect();
+        let mut v: Vec<cadcraft_geom::PolyVertex> =
+            self.pts.iter().zip(&self.bulges).map(|(p, b)| cadcraft_geom::PolyVertex::with_bulge(*p, *b)).collect();
+        if self.arc
+            && let Some(last) = v.last_mut()
+        {
+            last.bulge = tangent_bulge(&self.pts, &self.bulges, c);
+        }
         v.push(cadcraft_geom::PolyVertex::new(c));
         vec![super::helpers::lwpoly(v, true)]
     }

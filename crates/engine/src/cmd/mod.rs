@@ -37,6 +37,7 @@ pub mod plotters;
 mod props;
 pub(crate) mod ucs;
 pub use draw2::breakline::BreaklineOptions;
+pub use inquiry::kind_area;
 pub use props::MatchProps;
 pub mod package;
 mod qselect;

@@ -89,6 +89,7 @@ pub fn defaults_for(platform: KeyPlatform) -> BTreeMap<String, String> {
         ("pasteclip", "Ctrl+V"),
         ("ui.panel.properties", "Ctrl+1"),
         ("ui.toggle.toolsets", "Ctrl+3"),
+        ("ui.panel.quickcalc", "Ctrl+8"),
         ("ui.toggle.palettes", "Ctrl+Shift+H"),
         ("ui.toggle.cmdline", "Ctrl+9"),
         ("ui.fullscreen", "Ctrl+Shift+F"),

@@ -4536,3 +4536,7 @@ echo	A save to UbotCAD Cloud is still in progress; try again when it finishes.	�
 	Delete Selected Layouts	Видалити вибрані аркуші
 	Print Selected Layouts...	Друкувати вибрані аркуші...
 	Select All Layouts	Вибрати всі аркуші
+	Arc length	Довжина дуги
+	Cumulative Area	Загальна площа
+	Cumulative Perimeter	Загальний периметр
+	{mode}Specify endpoint of arc	{mode}Укажіть кінцеву точку дуги

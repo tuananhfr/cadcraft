@@ -548,7 +548,8 @@ fn drag_preview_matches_committed_slot_next_to_frozen_bar() {
 
 fn focus_toolbar_control(h: &mut Harness<'_, CadApp>, label: &str) {
     for _ in 0..120 {
-        if h.query_by_label(label).is_some_and(|node| node.is_focused()) {
+        // Any control of that name: Tool Sets has a List too.
+        if h.query_all_by_label(label).any(|node| node.is_focused()) {
             return;
         }
         h.key_press(Key::Tab);

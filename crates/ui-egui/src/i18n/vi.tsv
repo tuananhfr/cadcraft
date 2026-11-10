@@ -5260,3 +5260,8 @@ echo	Drawing extents include very distant objects. Review outliers; all visible 
 	Delete Selected Layouts	Xóa các bố cục in đã chọn
 	Print Selected Layouts...	In các bố cục đã chọn...
 	Select All Layouts	Chọn tất cả bố cục in
+	Utilities	Tiện ích
+	Arc length	Chiều dài cung
+	Cumulative Area	Tổng diện tích
+	Cumulative Perimeter	Tổng chu vi
+	{mode}Specify endpoint of arc	{mode}Chỉ định điểm cuối cung tròn
