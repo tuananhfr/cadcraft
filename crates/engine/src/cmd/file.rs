@@ -877,7 +877,7 @@ fn loss_list<'a>(lost: impl IntoIterator<Item = (&'a String, &'a usize)>) -> Str
 /// Entities in model space and layouts that the screen can't draw: object types CADCraft keeps but
 /// doesn't model (underlays…) and that carry no picture of themselves (proxy graphics) nor ACIS
 /// edges CADCraft can read, counted by DXF type, plus raster images and OLE objects without a
-/// picture, which show as a frame.
+/// metafile CADCraft plays (a bitmap picture…), which show as a frame.
 pub fn not_shown(d: &Drawing) -> std::collections::BTreeMap<String, usize> {
     let mut out: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     for e in std::iter::once(&d.model).chain(d.layouts.iter().map(|l| &l.entities)).flat_map(|s| s.iter()) {

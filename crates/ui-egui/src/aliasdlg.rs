@@ -35,6 +35,8 @@ pub struct AliasDlgState {
     pub error: Option<String>,
     /// ALIASEDIT typed again while open: bring the window to the front on the next frame.
     pub raise: bool,
+    /// List the aliases by command (each command's aliases next to each other), not by alias.
+    pub by_command: bool,
 }
 
 /// The user aliases and alias file ALIASEDIT holds now.
@@ -155,7 +157,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     if std::mem::take(&mut st.raise) {
         ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
     }
-    egui::Window::new(crate::tl!("Command Aliases")).id(id).open(open).collapsible(false).default_size(vec2(480.0, 460.0)).show(ctx, |ui| {
+    let window = egui::Window::new(crate::tl!("Command Aliases")).id(id).open(open).collapsible(false).resizable(true);
+    window.default_size(vec2(520.0, 560.0)).min_size(vec2(400.0, 360.0)).show(ctx, |ui| {
         match &st.file {
             Some(f) => ui.label(crate::tf!("Alias file: {file}", file = f)),
             None => ui.label(crate::tl!("No alias file loaded. REINIT replaces these aliases with a file's.")),
@@ -163,13 +166,22 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         ui.horizontal(|ui| {
             ui.label(crate::tl!("Filter"));
             ui.text_edit_singleline(&mut st.filter);
+            ui.checkbox(&mut st.by_command, crate::tl!("Group by command"));
         });
         let f = st.filter.trim().to_ascii_lowercase();
-        let mut names: Vec<&String> = st.user.keys().chain(built.keys().filter(|a| !st.user.contains_key(*a))).collect();
-        names.sort();
+        // The user's own aliases (added or changed) first, then the built-in ones; grouped by
+        // command, every alias of a command sits together (the user's first).
+        let mut names: Vec<&String> = st.user.keys().collect();
+        names.extend(built.keys().filter(|a| !st.user.contains_key(*a)));
+        if st.by_command {
+            names.sort_by_key(|a| (st.user.get(*a).or_else(|| built.get(*a)), !st.user.contains_key(*a), *a));
+        }
         // Edit and Remove act only on a selected row the filter shows.
         let mut selected_shown = false;
-        egui::ScrollArea::vertical().max_height(240.0).auto_shrink([false, true]).show(ui, |ui| {
+        // The list takes the room the window is resized to, below it the buttons (and the form).
+        let below = if st.form.is_some() { 210.0 } else { 90.0 };
+        let list_height = (ui.available_height() - below).max(120.0);
+        egui::ScrollArea::vertical().max_height(list_height).auto_shrink([false, false]).show(ui, |ui| {
             egui::Grid::new("alias_rows").striped(true).num_columns(3).show(ui, |ui| {
                 ui.strong(crate::tl!("Alias"));
                 ui.strong(crate::tl!("Command"));

@@ -299,8 +299,15 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
         };
         // Ctrl+1 and the Window menu show and hide the Properties palette, as in AutoCAD, so the
         // drawing can have the room; JSON calls only open it.
-        if id == "ui.panel.properties" && params.is_null() && crate::docking::showing(&app.ui.docking.layout, crate::docking::Panel::Properties) {
-            let r = crate::docking::command(app, false, &json!({"operation":"close", "panel":panel}));
+        // On an auto-hide strip, it is closed with the strip, leaving the whole drawing area.
+        let properties = crate::docking::Panel::Properties;
+        let on_edge = crate::autohide::on_edge(app, properties);
+        if id == "ui.panel.properties" && params.is_null() && (on_edge || crate::docking::showing(&app.ui.docking.layout, properties)) {
+            let r = if on_edge {
+                crate::autohide::close(app, properties)
+            } else {
+                crate::docking::command(app, false, &json!({"operation":"close", "panel":panel}))
+            };
             if r.is_ok() {
                 let key = shortcut_hint(app, id);
                 app.set_status(crate::tf!("Properties hidden; {key} shows it again", key = key));
@@ -474,7 +481,13 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
             Ok(Value::Null)
         }
         "ui.toggle.ucsicon" => {
-            toggle(&mut app.ui.show_ucs_icon, params);
+            // The drawing's UCSICON too, so typed UCSICON ON shows it again.
+            let on = params.get("on").and_then(Value::as_bool).unwrap_or(crate::viewcube::ucsicon(app) & 1 == 0);
+            app.ui.show_ucs_icon = on;
+            let v = crate::viewcube::ucsicon(app);
+            if let Ok(d) = app.session.doc_mut() {
+                d.header.set_i64("UCSICON", if on { v | 1 } else { v & !1 });
+            }
             Ok(Value::Null)
         }
         "ui.toggle.menubar" => {

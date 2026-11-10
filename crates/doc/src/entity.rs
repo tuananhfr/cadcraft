@@ -234,6 +234,30 @@ pub struct Text {
     pub valign: VAlign,
 }
 impl Text {
+    /// Swap the ends the text is placed by (left and right justification, the two points of
+    /// aligned and fit text), so the readable text keeps the footprint of the same text run the
+    /// other way (mirrored or written backwards).
+    pub fn swap_ends(&mut self) {
+        let baseline = self.valign == VAlign::Baseline;
+        match self.halign {
+            HAlign::Left => {
+                self.halign = HAlign::Right;
+                self.align_pt = Some(if baseline { self.insert } else { self.align_pt.unwrap_or(self.insert) });
+            }
+            HAlign::Right => {
+                self.halign = HAlign::Left;
+                self.insert = self.align_pt.unwrap_or(self.insert);
+                self.align_pt = if baseline { None } else { Some(self.insert) };
+            }
+            HAlign::Aligned | HAlign::Fit => {
+                if let Some(a) = &mut self.align_pt {
+                    std::mem::swap(&mut self.insert, a);
+                }
+            }
+            HAlign::Center | HAlign::Middle => {}
+        }
+    }
+
     /// The point the text is placed by, as the Insertion snap and the grip show it: the alignment
     /// point (DXF group 11) of justified text, the start point (group 10) of left-baseline,
     /// aligned and fit text.
@@ -1284,8 +1308,9 @@ impl EntityKind {
                     i.scale.y = -i.scale.y;
                     i.rotation = cadcraft_geom::norm_angle(rot - (i.rotation - rot));
                 }
+                // Attributes keep reading left to right, like text (MIRRTEXT = 0).
                 for a in &mut i.attribs {
-                    transform_text(&mut a.text, m, s, rot, false);
+                    transform_text(&mut a.text, m, s, rot, mirror);
                     a.transform_multiline(m);
                 }
                 i.col_spacing *= s;
@@ -1469,6 +1494,33 @@ fn transform_text(t: &mut Text, m: &Mat3, s: f64, rot: f64, mirror: bool) {
         a.y = q.y;
     }
     t.height *= s;
-    // MIRRTEXT = 0 (the default): mirrored text keeps reading left to right.
-    t.rotation = cadcraft_geom::norm_angle(t.rotation + if mirror { 0.0 } else { rot });
+    if !mirror {
+        t.rotation = cadcraft_geom::norm_angle(t.rotation + rot);
+        return;
+    }
+    // MIRRTEXT = 0 (the default): mirrored text keeps reading left to right, in the mirrored
+    // footprint, as AutoCAD draws it. The direction follows the mirror unless that would run it
+    // backwards; then the text turns round and its ends swap.
+    let dir = m.apply_vec(Vec2::from_angle(t.rotation));
+    if Vec2::from_angle(t.rotation).x * dir.x < 0.0 {
+        t.rotation = cadcraft_geom::norm_angle(dir.angle() + std::f64::consts::PI);
+        t.swap_ends();
+    } else {
+        t.rotation = cadcraft_geom::norm_angle(dir.angle());
+        // The glyphs would hang from the other side of the baseline: move the line over by its
+        // height (text placed by its middle stays).
+        let shift = match t.valign {
+            VAlign::Top => -1.0,
+            VAlign::Middle => 0.0,
+            _ if t.halign == HAlign::Middle => 0.0,
+            _ => 1.0,
+        };
+        let o = Vec2::from_angle(t.rotation).perp() * (-t.height * shift);
+        t.insert.x += o.x;
+        t.insert.y += o.y;
+        if let Some(a) = &mut t.align_pt {
+            a.x += o.x;
+            a.y += o.y;
+        }
+    }
 }

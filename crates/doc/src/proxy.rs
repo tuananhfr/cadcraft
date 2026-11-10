@@ -2,7 +2,7 @@
 //! know its type (DXF groups 92/160 and 310 of AcDbEntity or AcDbProxyEntity; the ODA DWG
 //! specification, "Proxy Entity Graphics"). AutoCAD draws proxies and the objects of its vertical
 //! products (AEC walls and doors, Civil 3D surfaces…) by it, and so does CADCraft. An OLE object
-//! has no such picture; it shows its frame.
+//! shows the metafile it keeps of itself ([`crate::ole`]) in its frame, else only the frame.
 
 use cadcraft_color::{Color, Rgb};
 use cadcraft_geom::{Arc as GArc, Circle as GCircle, Segment, Vec2, Vec3};
@@ -43,7 +43,7 @@ pub fn foreign_picture(d: &crate::Drawing, e: &crate::Entity) -> Vec<ProxyItem> 
     if items.is_empty() { crate::acis::acis_wireframe(d, e, u) } else { items }
 }
 
-/// The picture of `u`: its proxy graphics, or an OLE object's frame. Empty when it carries none
+/// The picture of `u`: its proxy graphics, or an OLE object's picture and frame. Empty when it carries none
 /// CADCraft can read.
 pub fn proxy_graphics(u: &Unknown) -> Vec<ProxyItem> {
     if let Some(m) = metafile(u) {
@@ -53,7 +53,11 @@ pub fn proxy_graphics(u: &Unknown) -> Vec<ProxyItem> {
         }
     }
     if u.dxf_type.eq_ignore_ascii_case("OLE2FRAME") {
-        return ole_frame(u).into_iter().collect();
+        let Some((a, b)) = ole_corners(u) else { return Vec::new() };
+        let mut items = crate::ole::ole_picture(u, a, b);
+        let pts = vec![a, Vec2::new(b.x, a.y), b, Vec2::new(a.x, b.y), a];
+        items.push(ProxyItem { color: None, part: ProxyPart::Polyline(pts) });
+        return items;
     }
     Vec::new()
 }
@@ -69,6 +73,7 @@ pub fn foreign_block(u: &Unknown) -> Option<&str> {
 /// Whether `u` carries a picture of its own (not only an OLE object's frame).
 pub fn has_proxy_graphics(u: &Unknown) -> bool {
     metafile(u).is_some_and(|m| !decode(&m).is_empty())
+        || (u.dxf_type.eq_ignore_ascii_case("OLE2FRAME") && ole_corners(u).is_some_and(|(a, b)| !crate::ole::ole_picture(u, a, b).is_empty()))
 }
 
 /// The proxy graphics bytes: the 310 chunks after the first 92 (or 64-bit 160) size group that
@@ -110,11 +115,9 @@ pub(crate) fn hex_into(s: &str, out: &mut Vec<u8>) -> bool {
 }
 
 /// An OLE object's frame: upper-left (10) and lower-right (11) corners.
-fn ole_frame(u: &Unknown) -> Option<ProxyItem> {
+pub(crate) fn ole_corners(u: &Unknown) -> Option<(Vec2, Vec2)> {
     let f = |code: i32| u.tags.iter().find(|t| t.code == code).and_then(|t| t.value.trim().parse::<f64>().ok()).filter(|v| v.is_finite());
-    let (a, b) = (Vec2::new(f(10)?, f(20)?), Vec2::new(f(11)?, f(21)?));
-    let pts = vec![a, Vec2::new(b.x, a.y), b, Vec2::new(a.x, b.y), a];
-    Some(ProxyItem { color: None, part: ProxyPart::Polyline(pts) })
+    Some((Vec2::new(f(10)?, f(20)?), Vec2::new(f(11)?, f(21)?)))
 }
 
 fn read_u32(d: &[u8], at: usize) -> Option<u32> {

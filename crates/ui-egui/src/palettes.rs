@@ -990,6 +990,7 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     let mut linetype_manager = false;
     let mut viewport_set: Option<Value> = None;
     let mut custom_set: Option<Value> = None;
+    let mut attrib_set: Option<Value> = None;
     let group = |ui: &mut egui::Ui, title: &str| {
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
         ui.painter().rect_filled(r.shrink2(vec2(6.0, 1.0)), 2.0, t.chrome_dark);
@@ -1310,6 +1311,18 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
                         });
                     }
                 }
+                // The attribute values, editable here as in AutoCAD's Attributes group.
+                if !i.attribs.is_empty() {
+                    group(ui, crate::tl!("Attributes"));
+                    for a in &i.attribs {
+                        prop_row(ui, &a.tag, |ui| {
+                            let typed = edit_field(ui, ui.id().with(("attrib", e.handle, &a.tag)), a.text.value.clone());
+                            if let Some(v) = typed.filter(|v| *v != a.text.value) {
+                                attrib_set = Some(json!({ "handle": e.handle.hex(), "values": { a.tag.clone(): v } }));
+                            }
+                        });
+                    }
+                }
             }
             _ => {}
         }
@@ -1348,6 +1361,11 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     report_bad(app, bad);
     if let Some(p) = custom_set {
         let _ = app.run("blocks.reference.set", p);
+    }
+    if let Some(p) = attrib_set
+        && let Err(e) = app.run("attedit", p)
+    {
+        app.session.echo(e);
     }
 }
 

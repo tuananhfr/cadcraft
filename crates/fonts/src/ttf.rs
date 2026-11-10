@@ -553,10 +553,18 @@ impl UserFont {
 
 const SHX_EXT: &str = ".shx";
 
-/// The largest font file, the most fonts and the most bytes in all that can be added.
+/// The largest font file, the most fonts and the most bytes in all that can be added. The
+/// desktop takes a whole office font folder (often over a thousand SHX and TrueType files); the
+/// browser keeps them in its own storage.
 pub const MAX_USER_FONT_BYTES: usize = 48 << 20;
-const MAX_USER_FONTS: usize = 64;
-const MAX_USER_TOTAL_BYTES: usize = 128 << 20;
+#[cfg(not(target_arch = "wasm32"))]
+pub const MAX_USER_FONTS: usize = 4096;
+#[cfg(not(target_arch = "wasm32"))]
+pub const MAX_USER_TOTAL_BYTES: usize = 512 << 20;
+#[cfg(target_arch = "wasm32")]
+pub const MAX_USER_FONTS: usize = 64;
+#[cfg(target_arch = "wasm32")]
+pub const MAX_USER_TOTAL_BYTES: usize = 128 << 20;
 
 /// Refuse a font that would take the user fonts over a limit.
 fn check_user_limits(g: &Db, stem: &str, len: usize) -> Result<(), String> {

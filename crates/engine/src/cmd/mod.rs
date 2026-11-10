@@ -232,6 +232,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(constraints::specs());
         v.extend(lisp::specs());
         v.push(vbarun::spec());
+        v.extend(vbarun::plugin_specs());
         // One audited list instead of a marker on ~200 spec definitions.
         v.into_iter().map(|s| if crate::licence::is_view_only_id(s.id) { s.viewonly() } else { s }).collect()
     })

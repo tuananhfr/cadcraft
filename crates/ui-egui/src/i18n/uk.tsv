@@ -4540,3 +4540,21 @@ echo	A save to UbotCAD Cloud is still in progress; try again when it finishes.	�
 	Cumulative Area	Загальна площа
 	Cumulative Perimeter	Загальний периметр
 	{mode}Specify endpoint of arc	{mode}Укажіть кінцеву точку дуги
+	UCS Icon in Corner	Значок UCS у куті
+	UCS Icon at Origin	Значок UCS у початку координат
+	Group by command	Групувати за командою
+	Attributes	Атрибути
+	Show Full Ribbon	Показати всю стрічку
+	Added {count} fonts from the folder	Додано шрифтів із теки: {count}
+	{note}; {count} could not be added ({why})	{note}; не вдалося додати: {count} ({why})
+	Linetype shape files missing: {files}. Add them with Tools > Fonts... > Add font file to draw the linetypes' symbols.	Бракує файлів форм типів ліній: {files}. Додайте їх через Tools > Fonts... > Add font file, щоб показати символи ліній.
+	Load .NET Application	Завантажити застосунок .NET
+	Load VBA Project	Завантажити проєкт VBA
+	ObjectARX Applications	Застосунки ObjectARX
+	UbotCAD does not run .NET plug-ins for AutoCAD (DLL). Tell the UbotCAD team which of their commands you use.	UbotCAD не запускає плагіни .NET для AutoCAD (DLL). Повідомте команді UbotCAD, які їхні команди ви використовуєте.
+	UbotCAD does not run VBA projects (DVB). The LPC macros TUB and TKTHEP are built in: load TUB.lsp or TKTHEP.lsp with APPLOAD, or use VBARUN.	UbotCAD не запускає проєкти VBA (DVB). Макроси LPC TUB і TKTHEP вбудовані: завантажте TUB.lsp або TKTHEP.lsp через APPLOAD або скористайтеся VBARUN.
+	UbotCAD does not run ObjectARX applications for AutoCAD (ARX, CRX, DBX).	UbotCAD не запускає застосунки ObjectARX для AutoCAD (ARX, CRX, DBX).
+	AutoCAD Apps (LSP, VLX, FAS, DVB, ARX, DLL)	Застосунки AutoCAD (LSP, VLX, FAS, DVB, ARX, DLL)
+	APPLOAD: {name} is compiled AutoLISP (VLX/FAS), which UbotCAD cannot read; load its .lsp source instead	APPLOAD: {name} — скомпільований AutoLISP (VLX/FAS), UbotCAD не може його прочитати; завантажте вихідний .lsp
+	APPLOAD: {name} is a VBA project, which UbotCAD does not run. The LPC macros TUB and TKTHEP are built in: load TUB.lsp or TKTHEP.lsp, or use VBARUN	APPLOAD: {name} — проєкт VBA, UbotCAD його не запускає. Макроси LPC TUB і TKTHEP вбудовані: завантажте TUB.lsp або TKTHEP.lsp або скористайтеся VBARUN
+	APPLOAD: {name} is an AutoCAD plug-in (ObjectARX or .NET), which UbotCAD cannot run	APPLOAD: {name} — плагін AutoCAD (ObjectARX або .NET), UbotCAD не може його запустити

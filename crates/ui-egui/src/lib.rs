@@ -1151,7 +1151,9 @@ pub fn now_ms() -> f64 {
 }
 
 /// AutoLISP source, picked by Load Application where files have no path (the browser).
-pub const LISP_FILE: FileKind = FileKind { label: "AutoLISP (LSP)", extensions: &["lsp"] };
+/// The other AutoCAD application files are listed too, so APPLOAD can say why they don't load.
+pub const LISP_FILE: FileKind =
+    FileKind { label: "AutoCAD Apps (LSP, VLX, FAS, DVB, ARX, DLL)", extensions: &["lsp", "vlx", "fas", "dvb", "arx", "crx", "dbx", "dll"] };
 
 /// A template or drawing whose layouts LAYOUT Template copies in.
 pub const LAYOUT_TEMPLATE_FILE: FileKind = FileKind { label: "Drawing templates (DWT, DWG, DXF)", extensions: &["dwt", "dwg", "dxf"] };

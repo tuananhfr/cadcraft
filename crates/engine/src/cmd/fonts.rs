@@ -121,9 +121,22 @@ pub fn report(s: &Session) -> Value {
             }));
         }
     }
+    // Shape files the linetypes draw their shapes from (LTYPESHP.SHX), not added yet.
+    let mut shape_files: Vec<String> = Vec::new();
+    if let Ok(doc) = s.doc() {
+        for el in doc.linetypes.iter().flat_map(|lt| &lt.pattern) {
+            if let (Some(n), Some(file)) = (el.shape, el.style.as_deref())
+                && cadcraft_fonts::shape(file, n, 1.0).is_none()
+                && !shape_files.iter().any(|f| f.eq_ignore_ascii_case(file))
+            {
+                shape_files.push(file.to_string());
+            }
+        }
+    }
     json!({
         "styles": styles,
         "missing": missing,
+        "missingShapeFiles": shape_files,
         "map": map_value(),
         "alt": ttf::font_alt(),
         "fallback": ttf::fallback_fonts(),

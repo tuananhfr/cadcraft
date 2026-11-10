@@ -159,24 +159,42 @@ pub fn icon_axes(angle: f64) -> [egui::Vec2; 2] {
     [vec2(c, -s), vec2(-s, -c)]
 }
 
-/// The UCS icon's arms (as drawn by the canvas at the lower-left corner): the X arm and the Y arm.
-pub fn ucs_arms(canvas: Rect) -> [Rect; 2] {
-    let o = pos2(canvas.left() + 36.0, canvas.bottom() - 34.0);
+/// UCSICON of the drawing (bit 1: shown, bit 2: at the UCS origin); a drawing that hasn't set it
+/// follows the UCS Icon switch, with the icon in the corner.
+pub fn ucsicon(app: &CadApp) -> i64 {
+    let set = app.session.doc().ok().and_then(|d| d.header.get("UCSICON").and_then(|v| v.as_i64()));
+    set.unwrap_or(i64::from(app.ui.show_ucs_icon))
+}
+
+/// Where the canvas draws the UCS icon's origin: nowhere when UCSICON hides it, at the UCS origin
+/// when UCSICON puts it there and the whole icon fits around it, otherwise the lower-left corner.
+pub fn icon_origin(app: &CadApp, canvas: Rect) -> Option<Pos2> {
+    let v = ucsicon(app);
+    if v & 1 == 0 {
+        return None;
+    }
+    let corner = pos2(canvas.left() + 36.0, canvas.bottom() - 34.0);
+    let at = app.canvas.xf.as_ref().filter(|_| v & 2 != 0).map(|xf| xf.to_screen(app.session.ucs().origin));
+    let room = Rect::from_min_max(pos2(canvas.left() + 12.0, canvas.top() + 82.0), pos2(canvas.right() - 82.0, canvas.bottom() - 12.0));
+    Some(at.filter(|p| room.contains(*p)).unwrap_or(corner))
+}
+
+/// The UCS icon's arms (as drawn by the canvas from `o`): the X arm and the Y arm.
+pub fn ucs_arms(o: Pos2) -> [Rect; 2] {
     [Rect::from_min_max(o + vec2(-8.0, -8.0), o + vec2(80.0, 8.0)), Rect::from_min_max(o + vec2(-8.0, -82.0), o + vec2(8.0, 8.0))]
 }
 
 /// Make the UCS icon clickable: hovering highlights it, a click (either button) opens the
 /// coordinate-system menu.
-pub fn ucs_icon(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect) {
+pub fn ucs_icon(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect, o: Pos2) {
     let t = Tokens::get();
-    let [x, y] = ucs_arms(canvas);
+    let [x, y] = ucs_arms(o);
     let rx = ui.interact(x, ui.id().with("ucs_x"), Sense::click_and_drag());
     let ry = ui.interact(y, ui.id().with("ucs_y"), Sense::click_and_drag());
     let ucs = app.session.ucs();
     let tip = if ucs.is_world() { crate::tl!("UCS icon: World Coordinate System") } else { crate::tl!("UCS icon: User Coordinate System") };
     let resp = (rx | ry).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip);
     if resp.hovered() {
-        let o = pos2(x.left() + 8.0, x.center().y);
         let st = Stroke::new(2.0, t.hover);
         let p = ui.painter_at(canvas);
         let [ax, ay] = icon_axes(ucs.angle);
@@ -192,6 +210,7 @@ pub fn ucs_icon(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect) {
 /// a new UCS, the previous one, and the icon switch.
 fn ucs_menu(app: &mut CadApp, popup: egui::Popup<'_>) {
     let world = app.session.ucs().is_world();
+    let at_origin = ucsicon(app) & 2 != 0;
     let space = app.session.space();
     let (current, named) = app
         .session
@@ -221,6 +240,11 @@ fn ucs_menu(app: &mut CadApp, popup: egui::Popup<'_>) {
             ui.close();
         }
         ui.separator();
+        let (label, option) = if at_origin { (crate::tl!("UCS Icon in Corner"), "noorigin") } else { (crate::tl!("UCS Icon at Origin"), "origin") };
+        if ui.button(label).clicked() {
+            action = Some(("ucsicon", json!({"option": option})));
+            ui.close();
+        }
         if ui.button(crate::tl!("Hide UCS Icon")).clicked() {
             action = Some(("ui.toggle.ucsicon", json!({"on": false})));
             ui.close();
@@ -325,7 +349,7 @@ mod tests {
     #[test]
     fn ucs_icon_and_wcs_pill_open_the_coordinate_system_menu() {
         let (mut app, ctx) = app_and_ctx();
-        let [x, _] = ucs_arms(canvas(&app));
+        let [x, _] = ucs_arms(icon_origin(&app, canvas(&app)).expect("the UCS icon is shown"));
         click(&mut app, &ctx, x.center(), egui::PointerButton::Primary);
         assert!(menu_shown(&ctx), "UCS icon menu");
         assert!(app.session.pending_window.is_none(), "the click stayed on the icon");

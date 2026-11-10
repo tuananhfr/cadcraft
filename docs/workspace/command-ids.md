@@ -53,6 +53,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `arraypath` | `cad.modify.arraypath` | Modify | model, paper | available | edit |  |
 | `arraypolar` | `cad.modify.arraypolar` | Modify | model, paper | available | edit |  |
 | `arrayrect` | `cad.modify.arrayrect` | Modify | model, paper | available | edit |  |
+| `arx` | `cad.other.arx` | Other | model, paper | available | edit |  |
 | `attach` | `cad.other.attach` | Other | model, paper | available | file |  |
 | `attdef` | `cad.draw.attdef` | Draw | model, paper | available | edit | att, -attdef |
 | `attdisp` | `cad.other.attdisp` | Other | model, paper | available | edit |  |
@@ -310,6 +311,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `mview` | `cad.other.mview` | Other | paper | available | edit | mv |
 | `mview.polygonal` | `cad.view.mview.polygonal` | View | paper | available | edit |  |
 | `ncopy` | `cad.modify.ncopy` | Modify | model, paper | available | edit |  |
+| `netload` | `cad.other.netload` | Other | model, paper | available | edit |  |
 | `new` | `cad.file.new` | File | model, paper | available | file | qnew |
 | `objectscale` | `cad.modify.objectscale` | Modify | model, paper | available | edit | -objectscale |
 | `offset` | `cad.modify.offset` | Modify | model, paper | available | edit | o |
@@ -441,12 +443,14 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `ubplot.scan` | `cad.other.ubplot.scan` | Other | model, paper | available | read |  |
 | `ubplot.templates` | `cad.other.ubplot.templates` | Other | model, paper | available | read |  |
 | `ucs` | `cad.tools.ucs` | Tools | model, paper | available | edit |  |
+| `ucsicon` | `cad.other.ucsicon` | Other | model, paper | available | edit |  |
 | `undo` | `cad.other.undo` | Other | model, paper | available | edit |  |
 | `ungroup` | `cad.tools.ungroup` | Tools | model, paper | available | edit |  |
 | `union` | `cad.modify.union` | Modify | model, paper | available | edit | uni |
 | `unisolateobjects` | `cad.tools.unisolateobjects` | Tools | model, paper | available | edit |  |
 | `units` | `cad.format.units` | Format | model, paper | available | edit | un |
 | `updatefield` | `cad.tools.updatefield` | Tools | model, paper | available | edit |  |
+| `vbaload` | `cad.other.vbaload` | Other | model, paper | available | edit |  |
 | `vbarun` | `cad.tools.vbarun` | Tools | model, paper | available | execute |  |
 | `view` | `cad.view.view` | View | model, paper | available | edit | v |
 | `view.get` | `cad.other.view.get` | Other | model, paper | available | read |  |

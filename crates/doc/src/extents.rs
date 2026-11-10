@@ -220,6 +220,10 @@ fn bounds_in<'a>(d: &'a Drawing, e: &Entity, depth: usize, blocks: &mut HashMap<
             Some(blk) => {
                 blk.entities.iter().filter(|be| in_block_visible(d, be)).fold(Bounds2::EMPTY, |b, be| b.union(&bounds_in(d, be, depth + 1, blocks)))
             }
+            // An OLE object's picture is drawn in its frame: no need to read it.
+            None if u.dxf_type.eq_ignore_ascii_case("OLE2FRAME") => {
+                crate::proxy::ole_corners(u).map_or(Bounds2::EMPTY, |(a, b)| Bounds2::from_points([a, b]))
+            }
             None => crate::foreign_picture(d, e).iter().fold(Bounds2::EMPTY, |b, i| {
                 b.union(&match &i.part {
                     crate::ProxyPart::Polyline(pts) => Bounds2::from_points(pts.iter().copied()),

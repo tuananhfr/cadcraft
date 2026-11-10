@@ -25,7 +25,13 @@ pub fn hit_polylines(d: &Drawing, e: &Entity, tol: f64) -> Vec<Vec<Vec2>> {
             }
             let c = b.corners();
             let mut v = vec![vec![c[0], c[1], c[2], c[3], c[0]]];
-            if matches!(e.kind, EntityKind::Dimension(_) | EntityKind::Insert(_) | EntityKind::MLeader(_)) {
+            if matches!(e.kind, EntityKind::Dimension(_) | EntityKind::MLeader(_)) {
+                // Their lines, arrows and text as drawn, as AutoCAD hits them: not the bounding
+                // box, which reaches past the geometry (a crossing box beside a dimension chain
+                // took the neighbouring dimensions too).
+                let list = cadcraft_render::build_entities(d, std::iter::once(e), &cadcraft_render::Options { tolerance: tol, ..Default::default() });
+                v = list.prims.iter().map(|p| list.points(p).to_vec()).collect();
+            } else if matches!(e.kind, EntityKind::Insert(_)) {
                 let list = cadcraft_render::build_entities(
                     d,
                     std::iter::once(e),

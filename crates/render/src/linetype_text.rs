@@ -11,8 +11,9 @@
 //! - rotation (`50`): relative to the line direction, or absolute (`74` bit 1);
 //! - font, width factor, oblique angle and mirroring from the text style (`340`).
 //!
-//! Shape elements (`74` bit 4) need SHX shape files, which CADCraft does not read: they draw
-//! nothing and leave their gap empty.
+//! Shape elements (`74` bit 4) are drawn the same way from the SHX shape file the user added
+//! (LTYPESHP.SHX…, Tools > Fonts): the shape's vectors times the element's scale and the
+//! linetype scale. Without the file they draw nothing and leave their gap empty.
 
 use cadcraft_doc::{Drawing, Linetype};
 use cadcraft_fonts::{Shaped, TextParams};
@@ -36,7 +37,7 @@ struct Element {
 /// or repeating too often).
 pub fn texts(d: &Drawing, pts: &[Vec2], lt: &Linetype, scale: f64, min_pattern: f64) -> Vec<Shaped> {
     let mut out = Vec::new();
-    if pts.len() < 2 || !lt.pattern.iter().any(|e| e.text.as_deref().is_some_and(|t| !t.trim().is_empty())) {
+    if pts.len() < 2 || !lt.pattern.iter().any(|e| e.shape.is_some() || e.text.as_deref().is_some_and(|t| !t.trim().is_empty())) {
         return out;
     }
     let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
@@ -69,12 +70,27 @@ pub fn texts(d: &Drawing, pts: &[Vec2], lt: &Linetype, scale: f64, min_pattern: 
     out
 }
 
-/// The text elements of `lt`, scaled by `scale`, in pattern order.
+/// The text and shape elements of `lt`, scaled by `scale`, in pattern order.
 fn elements(d: &Drawing, lt: &Linetype, scale: f64) -> Vec<Element> {
     let mut out = Vec::new();
     let mut at = 0.0;
+    let finite = |v: f64| if v.is_finite() { v } else { 0.0 };
     for el in &lt.pattern {
         at += el.length.abs() * scale;
+        if let (Some(number), Some(file)) = (el.shape, el.style.as_deref()) {
+            let k = if el.scale.is_finite() && el.scale > 0.0 { el.scale } else { 1.0 };
+            let size = k * scale;
+            if let Some(local) = cadcraft_fonts::shape(file, number, size).filter(|_| size.is_finite() && size > 0.0) {
+                out.push(Element {
+                    at,
+                    local,
+                    rotation: finite(el.rotation),
+                    absolute: el.absolute,
+                    offset: Vec2::new(finite(el.offset.x), finite(el.offset.y)) * scale,
+                });
+            }
+            continue;
+        }
         let Some(text) = el.text.as_deref().filter(|t| !t.trim().is_empty()) else { continue };
         let ts = d.text_style(el.style.as_deref().unwrap_or("Standard")).cloned().unwrap_or_default();
         let k = if el.scale.is_finite() && el.scale > 0.0 { el.scale } else { 1.0 };
@@ -92,7 +108,6 @@ fn elements(d: &Drawing, lt: &Linetype, scale: f64) -> Vec<Element> {
             ..TextParams::new(Vec2::ZERO, height)
         };
         let (local, _) = cadcraft_fonts::place(&font, text, &params);
-        let finite = |v: f64| if v.is_finite() { v } else { 0.0 };
         out.push(Element {
             at,
             local,
@@ -173,6 +188,38 @@ mod tests {
         assert!(texts(&d, &[Vec2::ZERO, Vec2::new(2.0, 0.0)], &gas(), 1.0, 5.0).is_empty());
         let plain = Linetype::simple("DASHED", "", &[0.5, -0.25]);
         assert!(texts(&d, &[Vec2::ZERO, Vec2::new(2.0, 0.0)], &plain, 1.0, 0.0).is_empty());
+    }
+
+    /// A shape file with shape 1: one unit to the right.
+    fn shape_file() -> Vec<u8> {
+        let mut b = b"AutoCAD-86 shapes 1.0\r\n\x1a".to_vec();
+        let body: &[u8] = b"DASH\0\x01\x10\x00";
+        b.extend([1, 0, 1, 0, 1, 0]);
+        b.extend([1, 0, body.len() as u8, 0]);
+        b.extend(body);
+        b
+    }
+
+    #[test]
+    fn shapes_are_drawn_from_the_added_shape_file() {
+        let d = Drawing::new_imperial();
+        let lt = Linetype {
+            name: "SHAPED".into(),
+            description: String::new(),
+            pattern: vec![
+                DashElement::dash(0.5),
+                DashElement { shape: Some(1), style: Some("lt-test-shapes.shx".into()), scale: 0.2, ..DashElement::dash(-0.2) },
+            ],
+        };
+        // Without the file the gap stays empty.
+        assert!(texts(&d, &[Vec2::ZERO, Vec2::new(1.0, 0.0)], &lt, 1.0, 0.0).is_empty());
+        cadcraft_fonts::ttf::add_user_font("lt-test-shapes.shx", shape_file()).unwrap();
+        let t = texts(&d, &[Vec2::ZERO, Vec2::new(1.0, 0.0)], &lt, 1.0, 0.0);
+        assert_eq!(t.len(), 1);
+        let xs: Vec<f64> = t[0].strokes.iter().flatten().map(|p| p.x).collect();
+        let (lo, hi) = xs.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(*x), b.max(*x)));
+        assert!((lo - 0.7).abs() < 1e-6 && (hi - 0.9).abs() < 1e-6, "{xs:?}");
+        cadcraft_fonts::ttf::remove_user_font("lt-test-shapes.shx");
     }
 
     #[test]

@@ -76,6 +76,9 @@
   <String Id="UbWaitForCosting" Value="Please wait while Setup works out how much disk space is needed." />
   <String Id="UbOutOfDiskTitle" Value="Not enough disk space" />
   <String Id="UbOutOfDiskText" Value="The highlighted drive does not have enough free space. Free some space, or go back and choose a folder on another drive." />
+  <String Id="UbDiskCostButton" Value="Disk space…" />
+  <String Id="UbDiskCostTitle" Value="Disk space" />
+  <String Id="UbDiskCostText" Value="The free space on each drive, and the space the installation needs in the chosen folder." />
   <String Id="UbBrowseTitle" Value="Choose the install folder" />
   <String Id="UbLookIn" Value="Look in:" />
   <String Id="UbUp" Value="Up" />

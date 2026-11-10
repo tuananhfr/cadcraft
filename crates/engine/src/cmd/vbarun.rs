@@ -59,6 +59,26 @@ const TKTHEP_TABLE: [&str; 3] = ["tkkhoiluong", "tkkhoiluong1", "txh_bangtonghop
 const SLD_BLOCK: &str = "11B";
 const SLD_TABLE: [&str; 2] = ["tkt_title_dam", "tkdam"];
 
+/// NETLOAD, VBALOAD and ARX load AutoCAD plug-ins UbotCAD cannot run: each says so, and what to
+/// use instead, rather than being an unknown command.
+pub(super) fn plugin_specs() -> Vec<CommandSpec> {
+    vec![
+        CommandSpec::new("netload", "Load .NET Application", |_, _| {
+            refuse("UbotCAD does not run .NET plug-ins for AutoCAD (DLL). Tell the UbotCAD team which of their commands you use.")
+        }),
+        CommandSpec::new("vbaload", "Load VBA Project", |_, _| {
+            refuse(
+                "UbotCAD does not run VBA projects (DVB). The LPC macros TUB and TKTHEP are built in: load TUB.lsp or TKTHEP.lsp with APPLOAD, or use VBARUN.",
+            )
+        }),
+        CommandSpec::new("arx", "ObjectARX Applications", |_, _| refuse("UbotCAD does not run ObjectARX applications for AutoCAD (ARX, CRX, DBX).")),
+    ]
+}
+
+fn refuse(msg: &str) -> Result<Value> {
+    Err(EngineError::Other(msg.into()))
+}
+
 pub(super) fn spec() -> CommandSpec {
     CommandSpec::new("vbarun", "Macros...", run)
         .menu(&["Tools", "Macro", "Macros..."])

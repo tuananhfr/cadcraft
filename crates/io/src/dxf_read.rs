@@ -178,7 +178,9 @@ fn mtext_from(tags: &[Tag], c: &Common) -> MText {
     }
 }
 
-fn text_from(t: &T) -> Text {
+/// TEXT, or ATTRIB / ATTDEF (`attrib`), where group 73 is the field length and only 74 holds
+/// the vertical justification.
+fn text_from(t: &T, attrib: bool) -> Text {
     let h = match t.i(72).unwrap_or(0) {
         1 => HAlign::Center,
         2 => HAlign::Right,
@@ -187,7 +189,8 @@ fn text_from(t: &T) -> Text {
         5 => HAlign::Fit,
         _ => HAlign::Left,
     };
-    let v = match t.i(73).or_else(|| t.i(74)).unwrap_or(0) {
+    let v_group = if attrib { t.i(74) } else { t.i(73).or_else(|| t.i(74)) };
+    let v = match v_group.unwrap_or(0) {
         1 => VAlign::Bottom,
         2 => VAlign::Middle,
         3 => VAlign::Top,
@@ -210,6 +213,22 @@ fn text_from(t: &T) -> Text {
     if n.z < 0.0 {
         mirror_text(&mut text, align.map(|a| ocs_n(n, a)), ocs_n(n, t.p(10)));
     }
+    // 71: generation flags, 2 backwards, 4 upside down (both: turned half round). Drawn readable,
+    // in the same footprint: upside down is backwards turned half round. An attribute's own
+    // subclass reuses 71 for its kind (multiline), so only the text's part is read there.
+    let text_part = if attrib {
+        let end = t.0.iter().position(|g| g.code == 100 && g.str().starts_with("AcDbAttribute")).unwrap_or(t.0.len());
+        T(&t.0[..end])
+    } else {
+        T(t.0)
+    };
+    let flags = text_part.i(71).unwrap_or(0);
+    if flags & 4 != 0 {
+        text.rotation = cadcraft_geom::norm_angle(text.rotation + std::f64::consts::PI);
+    }
+    if (flags & 2 != 0) != (flags & 4 != 0) {
+        text.swap_ends();
+    }
     text
 }
 
@@ -219,28 +238,12 @@ fn text_from(t: &T) -> Text {
 /// left/right justification swap ends (start ↔ end point).
 fn mirror_text(t: &mut Text, align: Option<Vec3>, insert: Vec3) {
     t.rotation = cadcraft_geom::norm_angle(-t.rotation);
-    let baseline_left = |t: &Text, p: Vec3| if t.valign == VAlign::Baseline { None } else { Some(p) };
-    match t.halign {
-        HAlign::Left => {
-            // TL/ML/BL are placed by their alignment point, baseline-left text by its start point.
-            t.halign = HAlign::Right;
-            t.insert = insert;
-            t.align_pt = Some(if t.valign == VAlign::Baseline { insert } else { align.unwrap_or(insert) });
-        }
-        HAlign::Right => {
-            t.halign = HAlign::Left;
-            t.insert = align.unwrap_or(insert);
-            t.align_pt = baseline_left(t, t.insert);
-        }
-        HAlign::Aligned | HAlign::Fit => {
-            t.insert = align.unwrap_or(insert);
-            t.align_pt = Some(insert);
-        }
-        HAlign::Center | HAlign::Middle => {
-            t.insert = insert;
-            t.align_pt = align;
-        }
+    t.insert = insert;
+    // Baseline-left text is placed by its start point and has no alignment point.
+    if t.align_pt.is_some() {
+        t.align_pt = align;
     }
+    t.swap_ends();
 }
 
 /// Parse one entity record. POLYLINE/INSERT followers are handled by the caller.
@@ -365,14 +368,14 @@ fn entity(kind: &str, tags: &[Tag]) -> Option<(Common, EntityKind)> {
         "HELIX" => EntityKind::Helix(helix(tags)),
         "RAY" => EntityKind::Ray(RayLine { base: t.p(10), dir: t.p(11) }),
         "XLINE" => EntityKind::XLine(RayLine { base: t.p(10), dir: t.p(11) }),
-        "TEXT" => EntityKind::Text(text_from(&t)),
+        "TEXT" => EntityKind::Text(text_from(&t, false)),
         "MTEXT" => EntityKind::MText(mtext_from(tags, &c)),
         "ATTDEF" => {
             // A multiline definition has its text as embedded MTEXT after its own groups.
             let (own, embedded) = split_embedded(tags);
             let multiline = multiline_attrib(embedded, &c);
             let own = T(own);
-            let mut text = text_from(&own);
+            let mut text = text_from(&own, true);
             if let Some(m) = &multiline {
                 text.value.clone_from(&m.read_as);
             }
@@ -1278,7 +1281,7 @@ fn parse_entities(recs: &[(String, Vec<Tag>)], d: &mut Drawing, rx: &mut Rx, ski
                             let (own, embedded) = split_embedded(t2);
                             let multiline = multiline_attrib(embedded, &common(&tt));
                             let own = T(own);
-                            let mut text = text_from(&own);
+                            let mut text = text_from(&own, true);
                             if let Some(m) = &multiline {
                                 text.value.clone_from(&m.read_as);
                             }

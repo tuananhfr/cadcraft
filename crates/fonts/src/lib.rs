@@ -488,6 +488,17 @@ pub(crate) fn decorations(spans: &[(f64, f64, bool, bool)], h: f64) -> Vec<Vec<V
     out
 }
 
+/// Shape `number` of the SHX shape file `file` the user added (LTYPESHP.SHX for complex
+/// linetypes), its vectors times `scale`, drawn from the origin. `None` when that file was not
+/// added or has no such shape.
+pub fn shape(file: &str, number: u16, scale: f64) -> Option<Shaped> {
+    let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    let font = shx::store::find(name)?;
+    let glyph = font.glyph_shared(u32::from(number))?;
+    let strokes = glyph.strokes.iter().map(|s| s.iter().map(|p| Vec2::new(f64::from(p[0]), f64::from(p[1])) * scale).collect()).collect();
+    Some(Shaped { strokes, width: f64::from(glyph.advance[0]) * scale, ..Shaped::default() })
+}
+
 /// Shape one line in `font` (baseline at y = 0, x from 0). TrueType fonts that fail to parse
 /// fall back to the stroke font.
 pub fn shape_line(font: &TextFont, s: &str, height: f64, width_factor: f64, oblique: f64) -> Shaped {

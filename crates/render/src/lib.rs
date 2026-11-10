@@ -1253,7 +1253,7 @@ fn entity_parts(b: &mut Builder, ctx: &Ctx, e: &Entity) {
                     b.polyline(ctx, rgb, lw, &dash);
                 }
             }
-            // Text embedded in the linetype (shapes need SHX files and are not drawn).
+            // Text and shapes embedded in the linetype (shapes from the SHX files the user added).
             if b.opts.text {
                 for sh in linetype_text::texts(ctx.d, pts, lt, ltscale, min) {
                     b.shaped(ctx, rgb, lw, &sh);
@@ -1403,7 +1403,7 @@ fn entity_parts(b: &mut Builder, ctx: &Ctx, e: &Entity) {
                     cadcraft_doc::ProxyPart::Polyline(pts) => b.polyline(ctx, color, lw, pts),
                     cadcraft_doc::ProxyPart::Text(t) => {
                         if b.opts.text {
-                            let (sh, _) = place_text_entity(ctx.d, t, &t.value);
+                            let (sh, _) = place_picture_text(ctx.d, t);
                             b.shaped(ctx, color, lw, &sh);
                         }
                     }
@@ -1547,8 +1547,22 @@ fn text_font(d: &Drawing, ts: &cadcraft_doc::TextStyle) -> cadcraft_fonts::TextF
 
 /// Shape a TEXT / ATTRIB / ATTDEF with its style's font and generation flags.
 pub fn place_text_entity(d: &Drawing, t: &cadcraft_doc::Text, value: &str) -> (cadcraft_fonts::Shaped, Bounds2) {
-    let ts = text_style(d, &t.style);
-    let font = text_font(d, &ts);
+    place_text_styled(d, t, value, &text_style(d, &t.style))
+}
+
+/// Shape the text of an object's picture: its style, else the TrueType family it names (an OLE
+/// object's metafile names fonts, not styles).
+fn place_picture_text(d: &Drawing, t: &cadcraft_doc::Text) -> (cadcraft_fonts::Shaped, Bounds2) {
+    let ts = match d.text_style(&t.style) {
+        Some(ts) => ts.clone(),
+        None if t.style.eq_ignore_ascii_case("Standard") => cadcraft_doc::TextStyle::default(),
+        None => cadcraft_doc::TextStyle { font: format!("{}.ttf", t.style), family: t.style.clone(), ..Default::default() },
+    };
+    place_text_styled(d, t, &t.value, &ts)
+}
+
+fn place_text_styled(d: &Drawing, t: &cadcraft_doc::Text, value: &str, ts: &cadcraft_doc::TextStyle) -> (cadcraft_fonts::Shaped, Bounds2) {
+    let font = text_font(d, ts);
     let (h, v) = align(t.halign, t.valign);
     let p = cadcraft_fonts::TextParams {
         insert: t.insert.xy(),

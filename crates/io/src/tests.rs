@@ -2720,3 +2720,32 @@ fn wipeout_frame_round_trips() {
     assert_eq!(again.matches("ACAD_WIPEOUT_VARS").count(), 1);
     assert_eq!(again.matches("\nWIPEOUTVARIABLES\n").count(), 2);
 }
+
+#[test]
+fn text_generation_flags_draw_readable_in_the_same_footprint() {
+    let text = |flags: i32, rotation: f64| {
+        format!("0\nSECTION\n2\nENTITIES\n0\nTEXT\n8\n0\n10\n10\n20\n5\n40\n1\n1\nAB\n50\n{rotation}\n71\n{flags}\n0\nENDSEC\n0\nEOF\n")
+    };
+    let read_text = |src: String| {
+        let d = read(src.as_bytes(), "t.dxf").unwrap();
+        first(&d, |k| if let EntityKind::Text(t) = k { Some(t.clone()) } else { None })
+    };
+    // Backwards and upside down is turned half round: at 180° it reads left to right from (10,5)
+    // (an attribute of a mirrored tag block drew upside down).
+    let t = read_text(text(6, 180.0));
+    assert!(t.rotation.abs() < 1e-9 && t.halign == HAlign::Left, "{t:?}");
+    assert!(t.justify_point().near(Vec2::new(10.0, 5.0), 1e-9), "{t:?}");
+    // Backwards runs towards -x from its start: readable, it ends there.
+    let t = read_text(text(2, 0.0));
+    assert!(t.rotation.abs() < 1e-9 && t.halign == HAlign::Right, "{t:?}");
+    assert!(t.justify_point().near(Vec2::new(10.0, 5.0), 1e-9), "{t:?}");
+}
+
+#[test]
+fn attribute_vertical_justification_is_group_74_not_the_field_length() {
+    // ATTRIB group 73 is the field length (0); 74 = 2 is middle.
+    let src = "0\nSECTION\n2\nENTITIES\n0\nINSERT\n8\n0\n66\n1\n2\nB\n10\n0\n20\n0\n0\nATTRIB\n8\n0\n10\n0\n20\n0\n40\n1\n1\n1\n72\n1\n11\n0\n21\n0\n2\nNO\n70\n0\n73\n0\n74\n2\n0\nSEQEND\n8\n0\n0\nENDSEC\n0\nEOF\n";
+    let d = read(src.as_bytes(), "t.dxf").unwrap();
+    let a = first(&d, |k| if let EntityKind::Insert(i) = k { i.attribs.first().map(|a| a.text.clone()) } else { None });
+    assert_eq!((a.halign, a.valign), (HAlign::Center, VAlign::Middle));
+}

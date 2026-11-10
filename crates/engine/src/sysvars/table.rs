@@ -60,6 +60,9 @@ const HEADER: &[(&str, Kind, Def)] = &[
     ("HPNAME", Kind::Pattern, Def::Str("ANSI31")),
     ("HPSCALE", Kind::Real { min: 0.0, strict: true }, Def::Real(1.0)),
     ("INSNAME", Kind::Name, Def::Str("")),
+    // 0: MIRROR keeps text and attributes reading left to right. CADCraft draws no backwards
+    // text, so 1 (mirror the glyphs too) is not offered.
+    ("MIRRTEXT", Kind::Choice(&[0]), Def::Int(0)),
     ("LWDEFAULT", Kind::Choice(&LINEWEIGHTS), Def::Int(25)),
     // Negative: Through (OFFSET picks a point).
     ("OFFSETDIST", Kind::AnyReal, Def::Real(-1.0)),
@@ -73,6 +76,9 @@ const HEADER: &[(&str, Kind, Def)] = &[
     ("TEXTFILL", Kind::Choice(&[0, 1]), Def::Int(1)),
     ("TRIMEXTENDMODE", Kind::Choice(&[0, 1]), Def::Int(1)),
     ("TRIMMODE", Kind::Choice(&[0, 1]), Def::Int(1)),
+    // Bit 1: the UCS icon is shown; bit 2: at the UCS origin (the UCSICON command). Until a
+    // drawing sets it, the interface's UCS Icon switch decides, with the icon in the corner.
+    ("UCSICON", Kind::Choice(&[0, 1, 2, 3]), Def::Int(1)),
     ("WIPEOUTFRAME", Kind::Choice(&[0, 1, 2]), Def::Int(1)),
 ];
 

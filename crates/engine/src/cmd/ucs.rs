@@ -24,7 +24,58 @@ pub fn specs() -> Vec<CommandSpec> {
                  restore, delete)} → {name, origin, angle}",
             )
             .interactive(|_| Ok(Box::new(UcsM::default()))),
+        CommandSpec::new("ucsicon", "UCS Icon", run_ucsicon)
+            .params("{option?: on|off|origin|noorigin (no option: report)} → {value} (UCSICON: 1 shown, 2 at the UCS origin)")
+            .transparent()
+            .interactive(|_| Ok(Box::new(UcsiconM))),
     ]
+}
+
+/// UCSICON (bit 1: the icon is shown, bit 2: it sits at the UCS origin when that is on screen,
+/// otherwise in the lower-left corner), kept with the drawing as AutoCAD does.
+fn run_ucsicon(s: &mut Session, p: &Value) -> Result<Value> {
+    let current = s.doc()?.header.i64("UCSICON", 1);
+    let value = match p.get("option").and_then(Value::as_str).map(|o| o.trim().to_ascii_lowercase()) {
+        None => current,
+        Some(o) => match o.as_str() {
+            "on" => current | 1,
+            "off" => current & !1,
+            "origin" | "or" => current | 2,
+            "noorigin" | "n" => current & !2,
+            _ => return Err(bad("ucsicon", "`option` must be on, off, origin or noorigin")),
+        },
+    };
+    if value != current {
+        s.doc_mut()?.header.set_i64("UCSICON", value);
+    }
+    Ok(json!({ "value": value }))
+}
+
+/// Typed UCSICON: "Enter an option [ON/OFF/Noorigin/ORigin] <ON>:".
+struct UcsiconM;
+
+impl Interactive for UcsiconM {
+    fn name(&self) -> &'static str {
+        "UCSICON"
+    }
+    fn prompt(&self, s: &Session) -> Prompt {
+        let on = s.doc().map(|d| d.header.i64("UCSICON", 1) & 1 != 0).unwrap_or(true);
+        Prompt::new("Enter an option", Accept::TEXT).kw(&["ON", "OFF", "Noorigin", "ORigin"]).default(if on { "ON" } else { "OFF" })
+    }
+    fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
+        let option = match i {
+            Input::Enter | Input::Cancel => return Ok(Step::Done),
+            Input::Keyword(k) | Input::Text(k) => k.trim().to_ascii_lowercase(),
+            _ => return Ok(Step::Continue),
+        };
+        match run_ucsicon(s, &json!({ "option": option })) {
+            Ok(_) => Ok(Step::Done),
+            Err(_) => {
+                s.echo("Invalid option keyword.");
+                Ok(Step::Continue)
+            }
+        }
+    }
 }
 
 /// The current UCS as the command reports it.

@@ -14,6 +14,7 @@ mod extents;
 mod field;
 mod gdt;
 mod header;
+mod ole;
 pub mod library;
 mod plotstyle;
 mod plotter;

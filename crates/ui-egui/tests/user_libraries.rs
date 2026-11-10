@@ -77,7 +77,11 @@ fn browse_loads_the_picked_lisp_file_and_history_loads_it_again() {
     let mut h = harness(app);
     h.get_by_label("Browse...").click();
     h.run_steps(3);
-    assert_eq!(asked.borrow().first().map(|k| k.extensions), Some(&["lsp"][..]), "the picker filters for AutoLISP");
+    assert_eq!(
+        asked.borrow().first().map(|k| k.extensions.first().copied()),
+        Some(Some("lsp")),
+        "the picker lists AutoLISP first, then the application files it explains"
+    );
     let app = h.state();
     assert!(app.ui.dialog.is_none(), "loading closes the dialog");
     assert!(lisp::loaded_files(&app.session).iter().any(|f| f == "browsed.lsp"));

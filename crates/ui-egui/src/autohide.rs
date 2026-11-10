@@ -102,6 +102,18 @@ fn command(app: &mut CadApp, id: &str, params: &Value) -> Result<Value, String> 
     Ok(json!({"panel": panel.id(), "mode": if id == "ui.panel.pin" { "dock" } else { "auto_hide" }}))
 }
 
+/// Whether `panel` sits on an auto-hide edge strip.
+pub fn on_edge(app: &CadApp, panel: Panel) -> bool {
+    edge_panels(app).iter().any(|state| state.id == panel.id())
+}
+
+/// Take `panel` off its edge strip and close it, so it leaves no strip behind; its command or
+/// shortcut opens it again, docked.
+pub fn close(app: &mut CadApp, panel: Panel) -> Result<Value, String> {
+    command(app, "ui.panel.pin", &json!({"panel": panel.id()}))?;
+    crate::docking::command(app, false, &json!({"operation": "close", "panel": panel.id()}))
+}
+
 fn side(state: &PanelState) -> Dock {
     match state.side {
         Some(dock @ (Dock::Left | Dock::Top | Dock::Bottom | Dock::Right)) => dock,
@@ -131,6 +143,27 @@ pub fn edges(app: &mut CadApp, ui: &mut egui::Ui) {
                     for state in group {
                         let Ok(panel) = Panel::parse(&state.id) else { continue };
                         let response = edge_button(ui, panel, vertical);
+                        // Right-click: dock it again, or close it and the strip with it.
+                        let mut chosen = None;
+                        response.context_menu(|ui| {
+                            if ui.button(crate::tl!("Dock")).clicked() {
+                                chosen = Some(false);
+                            }
+                            if ui.button(crate::tl!("Close")).clicked() {
+                                chosen = Some(true);
+                            }
+                        });
+                        let result = match chosen {
+                            Some(true) => Some(close(app, panel)),
+                            Some(false) => Some(app.run("ui.panel.pin", json!({"panel": panel.id()}))),
+                            None => None,
+                        };
+                        if let Some(Err(error)) = result {
+                            app.set_status(error);
+                        }
+                        if chosen.is_some() {
+                            continue;
+                        }
                         if response.hovered() || response.clicked() {
                             if (app.autohide.active != Some(panel) || response.clicked())
                                 && let Err(error) = app.run("ui.panel.peek", json!({"panel": panel.id()}))

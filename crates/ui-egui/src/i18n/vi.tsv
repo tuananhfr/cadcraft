@@ -5265,3 +5265,21 @@ echo	Drawing extents include very distant objects. Review outliers; all visible 
 	Cumulative Area	Tổng diện tích
 	Cumulative Perimeter	Tổng chu vi
 	{mode}Specify endpoint of arc	{mode}Chỉ định điểm cuối cung tròn
+	UCS Icon in Corner	Biểu tượng UCS ở góc màn hình
+	UCS Icon at Origin	Biểu tượng UCS tại gốc toạ độ
+	Group by command	Nhóm theo lệnh
+	Attributes	Thuộc tính
+	Show Full Ribbon	Hiện đầy đủ ribbon
+	Added {count} fonts from the folder	Đã thêm {count} font từ thư mục
+	{note}; {count} could not be added ({why})	{note}; {count} file không thêm được ({why})
+	Linetype shape files missing: {files}. Add them with Tools > Fonts... > Add font file to draw the linetypes' symbols.	Thiếu tệp shape của kiểu đường: {files}. Thêm bằng Công cụ > Phông chữ... > Thêm tệp phông chữ... (hoặc Thêm thư mục font...) để vẽ ký hiệu trên đường.
+	Load .NET Application	Nạp ứng dụng .NET
+	Load VBA Project	Nạp dự án VBA
+	ObjectARX Applications	Ứng dụng ObjectARX
+	UbotCAD does not run .NET plug-ins for AutoCAD (DLL). Tell the UbotCAD team which of their commands you use.	UbotCAD không chạy được plug-in .NET của AutoCAD (DLL). Hãy báo nhóm UbotCAD những lệnh anh/chị dùng trong đó.
+	UbotCAD does not run VBA projects (DVB). The LPC macros TUB and TKTHEP are built in: load TUB.lsp or TKTHEP.lsp with APPLOAD, or use VBARUN.	UbotCAD không chạy dự án VBA (DVB). Macro LPC TUB và TKTHEP đã có sẵn: nạp TUB.lsp hoặc TKTHEP.lsp bằng APPLOAD, hoặc dùng VBARUN.
+	UbotCAD does not run ObjectARX applications for AutoCAD (ARX, CRX, DBX).	UbotCAD không chạy được ứng dụng ObjectARX của AutoCAD (ARX, CRX, DBX).
+	AutoCAD Apps (LSP, VLX, FAS, DVB, ARX, DLL)	Ứng dụng AutoCAD (LSP, VLX, FAS, DVB, ARX, DLL)
+	APPLOAD: {name} is compiled AutoLISP (VLX/FAS), which UbotCAD cannot read; load its .lsp source instead	APPLOAD: {name} là AutoLISP đã biên dịch (VLX/FAS), UbotCAD không đọc được; hãy nạp tệp nguồn .lsp của nó
+	APPLOAD: {name} is a VBA project, which UbotCAD does not run. The LPC macros TUB and TKTHEP are built in: load TUB.lsp or TKTHEP.lsp, or use VBARUN	APPLOAD: {name} là dự án VBA, UbotCAD không chạy. Macro LPC TUB và TKTHEP đã có sẵn: nạp TUB.lsp hoặc TKTHEP.lsp, hoặc dùng VBARUN
+	APPLOAD: {name} is an AutoCAD plug-in (ObjectARX or .NET), which UbotCAD cannot run	APPLOAD: {name} là plug-in của AutoCAD (ObjectARX hoặc .NET), UbotCAD không chạy được

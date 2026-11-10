@@ -37,6 +37,7 @@ arrayedit
 arraypath
 arraypolar
 arrayrect
+arx
 attach
 attdef
 attdisp
@@ -294,6 +295,7 @@ mtext
 mview
 mview.polygonal
 ncopy
+netload
 new
 objectscale
 offset
@@ -425,12 +427,14 @@ ubplot.report
 ubplot.scan
 ubplot.templates
 ucs
+ucsicon
 undo
 ungroup
 union
 unisolateobjects
 units
 updatefield
+vbaload
 vbarun
 view
 view.get

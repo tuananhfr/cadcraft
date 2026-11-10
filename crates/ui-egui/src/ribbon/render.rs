@@ -67,6 +67,9 @@ pub fn rendered_mode(app: &CadApp, available_height: f32) -> RibbonMode {
     }
 }
 
+/// The width of the minimize button at the end of the tab row (a comfortable target).
+const TOGGLE_WIDTH: f32 = 32.0;
+
 pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     let metrics = metrics(app.ws.effective.layout.density);
     let mode = rendered_mode(app, ui.available_height());
@@ -112,14 +115,37 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         let tab_row = egui::Rect::from_min_size(ui.max_rect().min, vec2(ui.max_rect().width(), metrics.tab_height));
         ui.painter().rect_filled(tab_row, 0.0, Tokens::get().ribbon_tabs);
         ui.painter().hline(tab_row.x_range(), tab_row.bottom() - 0.5, egui::Stroke::new(1.0, Tokens::get().border));
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), metrics.tab_height), Layout::left_to_right(Align::Center), |ui| {
-            if let Some(index) = tab_strip(ui, app, &(0..tabs.len()).collect::<Vec<_>>())
-                && let Some(tab) = tabs.get(index)
-            {
-                open = Some(egui::SetOpenCommand::Bool(active != tab.id || !egui::Popup::is_id_open(ui.ctx(), popup_id)));
-                active = tab.id.clone();
-            }
-        });
+        // The minimize button at the end of the tab row, as AutoCAD's: tabs only, or the full ribbon.
+        let toggle = egui::Rect::from_min_size(egui::pos2(tab_row.right() - TOGGLE_WIDTH, tab_row.top()), vec2(TOGGLE_WIDTH, metrics.tab_height));
+        let minimized = mode == RibbonMode::TabsOnly;
+        let hint = if minimized { crate::tl!("Show Full Ribbon") } else { crate::tl!("Minimize Ribbon") };
+        let response = ui.interact(toggle, ui.id().with("ribbon_minimize"), egui::Sense::click()).on_hover_text(hint);
+        crate::icons::describe_control(ui, &response, hint, None, false);
+        ribbon_context_menu(ui, app, &response, None);
+        let t = Tokens::get();
+        if response.hovered() {
+            ui.painter().rect_filled(toggle.shrink(3.0), 3.0, t.tab_active);
+        }
+        let c = toggle.center();
+        let d = if minimized { 3.0 } else { -3.0 };
+        let stroke = egui::Stroke::new(1.5, t.text);
+        ui.painter().line_segment([c + vec2(-5.0, -d), c + vec2(0.0, d)], stroke);
+        ui.painter().line_segment([c + vec2(0.0, d), c + vec2(5.0, -d)], stroke);
+        if response.clicked() {
+            run(app, "ui.ribbon.collapse", json!({"collapsed": !minimized}));
+        }
+        ui.allocate_ui_with_layout(
+            vec2((ui.available_width() - TOGGLE_WIDTH).max(0.0), metrics.tab_height),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                if let Some(index) = tab_strip(ui, app, &(0..tabs.len()).collect::<Vec<_>>())
+                    && let Some(tab) = tabs.get(index)
+                {
+                    open = Some(egui::SetOpenCommand::Bool(active != tab.id || !egui::Popup::is_id_open(ui.ctx(), popup_id)));
+                    active = tab.id.clone();
+                }
+            },
+        );
         let ids: Vec<(usize, Id)> = ui.ctx().data(|data| data.get_temp(Id::new("cc_ribbon_tab_responses"))).unwrap_or_default();
         let responses: Vec<_> =
             (0..tabs.len()).map(|index| ids.iter().find(|(held, _)| *held == index).and_then(|(_, id)| ui.ctx().read_response(*id))).collect();

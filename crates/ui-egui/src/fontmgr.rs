@@ -49,8 +49,16 @@ impl FolderBudget {
         if self.names.contains(&key) {
             return Err(format!("Duplicate font file name: {name}. Choose a folder with unique names."));
         }
-        if self.names.len() >= 64 || bytes > ttf::MAX_USER_FONT_BYTES as u64 || self.bytes.saturating_add(bytes) > 128 << 20 {
-            return Err("Choose a smaller font folder (at most 64 files, 48 MB per file and 128 MB total).".into());
+        if self.names.len() >= ttf::MAX_USER_FONTS
+            || bytes > ttf::MAX_USER_FONT_BYTES as u64
+            || self.bytes.saturating_add(bytes) > ttf::MAX_USER_TOTAL_BYTES as u64
+        {
+            return Err(format!(
+                "Choose a smaller font folder (at most {} files, {} MB per file and {} MB total).",
+                ttf::MAX_USER_FONTS,
+                ttf::MAX_USER_FONT_BYTES >> 20,
+                ttf::MAX_USER_TOTAL_BYTES >> 20
+            ));
         }
         self.bytes += bytes;
         self.names.insert(key);
@@ -85,11 +93,17 @@ impl CadApp {
     /// Add a font file the user chose. Kept for the next session by the host
     /// ([`Self::take_font_changes`]).
     pub fn add_font(&mut self, file_name: &str, bytes: Vec<u8>) -> Result<ttf::UserFont, String> {
+        let font = self.add_font_quietly(file_name, bytes)?;
+        self.after_font_change(crate::tf!("Added font {font}", font = font.families.first().unwrap_or(&font.stem)));
+        Ok(font)
+    }
+
+    /// [`Self::add_font`] without the note, for a folder that reports once for all its fonts.
+    fn add_font_quietly(&mut self, file_name: &str, bytes: Vec<u8>) -> Result<ttf::UserFont, String> {
         let font = ttf::add_user_font(file_name, bytes.clone())?;
         // An SHX font under another extension is keyed (and so kept and removed) as `<stem>.shx`.
         let kept = if font.is_shx() && !ttf::key(file_name).ends_with(".shx") { font.stem.clone() } else { file_name.to_string() };
         self.fontmgr.changes.push(FontChange::Added { file_name: kept, bytes });
-        self.after_font_change(crate::tf!("Added font {font}", font = font.families.first().unwrap_or(&font.stem)));
         Ok(font)
     }
 
@@ -133,10 +147,26 @@ impl CadApp {
         };
         match pick() {
             Ok(files) => {
+                // One note for the folder: how many were added, and why the first that wasn't
+                // (SHX bigfonts, files that are no font).
+                let (mut added, mut failed, mut first_error) = (0, 0, None);
                 for (name, bytes) in files {
-                    if let Err(error) = self.add_font(&name, bytes) {
-                        self.font_add_failed(error);
+                    match self.add_font_quietly(&name, bytes) {
+                        Ok(_) => added += 1,
+                        Err(error) => {
+                            failed += 1;
+                            first_error.get_or_insert(error);
+                        }
                     }
+                }
+                let mut note = crate::tf!("Added {count} fonts from the folder", count = added);
+                if let Some(error) = first_error {
+                    note = crate::tf!("{note}; {count} could not be added ({why})", note = note, count = failed, why = error);
+                }
+                if added > 0 {
+                    self.after_font_change(note);
+                } else {
+                    self.font_add_failed(note);
                 }
             }
             Err(error) => self.font_add_failed(error),
@@ -200,6 +230,16 @@ impl CadApp {
             .filter(|s| s["used"] == true && s["state"] == "missing" && s["mapped"] != true)
             .filter_map(|s| s["font"].as_str())
             .collect();
+        // Complex linetypes draw their shapes from SHX shape files the user adds like a font.
+        let shapes: Vec<&str> = report["missingShapeFiles"].as_array().into_iter().flatten().filter_map(|f| f.as_str()).collect();
+        if !shapes.is_empty() {
+            let text = crate::tf!(
+                "Linetype shape files missing: {files}. Add them with Tools > Fonts... > Add font file to draw the linetypes' symbols.",
+                files = shapes.join(", ")
+            );
+            self.session.echo(text.clone());
+            self.set_status(text);
+        }
         if missing.is_empty() {
             return;
         }

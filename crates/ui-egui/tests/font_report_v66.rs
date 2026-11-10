@@ -51,12 +51,12 @@ fn font_folder_checks_duplicate_names_and_budgets_before_reading_bytes() {
     assert!(budget.accept("other/font.ttf", 10).unwrap_err().contains("Duplicate"));
     assert!(budget.accept("giant.otf", 49 << 20).is_err());
     let mut budget = FolderBudget::default();
-    for i in 0..64 {
+    for i in 0..cadcraft_fonts::ttf::MAX_USER_FONTS {
         assert!(budget.accept(&format!("{i}.shx"), 1024).unwrap());
     }
-    assert!(budget.accept("65.shx", 1).is_err());
+    assert!(budget.accept("one-more.shx", 1).is_err());
     let mut budget = FolderBudget::default();
-    for i in 0..4 {
+    for i in 0..cadcraft_fonts::ttf::MAX_USER_TOTAL_BYTES / (32 << 20) {
         assert!(budget.accept(&format!("{i}.ttf"), 32 << 20).unwrap());
     }
     assert!(budget.accept("extra.ttf", 1).is_err());

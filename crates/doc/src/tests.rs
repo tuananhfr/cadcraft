@@ -682,3 +682,61 @@ fn block_bounds_shared_across_a_space_match_each_reference_measured_alone() {
     }
     assert_eq!(d.extents(&Space::Model), alone);
 }
+
+/// MIRRTEXT 0: mirrored text and block attributes keep reading left to right, in the mirrored
+/// footprint (left-justified text ends where it started, mirrored), as AutoCAD draws them.
+#[test]
+fn mirrored_text_and_attributes_read_left_to_right_in_the_mirrored_footprint() {
+    let text = |at: Vec3| Text {
+        insert: at,
+        align_pt: None,
+        height: 1.0,
+        value: "Ø8A200".into(),
+        rotation: 0.0,
+        width_factor: 1.0,
+        oblique: 0.0,
+        style: "Standard".into(),
+        halign: HAlign::Left,
+        valign: VAlign::Baseline,
+    };
+    // About a vertical line: it turns round and its ends swap.
+    let mut k = EntityKind::Text(text(Vec3::new(2.0, 2.0, 0.0)));
+    k.transform(&Mat3::mirror(Vec2::ZERO, Vec2::Y));
+    let EntityKind::Text(t) = &k else { panic!() };
+    assert!(t.rotation.abs() < 1e-9 && t.halign == HAlign::Right, "{t:?}");
+    assert!(t.justify_point().near(Vec2::new(-2.0, 2.0), 1e-9), "{t:?}");
+    // About a horizontal line: same direction, the line moves under the mirrored baseline.
+    let mut k = EntityKind::Text(text(Vec3::new(2.0, 2.0, 0.0)));
+    k.transform(&Mat3::mirror(Vec2::ZERO, Vec2::X));
+    let EntityKind::Text(t) = &k else { panic!() };
+    assert!(t.rotation.abs() < 1e-9 && t.halign == HAlign::Left, "{t:?}");
+    assert!(t.justify_point().near(Vec2::new(2.0, -3.0), 1e-9), "{t:?}");
+    // A block's attribute does the same (it used to turn upside down).
+    let attrib = Attrib {
+        tag: "D".into(),
+        text: text(Vec3::new(2.0, 0.0, 0.0)),
+        invisible: false,
+        constant: false,
+        prompt: String::new(),
+        props: Default::default(),
+        multiline: None,
+        modes: Default::default(),
+        field: None,
+    };
+    let mut k = EntityKind::Insert(Insert {
+        block: "TAG".into(),
+        insert: Vec3::ZERO,
+        scale: Vec3::new(1.0, 1.0, 1.0),
+        rotation: 0.0,
+        attribs: vec![attrib],
+        cols: 1,
+        rows: 1,
+        col_spacing: 0.0,
+        row_spacing: 0.0,
+    });
+    k.transform(&Mat3::mirror(Vec2::new(5.0, 0.0), Vec2::new(5.0, 1.0)));
+    let EntityKind::Insert(i) = &k else { panic!() };
+    let a = &i.attribs[0].text;
+    assert!(a.rotation.abs() < 1e-9, "upside down: {a:?}");
+    assert!(a.halign == HAlign::Right && a.justify_point().near(Vec2::new(8.0, 0.0), 1e-9), "{a:?}");
+}

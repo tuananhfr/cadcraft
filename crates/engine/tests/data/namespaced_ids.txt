@@ -37,6 +37,7 @@ arrayedit	cad.modify.arrayedit
 arraypath	cad.modify.arraypath
 arraypolar	cad.modify.arraypolar
 arrayrect	cad.modify.arrayrect
+arx	cad.other.arx
 attach	cad.other.attach
 attdef	cad.draw.attdef
 attdisp	cad.other.attdisp
@@ -294,6 +295,7 @@ mtext	cad.draw.mtext
 mview	cad.other.mview
 mview.polygonal	cad.view.mview.polygonal
 ncopy	cad.modify.ncopy
+netload	cad.other.netload
 new	cad.file.new
 objectscale	cad.modify.objectscale
 offset	cad.modify.offset
@@ -425,12 +427,14 @@ ubplot.report	cad.other.ubplot.report
 ubplot.scan	cad.other.ubplot.scan
 ubplot.templates	cad.other.ubplot.templates
 ucs	cad.tools.ucs
+ucsicon	cad.other.ucsicon
 undo	cad.other.undo
 ungroup	cad.tools.ungroup
 union	cad.modify.union
 unisolateobjects	cad.tools.unisolateobjects
 units	cad.format.units
 updatefield	cad.tools.updatefield
+vbaload	cad.other.vbaload
 vbarun	cad.tools.vbarun
 view	cad.view.view
 view.get	cad.other.view.get

@@ -2113,9 +2113,9 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     }
     draw_tiles(app, ui, &tiles);
     // UCS icon, ViewCube and viewport label.
-    if app.ui.show_ucs_icon {
-        draw_ucs_icon(&painter, rect, app.session.ucs());
-        crate::viewcube::ucs_icon(app, ui, rect);
+    if let Some(o) = crate::viewcube::icon_origin(app, rect) {
+        draw_ucs_icon(&painter, o, app.session.ucs());
+        crate::viewcube::ucs_icon(app, ui, rect, o);
     }
     if app.ui.show_viewcube && sheet.is_none() {
         draw_viewcube(app, ui, rect);
@@ -2678,9 +2678,8 @@ fn draw_lock(p: &egui::Painter, c: Pos2, color: Color32) {
 
 /// The UCS icon at the lower-left corner, its arms along the UCS's axes; the square at the corner
 /// marks the World, as in AutoCAD.
-fn draw_ucs_icon(p: &egui::Painter, rect: Rect, ucs: cadcraft_engine::ucs::Frame) {
+fn draw_ucs_icon(p: &egui::Painter, o: Pos2, ucs: cadcraft_engine::ucs::Frame) {
     let t = Tokens::get();
-    let o = pos2(rect.left() + 36.0, rect.bottom() - 34.0);
     let st = Stroke::new(1.0, t.canvas_ink);
     let [ax, ay] = crate::viewcube::icon_axes(ucs.angle);
     p.line_segment([o, o + ax * 60.0], st);

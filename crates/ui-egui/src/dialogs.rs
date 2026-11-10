@@ -122,6 +122,16 @@ fn dsettings(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                 s.osmode |= cadcraft_engine::snap::mode::OFF;
             }
         }
+        // Select All / Clear All, as in AutoCAD: every snap mode on or off (Object Snap On stays).
+        ui.horizontal(|ui| {
+            let all = cadcraft_engine::snap::mode::ALL.iter().fold(0, |m, (bit, _)| m | bit);
+            if ui.button(crate::tl!("Select All")).clicked() {
+                s.osmode |= all;
+            }
+            if ui.button(crate::tl!("Clear All")).clicked() {
+                s.osmode &= !all;
+            }
+        });
         egui::Grid::new("osnap_grid").num_columns(2).show(ui, |ui| {
             for (i, (bit, name)) in cadcraft_engine::snap::mode::ALL.iter().enumerate() {
                 let mut v = s.osmode & bit != 0;
