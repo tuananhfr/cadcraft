@@ -542,7 +542,7 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 
 ## UBOT CAD góp ý 09/11: Attach menu, CPU drawing, PDF folder
 
-2026-11-09 · Feedback document `UBOT CAD_20261109.docx` (three items).
+2026-11-09 · Feedback document `UBOT CAD_20261109.docx` (three items). Desktop 0.10.11 (with the 0.10.10 merge); web 0.10.10 from the same source.
 
 - External References palette: "Attach DWG..." is now an Attach File menu, in AutoCAD's order: Attach DWG..., Attach Image... (IMAGEATTACH with the host's picker, the web's included), and Attach DWF/DGN/PDF/Point Cloud/Coordination Model..., which are listed greyed out because UbotCAD can't show those underlays yet (`xref_controls::attach_menu`). Test: `the_attach_menu_attaches_dwg_or_images_and_greys_out_the_rest`.
 - Objects that vanished right after they were drawn while a window selection still showed their grips (model space: a circle; a layout: an MVIEW frame). This was not reproduced here. The grips are drawn by egui and the objects by the GPU canvas pipeline, so the GPU path is the suspect on the reporter's machine. Two changes:
