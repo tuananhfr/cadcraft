@@ -471,6 +471,25 @@ impl CadApp {
         self.canvas.gpu_target = Some(gpu::install(rs, &self.gpu_faults, stencil));
         self.canvas.gpu_device = Some(rs.device.clone());
         self.apply_renderer();
+        let info = rs.adapter.get_info();
+        log::info!(
+            "graphics adapter: {} ({:?}, {:?}, vendor {:#06x} device {:#06x}, driver {} {})",
+            info.name,
+            info.backend,
+            info.device_type,
+            info.vendor,
+            info.device,
+            info.driver,
+            info.driver_info
+        );
+        self.canvas.gpu_adapter = Some(format!("{} ({})", info.name, info.backend));
+        // Microsoft's software rasterizer: no graphics card driver could be used.
+        if info.device_type == egui_wgpu::wgpu::DeviceType::Cpu {
+            log::warn!("graphics: drawing in software ({}), expect lag", info.name);
+            self.set_status(crate::tl!(
+                "No graphics card driver could be used: UbotCAD draws in software and runs slowly. Update the graphics card driver."
+            ));
+        }
     }
 
     /// The name a plot or PDF save dialog suggests for `name`: inside the PDF folder (Options ▸

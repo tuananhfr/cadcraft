@@ -64,6 +64,8 @@ pub struct CanvasState {
     pub gpu_target: Option<crate::gpu::GpuTarget>,
     /// The GPU reported an error or was lost: the canvas draws on the CPU until the app restarts.
     pub gpu_failed: bool,
+    /// The graphics adapter and backend the app runs on, as About and `ui.inspect` show it.
+    pub gpu_adapter: Option<String>,
     /// The wgpu device, for background rebuilds to create their buffers (see [`rebuild`]).
     pub gpu_device: Option<egui_wgpu::wgpu::Device>,
     /// The mesh last handed to the GPU (see [`crate::gpu::CanvasCallback::key`]).

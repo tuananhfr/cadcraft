@@ -43,3 +43,13 @@ Bản web không có mục này: trình duyệt tải file về thư mục Downl
 
 Code: `CadApp::plot_file_name` (`crates/ui-egui/src/lib.rs`), `save_dialog` (`apps/cadcraft/src/main.rs`).
 Test: `options::tests::the_pdf_folder_is_checked_kept_and_suggested`, `menus::tests::plot_and_print_open_the_plot_dialog_and_exportpdf_asks_for_a_file`.
+
+## Bổ sung 10/11: máy cấu hình yếu lag ngay khi mở app (desktop 0.10.12)
+
+Máy báo lỗi dùng Ryzen 5 2600, GeForce GT 730 2 GB, bo mạch MSI. Bản desktop trước đây chỉ chạy qua DirectX 12. Card không có driver DX12 sẽ rơi xuống bộ vẽ phần mềm của Windows (WARP): GT 730 đời Fermi, Intel HD trước Haswell, hoặc máy chưa cài driver hãng. Khi giả lập trường hợp này trên máy dev, mỗi khung hình của cửa sổ trống tốn khoảng 170 ms (bình thường 17 ms), và khoảng 1,3 s với bản vẽ 1,4 triệu nét. Kết quả này khớp với hiện tượng "vừa mở app lên là lag".
+
+Đã sửa:
+- **Tự chọn đường đồ họa:** trước khi mở cửa sổ, app thử lần lượt DirectX 12, Vulkan, OpenGL và dùng đường đầu tiên chạy được trên card thật. Trên máy dev, cả 3 đường đều vẽ bản vẽ lớn bằng card.
+- **Ghi tên card:** log, About và `ui.inspect` ghi card và đường đồ họa đang dùng.
+- **Cảnh báo:** nếu chỉ còn bộ vẽ phần mềm, thanh trạng thái nhắc cập nhật driver card đồ họa.
+- **Tùy chọn Hardware acceleration:** lời nhắc nói rõ tắt đi thì bản vẽ lớn chậm hơn nhiều; About cũng báo khi đang tắt.

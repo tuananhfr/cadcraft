@@ -3,8 +3,73 @@
 use eframe::{
     NativeOptions,
     egui_wgpu::WgpuSetup,
-    wgpu::{Backends, Dx12Compiler},
+    wgpu::{self, Backends, DeviceType, Dx12Compiler},
 };
+
+/// The backends tried, in order, when `WGPU_BACKEND` names none.
+const PROBE_ORDER: [Backends; 3] = [Backends::DX12, Backends::VULKAN, Backends::GL];
+
+/// The first of [`PROBE_ORDER`] with a graphics card, given the device types each one found.
+/// DirectX 12 also lists Microsoft's software rasterizer (WARP, [`DeviceType::Cpu`]); on a card
+/// with no DirectX 12 driver (GeForce GT 730 Fermi, Intel HD before Haswell) wgpu drew the whole
+/// window with it, and UbotCAD lagged from the moment it opened (UBOT CAD góp ý 10/11). Vulkan
+/// or OpenGL still reach the card there. With no card anywhere, DirectX 12 (WARP) remains.
+pub fn pick_backends(found: &[(Backends, Vec<DeviceType>)]) -> Backends {
+    found.iter().find(|(_, types)| types.iter().any(|t| *t != DeviceType::Cpu)).map_or(Backends::DX12, |(b, _)| *b)
+}
+
+/// Probe [`PROBE_ORDER`] until one finds a graphics card (see [`pick_backends`]). OpenGL is only
+/// created when neither DirectX 12 nor Vulkan has a card: initializing it can crash AMD's driver
+/// (see [`configure`]), and an AMD card that old has nothing else.
+pub fn probe_backends(compiler: &Dx12Compiler) -> Backends {
+    let mut found = Vec::new();
+    for backends in PROBE_ORDER {
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        desc.backends = backends;
+        desc.backend_options.dx12.shader_compiler = compiler.clone();
+        let instance = wgpu::Instance::new(desc);
+        let adapters = block_on(instance.enumerate_adapters(backends));
+        let infos: Vec<wgpu::AdapterInfo> = adapters.iter().map(wgpu::Adapter::get_info).collect();
+        log::info!(
+            "graphics probe {backends:?}: {}",
+            if infos.is_empty() {
+                "no adapter".to_string()
+            } else {
+                infos.iter().map(|i| format!("{} ({:?})", i.name, i.device_type)).collect::<Vec<_>>().join(", ")
+            }
+        );
+        found.push((backends, infos.iter().map(|i| i.device_type).collect()));
+        if infos.iter().any(|i| i.device_type != DeviceType::Cpu) {
+            return backends;
+        }
+    }
+    log::warn!("graphics probe: no DirectX 12, Vulkan or OpenGL graphics card; drawing in software");
+    pick_backends(&found)
+}
+
+/// `CADCRAFT_SOFTWARE_RENDERER=1`: draw with Microsoft's software rasterizer (WARP) on DirectX
+/// 12, as a machine with no usable graphics card driver does, to measure the worst case.
+pub fn use_software_renderer(options: &mut NativeOptions) {
+    if let WgpuSetup::CreateNew(create) = &mut options.wgpu_options.wgpu_setup {
+        create.instance_descriptor.backends = Backends::DX12;
+        create.native_adapter_selector = Some(std::sync::Arc::new(|adapters, _| {
+            adapters.iter().find(|a| a.get_info().device_type == DeviceType::Cpu).cloned().ok_or_else(|| "no software adapter".to_string())
+        }));
+        log::info!("Windows graphics: software renderer (CADCRAFT_SOFTWARE_RENDERER)");
+    }
+}
+
+/// Run a future that completes without waiting (wgpu's native adapter enumeration).
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    let mut future = std::pin::pin!(future);
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    loop {
+        if let std::task::Poll::Ready(out) = future.as_mut().poll(&mut cx) {
+            return out;
+        }
+        std::thread::yield_now();
+    }
+}
 
 /// Default to DirectX 12 with FXC before creating the wgpu instance. Explicit
 /// `WGPU_BACKEND` and `WGPU_DX12_COMPILER` choices, read by the caller, take precedence.
@@ -87,6 +152,21 @@ mod tests {
                 (expected, actual) => panic!("compiler override changed from {expected:?} to {actual:?}"),
             }
         }
+    }
+
+    #[test]
+    fn the_first_backend_with_a_graphics_card_is_chosen() {
+        use DeviceType::*;
+        let dx12_card = [(Backends::DX12, vec![DiscreteGpu, Cpu])];
+        assert_eq!(pick_backends(&dx12_card), Backends::DX12);
+        // A card with no DirectX 12 driver: DirectX 12 lists only WARP, Vulkan the card.
+        let fermi = [(Backends::DX12, vec![Cpu]), (Backends::VULKAN, vec![]), (Backends::GL, vec![DiscreteGpu])];
+        assert_eq!(pick_backends(&fermi), Backends::GL);
+        let kepler = [(Backends::DX12, vec![Cpu]), (Backends::VULKAN, vec![DiscreteGpu])];
+        assert_eq!(pick_backends(&kepler), Backends::VULKAN);
+        // No card at all: DirectX 12 with WARP still draws.
+        assert_eq!(pick_backends(&[(Backends::DX12, vec![Cpu]), (Backends::VULKAN, vec![]), (Backends::GL, vec![])]), Backends::DX12);
+        assert_eq!(pick_backends(&[]), Backends::DX12);
     }
 
     #[test]

@@ -494,7 +494,7 @@ fn system(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>, sta
         let r = ui
             .add_enabled(app.canvas.gpu_target.is_some(), egui::Checkbox::new(&mut on, crate::tl!("Hardware acceleration")))
             .on_hover_text(crate::tl!(
-                "Draws the drawing area with the graphics card. Turn it off if objects you draw don't show (their grips still do) or the drawing looks garbled."
+                "Draws the drawing area with the graphics card. Turn it off only if objects you draw don't show (their grips still do) or the drawing looks garbled: large drawings are much slower without it."
             ))
             .on_disabled_hover_text(crate::tl!("This window draws without the graphics card"));
         if r.changed() {

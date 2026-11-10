@@ -511,7 +511,18 @@ fn main() -> eframe::Result {
     }
     // Before eframe creates the wgpu instance: default Windows to DirectX 12 with FXC (see graphics.rs).
     #[cfg(target_os = "windows")]
-    graphics::configure(&mut options, eframe::wgpu::Backends::from_env(), eframe::wgpu::Dx12Compiler::from_env());
+    {
+        let compiler = eframe::wgpu::Dx12Compiler::from_env();
+        if std::env::var("CADCRAFT_SOFTWARE_RENDERER").as_deref() == Ok("1") {
+            graphics::configure(&mut options, None, compiler);
+            graphics::use_software_renderer(&mut options);
+        } else {
+            // Without WGPU_BACKEND: the first backend that reaches a graphics card (see graphics.rs).
+            let backends = eframe::wgpu::Backends::from_env()
+                .unwrap_or_else(|| graphics::probe_backends(compiler.as_ref().unwrap_or(&eframe::wgpu::Dx12Compiler::Fxc)));
+            graphics::configure(&mut options, Some(backends), compiler);
+        }
+    }
     // Command previews (COPY, MOVE...) of large selections are tessellated by egui, whose index
     // buffer outgrew wgpu's default 256 MiB cap; the validation error is fatal. Ask for what the
     // adapter actually supports.

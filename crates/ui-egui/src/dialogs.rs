@@ -348,6 +348,12 @@ fn about(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                 _ => {
                     ui.heading(crate::tl!("UbotCAD"));
                     ui.label(crate::tf!("Version {version}", version = env!("CARGO_PKG_VERSION")));
+                    if let Some(adapter) = &app.canvas.gpu_adapter {
+                        ui.label(RichText::new(crate::tf!("Graphics: {adapter}", adapter = adapter)).color(t.text_dim));
+                        if app.canvas.gpu.is_none() {
+                            ui.label(RichText::new(crate::tl!("Hardware acceleration is off (Options > System): large drawings are slower.")).color(t.warn));
+                        }
+                    }
                     ui.label(crate::tl!("Computer-aided design and drafting: an open-source, clean-room CAD application written in pure Rust."));
                     ui.add_space(6.0);
                     ui.label(RichText::new(crate::tl!("UbotCAD — based on CADCraft by the ArtCraft team.")).color(t.text_dim));

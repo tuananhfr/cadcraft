@@ -550,3 +550,12 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
   - A GPU error or device loss now also switches the canvas to the CPU for the rest of the session, and the Graphics error notice says so.
   - Test: `hardware_acceleration_and_gpu_faults_choose_the_renderer`.
 - Options ▸ Open and Save ▸ PDF and plot file location (`plotFolder`, desktop only, with Browse...): the save dialogs of Plot, Export PDF, Publish and UBPlot publish open in that folder, with the drawing's name suggested (`CadApp::plot_file_name`). Empty keeps the dialog's own choice. The browser downloads instead, so the web has no folder. Tests: `the_pdf_folder_is_checked_kept_and_suggested`, `plot_and_print_open_the_plot_dialog_and_exportpdf_asks_for_a_file`.
+
+## Slow machines: graphics backend probe (desktop 0.10.12)
+
+2026-11-10 · Reported: on some machines (Ryzen 5 2600, GeForce GT 730) UbotCAD lagged from the moment it opened, while other machines were fine. The Windows build ran on DirectX 12 only. On a card with no DirectX 12 driver (GT 730 Fermi, Intel HD before Haswell, or no vendor driver installed), wgpu fell back to Microsoft's software rasterizer (WARP). Measured here with WARP forced (`CADCRAFT_SOFTWARE_RENDERER=1`): every frame of the empty window took ~170 ms (17 ms on the card), and ~1.3 s with a 1.4-million-primitive drawing.
+
+- Before the window opens, `graphics::probe_backends` tries DirectX 12, then Vulkan, then OpenGL, and uses the first that reaches a graphics card. OpenGL, which can crash AMD's driver, is only created when the other two found none. `WGPU_BACKEND` still overrides it. All three draw the large test drawing on the card here (move round trip: DX12 33 ms, Vulkan 11 ms, OpenGL 33 ms).
+- The log records each probe and the adapter in use (name, backend, vendor/device, driver); About shows "Graphics: <adapter> (<backend>)", and `ui.inspect` reports `adapter`, `frames` and `repaintCauses`. With only the software rasterizer left, the status line asks for the graphics card driver to be updated.
+- Hardware acceleration off draws the canvas on the CPU, which is much slower on large drawings (about 1 s a frame on the test drawing). The option's tooltip says so, and About says when it is off.
+- Tests: `graphics::tests::the_first_backend_with_a_graphics_card_is_chosen`.

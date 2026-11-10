@@ -5250,7 +5250,10 @@ echo	Drawing extents include very distant objects. Review outliers; all visible 
 	Plot, Export PDF and Publish open their save dialog in the PDF folder; empty: the dialog's own choice.	In, Xuất PDF và Xuất bản mở hộp thoại lưu ở thư mục PDF; để trống: hộp thoại tự chọn.
 	Graphics	Đồ họa
 	Hardware acceleration	Tăng tốc phần cứng
-	Draws the drawing area with the graphics card. Turn it off if objects you draw don't show (their grips still do) or the drawing looks garbled.	Vẽ vùng vẽ bằng card đồ họa. Tắt đi nếu đối tượng vừa vẽ không hiện (nhưng vẫn thấy grip) hoặc bản vẽ hiển thị bị nhòe, vỡ.
+	Draws the drawing area with the graphics card. Turn it off only if objects you draw don't show (their grips still do) or the drawing looks garbled: large drawings are much slower without it.	Vẽ vùng vẽ bằng card đồ họa. Chỉ tắt khi đối tượng vừa vẽ không hiện (nhưng vẫn thấy grip) hoặc bản vẽ hiển thị bị nhòe, vỡ: khi tắt, bản vẽ lớn chậm hơn nhiều.
 	This window draws without the graphics card	Cửa sổ này vẽ không dùng card đồ họa
 	A graphics error turned it off until UbotCAD restarts	Đã tắt do lỗi đồ họa, cho đến khi khởi động lại UbotCAD
 	Attach File	Đính kèm tệp
+	Graphics: {adapter}	Đồ họa: {adapter}
+	No graphics card driver could be used: UbotCAD draws in software and runs slowly. Update the graphics card driver.	Không dùng được driver card đồ họa nào: UbotCAD đang vẽ bằng phần mềm nên sẽ chậm. Hãy cập nhật driver card đồ họa.
+	Hardware acceleration is off (Options > System): large drawings are slower.	Đang tắt tăng tốc phần cứng (Tùy chọn > Hệ thống): bản vẽ lớn sẽ chậm hơn.

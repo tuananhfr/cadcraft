@@ -273,7 +273,7 @@ pub fn inspect(app: &CadApp, ctx: &egui::Context) -> Value {
         "snap": app.canvas.snap.map(|s| json!({"point": [s.point.x, s.point.y], "mode": s.name})),
         "session": app.session.summary(),
         "closePrompt": app.close_prompt(),
-        "perf": {"frameMs": app.frame_ms, "buildMs": app.canvas.build_ms, "drawMs": app.canvas.draw_ms, "meshMs": app.canvas.mesh_ms, "building": app.canvas.building(), "rebuildCount": app.canvas.rebuild_count(), "renderer": if app.canvas.gpu.is_some() { "gpu" } else { "cpu" }, "prims": app.canvas.list.as_ref().map(|l| l.prims.len())},
+        "perf": {"frameMs": app.frame_ms, "buildMs": app.canvas.build_ms, "drawMs": app.canvas.draw_ms, "meshMs": app.canvas.mesh_ms, "building": app.canvas.building(), "rebuildCount": app.canvas.rebuild_count(), "renderer": if app.canvas.gpu.is_some() { "gpu" } else { "cpu" }, "adapter": app.canvas.gpu_adapter, "prims": app.canvas.list.as_ref().map(|l| l.prims.len()), "frames": ctx.cumulative_pass_nr(), "repaintCauses": ctx.repaint_causes().iter().map(|c| format!("{}:{}", c.file, c.line)).collect::<Vec<_>>()},
     })
 }
 

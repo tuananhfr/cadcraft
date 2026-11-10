@@ -4526,7 +4526,10 @@ echo	A save to UbotCAD Cloud is still in progress; try again when it finishes.	�
 	Plot, Export PDF and Publish open their save dialog in the PDF folder; empty: the dialog's own choice.	Друк, Експорт PDF і Публікація відкривають діалог збереження в теці PDF; порожньо: на вибір діалогу.
 	Graphics	Графіка
 	Hardware acceleration	Апаратне прискорення
-	Draws the drawing area with the graphics card. Turn it off if objects you draw don't show (their grips still do) or the drawing looks garbled.	Малює область креслення відеокартою. Вимкніть, якщо накреслені об'єкти не видно (їхні ручки видно) або креслення спотворене.
+	Draws the drawing area with the graphics card. Turn it off only if objects you draw don't show (their grips still do) or the drawing looks garbled: large drawings are much slower without it.	Малює область креслення відеокартою. Вимикайте, лише якщо накреслені об'єкти не видно (їхні ручки видно) або креслення спотворене: без неї великі креслення значно повільніші.
 	This window draws without the graphics card	Це вікно малює без відеокарти
 	A graphics error turned it off until UbotCAD restarts	Вимкнено через графічну помилку до перезапуску UbotCAD
 	Attach File	Приєднати файл
+	Graphics: {adapter}	Графіка: {adapter}
+	No graphics card driver could be used: UbotCAD draws in software and runs slowly. Update the graphics card driver.	Жоден драйвер відеокарти не вдалося використати: UbotCAD малює програмно й працює повільно. Оновіть драйвер відеокарти.
+	Hardware acceleration is off (Options > System): large drawings are slower.	Апаратне прискорення вимкнено (Параметри > Система): великі креслення повільніші.
