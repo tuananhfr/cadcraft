@@ -26,6 +26,8 @@
 //! | `selectionColor` | the colour selected objects are highlighted in: `"#rrggbb"`, or `null` for the theme's |
 //! | `snapMarkerSize` | object snap marker size in points, 5–31 |
 //! | `interfaceScale` | the interface's size, 0.5–3 (1: the system's own) |
+//! | `hardwareAcceleration` | draw the drawing area with the graphics card (true, the default); false draws it on the CPU, for drivers that draw it wrong |
+//! | `plotFolder` | the folder plot and PDF save dialogs open in (`""`: the dialog's own choice) |
 //!
 //! SAVETIME and SAVEFILEPATH are the engine's autosave settings, kept with the autosave state
 //! rather than in the profile.
@@ -51,7 +53,7 @@ pub const PROFILE_KEY: &str = "cadcraft.profile";
 /// The largest saved profile [`CadApp::load_profile`] reads.
 const MAX_PROFILE_BYTES: usize = 64 * 1024;
 
-/// The longest SAVEFILEPATH the JSON form accepts.
+/// The longest SAVEFILEPATH or plotFolder the JSON form accepts.
 const MAX_PATH_CHARS: usize = 1024;
 
 /// Object snap marker sizes the Options dialog offers, in points.
@@ -61,7 +63,7 @@ pub const SNAP_MARKER_SIZES: std::ops::RangeInclusive<f32> = 5.0..=31.0;
 pub const INTERFACE_SCALES: std::ops::RangeInclusive<f32> = 0.5..=3.0;
 
 /// The interface's own preferences (the drafting ones are engine settings).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct UiOptions {
     /// Model-space background; `None` keeps the theme's.
     pub model_background: Option<Color32>,
@@ -76,6 +78,11 @@ pub struct UiOptions {
     pub time_sensitive_right_click: bool,
     /// The size of every menu, palette, dialog and the command line (1: the system's own).
     pub interface_scale: f32,
+    /// Draw the drawing area with the graphics card when the app has one ([`CadApp::apply_renderer`]).
+    pub hardware_acceleration: bool,
+    /// The folder plot and PDF save dialogs open in; empty: the dialog's own choice
+    /// ([`CadApp::plot_file_name`]).
+    pub plot_folder: String,
 }
 
 impl Default for UiOptions {
@@ -87,6 +94,8 @@ impl Default for UiOptions {
             selection_color: None,
             time_sensitive_right_click: true,
             interface_scale: 1.0,
+            hardware_acceleration: true,
+            plot_folder: String::new(),
         }
     }
 }
@@ -159,6 +168,8 @@ struct UiChanges {
     qnew_template: Option<String>,
     time_sensitive_right_click: Option<bool>,
     interface_scale: Option<f32>,
+    hardware_acceleration: Option<bool>,
+    plot_folder: Option<String>,
 }
 
 fn color_param(key: &str, v: &Value) -> Result<Option<Color32>, String> {
@@ -218,6 +229,11 @@ fn parse_ui(key: &str, v: &Value, c: &mut UiChanges) -> Result<bool, String> {
             c.save_to_file_minutes = Some(n.round() as u32);
         }
         "timeSensitiveRightClick" => c.time_sensitive_right_click = Some(v.as_bool().ok_or("timeSensitiveRightClick must be true or false")?),
+        "hardwareAcceleration" => c.hardware_acceleration = Some(v.as_bool().ok_or("hardwareAcceleration must be true or false")?),
+        "plotFolder" => {
+            let p = v.as_str().map(str::trim).filter(|p| p.chars().count() <= MAX_PATH_CHARS && !p.chars().any(char::is_control));
+            c.plot_folder = Some(p.ok_or(crate::tl!("plotFolder must be a folder path"))?.to_string());
+        }
         k if k.eq_ignore_ascii_case("SAVETIME") => {
             let max = cadcraft_engine::autosave::MAX_SAVETIME;
             let n = v
@@ -264,6 +280,8 @@ fn ui_json(app: &CadApp) -> Map<String, Value> {
     m.insert("saveToFileMinutes".into(), json!(app.ui.save_to_file_minutes));
     m.insert("QNEWTEMPLATE".into(), json!(cadcraft_engine::cmd::file::qnew_template()));
     m.insert("timeSensitiveRightClick".into(), json!(o.time_sensitive_right_click));
+    m.insert("hardwareAcceleration".into(), json!(o.hardware_acceleration));
+    m.insert("plotFolder".into(), json!(o.plot_folder));
     m
 }
 
@@ -359,6 +377,13 @@ fn run_json(app: &mut CadApp, params: &Value) -> Result<Value, String> {
     if let Some(b) = ui.time_sensitive_right_click {
         app.options.time_sensitive_right_click = b;
     }
+    if let Some(b) = ui.hardware_acceleration {
+        app.options.hardware_acceleration = b;
+    }
+    if let Some(p) = ui.plot_folder {
+        app.options.plot_folder = p;
+    }
+    app.apply_renderer();
     Ok(report(app))
 }
 
@@ -400,6 +425,8 @@ impl CadApp {
             "snapMarkerSize": self.options.snap_marker_size,
             "timeSensitiveRightClick": self.options.time_sensitive_right_click,
             "interfaceScale": self.options.interface_scale,
+            "hardwareAcceleration": self.options.hardware_acceleration,
+            "plotFolder": self.options.plot_folder,
         })
         .to_string()
     }
@@ -426,9 +453,17 @@ impl CadApp {
             );
         }
         let mut c = UiChanges::default();
-        for key in
-            ["systemCursor", "modelBackground", "paperBackground", "selectionColor", "snapMarkerSize", "timeSensitiveRightClick", "interfaceScale"]
-        {
+        for key in [
+            "systemCursor",
+            "modelBackground",
+            "paperBackground",
+            "selectionColor",
+            "snapMarkerSize",
+            "timeSensitiveRightClick",
+            "interfaceScale",
+            "hardwareAcceleration",
+            "plotFolder",
+        ] {
             if let Some(value) = v.get(key) {
                 let _ = parse_ui(key, value, &mut c);
             }
@@ -455,6 +490,13 @@ impl CadApp {
         if let Some(n) = c.interface_scale {
             self.options.interface_scale = n;
         }
+        if let Some(b) = c.hardware_acceleration {
+            self.options.hardware_acceleration = b;
+        }
+        if let Some(p) = c.plot_folder {
+            self.options.plot_folder = p;
+        }
+        self.apply_renderer();
     }
 }
 
@@ -470,6 +512,65 @@ mod tests {
         for bad in ["", "#fff", "#gggggg", "#12345678", "#ééé", "#1234567"] {
             assert_eq!(parse_hex(bad), None, "{bad}");
         }
+    }
+
+    fn app_with_gpu() -> CadApp {
+        let mut app = CadApp::new(cadcraft_engine::Session::new(), crate::Services::default());
+        app.canvas.gpu_target = Some(crate::gpu::GpuTarget { format: egui_wgpu::wgpu::TextureFormat::Bgra8Unorm, stencil: None });
+        app.apply_renderer();
+        app
+    }
+
+    /// UBOT CAD góp ý 09/11 #2: objects vanished after drawing while their grips showed. The canvas
+    /// can be drawn on the CPU, by choice or after a GPU fault.
+    #[test]
+    fn hardware_acceleration_and_gpu_faults_choose_the_renderer() {
+        let mut app = app_with_gpu();
+        assert!(app.canvas.gpu.is_some(), "on by default");
+        run_json(&mut app, &json!({ "hardwareAcceleration": false })).unwrap();
+        assert!(app.canvas.gpu.is_none());
+        assert_eq!(report(&app)["hardwareAcceleration"], json!(false));
+        assert!(run_json(&mut app, &json!({ "hardwareAcceleration": "off" })).is_err());
+
+        // Kept across restarts.
+        let mut restarted = app_with_gpu();
+        restarted.load_profile(&app.profile_json());
+        assert!(restarted.canvas.gpu.is_none());
+
+        run_json(&mut app, &json!({ "hardwareAcceleration": true })).unwrap();
+        assert!(app.canvas.gpu.is_some());
+        // A GPU error draws on the CPU for the rest of the session, whatever the option says.
+        app.gpu_faults.error("Validation Error".into());
+        app.gpu_fault_tick(&egui::Context::default());
+        assert!(app.canvas.gpu.is_none());
+        assert!(app.gpu_notice.as_ref().is_some_and(|n| n.cpu_fallback));
+        run_json(&mut app, &json!({ "hardwareAcceleration": true })).unwrap();
+        assert!(app.canvas.gpu.is_none());
+        // Reset keeps it off too, and turns the option back on for the next start.
+        run_json(&mut app, &json!({ "reset": true })).unwrap();
+        assert!(app.options.hardware_acceleration && app.canvas.gpu.is_none());
+    }
+
+    /// UBOT CAD góp ý 09/11 #3: the folder plotted PDFs are saved in.
+    #[test]
+    fn the_pdf_folder_is_checked_kept_and_suggested() {
+        let mut app = app_with_gpu();
+        assert_eq!(app.plot_file_name("A1.pdf"), "A1.pdf", "no folder: the dialog's own choice");
+        run_json(&mut app, &json!({ "plotFolder": "  D:/Ban ve/PDF " })).unwrap();
+        assert_eq!(app.options.plot_folder, "D:/Ban ve/PDF");
+        assert_eq!(report(&app)["plotFolder"], json!("D:/Ban ve/PDF"));
+        let expected = std::path::Path::new("D:/Ban ve/PDF").join("A1.pdf").to_string_lossy().into_owned();
+        assert_eq!(app.plot_file_name("A1.pdf"), expected);
+        for bad in [json!(5), json!("D:/a\nb"), json!("x".repeat(MAX_PATH_CHARS + 1))] {
+            assert!(run_json(&mut app, &json!({ "plotFolder": bad })).is_err(), "{bad}");
+        }
+        assert_eq!(app.options.plot_folder, "D:/Ban ve/PDF", "a refused value changes nothing");
+
+        let mut restarted = app_with_gpu();
+        restarted.load_profile(&app.profile_json());
+        assert_eq!(restarted.options.plot_folder, "D:/Ban ve/PDF");
+        run_json(&mut app, &json!({ "plotFolder": "" })).unwrap();
+        assert_eq!(app.plot_file_name("A1.pdf"), "A1.pdf");
     }
 
     #[test]

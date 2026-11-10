@@ -33,6 +33,8 @@ pub const REMOTE_FILE_IDS: &[&str] = &[
     "datalinkupdate",
     "compare",
     "drawingrecovery",
+    // Reads and hashes the xref, font and plot style files the drawing names.
+    "package.manifest",
     // A remote request works on the tab it is bound to; switching would act on another drawing.
     "document.switch",
 ];

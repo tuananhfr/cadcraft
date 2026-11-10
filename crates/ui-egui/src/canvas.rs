@@ -57,8 +57,13 @@ pub struct CanvasState {
     /// Bumped whenever `list` is rebuilt (identifies it for [`PrimIndex`]).
     list_gen: u64,
     prim_index: PrimIndex,
-    /// Set when the app runs on wgpu: entities are drawn by [`crate::gpu`]; otherwise on the CPU.
+    /// Set while entities are drawn by [`crate::gpu`]; otherwise they are drawn on the CPU (see
+    /// [`CadApp::apply_renderer`]).
     pub gpu: Option<crate::gpu::GpuTarget>,
+    /// The wgpu target when the app runs on wgpu, whether or not the canvas draws with it.
+    pub gpu_target: Option<crate::gpu::GpuTarget>,
+    /// The GPU reported an error or was lost: the canvas draws on the CPU until the app restarts.
+    pub gpu_failed: bool,
     /// The wgpu device, for background rebuilds to create their buffers (see [`rebuild`]).
     pub gpu_device: Option<egui_wgpu::wgpu::Device>,
     /// The mesh last handed to the GPU (see [`crate::gpu::CanvasCallback::key`]).

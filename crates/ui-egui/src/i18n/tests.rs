@@ -1368,7 +1368,7 @@ fn translation_sources_include_all_ui_surfaces() {
     let sources = ui_source_files();
     let (_, source) = sources.iter().find(|(name, _)| name == "xrefs.rs").unwrap();
     let xrefs = marked_ui_sources("xrefs.rs", source);
-    assert!(xrefs.contains("Attach DWG..."));
+    assert!(xrefs.contains("Attach File"));
     assert!(xrefs.contains("References: {n}"));
     assert!(!xrefs.contains("New Drawing..."));
 }

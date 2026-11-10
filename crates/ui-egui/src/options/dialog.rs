@@ -344,9 +344,34 @@ fn files(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
             }
         }
         ui.end_row();
+
+        // Where plotted PDFs are saved (UBOT CAD góp ý 09/11 #3). The browser downloads files
+        // instead, with no folder to choose.
+        if cfg!(not(target_arch = "wasm32")) {
+            ui.label(crate::tl!("PDF and plot file location"));
+            ui.horizontal(|ui| {
+                let current = &app.options.plot_folder;
+                if let Some(path) = text_setting(ui, "cc_options_plotfolder", current, 260.0) {
+                    changes.insert("plotFolder".into(), json!(path));
+                }
+                if let Some(pick) = &app.services.pick_folder
+                    && ui.button(crate::tl!("Browse...")).clicked()
+                    && let Some(path) = pick()
+                {
+                    changes.insert("plotFolder".into(), json!(path));
+                }
+                if !current.is_empty() && ui.button(crate::tl!("None")).clicked() {
+                    changes.insert("plotFolder".into(), json!(""));
+                }
+            });
+            ui.end_row();
+        }
     });
     hint(ui, crate::tl!("A drawing opened from a file keeps that file's format."));
     hint(ui, crate::tl!("Drawings with no file yet are saved in the default version. 0 minutes turns automatic save off."));
+    if cfg!(not(target_arch = "wasm32")) {
+        hint(ui, crate::tl!("Plot, Export PDF and Publish open their save dialog in the PDF folder; empty: the dialog's own choice."));
+    }
 }
 
 /// Files: where CADCraft finds the template QNEW starts from and the fonts drawn for missing ones.
@@ -463,6 +488,24 @@ fn system(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>, sta
             changes.insert("ZOOMFACTOR".into(), json!(zoom));
         }
         ui.end_row();
+
+        ui.label(crate::tl!("Graphics"));
+        let mut on = app.options.hardware_acceleration;
+        let r = ui
+            .add_enabled(app.canvas.gpu_target.is_some(), egui::Checkbox::new(&mut on, crate::tl!("Hardware acceleration")))
+            .on_hover_text(crate::tl!(
+                "Draws the drawing area with the graphics card. Turn it off if objects you draw don't show (their grips still do) or the drawing looks garbled."
+            ))
+            .on_disabled_hover_text(crate::tl!("This window draws without the graphics card"));
+        if r.changed() {
+            changes.insert("hardwareAcceleration".into(), json!(on));
+        }
+        ui.end_row();
+        if app.canvas.gpu_failed {
+            ui.label("");
+            ui.label(egui::RichText::new(crate::tl!("A graphics error turned it off until UbotCAD restarts")).weak());
+            ui.end_row();
+        }
 
         ui.label("");
         let mut every = st.acadlspasdoc;

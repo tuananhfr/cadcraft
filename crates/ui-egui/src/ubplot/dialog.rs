@@ -461,7 +461,7 @@ fn publish(app: &mut CadApp, state: &mut State, open: &mut bool) {
     let suggested = format!("{stem}.pdf");
     let path = match &app.services.pick_save {
         Some(pick) => {
-            let Some(path) = pick(&suggested) else { return };
+            let Some(path) = pick(&app.plot_file_name(&suggested)) else { return };
             path
         }
         None => suggested,

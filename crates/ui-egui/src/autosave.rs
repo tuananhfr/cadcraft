@@ -39,6 +39,8 @@ pub struct GpuNotice {
     pub fault: crate::gpu::GpuFault,
     /// Drawings autosaved because of it (0: nothing unsaved, or autosave is off).
     pub autosaved: usize,
+    /// The canvas stopped drawing with the GPU because of it (see [`CadApp::apply_renderer`]).
+    pub cpu_fallback: bool,
 }
 
 /// Drawing Recovery: autosave files left behind by an app that stopped, listed once at start.
@@ -313,9 +315,16 @@ impl CadApp {
     }
 
     /// Every frame: after a GPU error or device loss, autosave unsaved drawings at once (the
-    /// session may not survive it) and show [`gpu_notice`].
+    /// session may not survive it), draw the canvas on the CPU from now on (what the GPU drew may
+    /// be wrong or missing) and show [`gpu_notice`].
     pub fn gpu_fault_tick(&mut self, ctx: &egui::Context) {
         let Some(fault) = self.gpu_faults.take() else { return };
+        let cpu_fallback = self.canvas.gpu.is_some();
+        if cpu_fallback {
+            log::warn!("gpu canvas: falling back to drawing on the CPU after a GPU fault");
+        }
+        self.canvas.gpu_failed = true;
+        self.apply_renderer();
         #[cfg(not(target_arch = "wasm32"))]
         let saved = if self.browser_autosave.is_some() {
             self.browser_autosave_urgent(ctx);
@@ -329,7 +338,8 @@ impl CadApp {
             0
         };
         let autosaved = self.gpu_notice.as_ref().map_or(0, |n| n.autosaved) + saved;
-        self.gpu_notice = Some(GpuNotice { fault, autosaved });
+        let cpu_fallback = cpu_fallback || self.gpu_notice.as_ref().is_some_and(|n| n.cpu_fallback);
+        self.gpu_notice = Some(GpuNotice { fault, autosaved, cpu_fallback });
         ctx.request_repaint();
     }
 
@@ -444,6 +454,12 @@ pub fn gpu_notice(app: &mut CadApp, ctx: &egui::Context) {
                 ui.label(crate::tf!(
                     "The graphics driver reported an error{times}. UbotCAD kept running, but the drawing may not display correctly.",
                     times = times
+                ));
+            }
+            if n.cpu_fallback {
+                ui.add_space(4.0);
+                ui.label(crate::tl!(
+                    "The drawing area now draws without the graphics card (slower on large drawings). To keep it that way after a restart, turn off Hardware acceleration in Options ▸ System."
                 ));
             }
             ui.add_space(4.0);

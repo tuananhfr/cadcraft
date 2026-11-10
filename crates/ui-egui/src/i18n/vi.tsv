@@ -5237,3 +5237,20 @@ echo	Clipboard units are unknown. Supply unitScale explicitly (1 keeps drawing u
 echo	Clipboard units: scale factor {scale}	Đơn vị clipboard: hệ số tỷ lệ {scale}
 echo	Requires a positive unit scale between 1e-12 and 1e12	Cần tỷ lệ đổi đơn vị dương từ 1e-12 đến 1e12
 echo	Drawing extents include very distant objects. Review outliers; all visible objects remain included.	Phạm vi bản vẽ có đối tượng ở rất xa. Hãy kiểm tra; mọi đối tượng hiển thị vẫn được tính.
+	Attach Image...	Đính kèm ảnh...
+	Attach DWF...	Đính kèm DWF...
+	Attach DGN...	Đính kèm DGN...
+	Attach PDF...	Đính kèm PDF...
+	Attach Point Cloud...	Đính kèm đám mây điểm...
+	Attach Coordination Model...	Đính kèm mô hình phối hợp...
+	Not available yet: UbotCAD can't show this kind of reference yet	Chưa có: UbotCAD chưa hiển thị được loại tham chiếu này
+	The drawing area now draws without the graphics card (slower on large drawings). To keep it that way after a restart, turn off Hardware acceleration in Options ▸ System.	Vùng vẽ giờ được vẽ không dùng card đồ họa (chậm hơn với bản vẽ lớn). Để giữ như vậy sau khi khởi động lại, hãy tắt Tăng tốc phần cứng trong Tùy chọn > Hệ thống.
+	plotFolder must be a folder path	plotFolder phải là đường dẫn thư mục
+	PDF and plot file location	Thư mục lưu PDF và file in
+	Plot, Export PDF and Publish open their save dialog in the PDF folder; empty: the dialog's own choice.	In, Xuất PDF và Xuất bản mở hộp thoại lưu ở thư mục PDF; để trống: hộp thoại tự chọn.
+	Graphics	Đồ họa
+	Hardware acceleration	Tăng tốc phần cứng
+	Draws the drawing area with the graphics card. Turn it off if objects you draw don't show (their grips still do) or the drawing looks garbled.	Vẽ vùng vẽ bằng card đồ họa. Tắt đi nếu đối tượng vừa vẽ không hiện (nhưng vẫn thấy grip) hoặc bản vẽ hiển thị bị nhòe, vỡ.
+	This window draws without the graphics card	Cửa sổ này vẽ không dùng card đồ họa
+	A graphics error turned it off until UbotCAD restarts	Đã tắt do lỗi đồ họa, cho đến khi khởi động lại UbotCAD
+	Attach File	Đính kèm tệp

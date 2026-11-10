@@ -292,9 +292,10 @@ fn services() -> Services {
                 .map(|p| p.to_string_lossy().to_string())
         })),
         pick_save: Some(Box::new(|name: &str| {
-            filters_for_save(name)
+            let (dialog, file) = save_dialog(name);
+            filters_for_save(&file)
                 .iter()
-                .fold(rfd::FileDialog::new().set_file_name(name), |d, (label, ext)| d.add_filter(i18n::t(label), &[*ext]))
+                .fold(dialog, |d, (label, ext)| d.add_filter(i18n::t(label), &[*ext]))
                 .save_file()
                 .map(|p| p.to_string_lossy().to_string())
         })),
@@ -312,12 +313,25 @@ fn services() -> Services {
                 .save_file()
                 .map(|p| p.to_string_lossy().to_string())
         })),
+        pick_folder: Some(Box::new(|| rfd::FileDialog::new().pick_folder().map(|p| p.to_string_lossy().to_string()))),
         // Saved xref paths are followed on disk.
         pick_xref_file: None,
         account: None,
         updates: None,
         ..Services::default()
     }
+}
+
+/// A save dialog suggesting `name`, and its file name. A name with a folder (a PDF in the PDF
+/// folder from Options) opens the dialog in that folder when it exists.
+fn save_dialog(name: &str) -> (rfd::FileDialog, String) {
+    let path = std::path::Path::new(name);
+    let file = path.file_name().map_or_else(|| name.to_string(), |f| f.to_string_lossy().into_owned());
+    let mut dialog = rfd::FileDialog::new().set_file_name(&file);
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty() && d.is_dir()) {
+        dialog = dialog.set_directory(dir);
+    }
+    (dialog, file)
 }
 
 /// Filters for a non-drawing dialog. Save lists only the kind, so macOS keeps its extension.

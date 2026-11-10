@@ -259,6 +259,9 @@ pub struct Services {
     pub pick_save: Option<Box<dyn Fn(&str) -> Option<String>>>,
     pub pick_open_kind: Option<Box<dyn Fn(&FileKind) -> Option<String>>>,
     pub pick_save_kind: Option<Box<dyn Fn(&str, &FileKind) -> Option<String>>>,
+    /// Pick a folder (the PDF folder in Options ▸ Open and Save); `None` where folders have no
+    /// lasting paths (the web).
+    pub pick_folder: Option<Box<dyn Fn() -> Option<String>>>,
     /// Pick the file for xref `name` of drawing `doc` (its uid) where saved paths can't be
     /// followed (the web); the host hands it back through [`CadApp::attach_xref_file`].
     pub pick_xref_file: Option<Box<dyn Fn(u64, &str)>>,
@@ -465,8 +468,29 @@ impl CadApp {
     /// the format of the render pass's stencil buffer when the app asked for one (eframe
     /// `NativeOptions::stencil_buffer`); clipped viewports are clipped with it.
     pub fn set_wgpu(&mut self, rs: &egui_wgpu::RenderState, stencil: Option<egui_wgpu::wgpu::TextureFormat>) {
-        self.canvas.gpu = Some(gpu::install(rs, &self.gpu_faults, stencil));
+        self.canvas.gpu_target = Some(gpu::install(rs, &self.gpu_faults, stencil));
         self.canvas.gpu_device = Some(rs.device.clone());
+        self.apply_renderer();
+    }
+
+    /// The name a plot or PDF save dialog suggests for `name`: inside the PDF folder (Options ▸
+    /// Open and Save, `plotFolder`) when one is set, so the dialog opens there. The web has no
+    /// folders, so the name stays as it is there.
+    pub fn plot_file_name(&self, name: &str) -> String {
+        let dir = self.options.plot_folder.trim();
+        if dir.is_empty() || cfg!(target_arch = "wasm32") {
+            return name.to_string();
+        }
+        std::path::Path::new(dir).join(name).to_string_lossy().into_owned()
+    }
+
+    /// Draw the canvas on the GPU when the app runs on wgpu, Hardware acceleration is on (Options
+    /// ▸ System) and the GPU has not failed this session; on the CPU otherwise. A driver that
+    /// draws nothing without reporting it (UBOT CAD góp ý 09/11 #2: new objects vanished but their
+    /// grips showed) is worked around by turning the option off.
+    pub fn apply_renderer(&mut self) {
+        let on = self.options.hardware_acceleration && !self.canvas.gpu_failed;
+        self.canvas.gpu = self.canvas.gpu_target.filter(|_| on);
     }
 
     pub fn with_control(mut self, rx: Receiver<ControlRequest>) -> Self {

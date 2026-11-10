@@ -138,11 +138,52 @@ fn choose_file_shows_for_a_missing_xref_only_with_the_host_picker() {
 fn the_desktop_palette_keeps_its_disk_controls_with_or_without_the_picker() {
     for can_pick in [false, true] {
         let (h, _) = missing_xref_palette(can_pick);
-        for label in ["Attach DWG...", "Reload All", "Reload", "Unload", "Detach", "Bind", "Insert", "Open", "Apply"] {
+        for label in ["Attach File", "Reload All", "Reload", "Unload", "Detach", "Bind", "Insert", "Open", "Apply"] {
             assert!(h.query_by_label(label).is_some(), "{label} (picker: {can_pick})");
         }
         assert!(h.query_by_label("On the web, use Choose file… to load").is_none());
     }
+}
+
+/// UBOT CAD góp ý 09/11 #1: Attach is a menu, like AutoCAD's: DWG and images attach, the
+/// underlays not shown yet are listed greyed out.
+#[test]
+fn the_attach_menu_attaches_dwg_or_images_and_greys_out_the_rest() {
+    let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = asked.clone();
+    let services = Services {
+        pick_open_kind: Some(Box::new(move |kind: &cadcraft_ui_egui::FileKind| {
+            log.borrow_mut().push(kind.extensions.join(","));
+            None
+        })),
+        ..Services::default()
+    };
+    let mut app = CadApp::new(Session::default(), services);
+    assert!(app.cmdline("XREF").is_none());
+    app.ui.in_window_menu = false;
+    let mut h = Harness::builder().with_size(vec2(1400.0, 900.0)).build_ui_state(
+        |ui, app: &mut CadApp| {
+            app.logic(&ui.ctx().clone());
+            app.ui(ui);
+        },
+        app,
+    );
+    h.run_steps(4);
+    h.get_by_label("Attach File").click();
+    h.run_steps(3);
+    for label in ["Attach DWG...", "Attach DWF...", "Attach DGN...", "Attach PDF...", "Attach Point Cloud...", "Attach Coordination Model..."] {
+        h.get_by_label(label);
+    }
+    // Picking an image starts IMAGEATTACH with the host's image picker (cancelled here).
+    h.get_by_label("Attach Image...").click();
+    h.run_steps(3);
+    assert_eq!(*asked.borrow(), ["png,jpg,jpeg"]);
+    // Greyed out: clicking PDF does nothing.
+    h.get_by_label("Attach File").click();
+    h.run_steps(3);
+    h.get_by_label("Attach PDF...").click();
+    h.run_steps(3);
+    assert_eq!(asked.borrow().len(), 1, "PDF underlays can't be attached yet");
 }
 
 #[test]

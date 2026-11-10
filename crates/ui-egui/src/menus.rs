@@ -406,7 +406,7 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
             let pick = app.services.pick_save.as_ref()?;
             let title = app.session.state().map(|s| s.title.clone()).unwrap_or_default();
             let stem = std::path::Path::new(&title).file_stem().map(|s| s.to_string_lossy().to_string()).filter(|s| !s.is_empty());
-            let Some(path) = pick(&format!("{}.pdf", stem.unwrap_or_else(|| "Drawing".into()))) else {
+            let Some(path) = pick(&app.plot_file_name(&format!("{}.pdf", stem.unwrap_or_else(|| "Drawing".into())))) else {
                 return Some(Ok(json!({"cancelled": true})));
             };
             let r = app.session.execute("exportpdf", &json!({ "path": path })).map_err(|e| e.to_string());
@@ -1074,11 +1074,19 @@ mod tests {
         assert!(app.session.log.iter().any(|l| l.contains(&ps)));
         let _ = std::fs::remove_file(&path);
 
+        // With a PDF folder in Options the dialog opens in it (UBOT CAD góp ý 09/11 #3).
+        let dir = std::env::temp_dir().to_string_lossy().into_owned();
+        app.run("options", json!({ "plotFolder": dir })).unwrap();
+        app.start("exportpdf");
+        let expected = std::path::Path::new(&dir).join("Drawing1.pdf").to_string_lossy().into_owned();
+        assert_eq!(asked.borrow().last(), Some(&expected));
+        let _ = std::fs::remove_file(&path);
+
         // Programmatic calls never open a dialog.
         app.ui.dialog = None;
         let r = app.run("plot", json!({})).unwrap();
         assert!(r["data"].is_string());
-        assert_eq!(asked.borrow().len(), 1);
+        assert_eq!(asked.borrow().len(), 2);
         assert!(app.ui.dialog.is_none());
     }
 

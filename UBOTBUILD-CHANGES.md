@@ -539,3 +539,14 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 
 2026-11-09 · Lag videos from the LPC structural team (desktop, large DWGs far from the origin). On a 79,000-entity drawing with 15,000 block references, the first mouse move after opening froze for 14.8 s and Zoom Extents took 6 s: every top-level reference re-expanded its block definition to measure it, for the spatial index (picking, selection, snaps) and for the extents. `cadcraft_doc::BlockBounds` keeps each definition's bounds while a whole space is measured (`entity_bounds_cached`, used by `Drawing::extents` and `spatial::SpatialIndex`). Measured on that drawing: opening 41 s → 14 s, first move 14.8 s → 1 s, Zoom Extents 6 s → 0.9 s. Test: `block_bounds_shared_across_a_space_match_each_reference_measured_alone`.
 
+
+## UBOT CAD góp ý 09/11: Attach menu, CPU drawing, PDF folder
+
+2026-11-09 · Feedback document `UBOT CAD_20261109.docx` (three items).
+
+- External References palette: "Attach DWG..." is now an Attach File menu, in AutoCAD's order: Attach DWG..., Attach Image... (IMAGEATTACH with the host's picker, the web's included), and Attach DWF/DGN/PDF/Point Cloud/Coordination Model..., which are listed greyed out because UbotCAD can't show those underlays yet (`xref_controls::attach_menu`). Test: `the_attach_menu_attaches_dwg_or_images_and_greys_out_the_rest`.
+- Objects that vanished right after they were drawn while a window selection still showed their grips (model space: a circle; a layout: an MVIEW frame). This was not reproduced here. The grips are drawn by egui and the objects by the GPU canvas pipeline, so the GPU path is the suspect on the reporter's machine. Two changes:
+  - Options ▸ System ▸ Hardware acceleration (`hardwareAcceleration`, on by default, kept in the profile) draws the drawing area on the CPU when it is off (`CadApp::apply_renderer`).
+  - A GPU error or device loss now also switches the canvas to the CPU for the rest of the session, and the Graphics error notice says so.
+  - Test: `hardware_acceleration_and_gpu_faults_choose_the_renderer`.
+- Options ▸ Open and Save ▸ PDF and plot file location (`plotFolder`, desktop only, with Browse...): the save dialogs of Plot, Export PDF, Publish and UBPlot publish open in that folder, with the drawing's name suggested (`CadApp::plot_file_name`). Empty keeps the dialog's own choice. The browser downloads instead, so the web has no folder. Tests: `the_pdf_folder_is_checked_kept_and_suggested`, `plot_and_print_open_the_plot_dialog_and_exportpdf_asks_for_a_file`.

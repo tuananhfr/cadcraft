@@ -147,6 +147,31 @@ enum Act {
     ClosePanel,
 }
 
+/// The Attach menu: what each kind starts, the kinds that can't be shown yet greyed out.
+fn attach_menu(ui: &mut egui::Ui, host: Host) -> Option<Act> {
+    use crate::xref_controls::AttachKind;
+    let mut act = None;
+    ui.menu_button(crate::tl!("Attach File"), |ui| {
+        for (kind, on) in crate::xref_controls::attach_menu(host) {
+            let mut r = ui.add_enabled(on, egui::Button::new(kind.label()));
+            if !matches!(kind, AttachKind::Dwg | AttachKind::Image) {
+                r = r.on_disabled_hover_text(crate::tl!("Not available yet: UbotCAD can't show this kind of reference yet"));
+            }
+            if r.clicked() {
+                act = match kind {
+                    // Without a disk the host's picker reads the file (`xref_pick`).
+                    AttachKind::Dwg if host.disk => Some(Act::Start("xattach")),
+                    AttachKind::Dwg => Some(Act::PickFile(String::new())),
+                    AttachKind::Image => Some(Act::Start("imageattach")),
+                    _ => None,
+                };
+                ui.close();
+            }
+        }
+    });
+    act
+}
+
 /// The palette body.
 pub fn section(app: &mut CadApp, ui: &mut egui::Ui) {
     let t = crate::theme::Tokens::get();
@@ -165,11 +190,7 @@ pub fn section(app: &mut CadApp, ui: &mut egui::Ui) {
         ui.add_space(8.0);
         for control in crate::xref_controls::toolbar(host) {
             let clicked = match control {
-                // Without a disk the host's picker reads the file (`xref_pick`).
-                Control::AttachDwg => ui
-                    .button(crate::tl!("Attach DWG..."))
-                    .clicked()
-                    .then(|| if host.disk { Act::Start("xattach") } else { Act::PickFile(String::new()) }),
+                Control::Attach => attach_menu(ui, host),
                 Control::ReloadAll => ui
                     .add_enabled(!rows.is_empty(), egui::Button::new(crate::tl!("Reload All")))
                     .clicked()
@@ -277,7 +298,7 @@ fn details(ui: &mut egui::Ui, r: &Row, path_id: egui::Id, host: Host, act: &mut 
                     .add_enabled(r.status != "Not Found", egui::Button::new(crate::tl!("Open")))
                     .clicked()
                     .then(|| Act::Run("xopen", json!({ "name": name }))),
-                Control::AttachDwg | Control::ReloadAll => None,
+                Control::Attach | Control::ReloadAll => None,
             };
             if clicked.is_some() {
                 *act = clicked;

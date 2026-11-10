@@ -51,7 +51,7 @@ pub fn route(app: &mut CadApp, id: &str) -> Result<Value, String> {
             let Some(pick) = app.services.pick_save.as_ref() else {
                 return no_picker(app, &id.to_ascii_uppercase(), &format!("{id} {{}}"));
             };
-            match pick(&format!("{stem}.pdf")) {
+            match pick(&app.plot_file_name(&format!("{stem}.pdf"))) {
                 Some(path) => app.run(id, json!({ "path": path })),
                 None => Ok(Value::Null),
             }
