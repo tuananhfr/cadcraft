@@ -160,6 +160,10 @@ pub struct UiState {
     /// Not kept across runs: uids are per run.
     #[serde(skip)]
     pub downloaded: std::collections::BTreeSet<u64>,
+    /// Layouts selected together on the layout tabs (Ctrl+click, Shift+click), in tab order;
+    /// empty while only the current tab is. Their tab menu deletes or prints them all.
+    #[serde(skip)]
+    pub layout_selection: Vec<String>,
 }
 
 /// A DXF/DWG file version (2000 … 2018).
@@ -240,6 +244,7 @@ impl Default for UiState {
             lisp_startup: Vec::new(),
             save_to_file_minutes: 0,
             downloaded: std::collections::BTreeSet::new(),
+            layout_selection: Vec::new(),
         }
     }
 }

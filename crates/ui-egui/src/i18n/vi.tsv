@@ -5257,3 +5257,6 @@ echo	Drawing extents include very distant objects. Review outliers; all visible 
 	Graphics: {adapter}	Đồ họa: {adapter}
 	No graphics card driver could be used: UbotCAD draws in software and runs slowly. Update the graphics card driver.	Không dùng được driver card đồ họa nào: UbotCAD đang vẽ bằng phần mềm nên sẽ chậm. Hãy cập nhật driver card đồ họa.
 	Hardware acceleration is off (Options > System): large drawings are slower.	Đang tắt tăng tốc phần cứng (Tùy chọn > Hệ thống): bản vẽ lớn sẽ chậm hơn.
+	Delete Selected Layouts	Xóa các bố cục in đã chọn
+	Print Selected Layouts...	In các bố cục đã chọn...
+	Select All Layouts	Chọn tất cả bố cục in

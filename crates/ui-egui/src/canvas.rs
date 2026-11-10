@@ -2127,8 +2127,21 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     if app.ui.show_command_line || app.focus.active() {
         crate::cmdline::show(app, ui, full);
     }
-    // Crosshair cursor.
-    if inside {
+    // Crosshair cursor. On a layout, as in AutoCAD, only over the sheet, or over the active
+    // viewport while working inside one (MSPACE); elsewhere the ordinary arrow.
+    let crosshair_here = hover_pos.is_none_or(|hp| {
+        let pp = xf_paper.to_world(hp);
+        match (sheet.as_ref(), &active_vp) {
+            (None, _) => true,
+            (Some(_), Some(v)) => active_clip
+                .as_ref()
+                .map_or((pp.x - v.center.x).abs() <= v.width / 2.0 && (pp.y - v.center.y).abs() <= v.height / 2.0, |c| c.contains(pp)),
+            (Some(sh), None) => (0.0..=sh.size.x).contains(&pp.x) && (0.0..=sh.size.y).contains(&pp.y),
+        }
+    });
+    if inside && !crosshair_here {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
+    } else if inside {
         // Hide the OS cursor under the drawn crosshair, unless assistive tech needs it (#39).
         ui.ctx().set_cursor_icon(if app.ui.system_cursor { egui::CursorIcon::Crosshair } else { egui::CursorIcon::None });
         if let Some(hp) = hover_pos {

@@ -252,6 +252,28 @@ const LAYOUT_TAB_TEXT: f32 = 150.0;
 /// Room the layout tabs leave for the coordinates and messages.
 const STATUS_READOUT_MIN: f32 = 150.0;
 
+/// The layouts (in tab order) selected after Ctrl+click on `clicked` (`range` false: it joins or
+/// leaves the selection) or Shift+click (`range`: the layouts from the current one through it), as
+/// on AutoCAD's layout tabs. The current layout stays selected.
+fn select_layout_tabs(layouts: &[String], selected: &[String], current: Option<&str>, clicked: &str, range: bool) -> Vec<String> {
+    let at = |name: &str| layouts.iter().position(|l| l == name);
+    let Some(c) = at(clicked) else { return selected.to_vec() };
+    let anchor = current.and_then(at);
+    let mut picked = vec![false; layouts.len()];
+    if range {
+        let a = anchor.or_else(|| selected.first().and_then(|s| at(s))).unwrap_or(c);
+        picked[a.min(c)..=a.max(c)].fill(true);
+    } else {
+        for i in selected.iter().filter_map(|s| at(s)).chain(anchor) {
+            picked[i] = true;
+        }
+        if anchor != Some(c) {
+            picked[c] = !picked[c];
+        }
+    }
+    layouts.iter().zip(picked).filter(|(_, p)| *p).map(|(l, _)| l.clone()).collect()
+}
+
 /// Which of the tabs with these `widths` to show in `room`: all of them when they fit, else a run
 /// that holds the `active` one (shown even when it alone is too wide), starting as early as it can.
 fn visible_tabs(widths: &[f32], active: Option<usize>, room: f32) -> std::ops::Range<usize> {
@@ -432,6 +454,9 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
             let clip = Rect::from_min_max(r.min, pos2(limit.max(r.left()), r.bottom()));
             let tp = p.with_clip_rect(clip);
             let mut switch = None;
+            // Layouts deleted or renamed meanwhile leave the selection.
+            app.ui.layout_selection.retain(|n| tabs[1..].contains(n));
+            let current_layout = cur.as_deref().ok().filter(|c| *c != "Model").map(str::to_string);
             for (i, (name, (g, cut))) in tabs.iter().zip(labels).enumerate() {
                 if i > 0 && !shown.contains(&(i - 1)) {
                     continue;
@@ -439,17 +464,27 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
                 let w = g.size().x + 26.0;
                 let tr = Rect::from_min_size(pos2(x, r.top() + 1.0), vec2(w, r.height() - 2.0)).intersect(clip);
                 let active = active_tab == Some(i);
+                let selected = !active && app.ui.layout_selection.contains(name);
                 let resp = ui.interact(tr, ui.id().with(("lt", i)), Sense::click());
                 if active {
                     tp.rect_filled(tr, 2.0, t.tab_active);
+                } else if selected {
+                    tp.rect_filled(tr, 2.0, t.tab_active.gamma_multiply(0.55));
                 } else if resp.hovered() {
                     tp.rect_filled(tr, 2.0, t.control.gamma_multiply(0.5));
                 }
-                tp.galley(pos2(tr.left() + 13.0, tr.center().y - g.size().y / 2.0), g, if active { t.text } else { t.text_dim });
-                icons::describe_control(ui, &resp, name, Some(active), true);
+                tp.galley(pos2(tr.left() + 13.0, tr.center().y - g.size().y / 2.0), g, if active || selected { t.text } else { t.text_dim });
+                icons::describe_control(ui, &resp, name, Some(active || selected), true);
                 let resp = if cut { resp.on_hover_text(shown_name(i, name)) } else { resp };
-                if resp.clicked() {
+                let mods = ui.input(|inp| inp.modifiers);
+                if resp.clicked() && i > 0 && (mods.command || mods.shift) {
+                    app.ui.layout_selection = select_layout_tabs(&tabs[1..], &app.ui.layout_selection, current_layout.as_deref(), name, mods.shift);
+                } else if resp.clicked() {
+                    app.ui.layout_selection.clear();
                     switch = Some(name.clone());
+                } else if resp.secondary_clicked() && !app.ui.layout_selection.contains(name) {
+                    // A menu on a tab outside the selection is for that tab alone.
+                    app.ui.layout_selection.clear();
                 }
                 crate::shortcut_menus::attach(app, &resp, |app| crate::shortcut_menus::layout_tab_entries(app, name));
                 x += w + 2.0;
@@ -485,6 +520,7 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
                         egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                             for (i, name) in tabs.iter().enumerate() {
                                 if ui.add(egui::Button::selectable(active_tab == Some(i), shown_name(i, name)).truncate()).clicked() {
+                                    app.ui.layout_selection.clear();
                                     switch = Some(name.clone());
                                     ui.close();
                                 }
@@ -698,6 +734,26 @@ mod tests {
         // A short title is centred; one too wide for that starts after the lights.
         assert_eq!(title_left(100.0, 1000.0, 200.0), 500.0);
         assert_eq!(title_left(100.0, 900.0, 800.0), 100.0 + MAC_CONTENT_LEFT);
+    }
+
+    #[test]
+    fn ctrl_and_shift_click_select_several_layout_tabs() {
+        let ls: Vec<String> = ["A", "B", "C", "D"].map(String::from).to_vec();
+        let sel = |s: &[&str]| s.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        // Ctrl+click adds to the current layout, and again takes it out; the current one stays.
+        let s = select_layout_tabs(&ls, &[], Some("B"), "D", false);
+        assert_eq!(s, sel(&["B", "D"]));
+        assert_eq!(select_layout_tabs(&ls, &s, Some("B"), "A", false), sel(&["A", "B", "D"]));
+        assert_eq!(select_layout_tabs(&ls, &s, Some("B"), "D", false), sel(&["B"]));
+        assert_eq!(select_layout_tabs(&ls, &s, Some("B"), "B", false), s);
+        // From the Model tab nothing is current.
+        assert_eq!(select_layout_tabs(&ls, &[], None, "C", false), sel(&["C"]));
+        // Shift+click: the current layout through the clicked one, either way.
+        assert_eq!(select_layout_tabs(&ls, &sel(&["A"]), Some("B"), "D", true), sel(&["B", "C", "D"]));
+        assert_eq!(select_layout_tabs(&ls, &[], Some("C"), "A", true), sel(&["A", "B", "C"]));
+        assert_eq!(select_layout_tabs(&ls, &sel(&["D"]), None, "B", true), sel(&["B", "C", "D"]));
+        // A name that is no longer a tab changes nothing.
+        assert_eq!(select_layout_tabs(&ls, &sel(&["A"]), None, "Z", true), sel(&["A"]));
     }
 
     #[test]

@@ -4533,3 +4533,6 @@ echo	A save to UbotCAD Cloud is still in progress; try again when it finishes.	�
 	Graphics: {adapter}	Графіка: {adapter}
 	No graphics card driver could be used: UbotCAD draws in software and runs slowly. Update the graphics card driver.	Жоден драйвер відеокарти не вдалося використати: UbotCAD малює програмно й працює повільно. Оновіть драйвер відеокарти.
 	Hardware acceleration is off (Options > System): large drawings are slower.	Апаратне прискорення вимкнено (Параметри > Система): великі креслення повільніші.
+	Delete Selected Layouts	Видалити вибрані аркуші
+	Print Selected Layouts...	Друкувати вибрані аркуші...
+	Select All Layouts	Вибрати всі аркуші

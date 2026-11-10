@@ -28,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Insert", "Layout", "New Layout"])
             .params("{name?, viewport?: bool (default true)} → {name, viewport}")
             .interactive(|_| Ok(Box::new(NewLayoutM))),
-        CommandSpec::new("layout.delete", "Delete Layout", run_delete).params("{name}"),
+        CommandSpec::new("layout.delete", "Delete Layout", run_delete).params("{name | names: [layouts] (one undo step)}"),
         CommandSpec::new("layout.rename", "Rename Layout", run_rename).params("{from?: current layout, to}"),
         CommandSpec::new("layout.copy", "Copy Layout", run_copy).params("{from, to?}"),
         CommandSpec::new("layout.import", "Layout from Template...", import::run_import)
@@ -248,22 +248,39 @@ fn run_new(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn run_delete(s: &mut Session, p: &Value) -> Result<Value> {
-    let name = str_param(p, "name").ok_or_else(|| bad("layout.delete", "`name` is required"))?;
-    let name = layout_name("layout.delete", s.doc()?, name)?;
-    if s.doc()?.layouts.len() <= 1 {
+    // `names`: the layouts selected together on the tabs, deleted as one undo step.
+    let several = p.get("names").and_then(Value::as_array);
+    let asked: Vec<&str> = match several {
+        Some(names) => names.iter().filter_map(Value::as_str).collect(),
+        None => str_param(p, "name").into_iter().collect(),
+    };
+    if asked.is_empty() {
+        return Err(bad("layout.delete", "`name` is required"));
+    }
+    let mut names = Vec::new();
+    for name in asked {
+        let name = layout_name("layout.delete", s.doc()?, name)?;
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    if s.doc()?.layouts.len() <= names.len() {
         return Err(bad("layout.delete", "a drawing must keep at least one layout"));
     }
-    s.doc_mut()?.layouts.retain(|l| l.name != name);
-    let gone = Space::Paper(name.clone());
+    s.doc_mut()?.layouts.retain(|l| !names.contains(&l.name));
+    let gone: Vec<Space> = names.iter().map(|n| Space::Paper(n.clone())).collect();
     let st = s.state_mut()?;
-    st.views.retain(|(sp, _)| sp != &gone);
-    if st.space == gone {
+    st.views.retain(|(sp, _)| !gone.contains(sp));
+    if gone.contains(&st.space) {
         st.space = Space::Model;
         st.mspace = None;
         st.selection.clear();
     }
     s.touch();
-    Ok(json!({ "deleted": name }))
+    Ok(match several {
+        Some(_) => json!({ "deleted": names }),
+        None => json!({ "deleted": names[0] }),
+    })
 }
 
 fn run_rename(s: &mut Session, p: &Value) -> Result<Value> {
@@ -993,6 +1010,19 @@ mod tests {
         let l = s.execute("layout", &json!({"option": "list"})).unwrap();
         assert_eq!(l.as_array().unwrap().len(), 1);
         assert!(s.execute("layout.delete", &json!({"name": "Model"})).is_err());
+        // Several layouts selected on the tabs go together, in one undo step, keeping one.
+        s.execute("layout.new", &json!({"name": "B"})).unwrap();
+        s.execute("layout.new", &json!({"name": "C"})).unwrap();
+        s.execute("layout.set", &json!({"name": "C"})).unwrap();
+        assert!(s.execute("layout.delete", &json!({"names": ["Sheet A (2)", "B", "C"]})).is_err(), "last layout stays");
+        let r = s.execute("layout.delete", &json!({"names": ["b", "C", "B"]})).unwrap();
+        assert_eq!(r["deleted"], json!(["B", "C"]));
+        assert_eq!(s.space(), Space::Model);
+        assert_eq!(s.doc().unwrap().layouts.len(), 1);
+        s.undo().unwrap();
+        assert_eq!(s.doc().unwrap().layouts.len(), 3);
+        assert!(s.execute("layout.delete", &json!({"names": ["B", "nope"]})).is_err());
+        assert_eq!(s.doc().unwrap().layouts.len(), 3);
     }
 
     #[test]

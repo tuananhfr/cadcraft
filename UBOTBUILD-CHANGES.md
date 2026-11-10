@@ -551,6 +551,15 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
   - Test: `hardware_acceleration_and_gpu_faults_choose_the_renderer`.
 - Options ▸ Open and Save ▸ PDF and plot file location (`plotFolder`, desktop only, with Browse...): the save dialogs of Plot, Export PDF, Publish and UBPlot publish open in that folder, with the drawing's name suggested (`CadApp::plot_file_name`). Empty keeps the dialog's own choice. The browser downloads instead, so the web has no folder. Tests: `the_pdf_folder_is_checked_kept_and_suggested`, `plot_and_print_open_the_plot_dialog_and_exportpdf_asks_for_a_file`.
 
+## Layout tabs: several selected; crosshair only on the sheet
+
+2026-11-10 · Requested: select several layouts on the tabs as in AutoCAD, and on a layout show the crosshair and pickbox only over the sheet (the arrow elsewhere).
+
+- Ctrl+click on a layout tab adds it to the selection or takes it out (the current layout stays in); Shift+click selects the layouts from the current one through the clicked one. A plain click clears the selection and switches as before. Selected tabs are shaded.
+- The tab menu on a selected tab offers Delete Selected Layouts (`layout.delete {names}`, one undo step, refused when no layout would be left) and Print Selected Layouts... (Quick Plot with those layouts). Every tab menu has Select All Layouts.
+- On a layout the crosshair is drawn only over the sheet, or over the active viewport while working inside one (MSPACE); elsewhere the system arrow shows and no Dynamic Input tooltip. Picking and the command line work as before.
+- Tests: `chrome::tests::ctrl_and_shift_click_select_several_layout_tabs`, `cmd::layout::tests` (several names deleted and undone together).
+
 ## Slow machines: graphics backend probe (desktop 0.10.12)
 
 2026-11-10 · Reported: on some machines (Ryzen 5 2600, GeForce GT 730) UbotCAD lagged from the moment it opened, while other machines were fine. The Windows build ran on DirectX 12 only. On a card with no DirectX 12 driver (GT 730 Fermi, Intel HD before Haswell, or no vendor driver installed), wgpu fell back to Microsoft's software rasterizer (WARP). Measured here with WARP forced (`CADCRAFT_SOFTWARE_RENDERER=1`): every frame of the empty window took ~170 ms (17 ms on the card), and ~1.3 s with a 1.4-million-primitive drawing.

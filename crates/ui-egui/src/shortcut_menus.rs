@@ -94,27 +94,37 @@ pub fn drawing_tab_entries(app: &CadApp, index: usize) -> Vec<Vec<Entry>> {
 /// go through LAYOUT's prompts, so Rename and Copy ask for the new name on the command line.
 pub fn layout_tab_entries(app: &CadApp, name: &str) -> Vec<Vec<Entry>> {
     let model = name == "Model";
+    // Several layouts selected on the tabs (Ctrl+click, Shift+click) and this one among them.
+    let several = app.ui.layout_selection.len() > 1 && app.ui.layout_selection.iter().any(|n| n == name);
     let layout = |op: &str, label: &str| action(label, format!("layout:{op}:{name}"), true);
     let mut groups = Vec::new();
     let mut new: Vec<Entry> = item(app, "layout.new", None).map(|_| layout("new", "New Layout")).into_iter().collect();
     if find_command("layout").is_some() {
         new.push(layout("template", crate::tl!("From Template...")));
-        if !model {
+        if several {
+            new.push(layout("deleteselected", crate::tl!("Delete Selected Layouts")));
+        } else if !model {
             new.extend([layout("delete", "Delete Layout"), layout("rename", "Rename Layout"), layout("copy", "Copy Layout")]);
         }
     }
     push(&mut groups, new);
     let mut out: Vec<Entry> = [("pagesetup", "Page Setup Manager..."), ("plot", "Print...")]
         .iter()
-        .filter(|(id, _)| find_command(id).is_some())
+        .filter(|(id, _)| !several && find_command(id).is_some())
         .map(|(id, label)| layout(id, label))
         .collect();
     // Every layout at once through Quick Plot: pages, paper and colours are chosen there.
     let layouts = app.session.doc().map_or(0, |d| d.layouts.len());
     if find_command("ubplot.scan").is_some() && layouts > 0 {
+        if several {
+            out.push(layout("printselected", crate::tl!("Print Selected Layouts...")));
+        }
         out.push(action(crate::tl!("Print All Layouts..."), format!("layout:printall:{name}"), true));
     }
     push(&mut groups, out);
+    if layouts > 1 {
+        push(&mut groups, vec![layout("selectall", crate::tl!("Select All Layouts"))]);
+    }
     groups
 }
 
@@ -220,6 +230,22 @@ fn layout_action(app: &mut CadApp, op: &str, name: &str) {
             Ok(_) => app.ui.dialog = Some(crate::ubplot::DIALOG.into()),
             Err(e) => app.session.echo(e),
         },
+        "printselected" => match app.run("ubplot.scan", json!({ "mode": "layout", "layouts": app.ui.layout_selection })) {
+            Ok(_) => app.ui.dialog = Some(crate::ubplot::DIALOG.into()),
+            Err(e) => app.session.echo(e),
+        },
+        // One undo step. With every layout selected it fails: a drawing keeps one.
+        "deleteselected" => match app.run("layout.delete", json!({ "names": app.ui.layout_selection })) {
+            Ok(_) => app.ui.layout_selection.clear(),
+            Err(e) => app.session.echo(e),
+        },
+        "selectall" => {
+            if let Ok(d) = app.session.doc() {
+                let mut ls: Vec<_> = d.layouts.iter().collect();
+                ls.sort_by_key(|l| l.tab_order);
+                app.ui.layout_selection = ls.iter().map(|l| l.name.clone()).collect();
+            }
+        }
         // From Template picks the file; without a file picker LAYOUT Template asks for its name.
         "template" if pick_layout_template(app) => {}
         // LAYOUT's options, as typed: Template asks for the file, Rename and Copy for the new name.
