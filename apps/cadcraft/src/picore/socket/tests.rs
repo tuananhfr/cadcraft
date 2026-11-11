@@ -54,6 +54,34 @@ fn next_frame(socket: &mut WebSocket<TcpStream>) -> Value {
     }
 }
 
+/// The next text frame, which must be a `state`.
+fn read_state(socket: &mut WebSocket<TcpStream>) -> Value {
+    loop {
+        if let Message::Text(text) = socket.read().unwrap() {
+            let frame: Value = serde_json::from_str(text.as_str()).unwrap();
+            assert_eq!(frame["t"], "state", "{frame}");
+            return frame;
+        }
+    }
+}
+
+/// No text frame arrives within `wait`.
+fn quiet(socket: &mut WebSocket<TcpStream>, wait: Duration) {
+    socket.get_mut().set_read_timeout(Some(wait)).unwrap();
+    if let Ok(Message::Text(text)) = socket.read() {
+        panic!("unexpected frame {}", text.as_str());
+    }
+    socket.get_mut().set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+}
+
+/// The `hello` that opens a connection.
+fn read_hello(socket: &mut WebSocket<TcpStream>) -> Value {
+    let Message::Text(first) = socket.read().unwrap() else { panic!("the first frame is not text") };
+    let hello: Value = serde_json::from_str(first.as_str()).unwrap();
+    assert_eq!(hello["t"], "hello");
+    hello
+}
+
 fn wait_for(picore: &Picore, want: impl Fn(&PicoreStatus) -> bool) -> PicoreStatus {
     let until = Instant::now() + Duration::from_secs(10);
     loop {
@@ -80,19 +108,19 @@ fn sends_hello_first() {
     picore.connect(&server, "device-token-1", "PC-1");
     let (mut socket, authorization) = accept(&listener);
     assert_eq!(authorization.as_deref(), Some("Bearer device-token-1"));
-    let Message::Text(first) = socket.read().unwrap() else { panic!("the first frame is not text") };
-    let hello: Value = serde_json::from_str(first.as_str()).unwrap();
-    assert_eq!(hello["t"], "hello");
-    assert_eq!(hello["protocol"], 1);
+    let hello = read_hello(&mut socket);
+    assert_eq!(hello["protocol"], 2);
     assert_eq!(hello["app"], env!("CARGO_PKG_VERSION"));
     assert_eq!(hello["name"], "PC-1");
     assert!(hello["canEdit"].is_boolean());
     assert_eq!(wait_for(&picore, |s| matches!(s, PicoreStatus::Connected { .. })), PicoreStatus::Connected { email_or_name: "PC-1".into() });
-    // The first drain reports this app's `canEdit`: no licence service, so edits are allowed.
+    // Before the first drain the socket thread knows no tab yet.
+    assert_eq!(read_state(&mut socket), json!({"t": "state", "canEdit": false, "view": null}));
+    // The first drain reports this app's `canEdit` (no licence service, so edits are allowed) and the tab in view.
     let mut app = app();
     picore.drain(&mut app, &egui::Context::default());
-    let Message::Text(state) = socket.read().unwrap() else { panic!("no state frame") };
-    assert_eq!(serde_json::from_str::<Value>(state.as_str()).unwrap(), json!({"t": "state", "canEdit": true}));
+    let view = json!({"id": app.session.docs[app.session.active].uid.to_string(), "title": app.session.docs[app.session.active].title});
+    assert_eq!(read_state(&mut socket), json!({"t": "state", "canEdit": true, "view": view}));
     picore.disconnect();
     assert_eq!(picore.status(), PicoreStatus::Off);
 }
@@ -118,6 +146,7 @@ fn requests_run_on_the_egui_thread_and_are_answered() {
     assert_eq!(reply["t"], "res");
     assert_eq!(reply["id"], "r1");
     assert_eq!(reply["ok"], true);
+    assert_eq!(reply["drawing"], app.session.docs[docs].uid.to_string(), "the new tab: {reply}");
     assert!(reply["result"]["content"].is_array(), "{reply}");
     socket.send(Message::text(r#"{"t":"req","id":"r2","tool":"render"}"#)).unwrap();
     let reply = next_frame(&mut socket);
@@ -385,4 +414,98 @@ fn server_addresses() {
     picore.connect("http://example.com", "t", "");
     assert!(matches!(picore.status(), PicoreStatus::Failed(_)));
     assert!(!computer_name().is_empty());
+}
+
+#[test]
+fn state_is_sent_when_the_active_tab_or_its_title_changes() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), fast());
+    picore.connect(&server, "t", "PC");
+    let (mut socket, _) = accept(&listener);
+    read_hello(&mut socket);
+    read_state(&mut socket);
+    let mut app = app();
+    let ctx = egui::Context::default();
+    let viewing = |app: &cadcraft_ui_egui::CadApp| {
+        let doc = &app.session.docs[app.session.active];
+        json!({"id": doc.uid.to_string(), "title": doc.title})
+    };
+    picore.drain(&mut app, &ctx);
+    assert_eq!(read_state(&mut socket)["view"], viewing(&app));
+    picore.drain(&mut app, &ctx);
+    quiet(&mut socket, Duration::from_millis(200));
+    let active = app.session.active;
+    app.session.docs[active].title = "Mặt bằng.dwg".into();
+    picore.drain(&mut app, &ctx);
+    assert_eq!(read_state(&mut socket)["view"], json!({"id": app.session.docs[active].uid.to_string(), "title": "Mặt bằng.dwg"}));
+    app.session.new_drawing(true);
+    picore.drain(&mut app, &ctx);
+    assert_eq!(read_state(&mut socket)["view"], viewing(&app));
+    app.session.execute("document.switch", &json!({"index": 0})).unwrap();
+    picore.drain(&mut app, &ctx);
+    assert_eq!(read_state(&mut socket)["view"], viewing(&app));
+    while !app.session.docs.is_empty() {
+        app.session.execute("close", &json!({})).unwrap();
+    }
+    picore.drain(&mut app, &ctx);
+    assert_eq!(read_state(&mut socket), json!({"t": "state", "canEdit": true, "view": null}));
+    // A request that opens a tab reports it before the next frame.
+    let request = json!({"t": "req", "id": "r1", "session": "s", "tool": "new_drawing", "arguments": {}});
+    socket.send(Message::text(request.to_string())).unwrap();
+    let until = Instant::now() + Duration::from_secs(10);
+    while app.session.docs.is_empty() && Instant::now() < until {
+        picore.drain(&mut app, &ctx);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let mut frames = [next_any(&mut socket), next_any(&mut socket)];
+    frames.sort_by_key(|frame| frame["t"].as_str().map(str::to_owned));
+    assert_eq!(frames[0]["t"], "res");
+    assert_eq!(frames[1]["view"], viewing(&app));
+    picore.disconnect();
+}
+
+/// The next text frame, whatever it is.
+fn next_any(socket: &mut WebSocket<TcpStream>) -> Value {
+    loop {
+        if let Message::Text(text) = socket.read().unwrap() {
+            return serde_json::from_str(text.as_str()).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_1008_close_right_after_a_protocol_2_hello_falls_back_to_1() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), fast());
+    picore.connect(&server, "t", "PC");
+    let (mut socket, _) = accept(&listener);
+    assert_eq!(read_hello(&mut socket)["protocol"], 2);
+    // What a pi-core that predates protocol 2 does with its hello.
+    let _ = socket.close(Some(CloseFrame { code: CloseCode::Policy, reason: Utf8Bytes::from_static("unsupported protocol") }));
+    let _ = socket.flush();
+    let (mut second, _) = accept(&listener);
+    assert_eq!(read_hello(&mut second)["protocol"], 1);
+    // Protocol 1 as before: no view in `state`, no tab in `res`.
+    let mut app = app();
+    picore.drain(&mut app, &egui::Context::default());
+    assert_eq!(read_state(&mut second), json!({"t": "state", "canEdit": true}));
+    app.session.new_drawing(true);
+    picore.drain(&mut app, &egui::Context::default());
+    quiet(&mut second, Duration::from_millis(200));
+    let request = json!({"t": "req", "id": "r1", "session": "s", "tool": "new_drawing", "arguments": {}, "drawing": "1"});
+    second.send(Message::text(request.to_string())).unwrap();
+    let docs = app.session.docs.len();
+    let until = Instant::now() + Duration::from_secs(10);
+    while app.session.docs.len() == docs && Instant::now() < until {
+        picore.drain(&mut app, &egui::Context::default());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let reply = next_frame(&mut second);
+    assert_eq!((reply["id"].as_str(), reply["ok"].as_bool()), (Some("r1"), Some(true)), "{reply}");
+    assert!(reply.get("drawing").is_none(), "{reply}");
+    // It stays on protocol 1 for this app's life, also after the connection drops.
+    drop(second);
+    let (mut third, _) = accept(&listener);
+    assert_eq!(read_hello(&mut third)["protocol"], 1);
+    picore.disconnect();
 }

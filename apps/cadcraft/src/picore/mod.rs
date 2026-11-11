@@ -15,7 +15,7 @@ mod socket;
 mod token_store;
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 
 use cadcraft_ui_egui::CadApp;
@@ -48,8 +48,10 @@ pub struct Picore {
     shared: Arc<socket::Shared>,
     link: Option<Link>,
     runner: runner::Runner,
-    /// The `canEdit` last sent on this connection.
-    sent_can_edit: Option<bool>,
+    /// The `canEdit` and tab in view last sent on this connection.
+    sent_state: Option<(bool, Option<protocol::View>)>,
+    /// Kept across connections: a server that refused protocol 2 is not asked again.
+    protocol: Arc<AtomicU32>,
     on_revoked: Option<Box<dyn FnMut()>>,
 }
 
@@ -59,6 +61,10 @@ fn can_edit(app: &CadApp) -> bool {
         let summary = account.summary();
         summary.signed_in && summary.refused.is_none()
     })
+}
+
+fn view(app: &CadApp) -> Option<protocol::View> {
+    app.session.state().ok().map(|doc| protocol::View { id: doc.uid.to_string(), title: doc.title.clone() })
 }
 
 impl Picore {
@@ -73,7 +79,8 @@ impl Picore {
             shared: Arc::new(socket::Shared::new(PicoreStatus::Off)),
             link: None,
             runner: runner::Runner::default(),
-            sent_can_edit: None,
+            sent_state: None,
+            protocol: Arc::new(AtomicU32::new(protocol::PROTOCOL_LATEST)),
             on_revoked: None,
         }
     }
@@ -94,11 +101,11 @@ impl Picore {
         let (to_socket, socket_rx) = std::sync::mpsc::channel();
         let (socket_tx, from_socket) = std::sync::mpsc::channel();
         let ctx = self.ctx.clone();
-        let config = socket::Config { url, token: token.to_owned(), name, timing: self.timing };
+        let config = socket::Config { url, token: token.to_owned(), name, timing: self.timing, protocol: self.protocol.clone() };
         socket::start(config, shared.clone(), socket_tx, socket_rx, Arc::new(move || ctx.request_repaint()));
         self.shared = shared;
         self.link = Some(Link { to_socket, from_socket });
-        self.sent_can_edit = None;
+        self.sent_state = None;
     }
 
     pub fn disconnect(&mut self) {
@@ -117,16 +124,28 @@ impl Picore {
         self.on_revoked = Some(f);
     }
 
-    /// Each frame, on the egui thread: tells pi-core when `canEdit` changes, then runs the
-    /// requests that arrived, one at a time.
-    pub fn drain(&mut self, app: &mut CadApp, ctx: &egui::Context) {
+    /// Tells pi-core when `canEdit`, the tab in view or its title changed.
+    fn send_state(&mut self, app: &CadApp) {
         let Some(link) = &self.link else { return };
-        let editable = can_edit(app);
-        self.shared.can_edit.store(editable, Ordering::Release);
-        if self.sent_can_edit != Some(editable) {
-            let _ = link.to_socket.send(socket::ToSocket::State(editable));
-            self.sent_can_edit = Some(editable);
+        let state = (can_edit(app), view(app));
+        self.shared.can_edit.store(state.0, Ordering::Release);
+        self.shared.set_view(state.1.clone());
+        let changed = self.sent_state.as_ref().is_none_or(|(sent_edit, sent_view)| {
+            // Protocol 1 has no view to report.
+            *sent_edit != state.0 || (self.protocol.load(Ordering::Acquire) >= protocol::PROTOCOL_LATEST && *sent_view != state.1)
+        });
+        if changed {
+            let _ = link.to_socket.send(socket::ToSocket::State { can_edit: state.0, view: state.1.clone() });
+            self.sent_state = Some(state);
         }
+    }
+
+    /// Each frame, on the egui thread: reports the state, then runs the requests that arrived,
+    /// one at a time.
+    pub fn drain(&mut self, app: &mut CadApp, ctx: &egui::Context) {
+        self.send_state(app);
+        let Some(link) = &self.link else { return };
+        let mut ran = false;
         let mut revoked = false;
         while let Ok(message) = link.from_socket.try_recv() {
             match message {
@@ -135,13 +154,19 @@ impl Picore {
                         continue;
                     }
                     let request = &job.request;
-                    let reply = self.runner.run(app, ctx, &request.session, &request.tool, &request.arguments);
-                    let _ = link.to_socket.send(socket::ToSocket::Reply { id: request.id.clone(), reply });
+                    let answer = self.runner.run(app, ctx, job.protocol, request);
+                    let drawing = answer.drawing.map(|uid| uid.to_string());
+                    let _ = link.to_socket.send(socket::ToSocket::Reply { id: request.id.clone(), reply: answer.reply, drawing });
                     cadcraft_ui_egui::picore::drawing(app);
                     ctx.request_repaint();
+                    ran = true;
                 }
                 socket::ToApp::Revoked => revoked = true,
             }
+        }
+        // `new_drawing` and `open` change the tab in view.
+        if ran {
+            self.send_state(app);
         }
         if revoked {
             self.link = None;
