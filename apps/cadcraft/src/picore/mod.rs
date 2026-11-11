@@ -7,6 +7,7 @@
 //! ([`pairing`], [`host`]).
 
 mod backend;
+mod chat;
 mod host;
 mod pairing;
 mod protocol;
