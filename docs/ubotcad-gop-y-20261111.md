@@ -8,7 +8,7 @@ Nguồn: `UBOT CAD - Góp ý_20261111.1.docx` và `Ubot cad -Góp ý -Minh_20261
 | 2 | Tool Sets tắt hẳn, ribbon ở trên như AutoCAD, có nút thu gọn | Xong (đã có), hướng dẫn | Ctrl+3 bật/tắt Tool Sets; ribbon = workspace AutoCAD Familiar |
 | 3 | Thêm nhiều nét in (.ctb/.stb) cùng lúc | Xong | Import... chọn nhiều tệp |
 | 4 | XREF: DWF, DGN, PDF, Point Cloud chưa dùng được | Chưa làm | Cần đợt riêng, xem mục 4 |
-| 5 | Mất thuộc tính của table | Xong một phần | Chữ trong ô tự xuống dòng theo bề rộng ô |
+| 5 | Mất thuộc tính của table | Xong | Chữ trong ô xuống dòng theo bề rộng ô; ô công thức hiện đủ số (đợt 2) |
 | 6 | Lệnh ST: tìm nhanh font, New sao chép style đang chọn, Delete, bảng phụ dấu "+" quá rộng | Xong | Xem mục 6 |
 | 7 | UCSICON | Đã có từ 0.10.15 | Người test đang dùng bản cũ hơn |
 | 8 | Hatch: chọn vùng xong chưa thấy ngay, phải kết thúc lệnh | Xong | Hatch hiện dưới hộp thoại |
@@ -115,3 +115,49 @@ Code: `palettes.rs` (`linetype_item`, `lineweight_item`).
 
 - LISP: "đã load được lisp nhưng không sử dụng được". VLX/FAS/.NET/DVB vẫn chưa chạy được (xem góp ý 10/11).
 - In PDF trên web, chọn vài bản vẽ để in: có từ 0.10.13 (chọn nhiều tab layout ▸ In các bố cục đã chọn) trên cả web lẫn desktop, khi bản web được build lại.
+
+## Đợt 2 (11/11 chiều): bộ tệp "Tài liệu mới check lỗi ubotcad"
+
+LPC gửi `LPC.ST.NhaOGiaDinh_Ms.Quyen.20261109.dwg`, `Khung ten A3.dwg`, `0LPC.VLX` và 3 tệp nén (template thay hộp UBOT,
+LISP thống kê khối lượng, `20190321.NETforLPC`). So mã băm: phần LISP, VBA và .NET **giống hệt** bộ đã gửi ở đợt 0.10.8
+(`docs/lpc-tools.md`). Chỉ hai bản vẽ là mới.
+
+### Table mất chữ (mục 5): đã sửa hẳn
+
+Bản vẽ là DWG R2007 (AC1021). "BẢNG THỐNG KÊ KHUNG THÉP" có 8 hàng × 12 cột, trong đó 21 ô là công thức (STT `=A3+1`,
+khối lượng đơn vị `\AcExpr (3.1415*(D3*D3-(D3-2*F3)*(D3-2*F3))/4*0.00785)`, tổng số `=J3*10`, khối lượng `=I3*H3/1000*K3`).
+Giá trị hiển thị của các ô này nằm trong đối tượng FIELD mà ô trỏ tới, không nằm trong ô.
+
+UbotCAD đã đọc được ô trỏ tới FIELD (mã DXF 344). Lỗi nằm ở thư viện đọc DWG (acadrust, vendored). Với table dạng trước
+R2010, handle của ô chữ chính là FIELD, nhưng thư viện chỉ giữ nó làm `value_handle`. Vì vậy DXF trung gian không có 344,
+và cả cột STT (từ hàng 2), khối lượng đơn vị, tổng số và khối lượng đều trống. Cùng lỗi theo chiều ghi: ô có FIELD đọc từ
+DXF ghi ra DWG mất liên kết.
+
+Sau khi sửa, cả 21 ô hiện đúng số như AutoCAD: 1–6; 4.834 / 0.222 / 1.813 / 3.729 / 1; 10; 48.34 / 2.22 / 18.13 / 7.85 /
+37.29 / 10.00. Tiêu đề cột xuống dòng gọn trong ô (sửa ở đợt 1). Các ô trống còn lại (chiều dài và khối lượng đơn vị của
+thép bản, các ô của thép hình) cũng trống trong dữ liệu gốc.
+
+Code: `third_party/acadrust/src/io/dwg/dwg_stream_readers/object_reader/entities.rs` (`read_table_cell_data`),
+`.../dwg_stream_writers/object_writer/entities.rs` (`write_table_cell_data`), ghi trong `third_party/acadrust/UBOTCAD-CHANGES.md`.
+Test: `crates/dwg/tests/table_field_cells.rs` (qua DWG R2007 và R2004; bỏ bản sửa thì test hỏng).
+
+### Khung tên A3 (XREF)
+
+Bản vẽ của chị Quyên gắn `Khung ten A3.dwg` làm XREF theo đường dẫn trên máy người vẽ
+(`E:\01 CONG TRINH\...\Khung ten A3.dwg`). Đặt `Khung ten A3.dwg` cùng thư mục với bản vẽ thì UbotCAD tìm theo tên tệp
+như AutoCAD. Đã thử: trạng thái Loaded, 150 đối tượng. Khung tên hiển thị đủ chữ tiếng Việt, logo LPC và các ô. Bản web
+không đọc được thư mục trên máy, nên phải tải khung tên lên bằng XREF ▸ Attach hoặc Path.
+
+### LISP (mục "đã load được nhưng không sử dụng được")
+
+Ảnh trong tài liệu 1 cho thấy ba bộ người test đã thử:
+
+| Bộ | Kết quả kiểm trên 0.10.19 |
+|---|---|
+| Anh Hòa: `TUB.lsp` (thay hộp UBOT) | **Dùng được.** APPLOAD `TUB.lsp`, duyệt tệp (UbotCAD hỏi một lần cho mỗi tệp LISP mới), gõ `TUB23`, chọn đối tượng: trên `TEMPLATE THAY UBOT.dwg` và trên bản vẽ chị Quyên, hộp UB-2 thành UB-3, báo số đối tượng bỏ qua. `TKTHEP` đã kiểm ở đợt 0.10.8. |
+| LPC: `0LPC.VLX` | Không chạy được. VLX là AutoLISP đã biên dịch và mã hóa; UbotCAD không giải mã (quy tắc clean-room). Từ 0.10.15, hộp APPLOAD liệt kê cả VLX/FAS/DVB/DLL và báo lý do khi chọn. Ảnh góp ý vẫn là bộ lọc cũ chỉ có `*.lsp`, tức bản trước 0.10.15. |
+| Anh Văn: StructuralApps `.NET` (VD, TK, SHT, VC, TD, PRS) | Không chạy được: thư viện .NET viết cho AutoCAD. NETLOAD báo lý do. Phải viết lại từng chức năng (ước lượng ở `docs/lpc-tools.md`). |
+
+Thư mục `2.BO LISP KHO BAU CUA MINH` trong ảnh còn khoảng 30 tệp `.lsp` (`@XOAY TRUC`, `3b_2b_1b`, `CUTDIM`,
+`danh-so-thu-tu-DSTT`, `DOI DIEM CHEN BLOCK - DBL`…). Các tệp này **chưa được gửi**. Tệp `.lsp` dạng mã nguồn chạy trực
+tiếp được nếu chỉ dùng hàm AutoLISP thường; cần các tệp này để kiểm từng tệp.

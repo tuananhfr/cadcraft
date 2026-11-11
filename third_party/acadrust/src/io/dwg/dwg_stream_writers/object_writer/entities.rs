@@ -3759,10 +3759,11 @@ impl<'a> DwgObjectWriter<'a> {
         self.writer.write_bit_double(cell.rotation);
         // The reader takes the text from the cell only when this handle is 0, so
         // the same value has to decide whether the text is written (a cell whose
-        // first content holds a block handle has a handle and no text here).
+        // first content holds a block handle has a handle and no text here). A text cell's
+        // handle is its FIELD (DXF 344), where formula cells keep their value.
         let value_handle = cell
             .value_handle
-            .or_else(|| cell.contents.first().and_then(|c| c.block_handle))
+            .or_else(|| cell.contents.first().and_then(|c| c.block_handle.or(c.field_handle)))
             .map(|h| h.value())
             .unwrap_or(0);
         self.writer

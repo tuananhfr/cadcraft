@@ -83,3 +83,13 @@ drawing's extents match AutoCAD's to the unit (UbotBuild interop G02).
 - `src/io/dxf/writer/section_writer.rs` (`write_table_cell_style`): a TABLESTYLE read from DWG names each cell type's text
   style by handle only; the DXF writer wrote the default `Standard` name instead. It now writes the name of the text style
   the handle refers to (G02: `ketcau-2` / `ketcau-1`, text styles of fixed height 250 / 500).
+
+## 2026-11-11: formula and field cells of R2007 and older tables
+
+- `src/io/dwg/dwg_stream_readers/object_reader/entities.rs` (`read_table_cell_data`): in the pre-R2010 cell layout a text
+  cell's handle is its FIELD (DXF `344`), where a formula cell (`\AcExpr (I3*H3/1000*K3)`) keeps its value. The reader kept
+  it only as `value_handle`, so the DXF writer wrote no `344` and the cell came out empty (an LPC steel schedule lost its
+  numbering and every weight column). It is now also the cell content's `field_handle`.
+- `src/io/dwg/dwg_stream_writers/object_writer/entities.rs` (`write_table_cell_data`): the legacy cell handle falls back to
+  the content's `field_handle` as it does to its block, so a field cell read from DXF keeps its field in the DWG.
+  Regression test: CADCraft `crates/dwg/tests/table_field_cells.rs`.

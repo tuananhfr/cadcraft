@@ -3867,6 +3867,12 @@ fn read_table_cell_data(
             if value_handle == 0 && dxf_version < DxfVersion::AC1021 {
                 let text = reader.read_variable_text();
                 cell.contents.push(CellContent::text(&text));
+            } else if value_handle != 0 && !version.r2007_plus() {
+                // A text cell's handle is its FIELD (DXF 344): formula and field cells keep
+                // their shown value there, not in the cell.
+                let mut content = CellContent::new();
+                content.field_handle = cell.value_handle;
+                cell.contents.push(content);
             }
         }
         2 => {
@@ -3945,6 +3951,9 @@ fn read_table_cell_data(
         let mut content = CellContent::new();
         content.content_type = TableCellContentType::Value;
         content.value = read_cad_value(reader, version);
+        if ctype == 1 {
+            content.field_handle = cell.value_handle;
+        }
         cell.contents.push(content);
     }
 
@@ -6506,4 +6515,5 @@ mod tests {
                 || missing_reader.position_in_bits() != missing_end
         );
     }
+
 }
