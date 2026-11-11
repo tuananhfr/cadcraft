@@ -599,3 +599,10 @@ Web `4ea3c75` QA and Windows `d490620` smoke supplement the Linux gate recorded 
 - APPLOAD lists AutoCAD application files (LSP, VLX, FAS, DVB, ARX, DLL) and says why each kind other than LSP does not load. NETLOAD, VBALOAD and ARX say the same instead of being unknown. The LPC LISPs TUB.lsp and TKTHEP.lsp only call `-VBARUN`; their macros are already built in (VBARUN).
 - Installer: the drives' free space opens from a "Disk space…" button in a dialog wide enough to read it (MSI dialogs cannot be resized; the list was cut off).
 - Tests: `doc tests::mirrored_text_and_attributes_read_left_to_right_in_the_mirrored_footprint`, `io tests::text_generation_flags_draw_readable_in_the_same_footprint`, `io tests::attribute_vertical_justification_is_group_74_not_the_field_length`, `linetype_text::tests::shapes_are_drawn_from_the_added_shape_file`, `engine tests/ucsicon_mirrtext.rs`, `doc ole::tests::an_embedded_sheet_draws_its_metafile_in_the_frame_on_a_white_page`, `doc ole::tests::broken_ole_data_shows_only_the_frame`.
+
+### DIMLINEAR select object (2026-11-11)
+
+From a Zalo note with a video ("DLI-enter-enter thì chỉ cần chọn thanh là tự đim kích thước").
+
+- DIMLINEAR / DIMALIGNED, Enter at the first prompt, then a pick: a polyline is dimensioned along the side picked, as AutoCAD does. It always took the polyline's first side, so picking a beam or column drawn as a polyline gave the wrong length. The JSON form takes `pick` beside `object` for the same choice.
+- Tests: `engine tests/dimlinear_select_object.rs`.

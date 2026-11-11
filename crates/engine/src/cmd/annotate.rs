@@ -18,7 +18,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("dimlinear", "Linear", run_linear)
             .menu(&["Dimension", "Linear"])
             .alias(&["dli", "dimlin"])
-            .params("{p1, p2, at, rotation? (degrees; default: horizontal/vertical from `at`), text?} | {object: hex, at} (associative)")
+            .params("{p1, p2, at, rotation? (degrees; default: horizontal/vertical from `at`), text?} | {object: hex, pick? (the side of a polyline nearest it), at} (associative)")
             .interactive(|_| Ok(Box::new(LinearM::new(false)))),
         CommandSpec::new("dimaligned", "Aligned", run_aligned)
             .menu(&["Dimension", "Aligned"])
@@ -215,7 +215,9 @@ fn angular_from_lines(s: &Session, h1: Handle, h2: Handle, at: Vec2) -> Option<E
 
 fn run_linear(s: &mut Session, p: &Value) -> Result<Value> {
     let (a, b) = match p.get("object").and_then(|v| v.as_str().and_then(Handle::parse_hex).or_else(|| v.as_u64().map(Handle))) {
-        Some(h) => object_extent(s, h).ok_or_else(|| bad("dimlinear", "`object` must be a line, arc, circle or polyline segment"))?,
+        Some(h) => {
+            object_extent(s, h, point_param(p, "pick")).ok_or_else(|| bad("dimlinear", "`object` must be a line, arc, circle or polyline segment"))?
+        }
         None => (point_req("dimlinear", p, "p1")?, point_req("dimlinear", p, "p2")?),
     };
     let at = point_req("dimlinear", p, "at")?;
@@ -554,16 +556,23 @@ fn run_override(s: &mut Session, p: &Value) -> Result<Value> {
     }
 }
 
-/// The two points a picked object is dimensioned between (DIMLINEAR "select object").
-fn object_extent(s: &Session, h: Handle) -> Option<(Vec2, Vec2)> {
+/// The two points a picked object is dimensioned between (DIMLINEAR "select object"): a circle's
+/// diameter, else the ends of the line or arc piece nearest `pick` (the picked side of a
+/// polyline), or of its first piece with no pick point.
+fn object_extent(s: &Session, h: Handle, pick: Option<Vec2>) -> Option<(Vec2, Vec2)> {
     let e = s.doc().ok()?.entity(h)?;
     if let Some((c, r)) = circle_of(s, h).filter(|_| matches!(e.kind, EntityKind::Circle(_))) {
         return Some((c - Vec2::X * r, c + Vec2::X * r));
     }
-    e.kind.prims().into_iter().find_map(|pr| match pr {
-        Prim::Seg(sg @ (Segment::Line(_) | Segment::Arc { .. })) => Some((sg.start(), sg.end())),
+    let pieces = e.kind.prims().into_iter().filter_map(|pr| match pr {
+        Prim::Seg(sg @ (Segment::Line(_) | Segment::Arc { .. })) => Some(sg),
         _ => None,
-    })
+    });
+    let piece = match pick {
+        Some(p) => pieces.min_by(|x, y| x.closest(p).dist(p).total_cmp(&y.closest(p).dist(p))),
+        None => pieces.into_iter().next(),
+    }?;
+    Some((piece.start(), piece.end()))
 }
 
 fn dims_of(s: &Session, hs: &[Handle]) -> Vec<Handle> {
@@ -1028,21 +1037,12 @@ impl Interactive for LinearM {
                     s.echo("*Invalid selection*");
                     return Ok(Step::Continue);
                 };
-                let seg =
-                    s.doc()?.entity(h).and_then(|e| e.kind.prims().into_iter().find_map(|pr| if let Prim::Seg(sg) = pr { Some(sg) } else { None }));
-                match seg {
-                    Some(sg @ Segment::Line(_)) | Some(sg @ Segment::Arc { .. }) => {
-                        self.pts = vec![sg.start(), sg.end()];
+                match object_extent(s, h, Some(p)) {
+                    Some((a, b)) => {
+                        self.pts = vec![a, b];
                         self.selecting = false;
                     }
-                    None => {
-                        if let Some((c, r)) = circle_of(s, h) {
-                            self.pts = vec![c - Vec2::X * r, c + Vec2::X * r];
-                            self.selecting = false;
-                        } else {
-                            s.echo("Object cannot be dimensioned this way.");
-                        }
-                    }
+                    None => s.echo("Object cannot be dimensioned this way."),
                 }
             }
             return Ok(Step::Continue);
