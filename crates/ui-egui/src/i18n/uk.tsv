@@ -4566,3 +4566,42 @@ echo	A save to UbotCAD Cloud is still in progress; try again when it finishes.	�
 	Load .ctb or .stb plot style table files; hold Shift or Ctrl to pick several	Завантажити файли таблиць стилів друку .ctb або .stb; утримуйте Shift або Ctrl, щоб вибрати кілька
 	Imported {loaded} of {count} plot style tables	Імпортовано {loaded} з {count} таблиць стилів друку
 	Lineweights are shown now; Show/Hide Lineweight on the status bar hides them	Товщини ліній тепер показано; кнопка Показати/сховати товщину в рядку стану ховає їх
+	Trợ lý AI	ШІ-асистент
+	AI	ШІ
+	AI (pi-core) is drawing in {drawing}…	ШІ (pi-core) креслить у {drawing}…
+	Trợ lý AI không có trong bản dựng này.	У цій збірці немає ШІ-асистента.
+	Máy chủ pi-core chưa hỗ trợ chat trong UbotCAD.	Сервер pi-core ще не підтримує чат в UbotCAD.
+	Chưa kết nối pi-core.	pi-core не підключено.
+	Kết nối pi-core	Підключити pi-core
+	Lịch sử chat	Історія чатів
+	Chat mới	Новий чат
+	Agent cho chat mới	Агент для нових чатів
+	Đang kết nối…	Підключення…
+	Mất kết nối, đang thử lại. Lịch sử vẫn xem được.	З'єднання втрачено, повторна спроба. Історію можна переглядати.
+	Cửa sổ UbotCAD khác đang nhận lệnh vẽ.	Інше вікно UbotCAD приймає команди креслення.
+	Dùng cửa sổ này	Використовувати це вікно
+	Chưa có agent nào bật công cụ UbotCAD; nhờ quản trị bật trong Danh mục Agent.	Жоден агент не має інструментів UbotCAD; попросіть адміністратора увімкнути їх у каталозі агентів.
+	Hỏi trợ lý về bản vẽ đang mở, ví dụ: "Vẽ lưới trục 6×4 nhịp 6 m".	Запитайте асистента про відкрите креслення, наприклад: "Накресли сітку осей 6×4 з прольотом 6 м".
+	Đang tải lịch sử chat…	Завантаження історії чату…
+	Bấm để xem kết quả	Натисніть, щоб побачити результат
+	Đang tải ảnh…	Завантаження зображення…
+	Không tải được {name}: {reason}	Не вдалося завантажити {name}: {reason}
+	Không xem được ảnh {name}.	Не вдалося показати зображення {name}.
+	Lưu về máy…	Зберегти на комп'ютер…
+	Đã lưu {name}.	Збережено {name}.
+	Không lưu được {name}: {error}	Не вдалося зберегти {name}: {error}
+	Nội dung này chỉ xem được trên web.	Цей вміст можна переглянути лише у вебзастосунку.
+	Mở trên web	Відкрити у вебзастосунку
+	Nhờ trợ lý vẽ, sửa hoặc kiểm tra bản vẽ…	Попросіть асистента накреслити, змінити або перевірити креслення…
+	Gửi	Надіслати
+	Dừng	Зупинити
+	Trợ lý cần bạn cho phép chạy {tool}.	Асистенту потрібен ваш дозвіл, щоб запустити {tool}.
+	Cho phép	Дозволити
+	Luôn cho phép	Завжди дозволяти
+	Từ chối	Відхилити
+	Đã cho phép.	Дозволено.
+	Đã cho phép, không hỏi lại công cụ này.	Дозволено; про цей інструмент більше не питатиме.
+	Đã từ chối.	Відхилено.
+	Chat chưa đặt tên	Чат без назви
+	Chưa có chat nào.	Чатів ще немає.
+	Đang chờ người duyệt	Очікує на рішення рецензента

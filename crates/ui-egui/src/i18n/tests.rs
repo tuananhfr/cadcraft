@@ -1346,6 +1346,22 @@ fn every_marked_ui_literal_has_a_translation() {
     }
 }
 
+/// The assistant panel's labels are Vietnamese source strings; both reference catalogs carry them.
+#[test]
+fn labels_have_vi_and_uk_rows() {
+    let panel: BTreeSet<&str> =
+        ui_literal_audit().translated.iter().filter(|(file, _, _)| file.starts_with("assistant/")).map(|(_, _, key)| key.as_str()).collect();
+    for key in ["Gửi", "Dừng", "Cho phép", "Luôn cho phép", "Từ chối", "Lưu về máy…", "Đang chờ người duyệt"] {
+        assert!(panel.contains(key), "the audit missed {key}");
+    }
+    let shell = ["Trợ lý AI", "AI", "AI (pi-core) is drawing in {drawing}…"];
+    for language in REQUIRED {
+        let catalog = catalog(language).unwrap();
+        let missing: Vec<_> = panel.iter().copied().chain(shell).filter(|key| !catalog.contains_key(&("", *key))).collect();
+        assert!(missing.is_empty(), "{language}: {missing:?}");
+    }
+}
+
 fn missing_marked_ui_literals(language: &str) -> BTreeSet<String> {
     let catalog = catalog(language).unwrap();
     ui_literal_audit()

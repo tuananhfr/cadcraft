@@ -56,7 +56,7 @@ fn limits() -> image::Limits {
 
 /// An image file as egui pixels, scaled down to [`MAX_TEXTURE_SIDE`]. `None` for a file that
 /// isn't an image, or is beyond the decoder [`limits`].
-fn decode(bytes: &[u8]) -> Option<egui::ColorImage> {
+pub(crate) fn decode(bytes: &[u8]) -> Option<egui::ColorImage> {
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
     reader.limits(limits());
     let img = reader.decode().ok()?;

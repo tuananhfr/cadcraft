@@ -135,7 +135,8 @@ pub(crate) fn show_menus(ui: &mut egui::Ui, app: &CadApp) -> Option<(String, Val
     });
     ui.menu_button(crate::tl!("Palettes"), |ui| {
         use crate::docking::Panel;
-        for panel in Panel::ALL.iter().chain(Panel::ON_DEMAND).filter(|p| **p != Panel::Canvas) {
+        let shown = |p: &&Panel| **p != Panel::Canvas && (**p != Panel::Assistant || crate::assistant::panel::enabled(app));
+        for panel in Panel::ALL.iter().chain(Panel::ON_DEMAND).filter(shown) {
             let open = app.ui.docking.layout.contains(panel);
             let mut on = open;
             if ui.checkbox(&mut on, panel.label()).clicked() {

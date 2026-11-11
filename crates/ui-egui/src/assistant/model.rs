@@ -83,6 +83,10 @@ pub struct Approval {
     pub details: Vec<(String, String)>,
     /// The call's arguments as compact JSON, cut to a readable length.
     pub args: String,
+    /// [`ApprovalDecision::AlwaysAllow`] is offered; false for a tool pi-core asks about every time.
+    pub always_allowed: bool,
+    /// Another person must decide (four-eyes review); the user can only wait.
+    pub awaiting_reviewer: bool,
 }
 
 /// The user's answer to an approval card.

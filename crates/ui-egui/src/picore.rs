@@ -74,9 +74,14 @@ pub fn route(app: &mut CadApp, id: &str) -> Option<Result<Value, String>> {
     Some(Ok(json!(null)))
 }
 
-/// Shown after each pi-core request; requests run on this thread, so no frame is drawn while one runs.
-pub fn drawing(app: &mut CadApp) {
-    let text = crate::i18n::with_language(app.language(), || crate::tl!("AI (pi-core) is drawing…").to_owned());
+/// Shown after each pi-core request, naming the tab it ran on (`DocState::uid`) while that tab is
+/// open; requests run on this thread, so no frame is drawn while one runs.
+pub fn drawing(app: &mut CadApp, tab: Option<u64>) {
+    let title = tab.and_then(|uid| app.session.docs.iter().find(|doc| doc.uid == uid)).map(|doc| doc.title.clone());
+    let text = crate::i18n::with_language(app.language(), || match title {
+        Some(title) => crate::tf!("AI (pi-core) is drawing in {drawing}…", drawing = title),
+        None => crate::tl!("AI (pi-core) is drawing…").to_owned(),
+    });
     app.set_status(text);
 }
 
@@ -233,7 +238,26 @@ mod tests {
     #[test]
     fn a_request_from_pi_core_shows_in_the_status_bar() {
         let mut app = CadApp::new(Session::empty(), Services::default());
-        drawing(&mut app);
+        drawing(&mut app, None);
         assert_eq!(app.status.as_ref().map(|s| s.0.as_str()), Some("AI (pi-core) is drawing…"));
+    }
+
+    #[test]
+    fn drawing_note_names_the_tab() {
+        let mut app = CadApp::new(Session::new(), Services::default());
+        app.session.new_drawing(true);
+        app.session.docs[1].title = "Mặt bằng tầng 1.dwg".into();
+        let background = app.session.docs[1].uid;
+        app.session.execute("document.switch", &serde_json::json!({"index": 0})).unwrap();
+        drawing(&mut app, Some(background));
+        assert_eq!(
+            app.status.as_ref().map(|s| s.0.as_str()),
+            Some("AI (pi-core) is drawing in Mặt bằng tầng 1.dwg…"),
+            "the tab it ran on, not the one in view"
+        );
+        drawing(&mut app, Some(background.wrapping_add(1000)));
+        assert_eq!(app.status.as_ref().map(|s| s.0.as_str()), Some("AI (pi-core) is drawing…"), "a tab closed meanwhile");
+        let vietnamese = crate::i18n::with_language("vi", || crate::tf!("AI (pi-core) is drawing in {drawing}…", drawing = "A.dwg"));
+        assert_eq!(vietnamese, "AI (pi-core) đang vẽ trong A.dwg…");
     }
 }

@@ -24,6 +24,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }
 image = { workspace = true }
+# Markdown of the assistant panel's replies: pure Rust, builds for wasm; no HTML output needed.
+pulldown-cmark = { version = "0.13", default-features = false }
 
 [dev-dependencies]
 unicode-normalization = "0.1"

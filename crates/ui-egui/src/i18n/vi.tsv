@@ -5291,3 +5291,42 @@ echo	Drawing extents include very distant objects. Review outliers; all visible 
 	Load .ctb or .stb plot style table files; hold Shift or Ctrl to pick several	Nạp tệp bảng kiểu in .ctb hoặc .stb; giữ Shift hoặc Ctrl để chọn nhiều tệp
 	Imported {loaded} of {count} plot style tables	Đã nạp {loaded}/{count} bảng kiểu in
 	Lineweights are shown now; Show/Hide Lineweight on the status bar hides them	Đã bật hiển thị độ dày nét; nút Hiện/Ẩn độ dày nét trên thanh trạng thái để tắt
+	Trợ lý AI	Trợ lý AI
+	AI	AI
+	AI (pi-core) is drawing in {drawing}…	AI (pi-core) đang vẽ trong {drawing}…
+	Trợ lý AI không có trong bản dựng này.	Trợ lý AI không có trong bản dựng này.
+	Máy chủ pi-core chưa hỗ trợ chat trong UbotCAD.	Máy chủ pi-core chưa hỗ trợ chat trong UbotCAD.
+	Chưa kết nối pi-core.	Chưa kết nối pi-core.
+	Kết nối pi-core	Kết nối pi-core
+	Lịch sử chat	Lịch sử chat
+	Chat mới	Chat mới
+	Agent cho chat mới	Agent cho chat mới
+	Đang kết nối…	Đang kết nối…
+	Mất kết nối, đang thử lại. Lịch sử vẫn xem được.	Mất kết nối, đang thử lại. Lịch sử vẫn xem được.
+	Cửa sổ UbotCAD khác đang nhận lệnh vẽ.	Cửa sổ UbotCAD khác đang nhận lệnh vẽ.
+	Dùng cửa sổ này	Dùng cửa sổ này
+	Chưa có agent nào bật công cụ UbotCAD; nhờ quản trị bật trong Danh mục Agent.	Chưa có agent nào bật công cụ UbotCAD; nhờ quản trị bật trong Danh mục Agent.
+	Hỏi trợ lý về bản vẽ đang mở, ví dụ: "Vẽ lưới trục 6×4 nhịp 6 m".	Hỏi trợ lý về bản vẽ đang mở, ví dụ: "Vẽ lưới trục 6×4 nhịp 6 m".
+	Đang tải lịch sử chat…	Đang tải lịch sử chat…
+	Bấm để xem kết quả	Bấm để xem kết quả
+	Đang tải ảnh…	Đang tải ảnh…
+	Không tải được {name}: {reason}	Không tải được {name}: {reason}
+	Không xem được ảnh {name}.	Không xem được ảnh {name}.
+	Lưu về máy…	Lưu về máy…
+	Đã lưu {name}.	Đã lưu {name}.
+	Không lưu được {name}: {error}	Không lưu được {name}: {error}
+	Nội dung này chỉ xem được trên web.	Nội dung này chỉ xem được trên web.
+	Mở trên web	Mở trên web
+	Nhờ trợ lý vẽ, sửa hoặc kiểm tra bản vẽ…	Nhờ trợ lý vẽ, sửa hoặc kiểm tra bản vẽ…
+	Gửi	Gửi
+	Dừng	Dừng
+	Trợ lý cần bạn cho phép chạy {tool}.	Trợ lý cần bạn cho phép chạy {tool}.
+	Cho phép	Cho phép
+	Luôn cho phép	Luôn cho phép
+	Từ chối	Từ chối
+	Đã cho phép.	Đã cho phép.
+	Đã cho phép, không hỏi lại công cụ này.	Đã cho phép, không hỏi lại công cụ này.
+	Đã từ chối.	Đã từ chối.
+	Chat chưa đặt tên	Chat chưa đặt tên
+	Chưa có chat nào.	Chưa có chat nào.
+	Đang chờ người duyệt	Đang chờ người duyệt

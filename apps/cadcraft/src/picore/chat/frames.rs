@@ -118,7 +118,17 @@ pub fn approval(value: &Value) -> Option<Approval> {
     let details =
         items(value, "details").filter_map(|detail| Some((str_at(detail, "label")?.to_owned(), str_at(detail, "value")?.to_owned()))).collect();
     let args = value.get("args").filter(|args| !args.is_null()).map(|args| cut(&args.to_string(), ARGS_CHARS)).unwrap_or_default();
-    Some(Approval { id: id.to_owned(), tool: str_at(value, "toolName").unwrap_or_default().to_owned(), details, args })
+    // An older pi-core sends neither field: every approval could be always-allowed and none was reviewer-bound.
+    let always_allowed = str_at(value, "level") != Some("always");
+    let awaiting_reviewer = value.get("reviewerIds").is_some_and(Value::is_array);
+    Some(Approval {
+        id: id.to_owned(),
+        tool: str_at(value, "toolName").unwrap_or_default().to_owned(),
+        details,
+        args,
+        always_allowed,
+        awaiting_reviewer,
+    })
 }
 
 /// The files a tool reported in its `details` (`{files: [{id, name, mime, size}]}`).
