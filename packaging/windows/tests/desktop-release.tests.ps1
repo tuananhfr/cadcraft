@@ -8,7 +8,7 @@ $package = Join-Path $fixture 'package'
 New-Item -ItemType Directory -Path $package | Out-Null
 $portable = Join-Path $fixture 'portable'
 New-Item -ItemType Directory -Path $portable | Out-Null
-[IO.File]::WriteAllText((Join-Path $portable 'cadcraft.exe'), 'synthetic executable for bundle tests')
+[IO.File]::WriteAllText((Join-Path $portable 'UbotCAD.exe'), 'synthetic executable for bundle tests')
 [IO.File]::WriteAllText((Join-Path $package 'UbotCAD-1.2.3-windows-x64.msi'), 'synthetic installer for bundle tests')
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory($portable, (Join-Path $package 'UbotCAD-1.2.3-windows-x64-portable.zip'))

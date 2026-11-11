@@ -6,7 +6,7 @@ $package = Join-Path $fixture 'package'
 $portable = Join-Path $fixture 'portable'
 New-Item -ItemType Directory -Path $package,$portable -Force | Out-Null
 [IO.File]::WriteAllText((Join-Path $package 'UbotCAD-1.2.3-windows-x64.msi'), 'synthetic installer')
-[IO.File]::WriteAllText((Join-Path $portable 'cadcraft.exe'), 'synthetic application')
+[IO.File]::WriteAllText((Join-Path $portable 'UbotCAD.exe'), 'synthetic application')
 [IO.Compression.ZipFile]::CreateFromDirectory($portable, (Join-Path $package 'UbotCAD-1.2.3-windows-x64-portable.zip'))
 $release = Join-Path $fixture 'release'
 & (Join-Path $scripts 'prepare-desktop-release.ps1') -PackageDir $package -Version '1.2.3' -SourceCommit ('a'*40) -OutputDir $release

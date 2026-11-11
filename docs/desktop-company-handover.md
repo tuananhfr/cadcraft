@@ -75,7 +75,7 @@ dist/desktop/<version>-<commit-prefix>/
 ```
 
 `release.json` records the exact source commit, version, file sizes and SHA-256.
-The ZIP must contain `cadcraft.exe` and must not include `cadcraft-cli.exe`.
+The ZIP must contain `UbotCAD.exe` (Cargo's `cadcraft.exe`, renamed by `package.ps1`) and must not include `cadcraft-cli.exe`.
 The bundle preparation script is also available separately for versioned MSI/ZIP
 already produced by `package.ps1`; supply their exact source commit and version:
 

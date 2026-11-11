@@ -606,3 +606,9 @@ From a Zalo note with a video ("DLI-enter-enter thì chỉ cần chọn thanh l�
 
 - DIMLINEAR / DIMALIGNED, Enter at the first prompt, then a pick: a polyline is dimensioned along the side picked, as AutoCAD does. It always took the polyline's first side, so picking a beam or column drawn as a polyline gave the wrong length. The JSON form takes `pick` beside `object` for the same choice.
 - Tests: `engine tests/dimlinear_select_object.rs`.
+
+### Program file UbotCAD.exe (2026-11-11, 0.10.17)
+
+- The installed and portable program is `UbotCAD.exe` (it was `cadcraft.exe`): the MSI, App Paths, Open with, the desktop shortcut and the portable zip use the new name, and the version resource's OriginalFilename says so. Cargo still builds `cadcraft.exe`; `package.ps1` renames it. The program's component has a new GUID.
+- The in-app updater looks for `UbotCAD.exe` in the recorded install folder (`self_update::APP_EXE`).
+- Updating from 0.10.16 or older through the app: the old version installs the update but reopens the program by its old name, which is gone, so open UbotCAD from its shortcut once. A taskbar pin of `cadcraft.exe` has to be pinned again.

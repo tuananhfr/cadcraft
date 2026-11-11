@@ -1,4 +1,4 @@
-//! Windows only: embed the app icon and version info into `cadcraft.exe`. Elsewhere a no-op.
+//! Windows only: embed the app icon and version info into `cadcraft.exe` (shipped as `UbotCAD.exe`). Elsewhere a no-op.
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -19,7 +19,7 @@ fn main() {
             "LegalCopyright",
             "Copyright (c) 2026 ArtCraft Team and the CADCraft contributors; UbotCAD changes (c) 2026 UbotBuild. MIT OR Apache-2.0.",
         )
-        .set("OriginalFilename", "cadcraft.exe")
+        .set("OriginalFilename", "UbotCAD.exe")
         .set("InternalName", "cadcraft");
     if let Err(e) = res.compile() {
         if std::env::var_os("CADCRAFT_REQUIRE_WINRES").is_some() {

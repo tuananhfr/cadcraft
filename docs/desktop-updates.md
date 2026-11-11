@@ -179,10 +179,10 @@ version: current and new version, download size, release notes, **Update Now**.
    `--finish-update MSI INSTALLED_EXE`. The copy waits until the app has exited (the
    app's end of a stdin pipe closes), runs `msiexec /i MSI /passive /norestart /l*v`
    (Windows asks for administrator approval: the MSI is per machine) and opens the
-   installed `cadcraft.exe` again with `--updated`, or `--update-failed <msiexec exit
+   installed `UbotCAD.exe` again with `--updated`, or `--update-failed <msiexec exit
    code>` (1602: approval declined). The status bar says which.
 
-"Installed" means the running `cadcraft.exe` is in the `InstallFolder` the MSI wrote
+"Installed" means the running `UbotCAD.exe` is in the `InstallFolder` the MSI wrote
 under `HKLM\Software\UbotBuild\UbotCAD`; anything else is treated as portable. The
 next start removes leftover installers, logs and updater copies. There is no resume of
 an interrupted download and no staged rollout yet (Bộ 02 UPD-005, UPD-011).

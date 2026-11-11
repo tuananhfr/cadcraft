@@ -19,7 +19,7 @@ pub struct DesktopUpdates {
     status: RefCell<Status>,
     pending: RefCell<Option<Receiver<Status>>>,
     checked: Cell<Instant>,
-    /// The installed cadcraft.exe when this is the MSI install (found on the first check); a portable copy only links to the installer.
+    /// The installed UbotCAD.exe when this is the MSI install (found on the first check); a portable copy only links to the installer.
     installed: Arc<OnceLock<Option<PathBuf>>>,
     download: Arc<Mutex<Download>>,
     /// The installer being downloaded, or downloaded and checked.

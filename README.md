@@ -281,7 +281,7 @@ PowerShell, from the folder containing the executable:
 
 ```powershell
 $env:WGPU_BACKEND = "vulkan"
-& .\cadcraft.exe
+& .\UbotCAD.exe
 Remove-Item Env:WGPU_BACKEND                     # restore the default for later launches
 ```
 

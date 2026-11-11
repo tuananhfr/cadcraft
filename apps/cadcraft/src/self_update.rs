@@ -1,7 +1,7 @@
 //! Installing an update from inside the app (Windows MSI installs only).
 //!
 //! The installer of a release is downloaded into `%TEMP%\UbotCAD-update` and kept only if its size and
-//! SHA-256 match the signed release metadata. Windows Installer cannot replace `cadcraft.exe` while it
+//! SHA-256 match the signed release metadata. Windows Installer cannot replace `UbotCAD.exe` while it
 //! runs, so on exit the app hands over to a copy of itself (`--finish-update`): the copy waits until the
 //! app is gone (its end of a pipe closes), runs the installer with a progress bar and no questions
 //! (`msiexec /passive`), and opens UbotCAD again, saying whether the update went in.
@@ -18,6 +18,8 @@ const MSI_OK: [i32; 3] = [0, 3010, 1641];
 pub const FINISH_ARG: &str = "--finish-update";
 pub const UPDATED_ARG: &str = "--updated";
 pub const FAILED_ARG: &str = "--update-failed";
+/// The program the MSI installs (Cargo builds it as cadcraft.exe; packaging renames it).
+pub const APP_EXE: &str = "UbotCAD.exe";
 
 pub fn update_dir() -> PathBuf {
     std::env::temp_dir().join("UbotCAD-update")
@@ -28,12 +30,12 @@ pub fn installer_path(version: &str) -> PathBuf {
     update_dir().join(format!("UbotCAD-{version}.msi"))
 }
 
-/// The installed `cadcraft.exe` when this program is it: the folder the MSI recorded is the one this
+/// The installed [`APP_EXE`] when this program is it: the folder the MSI recorded is the one this
 /// program runs from. A portable copy (the ZIP) is not updated in place.
 pub fn installed_exe() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let folder = registered_install_folder()?;
-    let installed = Path::new(&folder).join("cadcraft.exe");
+    let installed = Path::new(&folder).join(APP_EXE);
     same_file(&exe, &installed).then_some(installed)
 }
 
@@ -174,11 +176,11 @@ pub fn finish(mut args: impl Iterator<Item = String>) {
     let (Some(msi), Some(installed)) = (args.next().map(PathBuf::from), args.next().map(PathBuf::from)) else { return };
     // Read to the end: the end comes when the app that started us has exited.
     let _ = io::copy(&mut io::stdin(), &mut io::sink());
-    // Only an installer this app downloaded, for an installed cadcraft.exe.
+    // Only an installer this app downloaded, for an installed UbotCAD.exe.
     let downloaded = msi.parent().is_some_and(|dir| same_file(dir, &update_dir()))
         && msi.extension().is_some_and(|e| e.eq_ignore_ascii_case("msi"))
         && msi.is_file();
-    if !downloaded || !installed.file_name().is_some_and(|n| n.eq_ignore_ascii_case("cadcraft.exe")) {
+    if !downloaded || !installed.file_name().is_some_and(|n| n.eq_ignore_ascii_case(APP_EXE)) {
         return;
     }
     let log = msi.with_extension("log");

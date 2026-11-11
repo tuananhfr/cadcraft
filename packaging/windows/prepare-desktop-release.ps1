@@ -24,7 +24,7 @@ foreach ($file in $inputs) {
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $PackageDir $inputs[1].Source))
 try {
-  if (-not @($zip.Entries | Where-Object { $_.Name -eq 'cadcraft.exe' }).Count) { throw 'Portable ZIP has no cadcraft.exe' }
+  if (-not @($zip.Entries | Where-Object { $_.Name -eq 'UbotCAD.exe' }).Count) { throw 'Portable ZIP has no UbotCAD.exe' }
   if (@($zip.Entries | Where-Object { $_.Name -eq 'cadcraft-cli.exe' }).Count) { throw 'Do not ship cadcraft-cli.exe in a desktop release' }
 } finally { $zip.Dispose() }
 New-Item -ItemType Directory -Path $OutputDir | Out-Null
@@ -51,7 +51,7 @@ $manifest = [ordered]@{
 $notes = @"
 # UbotCAD $Version
 
-Windows 10/11, 64-bit. Install UbotCAD-windows-x64.msi, or extract the portable ZIP and run cadcraft.exe.
+Windows 10/11, 64-bit. Install UbotCAD-windows-x64.msi, or extract the portable ZIP and run UbotCAD.exe.
 Sign in with your UbotBuild account (Help > Account) to edit drawings; viewing and saving need no sign-in.
 
 Source commit: $SourceCommit

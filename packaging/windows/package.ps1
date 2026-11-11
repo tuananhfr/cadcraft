@@ -5,7 +5,7 @@
 .DESCRIPTION
   Produces, in $env:DIST (default: dist/release):
     UbotCAD-<version>-windows-<arch>.msi            per-machine installer (WiX v5), Vietnamese wizard
-    UbotCAD-<version>-windows-<arch>-portable.zip   cadcraft.exe
+    UbotCAD-<version>-windows-<arch>-portable.zip   UbotCAD.exe
   With -Culture en-US the MSI has the English wizard and is named UbotCAD-<version>-windows-<arch>-en-US.msi.
 
   The binaries link the C runtime statically (+crt-static), so neither the MSI nor the portable
@@ -95,9 +95,10 @@ foreach ($check in @(,@('cadcraft.exe', 2))) {
 $Stage = Join-Path $TargetDir "windows-package\$Arch"
 Remove-Item -Recurse -Force $Stage -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Stage | Out-Null
-Copy-Item (Join-Path $Bin 'cadcraft.exe') $Stage
+# Cargo builds cadcraft.exe; the installed and portable program is UbotCAD.exe.
+Copy-Item (Join-Path $Bin 'cadcraft.exe') (Join-Path $Stage 'UbotCAD.exe')
 
-& (Join-Path $PSScriptRoot 'sign.ps1') (Join-Path $Stage 'cadcraft.exe')
+& (Join-Path $PSScriptRoot 'sign.ps1') (Join-Path $Stage 'UbotCAD.exe')
 
 # ---- MSI ---------------------------------------------------------------------------------------
 $MsiSuffix = if ($Culture -eq 'vi-VN') { '' } else { "-$Culture" }
@@ -139,7 +140,7 @@ if ($Arch -ne 'arm64' -or $HostArch -eq 'arm64') {
   # redirected stdout (inherited even by GUI processes) and check exit code and text.
   $VersionOut = Join-Path ([IO.Path]::GetTempPath()) "cadcraft-version-$PID.txt"
   try {
-    $p = Start-Process -FilePath (Join-Path $Stage 'cadcraft.exe') -ArgumentList '--version' `
+    $p = Start-Process -FilePath (Join-Path $Stage 'UbotCAD.exe') -ArgumentList '--version' `
       -Wait -PassThru -NoNewWindow -RedirectStandardOutput $VersionOut
     $text = if (Test-Path $VersionOut) { (Get-Content -Raw $VersionOut).Trim() } else { '' }
     if ($p.ExitCode -ne 0 -or $text -notmatch '^cadcraft \d+\.\d+\.\d+') {

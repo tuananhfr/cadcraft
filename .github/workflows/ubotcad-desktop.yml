@@ -77,7 +77,7 @@ jobs:
           try {
             $install = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /l*v `"$log`"" -Wait -PassThru
             if ($install.ExitCode -ne 0) { throw "MSI install failed with exit code $($install.ExitCode)" }
-            if (-not (Test-Path (Join-Path $folder 'cadcraft.exe') -PathType Leaf)) { throw 'Installed cadcraft.exe is missing' }
+            if (-not (Test-Path (Join-Path $folder 'UbotCAD.exe') -PathType Leaf)) { throw 'Installed UbotCAD.exe is missing' }
             $programs = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonPrograms)
             if (-not (Test-Path (Join-Path $programs 'UbotCAD.lnk') -PathType Leaf)) { throw 'UbotCAD Start-menu shortcut is missing' }
             $cli = Join-Path $folder 'cadcraft-cli.exe'

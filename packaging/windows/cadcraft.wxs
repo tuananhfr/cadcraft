@@ -75,19 +75,20 @@
 
   <Fragment>
     <ComponentGroup Id="CadcraftFiles" Directory="INSTALLFOLDER">
-      <Component Id="CadcraftApp" Guid="2AC18056-48DE-4079-AB79-4FDEF4FBB075">
-        <File Id="CadcraftExe" Source="$(var.BinDir)\cadcraft.exe" KeyPath="yes">
+      <!-- A new GUID since the program file became UbotCAD.exe (it was cadcraft.exe up to 0.10.16). -->
+      <Component Id="CadcraftApp" Guid="B0DD78CE-394B-46F1-A366-7E12C56C0451">
+        <File Id="CadcraftExe" Source="$(var.BinDir)\UbotCAD.exe" KeyPath="yes">
           <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="UbotCAD"
               Description="!(loc.UbShortcutDescription)" WorkingDirectory="INSTALLFOLDER" Advertise="yes"
               Icon="CadcraftIcon.ico" IconIndex="0" />
         </File>
 
-        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\cadcraft.exe" Value="[#CadcraftExe]" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\UbotCAD.exe" Value="[#CadcraftExe]" Type="string" />
         <!-- A web link requests connection only. Never interpolate an untrusted URI into CLI arguments. -->
         <RegistryValue Root="HKLM" Key="Software\Classes\ubotcad" Value="URL:UbotCAD connection" Type="string" />
         <RegistryValue Root="HKLM" Key="Software\Classes\ubotcad" Name="URL Protocol" Value="" Type="string" />
         <RegistryValue Root="HKLM" Key="Software\Classes\ubotcad\shell\open\command" Value="&quot;[#CadcraftExe]&quot; --connect" Type="string" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Applications\cadcraft.exe\shell\open\command" Value="&quot;[#CadcraftExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Applications\UbotCAD.exe\shell\open\command" Value="&quot;[#CadcraftExe]&quot; &quot;%1&quot;" Type="string" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.dxf\OpenWithProgids" Name="UbotCAD.Drawing" Value="" Type="string" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.dwg\OpenWithProgids" Name="UbotCAD.Drawing" Value="" Type="string" />
         <RegistryValue Root="HKLM" Key="Software\Classes\UbotCAD.Drawing" Value="UbotCAD drawing" Type="string" />
@@ -101,7 +102,7 @@
       <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="76029CD7-EBDB-420F-AC34-FF0E82A99E32"
           Condition="DESKTOPSHORTCUT = &quot;1&quot;">
         <Shortcut Id="DesktopShortcut" Name="UbotCAD" Description="!(loc.UbShortcutDescription)"
-            Target="[INSTALLFOLDER]cadcraft.exe" WorkingDirectory="INSTALLFOLDER" Icon="CadcraftIcon.ico" IconIndex="0" />
+            Target="[INSTALLFOLDER]UbotCAD.exe" WorkingDirectory="INSTALLFOLDER" Icon="CadcraftIcon.ico" IconIndex="0" />
         <RegistryValue Root="HKCU" Key="Software\UbotBuild\UbotCAD" Name="DesktopShortcut"
             Value="1" Type="string" KeyPath="yes" />
       </Component>
