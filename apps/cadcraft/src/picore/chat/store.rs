@@ -1,0 +1,527 @@
+//! The panel's chat state, built from `res` and `event` frames on the UI thread. It does no I/O:
+//! the requests it wants sent wait in [`Store::take_outbox`].
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+
+use cadcraft_ui_egui::assistant::{AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch};
+
+use super::frames::{self, ChatRow, Failure, Incoming};
+
+/// Fetched files kept in memory; the oldest go first past this.
+const FILE_CACHE_BYTES: usize = 256 * 1024 * 1024;
+
+/// One item of the open chat.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Entry {
+    Shown(ChatMessage),
+    /// A tool call, kept by id so its end can update it, with the tab id its `drawing` argument named.
+    Tool {
+        call_id: String,
+        name: String,
+        drawing: Option<String>,
+        ok: Option<bool>,
+        detail: String,
+    },
+}
+
+/// What a request in flight was for. Chat requests carry the chat's generation, so the answer
+/// to a chat the user has since left is dropped.
+enum Asked {
+    List,
+    Agents,
+    History {
+        generation: u64,
+        refresh: bool,
+    },
+    Attach {
+        generation: u64,
+    },
+    Run {
+        generation: u64,
+    },
+    File(String),
+    /// Abort and approve: pi-core's events report what they changed.
+    Other,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Connection {
+    /// No connection has been made yet.
+    Waiting,
+    Online,
+    Offline,
+}
+
+#[derive(Default)]
+struct Chat {
+    id: Option<String>,
+    generation: u64,
+    /// pi-core refuses a run that names another agent than the chat's own.
+    agent_id: Option<String>,
+    /// Matches `run.started` of runs begun elsewhere (the web app).
+    session_key: Option<String>,
+    /// Events name only their run.
+    runs: HashSet<String>,
+    entries: Vec<Entry>,
+    streaming: Option<String>,
+    running: bool,
+    approvals: Vec<Approval>,
+    loading: bool,
+    error: Option<String>,
+    /// A new chat's first run is in flight: until it returns the session id, more texts wait.
+    first_run: bool,
+    queued: Vec<(String, String)>,
+}
+
+impl Chat {
+    fn flush_streaming(&mut self) -> bool {
+        match self.streaming.take() {
+            Some(text) if !text.is_empty() => {
+                self.entries.push(Entry::Shown(ChatMessage::Assistant(text)));
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn settle_tools(&mut self, running: &[String]) {
+        for entry in &mut self.entries {
+            // A call with no stored result that is not running never finished.
+            if let Entry::Tool { call_id, ok: ok @ None, .. } = entry
+                && !running.contains(call_id)
+            {
+                *ok = Some(false);
+            }
+        }
+    }
+}
+
+pub struct Store {
+    paired: bool,
+    replaced: bool,
+    unsupported: bool,
+    connection: Connection,
+    next_id: u64,
+    next_generation: u64,
+    asked: HashMap<String, Asked>,
+    outbox: Vec<String>,
+    chats: Vec<ChatRow>,
+    agents: AgentChoice,
+    chat: Option<Chat>,
+    files: HashMap<String, FileFetch>,
+    file_order: VecDeque<String>,
+    file_bytes: usize,
+}
+
+impl Store {
+    pub fn new(paired: bool) -> Self {
+        Store {
+            paired,
+            replaced: false,
+            unsupported: false,
+            connection: Connection::Waiting,
+            next_id: 0,
+            next_generation: 0,
+            asked: HashMap::new(),
+            outbox: Vec::new(),
+            chats: Vec::new(),
+            agents: AgentChoice::default(),
+            chat: None,
+            files: HashMap::new(),
+            file_order: VecDeque::new(),
+            file_bytes: 0,
+        }
+    }
+
+    /// The frames to send, oldest first.
+    pub fn take_outbox(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.outbox)
+    }
+
+    fn ask(&mut self, asked: Asked, method: &str, params: Value) {
+        self.next_id += 1;
+        let id = format!("c{}", self.next_id);
+        self.outbox.push(frames::request(&id, method, params));
+        self.asked.insert(id, asked);
+    }
+
+    fn online(&self) -> bool {
+        self.connection == Connection::Online
+    }
+
+    pub fn link(&self) -> ChatLink {
+        if !self.paired {
+            ChatLink::Unpaired
+        } else if self.replaced {
+            ChatLink::Replaced
+        } else if self.unsupported {
+            ChatLink::Unsupported
+        } else {
+            match self.connection {
+                Connection::Waiting => ChatLink::Connecting,
+                Connection::Online => ChatLink::Online,
+                Connection::Offline => ChatLink::Offline,
+            }
+        }
+    }
+
+    pub fn set_replaced(&mut self, replaced: bool) {
+        self.replaced = replaced;
+    }
+
+    pub fn set_unsupported(&mut self) {
+        self.unsupported = true;
+    }
+
+    pub fn lost(&mut self) {
+        self.connection = Connection::Offline;
+    }
+
+    /// A connection is up: what was asked on the last one is lost, so the list, the agents and
+    /// the open chat are asked again (its history, then attach, which subscribes this connection).
+    pub fn connected(&mut self) {
+        self.connection = Connection::Online;
+        self.asked.clear();
+        self.files.retain(|_, fetch| *fetch != FileFetch::Pending);
+        self.ask(Asked::List, "sessions.list", json!({}));
+        self.ask(Asked::Agents, "agents.cad", json!({}));
+        let Some(chat) = &mut self.chat else { return };
+        if chat.first_run {
+            // Its answer went with the connection; the chat's id is unknown.
+            chat.first_run = false;
+            chat.running = false;
+            chat.queued.clear();
+        }
+        if let Some(id) = chat.id.clone() {
+            chat.loading = true;
+            let generation = chat.generation;
+            self.ask(Asked::History { generation, refresh: false }, "sessions.history", json!({"sessionId": id}));
+        }
+    }
+
+    pub fn chats(&self) -> Vec<ChatSummary> {
+        self.chats.iter().map(|row| row.summary.clone()).collect()
+    }
+
+    /// The open chat, with tab ids resolved through `titles` (tab id -> title).
+    pub fn current(&self, titles: &HashMap<String, String>) -> Option<Conversation> {
+        let chat = self.chat.as_ref()?;
+        let messages = chat
+            .entries
+            .iter()
+            .map(|entry| match entry {
+                Entry::Shown(message) => message.clone(),
+                Entry::Tool { name, drawing, ok, detail, .. } => ChatMessage::Tool {
+                    name: name.clone(),
+                    drawing_title: drawing.as_ref().and_then(|id| titles.get(id)).cloned(),
+                    ok: *ok,
+                    detail: detail.clone(),
+                },
+            })
+            .collect();
+        Some(Conversation {
+            id: chat.id.clone(),
+            messages,
+            streaming: chat.streaming.clone(),
+            running: chat.running,
+            approvals: chat.approvals.clone(),
+            loading: chat.loading,
+            error: chat.error.clone(),
+        })
+    }
+
+    pub fn open_chat(&mut self, id: Option<&str>) {
+        self.next_generation += 1;
+        let generation = self.next_generation;
+        let agent_id =
+            id.and_then(|id| self.chats.iter().find(|row| row.summary.id == id)).map(|row| row.agent_id.clone()).filter(|id| !id.is_empty());
+        self.chat = Some(Chat { id: id.map(str::to_owned), generation, agent_id, loading: id.is_some(), ..Chat::default() });
+        if let Some(id) = id
+            && self.online()
+        {
+            self.ask(Asked::History { generation, refresh: false }, "sessions.history", json!({"sessionId": id}));
+        }
+    }
+
+    /// Sends `text` with `key` as its idempotency key; a new chat starts when none is open.
+    pub fn send(&mut self, text: &str, key: String) {
+        if !self.online() || text.trim().is_empty() {
+            return;
+        }
+        let selected = self.agents.selected.clone();
+        let chat = self.chat.get_or_insert_with(|| {
+            self.next_generation += 1;
+            Chat { generation: self.next_generation, ..Chat::default() }
+        });
+        let Some(agent_id) = chat.agent_id.clone().or(selected) else {
+            chat.error = Some("No agent with the UbotCAD tools is available.".to_owned());
+            return;
+        };
+        chat.flush_streaming();
+        chat.entries.push(Entry::Shown(ChatMessage::User(text.to_owned())));
+        chat.error = None;
+        if chat.first_run {
+            chat.queued.push((text.to_owned(), key));
+            return;
+        }
+        chat.running = true;
+        chat.agent_id = Some(agent_id.clone());
+        let mut params = json!({"agentId": agent_id, "text": text, "idempotencyKey": key});
+        match &chat.id {
+            Some(id) => params["sessionId"] = json!(id),
+            None => chat.first_run = true,
+        }
+        let generation = chat.generation;
+        self.ask(Asked::Run { generation }, "agent.run", params);
+    }
+
+    pub fn stop(&mut self) {
+        let Some(id) = self.chat.as_ref().filter(|chat| chat.running).and_then(|chat| chat.id.clone()) else { return };
+        if self.online() {
+            self.ask(Asked::Other, "agent.abort", json!({"sessionId": id}));
+        }
+    }
+
+    pub fn approve(&mut self, approval_id: &str, decision: ApprovalDecision) {
+        if !self.online() {
+            return;
+        }
+        if let Some(chat) = &mut self.chat {
+            chat.approvals.retain(|approval| approval.id != approval_id);
+        }
+        let (decision, always) = match decision {
+            ApprovalDecision::Allow => ("allow", false),
+            ApprovalDecision::AlwaysAllow => ("allow", true),
+            ApprovalDecision::Deny => ("deny", false),
+        };
+        self.ask(Asked::Other, "agent.approve", json!({"approvalId": approval_id, "decision": decision, "always": always}));
+    }
+
+    pub fn agents(&self) -> AgentChoice {
+        self.agents.clone()
+    }
+
+    pub fn select_agent(&mut self, id: &str) {
+        if self.agents.agents.iter().any(|agent| agent.id == id) {
+            self.agents.selected = Some(id.to_owned());
+        }
+    }
+
+    pub fn file(&mut self, file_id: &str) -> FileFetch {
+        if let Some(fetch) = self.files.get(file_id) {
+            return fetch.clone();
+        }
+        if self.online() && !file_id.is_empty() {
+            self.files.insert(file_id.to_owned(), FileFetch::Pending);
+            self.ask(Asked::File(file_id.to_owned()), "files.read", json!({"fileId": file_id}));
+        }
+        FileFetch::Pending
+    }
+
+    fn keep_file(&mut self, file_id: String, fetch: FileFetch) {
+        if let FileFetch::Ready(bytes, _) = &fetch {
+            self.file_bytes = self.file_bytes.saturating_add(bytes.len());
+            self.file_order.push_back(file_id.clone());
+            while self.file_bytes > FILE_CACHE_BYTES && self.file_order.len() > 1 {
+                let Some(oldest) = self.file_order.pop_front() else { break };
+                if let Some(FileFetch::Ready(bytes, _)) = self.files.remove(&oldest) {
+                    self.file_bytes = self.file_bytes.saturating_sub(bytes.len());
+                }
+            }
+        }
+        self.files.insert(file_id, fetch);
+    }
+
+    pub fn on_frame(&mut self, frame: Incoming) {
+        match frame {
+            Incoming::Res { id, outcome } => {
+                if let Some(asked) = self.asked.remove(&id) {
+                    self.on_res(asked, outcome);
+                }
+            }
+            Incoming::Event { name, payload } => self.on_event(&name, &payload),
+            Incoming::Ignored => {}
+        }
+    }
+
+    fn chat_of(&mut self, generation: u64) -> Option<&mut Chat> {
+        self.chat.as_mut().filter(|chat| chat.generation == generation)
+    }
+
+    fn on_res(&mut self, asked: Asked, outcome: Result<Value, Failure>) {
+        match (asked, outcome) {
+            (Asked::List, Ok(payload)) => self.chats = frames::chat_list(&payload),
+            (Asked::Agents, Ok(payload)) => {
+                let (agents, default) = frames::agents(&payload);
+                let has = |id: &String| agents.iter().any(|agent| &agent.id == id);
+                let selected =
+                    self.agents.selected.clone().filter(has).or(default.filter(has)).or_else(|| agents.first().map(|agent| agent.id.clone()));
+                self.agents = AgentChoice { agents, selected, loaded: true };
+            }
+            // A pi-core without the panel's methods.
+            (Asked::Agents, Err(failure)) if failure.code == "not_found" => self.unsupported = true,
+            (Asked::History { generation, refresh }, Ok(payload)) => {
+                let Some(chat) = self.chat_of(generation) else { return };
+                // A run started since the refresh was asked: its live items are newer than this history.
+                if refresh && chat.running {
+                    return;
+                }
+                let history = frames::history(&payload);
+                chat.entries = history.entries;
+                chat.approvals = history.approvals;
+                chat.session_key = history.session_key;
+                chat.loading = false;
+                if !refresh && let Some(id) = chat.id.clone() {
+                    self.ask(Asked::Attach { generation }, "sessions.attach", json!({"sessionId": id}));
+                }
+            }
+            (Asked::Attach { generation }, Ok(payload)) => {
+                let Some(chat) = self.chat_of(generation) else { return };
+                match frames::attach(&payload) {
+                    Some(active) => {
+                        chat.running = true;
+                        chat.runs.insert(active.run_id);
+                        chat.streaming = Some(active.streaming).filter(|text| !text.is_empty());
+                        chat.approvals = active.approvals;
+                        chat.settle_tools(&active.running_calls);
+                    }
+                    None => {
+                        chat.running = false;
+                        chat.settle_tools(&[]);
+                    }
+                }
+            }
+            (Asked::Run { generation }, Ok(payload)) => {
+                let Some(chat) = self.chat_of(generation) else { return };
+                if let Some(run_id) = payload.get("runId").and_then(Value::as_str) {
+                    chat.runs.insert(run_id.to_owned());
+                }
+                if chat.first_run {
+                    chat.first_run = false;
+                    chat.id = payload.get("sessionId").and_then(Value::as_str).map(str::to_owned);
+                    let queued = std::mem::take(&mut chat.queued);
+                    if let (Some(id), Some(agent_id)) = (chat.id.clone(), chat.agent_id.clone()) {
+                        for (text, key) in queued {
+                            let params = json!({"agentId": agent_id, "sessionId": id, "text": text, "idempotencyKey": key});
+                            self.ask(Asked::Run { generation }, "agent.run", params);
+                        }
+                    }
+                    self.ask(Asked::List, "sessions.list", json!({}));
+                }
+            }
+            (Asked::Run { generation }, Err(failure)) => {
+                let Some(chat) = self.chat_of(generation) else { return };
+                if chat.runs.is_empty() || chat.first_run {
+                    chat.running = false;
+                }
+                chat.first_run = false;
+                chat.queued.clear();
+                chat.error = Some(failure.message);
+            }
+            (Asked::History { generation, .. } | Asked::Attach { generation }, Err(failure)) => {
+                let Some(chat) = self.chat_of(generation) else { return };
+                chat.loading = false;
+                chat.error = Some(failure.message);
+            }
+            (Asked::File(file_id), outcome) => {
+                let fetch = match outcome.map_err(|failure| failure.message).and_then(|payload| frames::file(&payload)) {
+                    Ok((bytes, mime)) => FileFetch::Ready(Arc::from(bytes), mime),
+                    Err(message) => FileFetch::Failed(message),
+                };
+                self.keep_file(file_id, fetch);
+            }
+            (Asked::List | Asked::Agents | Asked::Other, Err(failure)) => {
+                log::warn!("pi-core chat: {} ({})", failure.message, failure.code);
+            }
+            (Asked::Other, Ok(_)) => {}
+        }
+    }
+
+    fn on_event(&mut self, name: &str, payload: &Value) {
+        let Some(chat) = &mut self.chat else { return };
+        let run_id = payload.get("runId").and_then(Value::as_str).unwrap_or_default();
+        if name == "run.started" {
+            let key = payload.get("sessionKey").and_then(Value::as_str);
+            if chat.runs.contains(run_id) || (key.is_some() && key == chat.session_key.as_deref()) {
+                chat.runs.insert(run_id.to_owned());
+                chat.session_key = key.map(str::to_owned).or(chat.session_key.take());
+                chat.running = true;
+                chat.error = None;
+            }
+            return;
+        }
+        if !chat.runs.contains(run_id) {
+            return;
+        }
+        let text = |key: &str| payload.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+        match name {
+            "text.delta" => chat.streaming.get_or_insert_with(String::new).push_str(&text("delta")),
+            "tool.start" => {
+                chat.flush_streaming();
+                chat.entries.push(Entry::Tool {
+                    call_id: text("toolCallId"),
+                    name: text("toolName"),
+                    drawing: None,
+                    ok: None,
+                    detail: String::new(),
+                });
+            }
+            "tool.end" => {
+                let call = text("toolCallId");
+                let failed = payload.get("isError") == Some(&Value::Bool(true));
+                if let Some(Entry::Tool { ok, detail, .. }) =
+                    chat.entries.iter_mut().rev().find(|entry| matches!(entry, Entry::Tool { call_id, .. } if *call_id == call))
+                {
+                    *ok = Some(!failed);
+                    *detail = text("errorText");
+                }
+                chat.entries.extend(frames::files(payload.get("details")).into_iter().map(Entry::Shown));
+            }
+            "file.created" => {
+                let file = payload.get("file").map(|file| json!({"files": [file]}));
+                chat.entries.extend(frames::files(file.as_ref()).into_iter().map(Entry::Shown));
+            }
+            "approval.requested" => {
+                if let Some(approval) = payload.get("approval").and_then(frames::approval)
+                    && !chat.approvals.iter().any(|known| known.id == approval.id)
+                {
+                    chat.approvals.push(approval);
+                }
+            }
+            "approval.resolved" => {
+                let id = text("approvalId");
+                chat.approvals.retain(|approval| approval.id != id);
+            }
+            "run.end" => self.run_ended(run_id.to_owned(), payload),
+            _ => {}
+        }
+    }
+
+    fn run_ended(&mut self, run_id: String, payload: &Value) {
+        let Some(chat) = &mut self.chat else { return };
+        let final_text = payload.get("text").and_then(Value::as_str).unwrap_or_default();
+        // Attached after the reply was written: only run.end carries it.
+        if !chat.flush_streaming()
+            && !final_text.is_empty()
+            && chat.entries.last() != Some(&Entry::Shown(ChatMessage::Assistant(final_text.to_owned())))
+        {
+            chat.entries.push(Entry::Shown(ChatMessage::Assistant(final_text.to_owned())));
+        }
+        chat.runs.remove(&run_id);
+        chat.running = false;
+        chat.approvals.clear();
+        if payload.get("status").and_then(Value::as_str) == Some("error") {
+            let message = payload.get("error").and_then(|error| error.get("message")).and_then(Value::as_str);
+            chat.error = Some(message.unwrap_or("The run failed.").to_owned());
+        }
+        let (generation, id) = (chat.generation, chat.id.clone());
+        self.ask(Asked::List, "sessions.list", json!({}));
+        // History names each call's drawing and holds the results, which live events leave out.
+        if let Some(id) = id {
+            self.ask(Asked::History { generation, refresh: true }, "sessions.history", json!({"sessionId": id}));
+        }
+    }
+}

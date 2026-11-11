@@ -12,6 +12,7 @@ pub mod account;
 pub mod aliasdlg;
 pub mod animation;
 pub mod appload;
+pub mod assistant;
 pub mod autohide;
 pub mod autosave;
 pub mod bedit;
@@ -286,6 +287,8 @@ pub struct Services {
     pub lisp_library: Option<std::rc::Rc<dyn appload::LispLibrary>>,
     /// Live drawing for the user's pi-core assistant; `None` on the web and in builds without it.
     pub picore: Option<std::rc::Rc<dyn picore::PicoreHost>>,
+    /// Chat with the user's pi-core assistant (the "Trợ lý AI" panel); `None` where [`Self::picore`] is.
+    pub assistant: Option<std::rc::Rc<dyn assistant::AssistantHost>>,
 }
 
 impl Services {

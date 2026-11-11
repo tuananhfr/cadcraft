@@ -1,0 +1,478 @@
+//! The chat client against a local tungstenite server on `127.0.0.1:0` that plays pi-core's `/ws`.
+#![expect(clippy::result_large_err, reason = "tungstenite's handshake callback returns its HTTP response as the error")]
+
+use std::net::{TcpListener, TcpStream};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use tungstenite::handshake::server::{ErrorResponse, Request as Upgrade, Response};
+use tungstenite::protocol::CloseFrame;
+use tungstenite::protocol::frame::coding::CloseCode;
+use tungstenite::{Error, Message, WebSocket};
+
+use cadcraft_ui_egui::assistant::{Agent, AgentChoice, Approval, ApprovalDecision, AssistantHost, ChatLink, ChatMessage, FileFetch};
+
+use super::{DesktopAssistant, client};
+
+fn fast() -> client::Timing {
+    client::Timing {
+        backoff_start: Duration::from_millis(50),
+        backoff_max: Duration::from_millis(400),
+        idle: Duration::from_secs(10),
+        ping: Duration::from_secs(10),
+    }
+}
+
+fn listen() -> (TcpListener, String) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let server = format!("http://{}", listener.local_addr().unwrap());
+    (listener, server)
+}
+
+#[derive(Debug, Default)]
+struct Upgraded {
+    path: String,
+    authorization: Option<String>,
+    origin: Option<String>,
+}
+
+/// pi-core's side of one chat socket.
+struct Peer {
+    socket: WebSocket<TcpStream>,
+}
+
+impl Peer {
+    fn accept(listener: &TcpListener) -> (Peer, Upgraded) {
+        let (stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let mut upgraded = Upgraded::default();
+        let socket = tungstenite::accept_hdr(stream, |request: &Upgrade, response: Response| {
+            let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_owned);
+            upgraded = Upgraded { path: request.uri().path().to_owned(), authorization: header("authorization"), origin: header("origin") };
+            Ok(response)
+        })
+        .unwrap();
+        socket.get_ref().set_read_timeout(Some(Duration::from_millis(20))).unwrap();
+        (Peer { socket }, upgraded)
+    }
+
+    /// The next frame from the app, polling the app meanwhile so its requests go out; `None` after `wait`.
+    fn next_within(&mut self, chat: &DesktopAssistant, wait: Duration) -> Option<Value> {
+        let until = Instant::now() + wait;
+        loop {
+            chat.poll();
+            match self.socket.read() {
+                Ok(Message::Text(text)) => return Some(serde_json::from_str(text.as_str()).unwrap()),
+                Ok(_) => {}
+                Err(Error::Io(error)) if matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+                Err(error) => panic!("the chat socket ended: {error}"),
+            }
+            if Instant::now() > until {
+                return None;
+            }
+        }
+    }
+
+    /// The next request for `method`, answering the start-up requests on the way.
+    fn expect(&mut self, chat: &DesktopAssistant, method: &str) -> Value {
+        loop {
+            let frame = self.next_within(chat, Duration::from_secs(10)).unwrap_or_else(|| panic!("no {method} request"));
+            assert_eq!(frame["type"], "req", "{frame}");
+            match frame["method"].as_str().unwrap() {
+                found if found == method => return frame,
+                "sessions.list" => self.reply(&frame, json!({"sessions": []})),
+                "agents.cad" => self.reply(&frame, json!({"agents": [{"id": "a1", "name": "CAD"}], "defaultId": "a1"})),
+                other => panic!("expected {method}, got {other}: {frame}"),
+            }
+        }
+    }
+
+    fn reply(&mut self, request: &Value, payload: Value) {
+        let frame = json!({"type": "res", "id": request["id"], "ok": true, "payload": payload});
+        self.socket.send(Message::text(frame.to_string())).unwrap();
+    }
+
+    fn fail(&mut self, request: &Value, code: &str, message: &str) {
+        let frame = json!({"type": "res", "id": request["id"], "ok": false, "error": {"code": code, "message": message}});
+        self.socket.send(Message::text(frame.to_string())).unwrap();
+    }
+
+    fn event(&mut self, payload: Value) {
+        let frame = json!({"type": "event", "event": payload["type"], "payload": payload});
+        self.socket.send(Message::text(frame.to_string())).unwrap();
+    }
+}
+
+fn wait_for(chat: &DesktopAssistant, what: &str, want: impl Fn(&DesktopAssistant) -> bool) {
+    let until = Instant::now() + Duration::from_secs(10);
+    while !want(chat) {
+        assert!(Instant::now() < until, "timed out waiting for {what}");
+        chat.poll();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// A connected client whose start-up requests were answered: agent `a1` is selected.
+fn online() -> (TcpListener, DesktopAssistant, Peer) {
+    let (listener, server) = listen();
+    let chat = DesktopAssistant::with_timing(egui::Context::default(), fast());
+    chat.connect(&server, "device-token-1");
+    let (mut peer, _) = Peer::accept(&listener);
+    wait_for(&chat, "online", |chat| chat.state() == ChatLink::Online);
+    for _ in 0..2 {
+        let frame = peer.next_within(&chat, Duration::from_secs(10)).unwrap();
+        match frame["method"].as_str().unwrap() {
+            "sessions.list" => peer.reply(&frame, json!({"sessions": []})),
+            "agents.cad" => peer.reply(&frame, json!({"agents": [{"id": "a1", "name": "CAD"}], "defaultId": "a1"})),
+            other => panic!("unexpected start-up request {other}"),
+        }
+    }
+    wait_for(&chat, "the agents", |chat| chat.agents().loaded);
+    (listener, chat, peer)
+}
+
+/// Opens chat `id` and answers its history with `messages`, then its attach with `active`.
+fn open(chat: &DesktopAssistant, peer: &mut Peer, id: &str, messages: Value, active: Value) {
+    chat.open_chat(Some(id));
+    let history = peer.expect(chat, "sessions.history");
+    assert_eq!(history["params"], json!({"sessionId": id}));
+    peer.reply(&history, json!({"sessionKey": format!("web:u1:{id}"), "kind": "chat", "approvals": [], "messages": messages}));
+    let attach = peer.expect(chat, "sessions.attach");
+    assert_eq!(attach["params"], json!({"sessionId": id}));
+    let live = !active.is_null();
+    peer.reply(&attach, json!({"active": active}));
+    wait_for(chat, "the chat", |chat| chat.current().is_some_and(|c| !c.loading && c.running == live));
+}
+
+fn active_run(run_id: &str, streaming: &str) -> Value {
+    json!({"runId": run_id, "streamingText": streaming, "pendingApprovals": [], "runningToolCallIds": []})
+}
+
+fn messages(chat: &DesktopAssistant) -> Vec<ChatMessage> {
+    chat.current().map(|c| c.messages).unwrap_or_default()
+}
+
+#[test]
+fn connects_with_the_device_bearer_and_no_origin() {
+    let (listener, server) = listen();
+    let chat = DesktopAssistant::with_timing(egui::Context::default(), fast());
+    assert_eq!(chat.state(), ChatLink::Unpaired);
+    chat.connect(&server, "device-token-1");
+    assert_eq!(chat.state(), ChatLink::Connecting);
+    let (mut peer, upgraded) = Peer::accept(&listener);
+    assert_eq!(upgraded.path, "/ws");
+    assert_eq!(upgraded.authorization.as_deref(), Some("Bearer device-token-1"));
+    assert_eq!(upgraded.origin, None, "pi-core refuses a bearer that comes with an Origin");
+    wait_for(&chat, "online", |chat| chat.state() == ChatLink::Online);
+    let mut asked: Vec<String> =
+        (0..2).map(|_| peer.next_within(&chat, Duration::from_secs(10)).unwrap()["method"].as_str().unwrap().to_owned()).collect();
+    asked.sort();
+    assert_eq!(asked, ["agents.cad", "sessions.list"]);
+    // The same server and token again keeps the live connection.
+    chat.connect(&server, "device-token-1");
+    listener.set_nonblocking(true).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(listener.accept().is_err(), "a second connection was made");
+    assert_eq!(client::chat_url("https://pi-core.tekshot.ai/").unwrap(), "wss://pi-core.tekshot.ai/ws");
+    assert!(client::chat_url("http://example.com").is_err());
+    chat.disconnect();
+    assert_eq!(chat.state(), ChatLink::Unpaired);
+}
+
+#[test]
+fn history_then_attach_builds_the_conversation() {
+    let (_listener, chat, mut peer) = online();
+    chat.inner.borrow_mut().titles.insert("7".into(), "Tầng 2".into());
+    chat.open_chat(Some("s1"));
+    assert!(chat.current().unwrap().loading);
+    let history = peer.expect(&chat, "sessions.history");
+    assert_eq!(history["params"], json!({"sessionId": "s1"}));
+    let messages_ = json!([
+        {"role": "user", "seq": 0, "content": [{"type": "text", "text": "<runtime_context>\nviewing: Tầng 2\n</runtime_context>"}, {"type": "text", "text": "Vẽ lưới trục"}],
+         "attachments": [{"id": "f1", "name": "mau.png", "mime": "image/png", "size": 3}]},
+        {"role": "assistant", "seq": 1, "content": [{"type": "text", "text": "Tôi sẽ vẽ."}, {"type": "toolCall", "id": "t1", "name": "cad_command", "arguments": {"text": "line 0,0 10,0", "drawing": "7"}}]},
+        {"role": "toolResult", "toolCallId": "t1", "toolName": "cad_command", "content": [{"type": "text", "text": "Line drawn."}], "isError": false,
+         "details": {"files": [{"id": "f2", "name": "xem.png", "mime": "image/png", "size": 10}]}},
+        {"role": "assistant", "seq": 3, "content": [{"type": "toolCall", "id": "t2", "name": "cad_render", "arguments": {}}]},
+        {"role": "compaction_divider"},
+        {"role": "assistant", "seq": 4, "content": [{"type": "text", "text": "Xong."}], "stopReason": "stop"}
+    ]);
+    let approvals = json!([
+        {"id": "ap1", "toolName": "cad_command", "args": {"text": "erase all"}, "details": [{"label": "Lệnh", "value": "ERASE"}], "status": "pending"},
+        {"id": "ap0", "toolName": "cad_save", "args": {}, "details": null, "status": "allowed"}
+    ]);
+    peer.reply(&history, json!({"sessionKey": "web:u1:s1", "kind": "chat", "approvals": approvals, "messages": messages_}));
+    // Attach only after the history, so its live run lands on top of what was loaded.
+    let attach = peer.expect(&chat, "sessions.attach");
+    assert_eq!(attach["params"], json!({"sessionId": "s1"}));
+    peer.reply(&attach, json!({"active": null}));
+    // The attach answer settles the call that never finished.
+    wait_for(&chat, "the attach", |chat| !messages(chat).iter().any(|m| matches!(m, ChatMessage::Tool { ok: None, .. })));
+    let conversation = chat.current().unwrap();
+    assert_eq!(conversation.id.as_deref(), Some("s1"));
+    assert_eq!(
+        conversation.messages,
+        [
+            ChatMessage::User("Vẽ lưới trục".into()),
+            ChatMessage::File { id: "f1".into(), name: "mau.png".into(), mime: "image/png".into(), size: 3 },
+            ChatMessage::Assistant("Tôi sẽ vẽ.".into()),
+            ChatMessage::Tool { name: "cad_command".into(), drawing_title: Some("Tầng 2".into()), ok: Some(true), detail: "Line drawn.".into() },
+            ChatMessage::File { id: "f2".into(), name: "xem.png".into(), mime: "image/png".into(), size: 10 },
+            // No result and no run going: it never finished.
+            ChatMessage::Tool { name: "cad_render".into(), drawing_title: None, ok: Some(false), detail: String::new() },
+            ChatMessage::Assistant("Xong.".into()),
+        ]
+    );
+    assert_eq!(
+        conversation.approvals,
+        [Approval {
+            id: "ap1".into(),
+            tool: "cad_command".into(),
+            details: vec![("Lệnh".into(), "ERASE".into())],
+            args: r#"{"text":"erase all"}"#.into()
+        }]
+    );
+    assert!(!conversation.running);
+    assert_eq!(conversation.streaming, None);
+}
+
+#[test]
+fn text_deltas_stream_into_streaming_and_run_end_commits_the_message() {
+    let (_listener, chat, mut peer) = online();
+    open(&chat, &mut peer, "s1", json!([{"role": "user", "content": "Chào", "attachments": []}]), active_run("r1", "Xin "));
+    let conversation = chat.current().unwrap();
+    assert!(conversation.running);
+    assert_eq!(conversation.streaming.as_deref(), Some("Xin "));
+    peer.event(json!({"type": "text.delta", "runId": "r1", "delta": "chào"}));
+    peer.event(json!({"type": "text.delta", "runId": "r-other-chat", "delta": "!!"}));
+    wait_for(&chat, "the delta", |chat| chat.current().unwrap().streaming.as_deref() == Some("Xin chào"));
+    peer.event(json!({"type": "tool.start", "runId": "r1", "toolCallId": "t1", "toolName": "cad_command"}));
+    wait_for(&chat, "the tool", |chat| messages(chat).len() == 3);
+    assert_eq!(chat.current().unwrap().streaming, None, "text before a tool call is its own message");
+    assert_eq!(messages(&chat)[2], ChatMessage::Tool { name: "cad_command".into(), drawing_title: None, ok: None, detail: String::new() });
+    peer.event(json!({"type": "tool.end", "runId": "r1", "toolCallId": "t1", "toolName": "cad_command", "isError": true, "errorText": "busy"}));
+    peer.event(json!({"type": "text.delta", "runId": "r1", "delta": "Đã vẽ."}));
+    peer.event(json!({"type": "run.end", "runId": "r1", "status": "completed", "text": "Đã vẽ.", "assistantSeq": 4, "usage": {}}));
+    wait_for(&chat, "the end", |chat| !chat.current().unwrap().running);
+    let conversation = chat.current().unwrap();
+    assert_eq!(conversation.streaming, None);
+    assert_eq!(
+        conversation.messages,
+        [
+            ChatMessage::User("Chào".into()),
+            ChatMessage::Assistant("Xin chào".into()),
+            ChatMessage::Tool { name: "cad_command".into(), drawing_title: None, ok: Some(false), detail: "busy".into() },
+            ChatMessage::Assistant("Đã vẽ.".into()),
+        ]
+    );
+    // The history is read again for what live events leave out (each call's drawing, its result).
+    let refresh = peer.expect(&chat, "sessions.history");
+    assert_eq!(refresh["params"], json!({"sessionId": "s1"}));
+}
+
+#[test]
+fn send_on_a_new_chat_adopts_the_returned_session_id() {
+    let (_listener, chat, mut peer) = online();
+    chat.open_chat(None);
+    assert_eq!(chat.current().unwrap().id, None);
+    chat.send("Vẽ trục");
+    // A second message before pi-core named the chat waits for the name.
+    chat.send("Thêm cột");
+    let run = peer.expect(&chat, "agent.run");
+    let params = &run["params"];
+    assert_eq!((params["agentId"].as_str(), params["text"].as_str()), (Some("a1"), Some("Vẽ trục")), "{run}");
+    assert!(params.get("sessionId").is_none(), "{run}");
+    let key = params["idempotencyKey"].as_str().unwrap().to_owned();
+    let uuid = key.as_bytes();
+    assert_eq!(uuid.len(), 36, "{key}");
+    assert!([8, 13, 18, 23].iter().all(|&dash| uuid[dash] == b'-') && uuid[14] == b'4', "a v4 UUID: {key}");
+    assert!(peer.next_within(&chat, Duration::from_millis(200)).is_none(), "the second message went out before the chat had an id");
+    peer.reply(&run, json!({"runId": "r1", "sessionId": "s-new", "steered": false, "replayed": false}));
+    let queued = peer.expect(&chat, "agent.run");
+    assert_eq!(queued["params"]["sessionId"], "s-new");
+    assert_eq!(queued["params"]["text"], "Thêm cột");
+    assert_ne!(queued["params"]["idempotencyKey"].as_str(), Some(key.as_str()));
+    let conversation = chat.current().unwrap();
+    assert_eq!(conversation.id.as_deref(), Some("s-new"));
+    assert!(conversation.running);
+    assert_eq!(conversation.messages, [ChatMessage::User("Vẽ trục".into()), ChatMessage::User("Thêm cột".into())]);
+    peer.reply(&queued, json!({"runId": "r1", "sessionId": "s-new", "steered": true, "replayed": false}));
+    // The new chat joins the list.
+    let list = peer.expect(&chat, "sessions.list");
+    peer.reply(&list, json!({"sessions": [{"sessionId": "s-new", "agentId": "a1", "title": "Trục", "lastActiveAt": "2026-11-12T08:00:00.000Z"}]}));
+    wait_for(&chat, "the list", |chat| !chat.chats().is_empty());
+    assert_eq!(chat.chats()[0].title, "Trục");
+    chat.send("Đổi màu");
+    let steer = peer.expect(&chat, "agent.run");
+    assert_eq!(steer["params"]["sessionId"], "s-new");
+}
+
+#[test]
+fn stop_sends_agent_abort() {
+    let (_listener, chat, mut peer) = online();
+    open(&chat, &mut peer, "s1", json!([]), active_run("r1", ""));
+    chat.stop();
+    let abort = peer.expect(&chat, "agent.abort");
+    assert_eq!(abort["params"], json!({"sessionId": "s1"}));
+    peer.reply(&abort, json!({"aborted": true}));
+}
+
+#[test]
+fn approval_requested_shows_and_approve_sends_the_decision() {
+    let (_listener, chat, mut peer) = online();
+    open(&chat, &mut peer, "s1", json!([]), active_run("r1", ""));
+    let approval = |id: &str| json!({"type": "approval.requested", "runId": "r1", "approval": {"id": id, "toolCallId": "t1", "toolName": "cad_command", "args": {"text": "erase all"}, "details": null, "level": "write"}});
+    peer.event(approval("ap1"));
+    wait_for(&chat, "the approval", |chat| !chat.current().unwrap().approvals.is_empty());
+    assert_eq!(
+        chat.current().unwrap().approvals[0],
+        Approval { id: "ap1".into(), tool: "cad_command".into(), details: vec![], args: r#"{"text":"erase all"}"#.into() }
+    );
+    chat.approve("ap1", ApprovalDecision::AlwaysAllow);
+    assert!(chat.current().unwrap().approvals.is_empty());
+    let sent = peer.expect(&chat, "agent.approve");
+    assert_eq!(sent["params"], json!({"approvalId": "ap1", "decision": "allow", "always": true}));
+    peer.reply(&sent, json!({}));
+    peer.event(approval("ap2"));
+    wait_for(&chat, "the second approval", |chat| !chat.current().unwrap().approvals.is_empty());
+    chat.approve("ap2", ApprovalDecision::Deny);
+    assert_eq!(peer.expect(&chat, "agent.approve")["params"], json!({"approvalId": "ap2", "decision": "deny", "always": false}));
+    peer.event(approval("ap3"));
+    wait_for(&chat, "the third approval", |chat| !chat.current().unwrap().approvals.is_empty());
+    chat.approve("ap3", ApprovalDecision::Allow);
+    assert_eq!(peer.expect(&chat, "agent.approve")["params"], json!({"approvalId": "ap3", "decision": "allow", "always": false}));
+    // Decided elsewhere (the web app): the card goes.
+    peer.event(approval("ap4"));
+    wait_for(&chat, "the fourth approval", |chat| !chat.current().unwrap().approvals.is_empty());
+    peer.event(json!({"type": "approval.resolved", "runId": "r1", "approvalId": "ap4", "toolCallId": "t1", "status": "allowed"}));
+    wait_for(&chat, "the resolution", |chat| chat.current().unwrap().approvals.is_empty());
+}
+
+#[test]
+fn reconnect_reattaches_the_open_chat() {
+    let (listener, chat, mut peer) = online();
+    open(&chat, &mut peer, "s1", json!([{"role": "user", "content": "Chào", "attachments": []}]), Value::Null);
+    drop(peer);
+    wait_for(&chat, "offline", |chat| chat.state() == ChatLink::Offline);
+    assert_eq!(messages(&chat), [ChatMessage::User("Chào".into())], "what was loaded stays readable");
+    let (mut second, upgraded) = Peer::accept(&listener);
+    assert_eq!(upgraded.authorization.as_deref(), Some("Bearer device-token-1"));
+    wait_for(&chat, "online again", |chat| chat.state() == ChatLink::Online);
+    let history = second.expect(&chat, "sessions.history");
+    assert_eq!(history["params"], json!({"sessionId": "s1"}));
+    second.reply(&history, json!({"sessionKey": "web:u1:s1", "approvals": [], "messages": [{"role": "user", "content": "Chào", "attachments": []}]}));
+    let attach = second.expect(&chat, "sessions.attach");
+    assert_eq!(attach["params"], json!({"sessionId": "s1"}));
+    second.reply(&attach, json!({"active": active_run("r2", "Đang")}));
+    wait_for(&chat, "the run", |chat| chat.current().unwrap().running);
+    second.event(json!({"type": "text.delta", "runId": "r2", "delta": " vẽ"}));
+    wait_for(&chat, "the delta", |chat| chat.current().unwrap().streaming.as_deref() == Some("Đang vẽ"));
+}
+
+#[test]
+fn close_4401_goes_unpaired() {
+    let (listener, chat, mut peer) = online();
+    open(&chat, &mut peer, "s1", json!([]), Value::Null);
+    peer.socket.close(Some(CloseFrame { code: CloseCode::from(4401), reason: tungstenite::Utf8Bytes::from_static("revoked") })).unwrap();
+    let _ = peer.socket.flush();
+    wait_for(&chat, "unpaired", |chat| chat.state() == ChatLink::Unpaired);
+    assert_eq!(chat.current(), None);
+    listener.set_nonblocking(true).unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(listener.accept().is_err(), "the app connected again after 4401");
+    assert_eq!(chat.state(), ChatLink::Unpaired);
+}
+
+#[test]
+fn files_read_fills_the_cache_once() {
+    let (_listener, chat, mut peer) = online();
+    assert_eq!(chat.file("f1"), FileFetch::Pending);
+    assert_eq!(chat.file("f1"), FileFetch::Pending);
+    let read = peer.expect(&chat, "files.read");
+    assert_eq!(read["params"], json!({"fileId": "f1"}));
+    peer.reply(&read, json!({"name": "xem.png", "mime": "image/png", "size": 3, "data": "AQID"}));
+    wait_for(&chat, "the file", |chat| chat.file("f1") != FileFetch::Pending);
+    assert_eq!(chat.file("f1"), FileFetch::Ready(vec![1u8, 2, 3].into(), "image/png".into()));
+    assert!(peer.next_within(&chat, Duration::from_millis(300)).is_none(), "the file was asked for twice");
+    assert_eq!(chat.file("big"), FileFetch::Pending);
+    let refused = peer.expect(&chat, "files.read");
+    peer.fail(&refused, "too_large", "File is larger than 50 MiB");
+    wait_for(&chat, "the refusal", |chat| chat.file("big") != FileFetch::Pending);
+    assert_eq!(chat.file("big"), FileFetch::Failed("File is larger than 50 MiB".into()));
+}
+
+#[test]
+fn agents_cad_selects_the_default() {
+    let (listener, server) = listen();
+    let chat = DesktopAssistant::with_timing(egui::Context::default(), fast());
+    chat.connect(&server, "t");
+    let (mut peer, _) = Peer::accept(&listener);
+    assert_eq!(chat.agents(), AgentChoice::default());
+    let agents = peer.expect(&chat, "agents.cad");
+    assert_eq!(agents["params"], json!({}));
+    peer.reply(&agents, json!({"agents": [{"id": "a1", "name": "Kiến trúc"}, {"id": "a2", "name": "Kết cấu"}], "defaultId": "a2"}));
+    wait_for(&chat, "the agents", |chat| chat.agents().loaded);
+    let both = vec![Agent { id: "a1".into(), name: "Kiến trúc".into() }, Agent { id: "a2".into(), name: "Kết cấu".into() }];
+    assert_eq!(chat.agents(), AgentChoice { agents: both, selected: Some("a2".into()), loaded: true });
+    chat.select_agent("a1");
+    chat.select_agent("not-an-agent");
+    assert_eq!(chat.agents().selected.as_deref(), Some("a1"));
+    // A pi-core without the panel's methods.
+    let (listener, server) = listen();
+    let old = DesktopAssistant::with_timing(egui::Context::default(), fast());
+    old.connect(&server, "t");
+    let (mut peer, _) = Peer::accept(&listener);
+    let agents = peer.expect(&old, "agents.cad");
+    peer.fail(&agents, "not_found", "Unknown method: agents.cad");
+    wait_for(&old, "unsupported", |chat| chat.state() == ChatLink::Unsupported);
+}
+
+#[test]
+fn a_web_only_message_kind_maps_to_unsupported() {
+    let (_listener, chat, mut peer) = online();
+    let messages_ = json!([
+        {"role": "user", "content": "Lập kế hoạch", "attachments": []},
+        {"role": "researchCard", "content": []},
+        {"role": "assistant", "content": [{"type": "text", "text": "Kết quả"}, {"type": "toolCall", "id": "d1", "name": "delegate", "arguments": {}}]},
+        {"role": "user", "notice": "Calculation job finished", "content": "job done"},
+        {"role": "assistant", "content": [{"type": "toolCall", "id": "p1", "name": "update_plan", "arguments": {}}]}
+    ]);
+    open(&chat, &mut peer, "s1", messages_, Value::Null);
+    assert_eq!(
+        messages(&chat),
+        [ChatMessage::User("Lập kế hoạch".into()), ChatMessage::Unsupported, ChatMessage::Assistant("Kết quả".into()), ChatMessage::Unsupported]
+    );
+}
+
+#[test]
+fn a_server_that_refuses_the_bearer_is_unsupported() {
+    let (listener, server) = listen();
+    let chat = DesktopAssistant::with_timing(egui::Context::default(), fast());
+    chat.connect(&server, "t");
+    let (stream, _) = listener.accept().unwrap();
+    let refused = tungstenite::accept_hdr(stream, |_: &Upgrade, _: Response| {
+        let mut response = ErrorResponse::new(Some("Not signed in".into()));
+        *response.status_mut() = tungstenite::http::StatusCode::UNAUTHORIZED;
+        Err(response)
+    });
+    assert!(refused.is_err());
+    wait_for(&chat, "unsupported", |chat| chat.state() == ChatLink::Unsupported);
+    listener.set_nonblocking(true).unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(listener.accept().is_err(), "the app connected again after the refusal");
+}
+
+#[test]
+fn replaced_mirrors_the_device_socket_and_take_over_is_reported_once() {
+    crate::install_io();
+    let app = cadcraft_ui_egui::CadApp::new(cadcraft_engine::Session::new(), cadcraft_ui_egui::Services::default());
+    let (_listener, chat, _peer) = online();
+    assert!(!chat.update(&app, true));
+    assert_eq!(chat.state(), ChatLink::Replaced);
+    chat.take_over();
+    assert!(chat.update(&app, true));
+    assert!(!chat.update(&app, false));
+    assert_eq!(chat.state(), ChatLink::Online);
+    let titles = chat.inner.borrow().titles.clone();
+    assert_eq!(titles.len(), app.session.docs.len());
+}
