@@ -1,12 +1,13 @@
 //! The pi-core WebSocket, on its own thread: connects with the device token, says hello, hands
 //! each `req` to the egui thread and sends back its reply, or `timeout` once the reply limit has
 //! passed (the request runs on the egui thread, so it cannot be interrupted; its late result is
-//! dropped). Reconnects with backoff until stopped, revoked or replaced.
+//! dropped). Reconnects with backoff until stopped, revoked or replaced. Speaks protocol 2 until a
+//! server that predates it refuses the hello, then protocol 1 for the life of the [`Config::protocol`].
 
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -19,12 +20,16 @@ use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Error, HandshakeError, Message, Utf8Bytes, WebSocket};
 
 use super::PicoreStatus;
-use super::protocol::{self, ErrorCode, Reply, Request, ServerFrame};
+use super::protocol::{self, ErrorCode, PROTOCOL_1, PROTOCOL_LATEST, Reply, Request, ServerFrame, View};
 
 /// Largest WebSocket message either way: a 50 MiB file in base64 plus the frame around it.
 pub const MAX_MESSAGE_BYTES: usize = 72 * 1024 * 1024;
 /// pi-core closes a revoked or replaced device's socket with this code, after `bye`.
 const CLOSE_REVOKED: u16 = 4401;
+/// A pi-core that predates protocol 2 closes a hello it does not know with this code.
+const CLOSE_POLICY: u16 = 1008;
+/// Only a refusal this soon after a protocol-2 hello means the server speaks protocol 1.
+const DOWNGRADE_WINDOW: Duration = Duration::from_secs(2);
 /// How long a read waits before the thread looks at replies, state changes and timeouts.
 const POLL: Duration = Duration::from_millis(20);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -64,6 +69,8 @@ const DROPPED: u8 = 2;
 /// A request for the egui thread.
 pub struct Job {
     pub request: Request,
+    /// The protocol of the connection it came on.
+    pub protocol: u32,
     state: Arc<AtomicU8>,
 }
 
@@ -80,8 +87,16 @@ pub enum ToApp {
 }
 
 pub enum ToSocket {
-    Reply { id: String, reply: Reply },
-    State(bool),
+    /// `drawing`: the tab the request ran on, sent only in protocol 2.
+    Reply {
+        id: String,
+        reply: Reply,
+        drawing: Option<String>,
+    },
+    State {
+        can_edit: bool,
+        view: Option<View>,
+    },
     Stop,
 }
 
@@ -90,11 +105,19 @@ pub struct Shared {
     status: Mutex<PicoreStatus>,
     /// The hello's `canEdit`; the egui thread keeps it current.
     pub can_edit: AtomicBool,
+    /// The tab in view, for the `state` after each protocol-2 hello; the egui thread keeps it current.
+    view: Mutex<Option<View>>,
 }
 
 impl Shared {
     pub fn new(status: PicoreStatus) -> Self {
-        Shared { status: Mutex::new(status), can_edit: AtomicBool::new(false) }
+        Shared { status: Mutex::new(status), can_edit: AtomicBool::new(false), view: Mutex::new(None) }
+    }
+    pub fn view(&self) -> Option<View> {
+        self.view.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+    pub fn set_view(&self, view: Option<View>) {
+        *self.view.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = view;
     }
     pub fn status(&self) -> PicoreStatus {
         self.status.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
@@ -109,6 +132,8 @@ pub struct Config {
     pub token: String,
     pub name: String,
     pub timing: Timing,
+    /// The protocol to say hello with; lowered to 1 once a server refuses protocol 2.
+    pub protocol: Arc<AtomicU32>,
 }
 
 /// The WebSocket URL of a pi-core server address. Plain `ws://` only to this computer (dev and tests).
@@ -144,6 +169,8 @@ enum End {
     Revoked,
     /// Another window connected with the same token: it stays valid, so it is kept.
     Replaced,
+    /// The server refused the protocol-2 hello: it predates protocol 2.
+    Downgrade,
     Lost {
         reason: String,
         greeted: bool,
@@ -171,6 +198,11 @@ fn run(config: &Config, shared: &Shared, to_app: &Sender<ToApp>, from_app: &Rece
                 shared.set_status(PicoreStatus::Replaced);
                 wake();
                 return;
+            }
+            End::Downgrade => {
+                log::info!("pi-core: the server speaks protocol 1");
+                config.protocol.store(PROTOCOL_1, Ordering::Release);
+                continue;
             }
             End::Lost { reason, greeted } => {
                 log::warn!("pi-core: {reason}");
@@ -252,14 +284,23 @@ fn connection(config: &Config, shared: &Shared, to_app: &Sender<ToApp>, from_app
     if let Err(error) = tcp.set_read_timeout(Some(POLL)) {
         return lost(error, false);
     }
-    let hello = protocol::hello(env!("CARGO_PKG_VERSION"), shared.can_edit.load(Ordering::Acquire), &config.name);
+    let version = config.protocol.load(Ordering::Acquire).clamp(PROTOCOL_1, PROTOCOL_LATEST);
+    let can_edit = shared.can_edit.load(Ordering::Acquire);
+    let hello = protocol::hello(version, env!("CARGO_PKG_VERSION"), can_edit, &config.name);
     if let Err(error) = socket.send(Message::text(hello)) {
+        return lost(error, false);
+    }
+    let greeting = Greeting { protocol: version, at: Instant::now() };
+    // pi-core learns the tab in view from `state` alone, also after a reconnect.
+    if version >= PROTOCOL_LATEST
+        && let Err(error) = socket.send(Message::text(protocol::state(version, can_edit, shared.view().as_ref())))
+    {
         return lost(error, false);
     }
     shared.set_status(PicoreStatus::Connected { email_or_name: config.name.clone() });
     wake();
     let mut pending = Pending::new();
-    let end = match serve(&mut socket, &mut pending, &config.timing, to_app, from_app, wake) {
+    let end = match serve(&mut socket, &mut pending, &config.timing, greeting, to_app, from_app, wake) {
         Err(end) => end,
         Ok(never) => match never {},
     };
@@ -274,6 +315,13 @@ fn connection(config: &Config, shared: &Shared, to_app: &Sender<ToApp>, from_app
 /// Requests sent to the egui thread and not yet answered: id -> (reply deadline, state).
 type Pending = HashMap<String, (Instant, Arc<AtomicU8>)>;
 
+/// The hello this connection opened with.
+#[derive(Clone, Copy)]
+struct Greeting {
+    protocol: u32,
+    at: Instant,
+}
+
 fn send(socket: &mut Socket, sent: &mut Instant, message: Message) -> Result<(), End> {
     socket.send(message).map_err(|error| lost(error, true))?;
     *sent = Instant::now();
@@ -284,6 +332,7 @@ fn serve(
     socket: &mut Socket,
     pending: &mut Pending,
     timing: &Timing,
+    greeting: Greeting,
     to_app: &Sender<ToApp>,
     from_app: &Receiver<ToSocket>,
     wake: &(dyn Fn() + Send + Sync),
@@ -297,11 +346,14 @@ fn serve(
                     let _ = socket.flush();
                     return Err(End::Stop);
                 }
-                Ok(ToSocket::State(can_edit)) => send(socket, &mut sent, Message::text(protocol::state(can_edit)))?,
+                Ok(ToSocket::State { can_edit, view }) => {
+                    send(socket, &mut sent, Message::text(protocol::state(greeting.protocol, can_edit, view.as_ref())))?;
+                }
                 // A reply after its timeout was already answered.
-                Ok(ToSocket::Reply { id, reply }) => {
+                Ok(ToSocket::Reply { id, reply, drawing }) => {
                     if pending.remove(&id).is_some() {
-                        send(socket, &mut sent, Message::text(protocol::res(&id, &reply)))?;
+                        let drawing = drawing.as_deref().filter(|_| greeting.protocol >= PROTOCOL_LATEST);
+                        send(socket, &mut sent, Message::text(protocol::res(&id, &reply, drawing)))?;
                     }
                 }
                 Err(TryRecvError::Empty) => break,
@@ -312,7 +364,8 @@ fn serve(
         for id in expired {
             if let Some((_, state)) = pending.remove(&id) {
                 state.store(DROPPED, Ordering::Release);
-                send(socket, &mut sent, Message::text(protocol::res(&id, &Reply::refused(ErrorCode::Timeout, protocol::TIMEOUT_MESSAGE))))?;
+                let timeout = Reply::refused(ErrorCode::Timeout, protocol::TIMEOUT_MESSAGE);
+                send(socket, &mut sent, Message::text(protocol::res(&id, &timeout, None)))?;
             }
         }
         if now.duration_since(received) >= timing.idle {
@@ -337,25 +390,27 @@ fn serve(
                 ServerFrame::Request(request) if !pending.contains_key(&request.id) => {
                     if pending.len() >= MAX_PENDING {
                         let busy = Reply::refused(ErrorCode::Busy, protocol::TOO_MANY_MESSAGE);
-                        send(socket, &mut sent, Message::text(protocol::res(&request.id, &busy)))?;
+                        send(socket, &mut sent, Message::text(protocol::res(&request.id, &busy, None)))?;
                         continue;
                     }
                     let state = Arc::new(AtomicU8::new(QUEUED));
                     pending.insert(request.id.clone(), (now + timing.reply, state.clone()));
-                    if to_app.send(ToApp::Job(Job { request, state })).is_err() {
+                    if to_app.send(ToApp::Job(Job { request, protocol: greeting.protocol, state })).is_err() {
                         return Err(End::Stop);
                     }
                     wake();
                 }
                 ServerFrame::BadRequest { id, message } => {
-                    send(socket, &mut sent, Message::text(protocol::res(&id, &Reply::refused(ErrorCode::BadRequest, message))))?;
+                    send(socket, &mut sent, Message::text(protocol::res(&id, &Reply::refused(ErrorCode::BadRequest, message), None)))?;
                 }
                 ServerFrame::Bye { replaced } => return Err(if replaced { End::Replaced } else { End::Revoked }),
                 ServerFrame::Request(_) | ServerFrame::Ignored => {}
             },
             Message::Close(frame) => {
+                let downgrade = greeting.protocol > PROTOCOL_1 && greeting.at.elapsed() < DOWNGRADE_WINDOW;
                 return Err(match frame {
                     Some(frame) if u16::from(frame.code) == CLOSE_REVOKED => End::Revoked,
+                    Some(frame) if u16::from(frame.code) == CLOSE_POLICY && downgrade => End::Downgrade,
                     Some(frame) => lost(format!("pi-core closed the connection ({})", u16::from(frame.code)), true),
                     None => lost("pi-core closed the connection", true),
                 });

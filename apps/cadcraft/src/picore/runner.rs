@@ -1,5 +1,6 @@
-//! Runs one pi-core request on the app: the chat's tab binding, the busy rule, the tool mapping
-//! shared with the headless MCP server, `open`/`save` by content, and local paths hidden from replies.
+//! Runs one pi-core request on the app: the target tab (protocol 2) or the chat's tab binding
+//! (protocol 1), the busy rule, the tool mapping shared with the headless MCP server, `open`/`save`
+//! by content, and local paths hidden from replies.
 
 use std::collections::HashMap;
 
@@ -9,7 +10,10 @@ use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
 
 use super::backend::AppBackend;
-use super::protocol::{BUSY_MESSAGE, ErrorCode, NO_DRAWING_MESSAGE, Reply, SavedFile};
+use super::protocol::{BACKGROUND_PROMPT_MESSAGE, BUSY_MESSAGE, ErrorCode, NO_DRAWING_MESSAGE, PROTOCOL_LATEST, Reply, Request, SavedFile};
+use parked::Parked;
+
+mod parked;
 
 /// Largest drawing file, decoded, in either direction.
 pub const MAX_FILE_BYTES: usize = 50 * 1024 * 1024;
@@ -28,8 +32,8 @@ fn other_tab_message(title: &str) -> String {
 
 #[derive(Default)]
 pub struct Runner {
-    /// pi-core chat session -> `DocState::uid` of its tab. Kept by uid, so the user renaming,
-    /// saving or reordering tabs does not lose it.
+    /// Protocol 1: pi-core chat session -> `DocState::uid` of its tab. Kept by uid, so the user
+    /// renaming, saving or reordering tabs does not lose it.
     bindings: HashMap<String, u64>,
     /// The tab and command a pi-core call left waiting for input: answering its own prompt is not
     /// interrupting the user.
@@ -97,8 +101,63 @@ fn decoded_len(data: &str) -> usize {
     data.bytes().filter(|b| !b.is_ascii_whitespace()).count().saturating_mul(3) / 4
 }
 
+/// A reply, and the `DocState::uid` of the tab a successful request ran on (protocol 2).
+#[derive(Debug)]
+pub struct Answer {
+    pub reply: Reply,
+    pub drawing: Option<u64>,
+}
+
+impl Answer {
+    fn untargeted(reply: Reply) -> Self {
+        Answer { reply, drawing: None }
+    }
+}
+
+/// `list_drawings`: the open tabs in tab order, and which one the user is looking at.
+fn list_drawings(app: &CadApp) -> Value {
+    let drawings: Vec<Value> = app
+        .session
+        .docs
+        .iter()
+        .enumerate()
+        .map(
+            |(index, doc)| json!({"id": doc.uid.to_string(), "title": doc.title, "modified": doc.is_dirty(), "viewing": index == app.session.active}),
+        )
+        .collect();
+    text_result(&json!({"drawings": drawings}))
+}
+
+/// Runs `tool` on the active tab with the headless service's mapping; also returns the tab a
+/// successful `new_drawing` or `open` created.
+fn call(app: &mut CadApp, ctx: &egui::Context, tool: &str, args: &Value) -> (Reply, Option<u64>) {
+    match tool {
+        "open" => open(app, ctx, args),
+        "save" => (save(app, ctx, args), None),
+        _ => match call_tool(&mut AppBackend { app, ctx }, tool, args) {
+            Ok(result) => {
+                let created = if tool == "new_drawing" && !is_error(&result) { active_uid(app) } else { None };
+                (Reply::Done { result, file: None }, created)
+            }
+            Err(message) => (bad_request(message), None),
+        },
+    }
+}
+
 impl Runner {
-    pub fn run(&mut self, app: &mut CadApp, ctx: &egui::Context, session: &str, tool: &str, args: &Value) -> Reply {
+    pub fn run(&mut self, app: &mut CadApp, ctx: &egui::Context, protocol: u32, request: &Request) -> Answer {
+        if protocol < PROTOCOL_LATEST {
+            return Answer::untargeted(self.run_v1(app, ctx, &request.session, &request.tool, &request.arguments));
+        }
+        let answer = self.run_v2(app, ctx, request);
+        match answer.reply {
+            Reply::Done { .. } => answer,
+            Reply::Refused { .. } => Answer::untargeted(answer.reply),
+        }
+    }
+
+    /// Protocol 1: a chat works on the tab it is bound to, and only while the user looks at it.
+    fn run_v1(&mut self, app: &mut CadApp, ctx: &egui::Context, session: &str, tool: &str, args: &Value) -> Reply {
         if tool == "release" {
             self.bindings.remove(session);
             return Reply::Done { result: json!({"content": []}), file: None };
@@ -106,10 +165,7 @@ impl Runner {
         if !MCP_TOOLS.contains(&tool) && !matches!(tool, "open" | "save") {
             return bad_request(format!("Unknown tool `{tool}`."));
         }
-        // A running routine shows no prompt, but it is still the user's work in progress.
-        let user_prompt = app.session.prompting() && active_prompt(app) != self.own_prompt;
-        let user_lisp = app.session.lisp_busy() && active_uid(app) != self.own_lisp;
-        if user_prompt || user_lisp {
+        if self.users_work(app) {
             return Reply::refused(ErrorCode::Busy, BUSY_MESSAGE);
         }
         if !matches!(tool, "new_drawing" | "open" | "list_commands")
@@ -117,26 +173,70 @@ impl Runner {
         {
             return refused;
         }
-        let before = if matches!(tool, "command_line" | "script" | "execute") { tab_revision(app) } else { None };
-        let reply = match tool {
-            "open" => self.open(app, ctx, session, args),
-            "save" => save(app, ctx, args),
-            "new_drawing" => match call_tool(&mut AppBackend { app, ctx }, tool, args) {
-                Ok(result) => {
-                    if !is_error(&result)
-                        && let Some(uid) = active_uid(app)
-                    {
-                        self.bind(app, session, uid);
-                    }
-                    Reply::Done { result, file: None }
-                }
-                Err(message) => bad_request(message),
-            },
-            _ => match call_tool(&mut AppBackend { app, ctx }, tool, args) {
-                Ok(result) => Reply::Done { result, file: None },
-                Err(message) => bad_request(message),
-            },
+        let (reply, created) = self.on_active_tab(app, ctx, tool, args);
+        if let Some(uid) = created {
+            self.bind(app, session, uid);
+        }
+        hide_reply_paths(app, reply)
+    }
+
+    /// Protocol 2: a request runs on the tab it names, or on the active tab, without changing the
+    /// tab the user sees; only `new_drawing` and `open` switch to the tab they create.
+    fn run_v2(&mut self, app: &mut CadApp, ctx: &egui::Context, request: &Request) -> Answer {
+        let (tool, args) = (request.tool.as_str(), &request.arguments);
+        match tool {
+            // pi-core keeps the targets; there is no binding to forget.
+            "release" => return Answer::untargeted(Reply::Done { result: json!({"content": []}), file: None }),
+            "list_drawings" => return Answer::untargeted(Reply::Done { result: list_drawings(app), file: None }),
+            _ if !MCP_TOOLS.contains(&tool) && !matches!(tool, "open" | "save") => {
+                return Answer::untargeted(bad_request(format!("Unknown tool `{tool}`.")));
+            }
+            _ => {}
+        }
+        if matches!(tool, "new_drawing" | "open" | "list_commands") {
+            // Opening a tab ends the command in progress, whichever tab it is in.
+            if self.users_work(app) {
+                return Answer::untargeted(Reply::refused(ErrorCode::Busy, BUSY_MESSAGE));
+            }
+            let (reply, created) = self.on_active_tab(app, ctx, tool, args);
+            return Answer { reply: hide_reply_paths(app, reply), drawing: created };
+        }
+        let target = match &request.drawing {
+            Some(id) => id.parse::<u64>().ok().and_then(|uid| app.session.docs.iter().position(|doc| doc.uid == uid)),
+            None => app.session.state().is_ok().then_some(app.session.active),
         };
+        let Some((index, uid)) = target.and_then(|index| app.session.docs.get(index).map(|doc| (index, doc.uid))) else {
+            return Answer::untargeted(Reply::refused(ErrorCode::NoDrawing, NO_DRAWING_MESSAGE));
+        };
+        let reply = if index == app.session.active {
+            if self.users_work(app) {
+                return Answer::untargeted(Reply::refused(ErrorCode::Busy, BUSY_MESSAGE));
+            }
+            self.on_active_tab(app, ctx, tool, args).0
+        } else {
+            // A routine's state is the engine's own and cannot be set aside, and one waiting in a
+            // `get…` function would take this request's input.
+            if app.session.lisp_running() {
+                return Answer::untargeted(Reply::refused(ErrorCode::Busy, BUSY_MESSAGE));
+            }
+            on_background_tab(app, ctx, index, tool, args)
+        };
+        Answer { reply: hide_reply_paths(app, reply), drawing: Some(uid) }
+    }
+
+    /// A command or routine of the user's waits in the active tab; pi-core's own does not count.
+    fn users_work(&self, app: &CadApp) -> bool {
+        // A running routine shows no prompt, but it is still the user's work in progress.
+        let user_prompt = app.session.prompting() && active_prompt(app) != self.own_prompt;
+        let user_lisp = app.session.lisp_busy() && active_uid(app) != self.own_lisp;
+        user_prompt || user_lisp
+    }
+
+    /// Runs on the tab the user sees: a change zooms to extents, and the call may leave its own
+    /// command waiting for the next call.
+    fn on_active_tab(&mut self, app: &mut CadApp, ctx: &egui::Context, tool: &str, args: &Value) -> (Reply, Option<u64>) {
+        let before = if matches!(tool, "command_line" | "script" | "execute") { tab_revision(app) } else { None };
+        let (reply, created) = call(app, ctx, tool, args);
         // Also after an error reply: a refused line may still have drawn something.
         if let (Some((uid, revision)), Some((uid_after, revision_after))) = (before, tab_revision(app))
             && uid_after == uid
@@ -146,7 +246,7 @@ impl Runner {
         }
         self.own_prompt = if app.session.prompting() { active_prompt(app) } else { None };
         self.own_lisp = if app.session.lisp_busy() { active_uid(app) } else { None };
-        hide_reply_paths(app, reply)
+        (reply, created)
     }
 
     fn check_binding(&mut self, app: &CadApp, session: &str) -> Result<(), Reply> {
@@ -167,29 +267,54 @@ impl Runner {
         self.bindings.retain(|_, bound| app.session.docs.iter().any(|doc| doc.uid == *bound));
         self.bindings.insert(session.to_owned(), uid);
     }
+}
 
-    fn open(&mut self, app: &mut CadApp, ctx: &egui::Context, session: &str, args: &Value) -> Reply {
-        let text = |key: &str| args.get(key).and_then(Value::as_str);
-        let (Some(name), Some(data)) = (text("name"), text("data")) else { return bad_request("`open` needs `name` and `data`.") };
-        if name.trim().is_empty() || name.chars().count() > OPEN_NAME_MAX_CHARS {
-            return bad_request("The file name must have 1 to 255 characters.");
+/// Runs on tab `index` while the user keeps the active tab: the engine has one command slot for
+/// all tabs, so the user's work there is parked, the tab made current for this call only, and
+/// both put back before the next frame. Nothing zooms, and a command left waiting is cancelled,
+/// since the next call may come while the user works in their own tab.
+fn on_background_tab(app: &mut CadApp, ctx: &egui::Context, index: usize, tool: &str, args: &Value) -> Reply {
+    let home = active_uid(app);
+    let parked = Parked::take(&mut app.session);
+    app.session.active = index;
+    let (reply, _) = call(app, ctx, tool, args);
+    let left_waiting = app.session.prompting() || app.session.lisp_running();
+    // Bounded: a transparent command ends first, then the command or routine around it.
+    for _ in 0..4 {
+        if !app.session.prompting() && !app.session.lisp_running() {
+            break;
         }
-        if decoded_len(data) > MAX_FILE_BYTES {
-            return bad_request("The file is larger than 50 MiB.");
+        app.session.cancel();
+    }
+    // pi-core cannot close tabs, so the user's tab is still there; were it gone, its command
+    // could only act on the wrong drawing.
+    if let Some(home) = home.and_then(|uid| app.session.docs.iter().position(|doc| doc.uid == uid)) {
+        app.session.active = home;
+        parked.restore(&mut app.session);
+    }
+    if left_waiting { Reply::Done { result: error_result(BACKGROUND_PROMPT_MESSAGE), file: None } } else { reply }
+}
+
+/// `open {name, data}`: a new tab without a path; returns it.
+fn open(app: &mut CadApp, ctx: &egui::Context, args: &Value) -> (Reply, Option<u64>) {
+    let text = |key: &str| args.get(key).and_then(Value::as_str);
+    let (Some(name), Some(data)) = (text("name"), text("data")) else { return (bad_request("`open` needs `name` and `data`."), None) };
+    if name.trim().is_empty() || name.chars().count() > OPEN_NAME_MAX_CHARS {
+        return (bad_request("The file name must have 1 to 255 characters."), None);
+    }
+    if decoded_len(data) > MAX_FILE_BYTES {
+        return (bad_request("The file is larger than 50 MiB."), None);
+    }
+    let opened = cadcraft_engine::lisp::trust::with_mcp_input(|| {
+        AppBackend { app, ctx }.call("engine.execute", json!({"command": "open", "params": {"data": data, "name": name}}))
+    });
+    match opened {
+        Ok(value) => {
+            let index = value.get("index").and_then(Value::as_u64).and_then(|index| usize::try_from(index).ok());
+            let created = index.and_then(|index| app.session.docs.get(index)).map(|doc| doc.uid);
+            (Reply::Done { result: text_result(&value), file: None }, created)
         }
-        let opened = cadcraft_engine::lisp::trust::with_mcp_input(|| {
-            AppBackend { app, ctx }.call("engine.execute", json!({"command": "open", "params": {"data": data, "name": name}}))
-        });
-        match opened {
-            Ok(value) => {
-                let index = value.get("index").and_then(Value::as_u64).and_then(|index| usize::try_from(index).ok());
-                if let Some(uid) = index.and_then(|index| app.session.docs.get(index)).map(|doc| doc.uid) {
-                    self.bind(app, session, uid);
-                }
-                Reply::Done { result: text_result(&value), file: None }
-            }
-            Err(message) => Reply::Done { result: error_result(&message), file: None },
-        }
+        Err(message) => (Reply::Done { result: error_result(&message), file: None }, None),
     }
 }
 
