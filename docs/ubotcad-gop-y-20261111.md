@@ -161,3 +161,40 @@ không đọc được thư mục trên máy, nên phải tải khung tên lên 
 Thư mục `2.BO LISP KHO BAU CUA MINH` trong ảnh còn khoảng 30 tệp `.lsp` (`@XOAY TRUC`, `3b_2b_1b`, `CUTDIM`,
 `danh-so-thu-tu-DSTT`, `DOI DIEM CHEN BLOCK - DBL`…). Các tệp này **chưa được gửi**. Tệp `.lsp` dạng mã nguồn chạy trực
 tiếp được nếu chỉ dùng hàm AutoLISP thường; cần các tệp này để kiểm từng tệp.
+
+## Đợt 3 (11/11 tối): nét có ký hiệu bị mất hình
+
+Góp ý: đường ranh giới đỏ có vòng tròn và các nét kiểu FENCELINE chỉ hiện đường và khoảng trống, mất ký hiệu. Đã đối
+chiếu với AutoCAD 2025: vẽ cùng một bản (`FENCELINE1`, `FENCELINE2`, `TRACKS`, `BATTING`, `ZIGZAG`, `GAS_LINE`, `HOT_WATER_SUPPLY`,
+`DASHDOT`), in PDF bằng AutoCAD và đo nét vẽ trong PDF.
+
+Có hai nguyên nhân:
+
+1. **Thiếu tệp `ltypeshp.shx`.** Ký hiệu của các nét chuẩn (thanh ray, răng cưa, hộp, vòng tròn, bông cách nhiệt) nằm
+   trong `ltypeshp.shx`. Đây là tệp của Autodesk nên UbotCAD không được kèm theo. Trước đây, khi máy chưa có tệp này
+   (chưa thêm qua Tools ▸ Fonts), các ký hiệu không vẽ gì. Nay UbotCAD tự vẽ 5 hình chuẩn bằng nét của mình (số 130–134).
+   Kích thước đo từ bản in AutoCAD:
+
+   | Hình | Nét dùng | Đo từ AutoCAD |
+   |---|---|---|
+   | 130 thanh ray | TRACKS | vạch dọc ±0,25, cách 0,3 |
+   | 131 răng cưa | ZIGZAG | răng cao 0,2 trên/dưới, chu kỳ 0,8 |
+   | 132 hộp | FENCELINE2 | vuông 0,2 nằm giữa đường |
+   | 133 vòng tròn | FENCELINE1 | tròn đường kính 0,2 |
+   | 134 bông cách nhiệt | BATTING | vòng rộng 0,4, cao 0,4, chân cách 0,2 |
+
+   Nếu máy đã thêm `ltypeshp.shx` thì UbotCAD vẫn dùng hình trong tệp đó. Ký hiệu từ tệp SHX khác (không phải
+   `ltypeshp`) vẫn cần thêm tệp đó.
+2. **Góc xoay của ký hiệu đọc sai đơn vị.** Mã nhóm `50` của phần tử nét trong DXF ghi theo **độ** (AutoCAD và cầu DWG
+   đều ghi như vậy), nhưng UbotCAD đọc là radian. Ví dụ răng dưới của ZIGZAG ghi `r=180` thì bị xoay 180 radian. Nay
+   UbotCAD đọc và ghi theo độ. Lỗi này cũng làm sai góc khi lưu lại DWG.
+
+Kết quả: render lại bản thử bằng UbotCAD thì 8 nét trùng hình với bản in AutoCAD. Còn khác một chỗ: AutoCAD dịch pha mẫu
+nét trên LINE, ví dụ vòng tròn đầu của FENCELINE1 lùi vào sâu hơn, và hai đầu ZIGZAG/BATTING có đoạn thẳng ngắn. Chỗ này
+là cách rải mẫu chung cho mọi nét, sẽ xử lý riêng nếu cần.
+
+Code: `crates/render/src/linetype_text.rs` (`standard_shape`), `crates/io/src/dxf_read.rs` (`ltype_pattern`),
+`crates/io/src/dxf_write.rs`. Test: `render linetype_text::tests::standard_shapes_are_drawn_without_ltypeshp`,
+`io tests/tables_objects_roundtrip.rs::linetype_element_rotation_is_degrees_in_dxf`.
+
+Để kiểm tiếp đúng bản vẽ đường ranh giới đỏ của người góp ý, cần tệp DWG đó.

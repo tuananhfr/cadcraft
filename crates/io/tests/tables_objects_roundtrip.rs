@@ -58,6 +58,34 @@ fn linetype_text_and_shape_elements_round_trip() {
     assert!(r.text_styles.iter().all(|s| !s.name.is_empty()));
 }
 
+/// Group `50` of a linetype element is in degrees on disk, as AutoCAD (and the DWG bridge)
+/// write it: ZIGZAG's turned tooth is `r=180`, not 180 radians.
+#[test]
+fn linetype_element_rotation_is_degrees_in_dxf() {
+    let mut d = Drawing::new_imperial();
+    let tooth = |x: f64, rotation: f64, gap: f64| DashElement {
+        shape: Some(131),
+        style: Some("ltypeshp.shx".into()),
+        scale: 0.2,
+        rotation,
+        offset: Vec2::new(x, 0.0),
+        ..DashElement::dash(gap)
+    };
+    d.linetypes.push(Linetype {
+        name: "ZIGZAG".into(),
+        description: String::new(),
+        pattern: vec![DashElement::dash(0.0001), tooth(-0.2, 0.0, -0.2), tooth(0.2, std::f64::consts::PI, -0.4), DashElement::dash(-0.2)],
+    });
+    let text = write_dxf(&d);
+    let tags = cadcraft_dxf::parse(text.as_bytes()).expect("parse written DXF");
+    let start = tags.iter().position(|t| t.code == 2 && t.str() == "ZIGZAG").expect("ZIGZAG record");
+    let turns: Vec<f64> = tags[start..].iter().take_while(|t| t.code != 0).filter(|t| t.code == 50).map(|t| t.f64()).collect();
+    assert!(turns.iter().any(|a| (a - 180.0).abs() < 1e-6), "{turns:?}");
+    let r = read_dxf(text.as_bytes()).expect("reopen");
+    let back = r.linetype("ZIGZAG").expect("ZIGZAG");
+    assert!(back.pattern.iter().any(|e| (e.rotation - std::f64::consts::PI).abs() < 1e-9));
+}
+
 #[test]
 fn multileader_styles_and_current_style_round_trip() {
     let mut d = Drawing::new_imperial();

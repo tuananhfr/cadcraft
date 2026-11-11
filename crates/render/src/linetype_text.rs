@@ -13,7 +13,10 @@
 //!
 //! Shape elements (`74` bit 4) are drawn the same way from the SHX shape file the user added
 //! (LTYPESHP.SHX…, Tools > Fonts): the shape's vectors times the element's scale and the
-//! linetype scale. Without the file they draw nothing and leave their gap empty.
+//! linetype scale. Without the file, the shapes of the standard linetypes (`ltypeshp.shx`
+//! 130–134: the ticks of TRACKS, the zigzag, boxes, circles of FENCELINE1/2 and the loops of
+//! BATTING) are drawn from our own outlines sized like AutoCAD draws them; other shapes draw
+//! nothing and leave their gap empty.
 
 use cadcraft_doc::{Drawing, Linetype};
 use cadcraft_fonts::{Shaped, TextParams};
@@ -80,7 +83,8 @@ fn elements(d: &Drawing, lt: &Linetype, scale: f64) -> Vec<Element> {
         if let (Some(number), Some(file)) = (el.shape, el.style.as_deref()) {
             let k = if el.scale.is_finite() && el.scale > 0.0 { el.scale } else { 1.0 };
             let size = k * scale;
-            if let Some(local) = cadcraft_fonts::shape(file, number, size).filter(|_| size.is_finite() && size > 0.0) {
+            let shaped = cadcraft_fonts::shape(file, number, size).or_else(|| standard_shape(file, number, size));
+            if let Some(local) = shaped.filter(|_| size.is_finite() && size > 0.0) {
                 out.push(Element {
                     at,
                     local,
@@ -117,6 +121,41 @@ fn elements(d: &Drawing, lt: &Linetype, scale: f64) -> Vec<Element> {
         });
     }
     out
+}
+
+/// A shape of the standard linetypes' `ltypeshp.shx`, in shape units times `size`: ours, sized
+/// like AutoCAD's (measured from its plots), for when that file was not added.
+fn standard_shape(file: &str, number: u16, size: f64) -> Option<Shaped> {
+    let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    if !["ltypeshp", "ltypeshp.shx"].iter().any(|n| name.eq_ignore_ascii_case(n)) {
+        return None;
+    }
+    let p = |x: f64, y: f64| Vec2::new(x, y);
+    // Points of an arc about `c`, radius `r`, from angle `a0` to `a1` (radians).
+    let arc = |c: Vec2, r: f64, a0: f64, a1: f64, n: usize| -> Vec<Vec2> {
+        (0..=n).map(|i| c + Vec2::from_angle(a0 + (a1 - a0) * i as f64 / n as f64) * r).collect()
+    };
+    let pi = std::f64::consts::PI;
+    let strokes = match number {
+        // TRACK1: a cross tie.
+        130 => vec![vec![p(0.0, -1.0), p(0.0, 1.0)]],
+        // ZIG: one tooth.
+        131 => vec![vec![p(0.0, 0.0), p(1.0, 1.0), p(2.0, 0.0)]],
+        // BOX: a square on the line.
+        132 => vec![vec![p(0.0, -1.0), p(2.0, -1.0), p(2.0, 1.0), p(0.0, 1.0), p(0.0, -1.0)]],
+        // CIRC1: a circle on the line.
+        133 => vec![arc(p(1.0, 0.0), 1.0, pi, -pi, 32)],
+        // BAT: a loop of insulation, its feet two units apart.
+        134 => {
+            let mut s = vec![p(0.0, 0.0)];
+            s.extend(arc(p(1.0, 2.0), 2.0, pi, 0.0, 16));
+            s.push(p(2.0, 0.0));
+            vec![s]
+        }
+        _ => return None,
+    };
+    let strokes = strokes.into_iter().map(|s| s.into_iter().map(|q| q * size).collect()).collect();
+    Some(Shaped { strokes, width: 2.0 * size, ..Shaped::default() })
 }
 
 /// Points along a polyline at increasing distances.
@@ -220,6 +259,75 @@ mod tests {
         let (lo, hi) = xs.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(*x), b.max(*x)));
         assert!((lo - 0.7).abs() < 1e-6 && (hi - 0.9).abs() < 1e-6, "{xs:?}");
         cadcraft_fonts::ttf::remove_user_font("lt-test-shapes.shx");
+    }
+
+    /// The extent of the points of `t`.
+    fn extent(t: &[Shaped]) -> (Vec2, Vec2) {
+        t.iter().flat_map(|s| s.strokes.iter().flatten()).fold(
+            (Vec2::new(f64::INFINITY, f64::INFINITY), Vec2::new(f64::NEG_INFINITY, f64::NEG_INFINITY)),
+            |(lo, hi), p| (Vec2::new(lo.x.min(p.x), lo.y.min(p.y)), Vec2::new(hi.x.max(p.x), hi.y.max(p.y))),
+        )
+    }
+
+    fn near(a: Vec2, b: Vec2) -> bool {
+        a.dist(b) < 1e-3
+    }
+
+    #[test]
+    fn standard_shapes_are_drawn_without_ltypeshp() {
+        let d = Drawing::new_imperial();
+        let shape = |n: u16, s: f64, x: f64, rotation: f64, len: f64| DashElement {
+            shape: Some(n),
+            style: Some("ltypeshp.shx".into()),
+            scale: s,
+            offset: Vec2::new(x, 0.0),
+            rotation,
+            ..DashElement::dash(len)
+        };
+        let line = [Vec2::ZERO, Vec2::new(1.0, 0.0)];
+        // FENCELINE1 (acad.lin): a circle 0.2 across in the gap after the 0.25 dash.
+        let fence = Linetype {
+            name: "FENCELINE1".into(),
+            description: String::new(),
+            pattern: vec![DashElement::dash(0.25), shape(133, 0.1, -0.1, 0.0, -0.1), DashElement::dash(-0.1), DashElement::dash(1.0)],
+        };
+        let (lo, hi) = extent(&texts(&d, &line, &fence, 1.0, 0.0));
+        assert!(near(lo, Vec2::new(0.25, -0.1)) && near(hi, Vec2::new(0.45, 0.1)), "{lo:?} {hi:?}");
+        // TRACKS: ties 0.5 long, 0.3 apart.
+        let tracks = Linetype {
+            name: "TRACKS".into(),
+            description: String::new(),
+            pattern: vec![DashElement::dash(0.15), shape(130, 0.25, 0.0, 0.0, 0.0), DashElement::dash(0.15)],
+        };
+        let t = texts(&d, &line, &tracks, 1.0, 0.0);
+        assert_eq!(t.len(), 3);
+        let (lo, hi) = extent(&t[..1]);
+        assert!(near(lo, Vec2::new(0.15, -0.25)) && near(hi, Vec2::new(0.15, 0.25)), "{lo:?} {hi:?}");
+        // ZIGZAG: teeth 0.2 high above and below, every 0.8.
+        let zigzag = Linetype {
+            name: "ZIGZAG".into(),
+            description: String::new(),
+            pattern: vec![
+                DashElement::dash(0.0001),
+                shape(131, 0.2, -0.2, 0.0, -0.2),
+                shape(131, 0.2, 0.2, std::f64::consts::PI, -0.4),
+                DashElement::dash(-0.2),
+            ],
+        };
+        let (lo, hi) = extent(&texts(&d, &[Vec2::ZERO, Vec2::new(0.79, 0.0)], &zigzag, 1.0, 0.0));
+        assert!(near(lo, Vec2::new(0.0001, -0.2)) && near(hi, Vec2::new(0.8001, 0.2)), "{lo:?} {hi:?}");
+        // BATTING: loops 0.4 wide and 0.4 high, their feet 0.2 apart on the line.
+        let batting = Linetype {
+            name: "BATTING".into(),
+            description: String::new(),
+            pattern: vec![DashElement::dash(0.0001), shape(134, 0.1, -0.1, 0.0, -0.1), DashElement::dash(-0.2)],
+        };
+        let t = texts(&d, &[Vec2::ZERO, Vec2::new(0.25, 0.0)], &batting, 1.0, 0.0);
+        let (lo, hi) = extent(&t);
+        assert!(near(lo, Vec2::new(-0.1, 0.0)) && near(hi, Vec2::new(0.3, 0.4)), "{lo:?} {hi:?}");
+        // Other shape files still need the file.
+        let other = Linetype { name: "X".into(), description: String::new(), pattern: vec![DashElement { style: Some("mine.shx".into()), ..shape(133, 0.1, 0.0, 0.0, -0.1) }] };
+        assert!(texts(&d, &line, &other, 1.0, 0.0).is_empty());
     }
 
     #[test]
