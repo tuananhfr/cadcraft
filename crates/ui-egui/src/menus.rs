@@ -297,22 +297,28 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
             "ui.panel.externalreferences" => "externalReferences",
             _ => id.strip_prefix("ui.panel.").unwrap_or_default(),
         };
-        // Ctrl+1 and the Window menu show and hide the Properties palette, as in AutoCAD, so the
-        // drawing can have the room; JSON calls only open it.
-        // On an auto-hide strip, it is closed with the strip, leaving the whole drawing area.
-        let properties = crate::docking::Panel::Properties;
-        let on_edge = crate::autohide::on_edge(app, properties);
-        if id == "ui.panel.properties" && params.is_null() && (on_edge || crate::docking::showing(&app.ui.docking.layout, properties)) {
-            let r = if on_edge {
-                crate::autohide::close(app, properties)
-            } else {
-                crate::docking::command(app, false, &json!({"operation":"close", "panel":panel}))
-            };
-            if r.is_ok() {
-                let key = shortcut_hint(app, id);
-                app.set_status(crate::tf!("Properties hidden; {key} shows it again", key = key));
+        // Ctrl+1 and the Window menu show and hide the Properties and Layers palettes, as in
+        // AutoCAD, so the drawing can have the room; JSON calls only open them.
+        // On an auto-hide strip, one is closed with the strip, leaving the whole drawing area.
+        let hideable = match id {
+            "ui.panel.properties" => Some((crate::docking::Panel::Properties, crate::tl!("Properties"))),
+            "ui.panel.layers" => Some((crate::docking::Panel::Layers, crate::tl!("Layers"))),
+            _ => None,
+        };
+        if let Some((which, name)) = hideable.filter(|_| params.is_null()) {
+            let on_edge = crate::autohide::on_edge(app, which);
+            if on_edge || crate::docking::showing(&app.ui.docking.layout, which) {
+                let r = if on_edge {
+                    crate::autohide::close(app, which)
+                } else {
+                    crate::docking::command(app, false, &json!({"operation":"close", "panel":panel}))
+                };
+                if r.is_ok() {
+                    let key = shortcut_hint(app, id);
+                    app.set_status(crate::tf!("{panel} hidden; {key} shows it again", panel = name, key = key));
+                }
+                return Some(r);
             }
-            return Some(r);
         }
         return Some(crate::docking::command(app, false, &json!({"operation":"open", "panel":panel})));
     }

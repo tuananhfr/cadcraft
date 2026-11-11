@@ -5283,3 +5283,11 @@ echo	Drawing extents include very distant objects. Review outliers; all visible 
 	APPLOAD: {name} is compiled AutoLISP (VLX/FAS), which UbotCAD cannot read; load its .lsp source instead	APPLOAD: {name} là AutoLISP đã biên dịch (VLX/FAS), UbotCAD không đọc được; hãy nạp tệp nguồn .lsp của nó
 	APPLOAD: {name} is a VBA project, which UbotCAD does not run. The LPC macros TUB and TKTHEP are built in: load TUB.lsp or TKTHEP.lsp, or use VBARUN	APPLOAD: {name} là dự án VBA, UbotCAD không chạy. Macro LPC TUB và TKTHEP đã có sẵn: nạp TUB.lsp hoặc TKTHEP.lsp, hoặc dùng VBARUN
 	APPLOAD: {name} is an AutoCAD plug-in (ObjectARX or .NET), which UbotCAD cannot run	APPLOAD: {name} là plug-in của AutoCAD (ObjectARX hoặc .NET), UbotCAD không chạy được
+	Type to find a font	Gõ để tìm phông chữ
+	Delete the selected style (not Standard, the current style or one in use)	Xóa kiểu đang chọn (trừ Standard, kiểu hiện hành và kiểu đang được dùng)
+	A new style with the properties of {style}	Kiểu mới mang toàn bộ thuộc tính của {style}
+	Close the palette and its edge tab; its command or shortcut opens it again	Đóng hẳn bảng và thẻ ở mép; gõ lệnh hoặc phím tắt của nó để mở lại
+	{panel} hidden; {key} shows it again	Đã ẩn bảng {panel}; bấm {key} để hiện lại
+	Load .ctb or .stb plot style table files; hold Shift or Ctrl to pick several	Nạp tệp bảng kiểu in .ctb hoặc .stb; giữ Shift hoặc Ctrl để chọn nhiều tệp
+	Imported {loaded} of {count} plot style tables	Đã nạp {loaded}/{count} bảng kiểu in
+	Lineweights are shown now; Show/Hide Lineweight on the status bar hides them	Đã bật hiển thị độ dày nét; nút Hiện/Ẩn độ dày nét trên thanh trạng thái để tắt

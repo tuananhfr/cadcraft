@@ -38,6 +38,8 @@ pub struct TableText {
     /// MTEXT attachment (1 top left … 9 bottom right).
     pub attach: u8,
     pub height: f64,
+    /// The width inside the cell's margins: the text wraps there, as AutoCAD wraps cell text.
+    pub width: f64,
     pub color: Color,
     pub style: String,
     pub text: String,
@@ -318,6 +320,7 @@ fn layout(d: &Drawing, t: &Table) -> TableGeom {
             col: a.col,
             at: p(x, y),
             attach,
+            width: (x1 - x0 - 2.0 * cs.margin_h).max(0.0),
             height: fixed_height(d, &cs.text_style)
                 .or_else(|| cell.text_height.filter(|h| h.is_finite() && *h > 0.0).map(|h| h * k))
                 .unwrap_or(cs.text_height),
@@ -370,6 +373,7 @@ pub(crate) fn draw(b: &mut Builder, ctx: &Ctx, t: &Table, rgb: Ink, lw: f32) {
         let mp = cadcraft_fonts::MTextParams {
             attach: tx.attach,
             font,
+            width: tx.width,
             width_factor: ts.width_factor,
             oblique: ts.oblique,
             ..cadcraft_fonts::MTextParams::new(tx.at, tx.height)

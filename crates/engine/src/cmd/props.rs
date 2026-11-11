@@ -36,7 +36,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("style", "Text Style...", run_style)
             .menu(&["Format", "Text Style..."])
             .alias(&["st"])
-            .params("{name, font?, bigFont?, height?, widthFactor?, oblique? (degrees), backwards?, upsideDown?, vertical?, annotative?, current?} → styles"),
+            .params("{name, copyFrom? (a new style starts as a copy of this one), font?, bigFont?, height?, widthFactor?, oblique? (degrees), backwards?, upsideDown?, vertical?, annotative?, current?} → styles"),
         CommandSpec::new("style.list", "List Text Styles", run_style_list).params("{} → text styles").noundo(),
         CommandSpec::new("style.rename", "Rename Text Style", run_style_rename).params("{from, to}"),
         CommandSpec::new("style.delete", "Delete Text Style", run_style_delete).params("{name} (not Standard, the current style or one in use)"),
@@ -565,7 +565,9 @@ fn run_style(s: &mut Session, p: &Value) -> Result<Value> {
     let idx = match d.text_styles.iter().position(|t| t.name.eq_ignore_ascii_case(&name)) {
         Some(i) => i,
         None => {
-            d.text_styles.push(cadcraft_doc::TextStyle { name: name.clone(), ..Default::default() });
+            // A new style starts as a copy of `copyFrom` (the Text Style dialog's selected style).
+            let base = str_param(p, "copyFrom").and_then(|from| d.text_styles.iter().find(|t| t.name.eq_ignore_ascii_case(from.trim()))).cloned();
+            d.text_styles.push(cadcraft_doc::TextStyle { name: name.clone(), ..base.unwrap_or_default() });
             d.text_styles.len() - 1
         }
     };

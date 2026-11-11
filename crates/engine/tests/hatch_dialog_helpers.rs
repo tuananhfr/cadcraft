@@ -270,3 +270,36 @@ fn hatchpick_previews_the_dialog_pattern_with_its_earlier_picks() {
     s.input(Input::Enter).unwrap();
     assert_eq!(s.hatch_picks.clone().unwrap().points, vec![Vec2::new(25.0, 5.0)], "only new picks are handed back");
 }
+
+#[test]
+fn the_dialog_keeps_its_pattern_scale_and_angle_for_the_next_hatch() {
+    let mut s = Session::new();
+    rect(&mut s, [0.0, 0.0], [10.0, 10.0]);
+    // A plain JSON call leaves the HP* variables alone; the dialog's `remember` keeps them.
+    s.execute("hatch", &json!({ "points": [[5, 5]], "pattern": "ANSI37", "scale": 4 })).unwrap();
+    assert_eq!(s.doc().unwrap().header.f64("HPSCALE", 1.0), 1.0);
+    s.execute("hatch", &json!({ "points": [[5, 5]], "pattern": "ANSI37", "scale": 4, "angle": 30, "remember": true })).unwrap();
+    let h = &s.doc().unwrap().header;
+    assert_eq!((h.str("HPNAME", ""), h.f64("HPSCALE", 1.0)), ("ANSI37".to_string(), 4.0));
+    assert!((h.f64("HPANG", 0.0) - 30f64.to_radians()).abs() < 1e-12);
+    // The next hatch without a scale takes it.
+    let h = handle(&s.execute("hatch", &json!({ "points": [[5, 5]] })).unwrap());
+    assert_eq!((hatch(&s, &h).pattern.as_str(), hatch(&s, &h).scale), ("ANSI37", 4.0));
+    // A gradient keeps the pattern settings as they were.
+    s.execute("gradient", &json!({ "points": [[5, 5]], "remember": true })).unwrap();
+    assert_eq!(s.doc().unwrap().header.str("HPNAME", ""), "ANSI37");
+}
+
+#[test]
+fn the_dialog_preview_fills_its_picks_without_changing_the_drawing() {
+    let mut s = Session::new();
+    rect(&mut s, [0.0, 0.0], [10.0, 10.0]);
+    let n = count(&s);
+    let style = json!({ "points": [[5, 5]], "pattern": "ANSI31", "scale": 2 });
+    let preview = cadcraft_engine::hatch_dialog_preview(&s, &style);
+    assert!(matches!(preview.as_slice(), [EntityKind::Hatch(h)] if h.scale == 2.0 && h.loops.len() == 1));
+    assert_eq!(count(&s), n);
+    // Nothing picked, or a point outside every boundary: nothing to show.
+    assert!(cadcraft_engine::hatch_dialog_preview(&s, &json!({ "pattern": "ANSI31" })).is_empty());
+    assert!(cadcraft_engine::hatch_dialog_preview(&s, &json!({ "points": [[50, 50]] })).is_empty());
+}

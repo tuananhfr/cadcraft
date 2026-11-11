@@ -647,6 +647,45 @@ fn layer_item(ui: &mut egui::Ui, name: &str, color: Rgb) -> bool {
     resp.on_hover_text(name).clicked()
 }
 
+/// A linetype in a Linetype menu, as AutoCAD lists them: a sample of its dashes, then its name.
+/// Returns whether it was clicked.
+fn linetype_item(ui: &mut egui::Ui, label: &str, pattern: &[f64]) -> bool {
+    let t = Tokens::get();
+    let width = ui.available_width().max(220.0);
+    let (r, resp) = ui.allocate_exact_size(vec2(width, 22.0), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(r, 2.0, t.control_hover);
+    }
+    let sample = Rect::from_min_size(pos2(r.left() + 4.0, r.top()), vec2(72.0, r.height()));
+    crate::managers::draw_pattern(ui.painter(), sample, pattern, Stroke::new(1.0, t.text));
+    ui.painter().text(pos2(sample.right() + 8.0, r.center().y), egui::Align2::LEFT_CENTER, label, crate::theme::body(), t.text);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    resp.on_hover_text(label).clicked()
+}
+
+/// A lineweight in a Lineweight menu: a line that thick (`mm`; ByLayer, ByBlock and Default are
+/// drawn thin), then its name. Returns whether it was clicked.
+fn lineweight_item(ui: &mut egui::Ui, label: &str, mm: Option<f64>) -> bool {
+    let t = Tokens::get();
+    let width = ui.available_width().max(180.0);
+    let (r, resp) = ui.allocate_exact_size(vec2(width, 22.0), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(r, 2.0, t.control_hover);
+    }
+    // About 4 px per mm, as AutoCAD's list scales them; never thinner than a pixel.
+    let px = mm.map_or(1.0, |mm| (mm * 4.0).clamp(1.0, 9.0) as f32);
+    let y = r.center().y;
+    ui.painter().line_segment([pos2(r.left() + 4.0, y), pos2(r.left() + 64.0, y)], Stroke::new(px, t.text));
+    ui.painter().text(pos2(r.left() + 74.0, y), egui::Align2::LEFT_CENTER, label, crate::theme::body(), t.text);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    resp.clicked()
+}
+
+/// The dash lengths of linetype `name` in `d` (none: continuous).
+fn linetype_pattern(d: &cadcraft_doc::Drawing, name: &str) -> Vec<f64> {
+    d.linetypes.iter().find(|l| l.name.eq_ignore_ascii_case(name)).map(|l| l.pattern.iter().map(|e| e.length).collect()).unwrap_or_default()
+}
+
 /// The drawing's layers with the colour each shows.
 fn layer_colors(d: &cadcraft_doc::Drawing) -> Vec<(String, Rgb)> {
     d.layers.iter().map(|l| (l.name.clone(), l.color.resolve(Color::Index(7), Color::Index(7)))).collect()
@@ -810,6 +849,7 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     if sel.is_empty() {
         // Current properties for new objects; each row runs the command that sets it.
         let linetypes: Vec<String> = d.linetypes.iter().map(|l| l.name.clone()).collect();
+        let patterns: Vec<Vec<f64>> = linetypes.iter().map(|n| linetype_pattern(d, n)).collect();
         let library = unloaded_linetypes(d);
         let text_styles: Vec<String> = d.text_styles.iter().map(|l| l.name.clone()).collect();
         let dim_styles: Vec<String> = d.dim_styles.iter().map(|l| l.name.clone()).collect();
@@ -848,16 +888,18 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
             let current = h.str("CELTYPE", "ByLayer");
             let shown = if ["ByLayer", "ByBlock"].contains(&current.as_str()) { crate::i18n::t(&current).to_string() } else { current.clone() };
             ui.menu_button(shown, |ui| {
-                for l in ["ByLayer", "ByBlock"]
-                    .map(String::from)
-                    .into_iter()
-                    .chain(linetypes.into_iter().filter(|l| !["ByLayer", "ByBlock"].contains(&l.as_str())))
-                {
-                    if ui.button(if ["ByLayer", "ByBlock"].contains(&l.as_str()) { crate::i18n::t(&l) } else { &l }).clicked() {
-                        act("linetype", json!({ "current": l }));
-                        ui.close();
+                egui::ScrollArea::vertical().id_salt("current_linetype_menu").max_height(360.0).show(ui, |ui| {
+                    for (l, pattern) in ["ByLayer", "ByBlock"]
+                        .map(|n| (n.to_string(), Vec::new()))
+                        .into_iter()
+                        .chain(linetypes.iter().cloned().zip(patterns.iter().cloned()).filter(|(l, _)| !["ByLayer", "ByBlock"].contains(&l.as_str())))
+                    {
+                        if linetype_item(ui, if ["ByLayer", "ByBlock"].contains(&l.as_str()) { crate::i18n::t(&l) } else { &l }, &pattern) {
+                            act("linetype", json!({ "current": l }));
+                            ui.close();
+                        }
                     }
-                }
+                });
                 match linetype_more(ui, &library) {
                     Some(LinetypeMore::Load(n)) => act("linetype", json!({ "load": n, "current": n })),
                     Some(LinetypeMore::Manager) => act("linetype", Value::Null),
@@ -873,14 +915,15 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
         prop_row(ui, crate::tl!("Lineweight"), |ui| {
             ui.menu_button(crate::i18n::t(&cadcraft_doc::Lineweight::from_dxf(h.i64("CELWEIGHT", -1) as i16).name()), |ui| {
                 for n in ["ByLayer", "ByBlock", "Default"] {
-                    if ui.button(crate::i18n::t(n)).clicked() {
+                    if lineweight_item(ui, crate::i18n::t(n), None) {
                         act("lweight", json!({ "lineweight": n }));
                         ui.close();
                     }
                 }
                 for v in cadcraft_doc::Lineweight::STANDARD {
-                    if ui.button(format!("{:.2} mm", f64::from(v) / 100.0)).clicked() {
-                        act("lweight", json!({ "lineweight": f64::from(v) / 100.0 }));
+                    let mm = f64::from(v) / 100.0;
+                    if lineweight_item(ui, &format!("{mm:.2} mm"), Some(mm)) {
+                        act("lweight", json!({ "lineweight": mm }));
                         ui.close();
                     }
                 }
@@ -983,6 +1026,7 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     let lw = same(&|e| e.common.lineweight.name());
     let tr = same(&|e| e.common.transparency.name());
     let linetypes: Vec<String> = d.linetypes.iter().map(|l| l.name.clone()).collect();
+    let patterns: Vec<Vec<f64>> = linetypes.iter().map(|n| linetype_pattern(d, n)).collect();
     let library = unloaded_linetypes(d);
     let ids: Vec<String> = sel.iter().map(|h| h.hex()).collect();
     let mut set: Option<Value> = None;
@@ -991,6 +1035,8 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     let mut viewport_set: Option<Value> = None;
     let mut custom_set: Option<Value> = None;
     let mut attrib_set: Option<Value> = None;
+    // A lineweight picked while lineweights aren't shown: say how to see it.
+    let mut lineweight_picked = false;
     let group = |ui: &mut egui::Ui, title: &str| {
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
         ui.painter().rect_filled(r.shrink2(vec2(6.0, 1.0)), 2.0, t.chrome_dark);
@@ -1025,15 +1071,18 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     });
     prop_row(ui, crate::tl!("Linetype"), |ui| {
         ui.menu_button(if ["ByLayer", "ByBlock", "*VARIES*"].contains(&linetype.as_str()) { crate::i18n::t(&linetype) } else { &linetype }, |ui| {
-            for l in std::iter::once("ByLayer".to_string())
-                .chain(std::iter::once("ByBlock".to_string()))
-                .chain(linetypes.iter().filter(|l| !["ByLayer", "ByBlock"].contains(&l.as_str())).cloned())
-            {
-                if ui.button(if ["ByLayer", "ByBlock"].contains(&l.as_str()) { crate::i18n::t(&l) } else { &l }).clicked() {
-                    set = Some(json!({ "handles": ids, "linetype": l }));
-                    ui.close();
+            egui::ScrollArea::vertical().id_salt("properties_linetype_menu").max_height(360.0).show(ui, |ui| {
+                for (l, pattern) in ["ByLayer", "ByBlock"]
+                    .map(|n| (n.to_string(), Vec::new()))
+                    .into_iter()
+                    .chain(linetypes.iter().cloned().zip(patterns.iter().cloned()).filter(|(l, _)| !["ByLayer", "ByBlock"].contains(&l.as_str())))
+                {
+                    if linetype_item(ui, if ["ByLayer", "ByBlock"].contains(&l.as_str()) { crate::i18n::t(&l) } else { &l }, &pattern) {
+                        set = Some(json!({ "handles": ids, "linetype": l }));
+                        ui.close();
+                    }
                 }
-            }
+            });
             match linetype_more(ui, &library) {
                 Some(LinetypeMore::Load(n)) => {
                     set = Some(json!({ "handles": ids, "linetype": n }));
@@ -1053,14 +1102,16 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     prop_row(ui, crate::tl!("Lineweight"), |ui| {
         ui.menu_button(crate::i18n::t(&lw), |ui| {
             for n in ["ByLayer", "ByBlock", "Default"] {
-                if ui.button(crate::i18n::t(n)).clicked() {
+                if lineweight_item(ui, crate::i18n::t(n), None) {
                     set = Some(json!({ "handles": ids, "lineweight": n }));
                     ui.close();
                 }
             }
             for v in cadcraft_doc::Lineweight::STANDARD {
-                if ui.button(format!("{:.2} mm", f64::from(v) / 100.0)).clicked() {
-                    set = Some(json!({ "handles": ids, "lineweight": f64::from(v) / 100.0 }));
+                let mm = f64::from(v) / 100.0;
+                if lineweight_item(ui, &format!("{mm:.2} mm"), Some(mm)) {
+                    set = Some(json!({ "handles": ids, "lineweight": mm }));
+                    lineweight_picked = true;
                     ui.close();
                 }
             }
@@ -1366,6 +1417,11 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
         && let Err(e) = app.run("attedit", p)
     {
         app.session.echo(e);
+    }
+    // A lineweight picked here should be seen: with lineweights hidden, show them (the status
+    // bar's Show/Hide Lineweight turns them off again).
+    if lineweight_picked && !app.session.settings.lwdisplay && app.run("lwdisplay", json!({ "on": true })).is_ok() {
+        app.set_status(crate::tl!("Lineweights are shown now; Show/Hide Lineweight on the status bar hides them"));
     }
 }
 

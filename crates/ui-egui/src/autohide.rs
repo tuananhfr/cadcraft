@@ -225,6 +225,7 @@ pub fn overlay(app: &mut CadApp, ctx: &egui::Context) {
         _ => area.min,
     };
     let mut pin = false;
+    let mut close_it = false;
     let popup_before = ctx.any_popup_open();
     let shown =
         egui::Area::new(egui::Id::new(("cc_autohide_overlay", panel))).order(egui::Order::Foreground).fixed_pos(pos).movable(false).show(ctx, |ui| {
@@ -236,6 +237,11 @@ pub fn overlay(app: &mut CadApp, ctx: &egui::Context) {
                     let response = ui.add_enabled(can_change(app, panel), egui::Button::new(crate::tl!("Pin panel")));
                     pin = response.clicked();
                     response.on_disabled_hover_text(crate::i18n::t(crate::wsprofile::LOCKED_MESSAGE));
+                    // Closed with its strip: the drawing gets the whole width until its command opens it again.
+                    close_it = ui
+                        .add_enabled(can_change(app, panel), egui::Button::new(crate::tl!("Close")))
+                        .on_hover_text(crate::tl!("Close the palette and its edge tab; its command or shortcut opens it again"))
+                        .clicked();
                 });
                 ui.separator();
                 egui::ScrollArea::both().id_salt(("auto-hide-body", panel)).show(ui, |ui| crate::docking::body(app, ui, panel));
@@ -243,6 +249,13 @@ pub fn overlay(app: &mut CadApp, ctx: &egui::Context) {
         });
     if pin {
         if let Err(error) = app.run("ui.panel.pin", json!({"panel": panel.id()})) {
+            app.set_status(error);
+        }
+        return;
+    }
+    if close_it {
+        app.autohide = State::default();
+        if let Err(error) = close(app, panel) {
             app.set_status(error);
         }
         return;

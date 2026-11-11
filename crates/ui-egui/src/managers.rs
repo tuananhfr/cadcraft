@@ -74,6 +74,10 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, name: &str, open: &mut bool
     if let Some((cmd, p)) = action {
         // Errors are echoed on the command line by `run`; PURGE reports what it deleted.
         let done = app.run(cmd, p);
+        // A style that can't be deleted says why in its dialog too.
+        if cmd.ends_with(".delete") {
+            set_temp(ctx, "style_manager_error", done.as_ref().err().cloned().unwrap_or_default());
+        }
         if cmd == "purge"
             && let Some(message) = done.ok().as_ref().and_then(|v| v.get("message")).and_then(Value::as_str)
         {
@@ -568,18 +572,39 @@ fn style_manager(ctx: &egui::Context, open: &mut bool, title: &str, cmd: &'stati
                     }
                     if ui.selectable_label(s.name == sel, label).clicked() {
                         sel = s.name.clone();
+                        set_temp(ctx, "style_manager_error", String::new());
                     }
                 }
             });
-            if left.add_enabled(!sel.eq_ignore_ascii_case(current), egui::Button::new(crate::tl!("Set Current"))).clicked() {
-                action = Some((cmd, json!({ "name": sel })));
+            left.horizontal(|ui| {
+                if ui.add_enabled(!sel.eq_ignore_ascii_case(current), egui::Button::new(crate::tl!("Set Current"))).clicked() {
+                    action = Some((cmd, json!({ "name": sel })));
+                }
+                // As AutoCAD's Delete: not Standard nor the current style; one in use says so.
+                if cmd == "style" {
+                    let can = !sel.eq_ignore_ascii_case(current) && !sel.eq_ignore_ascii_case("Standard");
+                    if ui
+                        .add_enabled(can, egui::Button::new(crate::tl!("Delete")))
+                        .on_hover_text(crate::tl!("Delete the selected style (not Standard, the current style or one in use)"))
+                        .clicked()
+                    {
+                        action = Some(("style.delete", json!({ "name": sel })));
+                    }
+                }
+            });
+            if let Some(e) = temp::<String>(ctx, "style_manager_error").filter(|e| !e.is_empty()) {
+                left.colored_label(t.warn, e);
             }
             left.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut new_name).hint_text(crate::tl!("New style name")).desired_width(120.0));
                 let name = new_name.trim().to_string();
                 let ok = !name.is_empty() && !styles.iter().any(|s| s.name.eq_ignore_ascii_case(&name));
-                if ui.add_enabled(ok, egui::Button::new(crate::tl!("New"))).clicked() {
-                    action = Some((cmd, json!({ "name": name, "current": false })));
+                if ui
+                    .add_enabled(ok, egui::Button::new(crate::tl!("New")))
+                    .on_hover_text(crate::tf!("A new style with the properties of {style}", style = sel))
+                    .clicked()
+                {
+                    action = Some((cmd, new_style_params(cmd, &name, styles.iter().find(|s| s.name == sel))));
                     sel = name;
                     new_name.clear();
                 }
@@ -617,11 +642,17 @@ fn style_manager(ctx: &egui::Context, open: &mut bool, title: &str, cmd: &'stati
                                 ui.menu_button(v.as_str(), |ui| {
                                     let id = ui.id().with("style-font-filter");
                                     let mut filter = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_default();
-                                    ui.add(egui::TextEdit::singleline(&mut filter).hint_text(crate::tl!("Filter")).desired_width(220.0));
+                                    // Typing goes straight to the filter: "A" lists the fonts that start with A first.
+                                    let field = ui.add(
+                                        egui::TextEdit::singleline(&mut filter).hint_text(crate::tl!("Type to find a font")).desired_width(220.0),
+                                    );
+                                    if !ui.ctx().memory(|m| m.focused().is_some()) {
+                                        field.request_focus();
+                                    }
                                     let needle = filter.trim().to_lowercase();
                                     ui.data_mut(|d| d.insert_temp(id, filter));
                                     egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
-                                        for f in style_fonts().into_iter().filter(|f| needle.is_empty() || f.to_lowercase().contains(&needle)) {
+                                        for f in font_matches(style_fonts(), &needle) {
                                             if ui.selectable_label(f.eq_ignore_ascii_case(v), &f).clicked() {
                                                 if !f.eq_ignore_ascii_case(v) {
                                                     picked = Some(f);
@@ -654,6 +685,37 @@ fn style_manager(ctx: &egui::Context, open: &mut bool, title: &str, cmd: &'stati
         return Some(("fonts", Value::Null));
     }
     action
+}
+
+/// The fonts whose name has `needle`, those starting with it first; all of them for no needle.
+fn font_matches(fonts: Vec<String>, needle: &str) -> Vec<String> {
+    if needle.is_empty() {
+        return fonts;
+    }
+    let (mut first, rest): (Vec<String>, Vec<String>) =
+        fonts.into_iter().filter(|f| f.to_lowercase().contains(needle)).partition(|f| f.to_lowercase().starts_with(needle));
+    first.extend(rest);
+    first
+}
+
+/// What New sends: a new text style copies the selected one whole (`copyFrom`); the other
+/// styles get the selected style's values for the fields the dialog shows.
+fn new_style_params(cmd: &str, name: &str, from: Option<&Style>) -> Value {
+    let mut p = json!({ "name": name, "current": false });
+    let Some(from) = from else { return p };
+    if cmd == "style" {
+        p["copyFrom"] = json!(from.name);
+        return p;
+    }
+    for f in &from.fields {
+        let (key, v) = match f {
+            Field::Num(k, _, v) => (*k, json!(v)),
+            Field::Bool(k, _, v) => (*k, json!(v)),
+            Field::Choice(k, _, v, _) | Field::Font(k, _, v) => (*k, json!(v)),
+        };
+        p[key] = v;
+    }
+    p
 }
 
 // ---------- Page Setup Manager ----------
@@ -1470,6 +1532,32 @@ fn constraint_settings(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -
             });
         });
     action
+}
+
+#[cfg(test)]
+mod style_manager_tests {
+    use super::*;
+
+    #[test]
+    fn typing_finds_fonts_that_start_with_it_first() {
+        let fonts = ["Tahoma", "Arial", "Calibri", "Arial Narrow", "Segoe UI"].map(String::from).to_vec();
+        assert_eq!(font_matches(fonts.clone(), ""), fonts);
+        assert_eq!(font_matches(fonts.clone(), "a"), ["Arial", "Arial Narrow", "Tahoma", "Calibri"].map(String::from).to_vec());
+        assert!(font_matches(fonts, "zz").is_empty());
+    }
+
+    #[test]
+    fn new_copies_the_selected_style() {
+        let text = Style { name: "ketcau-2".into(), fields: vec![Field::Num("height", "Height", 250.0)] };
+        assert_eq!(new_style_params("style", "ketcau-9", Some(&text)), json!({ "name": "ketcau-9", "current": false, "copyFrom": "ketcau-2" }));
+        let table =
+            Style { name: "Bang".into(), fields: vec![Field::Num("textHeight", "Text height", 3.5), Field::Bool("title", "Title row", false)] };
+        assert_eq!(
+            new_style_params("tablestyle", "Bang 2", Some(&table)),
+            json!({ "name": "Bang 2", "current": false, "textHeight": 3.5, "title": false })
+        );
+        assert_eq!(new_style_params("style", "A", None), json!({ "name": "A", "current": false }));
+    }
 }
 
 #[cfg(test)]

@@ -17,11 +17,11 @@ mod assoc;
 mod edit;
 mod pick;
 pub(crate) use assoc::update as refill_associative;
-pub use pick::{HatchPicks, PickMode};
+pub use pick::{HatchPicks, PickMode, dialog_preview};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        CommandSpec::new("hatch", "Hatch...", run_hatch).menu(&["Draw", "Hatch..."]).alias(&["h", "bh", "-hatch"]).params("{points?: [[x,y]] (internal points) and/or handles?: [hex] (closed objects), pattern?: \"ANSI31\", scale?, angle? (degrees), associative? (HPASSOC), separate? (HPSEPARATE: a hatch per point/object), origin?: [x,y] (HPORIGIN) | originMode?: \"current\"|\"bottomLeft\"|\"bottomRight\"|\"topLeft\"|\"topRight\"|\"center\" (HPORIGINMODE), style?: \"normal\"|\"outer\"|\"ignore\" (HPISLANDDETECTION)} — gaps up to HPGAPTOL close").interactive(|s| Ok(Box::new(HatchM::new(s, false)))),
+        CommandSpec::new("hatch", "Hatch...", run_hatch).menu(&["Draw", "Hatch..."]).alias(&["h", "bh", "-hatch"]).params("{points?: [[x,y]] (internal points) and/or handles?: [hex] (closed objects), pattern?: \"ANSI31\", scale?, angle? (degrees), associative? (HPASSOC), separate? (HPSEPARATE: a hatch per point/object), origin?: [x,y] (HPORIGIN) | originMode?: \"current\"|\"bottomLeft\"|\"bottomRight\"|\"topLeft\"|\"topRight\"|\"center\" (HPORIGINMODE), style?: \"normal\"|\"outer\"|\"ignore\" (HPISLANDDETECTION), remember?: bool (keep pattern, scale and angle as HPNAME/HPSCALE/HPANG for the next hatch, as the dialog does)} — gaps up to HPGAPTOL close").interactive(|s| Ok(Box::new(HatchM::new(s, false)))),
         CommandSpec::new("gradient", "Gradient...", run_gradient).menu(&["Draw", "Gradient..."]).alias(&["gd"]).params("{points? and/or handles?, name?: \"LINEAR\"|\"CYLINDER\"|\"CURVED\"|\"SPHERICAL\"|\"HEMISPHERICAL\" or INV… (colours swapped), color1?, color2?, angle? (degrees), centered? (default true)}").interactive(|s| Ok(Box::new(HatchM::new(s, true)))),
         CommandSpec::new("boundary", "Boundary...", run_boundary).menu(&["Draw", "Boundary..."]).alias(&["bo", "bpoly"]).params("{points: [[x,y]]}").interactive(|_| Ok(Box::new(BoundaryM { region: false }))),
         CommandSpec::new("region", "Region", run_region).menu(&["Draw", "Region"]).alias(&["reg"]).params("{handles?}"),
@@ -377,6 +377,17 @@ fn make(s: &mut Session, p: &Value, gradient: bool) -> Result<Value> {
         return Err(bad("hatch", "give internal `points` or boundary `handles`"));
     }
     let hs = add_hatches(s, &st, groups)?;
+    // The dialog's settings stay for the next hatch, as typed answers do.
+    if bool_or(p, "remember", false) {
+        let h = &mut s.doc_mut()?.header;
+        if st.gradient.is_none() {
+            h.set_str("HPNAME", &st.pattern);
+            h.set_f64("HPSCALE", st.scale);
+            h.set_f64("HPANG", st.angle);
+        }
+        h.set_i64("HPASSOC", i64::from(st.associative));
+        h.set_i64("HPSEPARATE", i64::from(st.separate));
+    }
     let hex: Vec<String> = hs.iter().map(|h| h.hex()).collect();
     Ok(json!({ "handle": hex.first(), "handles": hex }))
 }

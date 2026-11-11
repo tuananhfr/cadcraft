@@ -218,7 +218,10 @@ pub fn ok_call(st: &HatchDlgState) -> Option<(&'static str, Value)> {
         if st.points.is_empty() && st.handles.is_empty() {
             return None;
         }
-        return Some((if f.gradient { "gradient" } else { "hatch" }, Value::Object(create_params(st))));
+        let mut p = create_params(st);
+        // The pattern, scale and angle chosen here are the next hatch's defaults (HPNAME, HPSCALE, HPANG).
+        p.insert("remember".into(), json!(true));
+        return Some((if f.gradient { "gradient" } else { "hatch" }, Value::Object(p)));
     }
     let mut p = serde_json::Map::new();
     let o = &st.opened;
@@ -295,6 +298,30 @@ pub fn merge_picks(st: &mut HatchDlgState, picks: HatchPicks) {
         PickMode::Hatch => {}
     }
     st.error = None;
+}
+
+/// The hatch the dialog would make from its picks so far, drawn under it so the user sees the
+/// fill before OK (create mode; edit mode shows the hatch itself). Rebuilt only when the picks or
+/// settings change.
+pub fn preview(app: &mut CadApp) -> Vec<cadcraft_doc::Entity> {
+    let style = match &app.hatch_dlg {
+        Some(st) if st.picking.is_none() && st.edit.is_empty() && !(st.points.is_empty() && st.handles.is_empty()) => preview_style(st),
+        _ => {
+            app.hatch_preview = None;
+            return Vec::new();
+        }
+    };
+    if let Some((cached, ents)) = &app.hatch_preview
+        && *cached == style
+    {
+        return ents.clone();
+    }
+    let kinds = cadcraft_engine::hatch_dialog_preview(&app.session, &style);
+    let common = app.session.current_common();
+    let ents: Vec<cadcraft_doc::Entity> =
+        kinds.into_iter().map(|kind| cadcraft_doc::Entity { handle: Handle(0), common: common.clone(), kind }).collect();
+    app.hatch_preview = Some((style, ents.clone()));
+    ents
 }
 
 /// Whether typed or menu HATCH and GRADIENT open the dialog (HPDLGMODE, default 1).
@@ -683,6 +710,28 @@ mod tests {
     fn app_with_rect() -> (CadApp, Handle) {
         let (s, r) = session_with_rect();
         (CadApp::new(s, Services::default()), r)
+    }
+
+    #[test]
+    fn the_picks_show_filled_under_the_dialog_and_ok_keeps_the_scale() {
+        let (mut app, _) = app_with_rect();
+        open_create(&mut app, false);
+        assert!(preview(&mut app).is_empty(), "nothing picked yet");
+        let st = app.hatch_dlg.as_mut().unwrap();
+        st.points.push([5.0, 5.0]);
+        st.fill.scale = 3.0;
+        let shown = preview(&mut app);
+        assert!(matches!(shown.as_slice(), [e] if matches!(&e.kind, EntityKind::Hatch(h) if h.scale == 3.0)));
+        // While a pick runs the pick draws its own preview.
+        app.hatch_dlg.as_mut().unwrap().picking = Some(PickMode::Points);
+        assert!(preview(&mut app).is_empty());
+        app.hatch_dlg.as_mut().unwrap().picking = None;
+        assert!(ok(&mut app));
+        assert_eq!(app.session.doc().unwrap().header.f64("HPSCALE", 1.0), 3.0);
+        // The next dialog opens with it.
+        open_create(&mut app, false);
+        assert_eq!(app.hatch_dlg.as_ref().unwrap().fill.scale, 3.0);
+        assert!(preview(&mut app).is_empty());
     }
 
     #[test]

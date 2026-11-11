@@ -39,6 +39,10 @@ winit = { version = "0.30", default-features = false, features = ["x11"] }
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Ctrl+V of a picture (`src/paste_image.rs`): the clipboard image egui-winit's arboard can already
+# read, encoded as PNG for IMAGEATTACH. Both are already in Cargo.lock.
+arboard = { workspace = true, features = ["image-data"] }
+image = { workspace = true }
 base64 = "0.23"
 ed25519-dalek = { version = "2.2", features = ["pem"] }
 sha2 = { workspace = true }

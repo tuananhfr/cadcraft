@@ -68,13 +68,21 @@ impl Inbox {
             .map_err(|_| "could not create a file input".to_string())?;
         input.set_type("file");
         input.set_accept(upload_route::accept(&purpose));
+        // Plot style tables come several at a time, as from AutoCAD's folder of .ctb files.
+        let many = purpose == Purpose::PlotStyle;
+        input.set_multiple(many);
         input.set_id(INPUT_ID);
         input.set_attribute("style", "display:none").map_err(js_error)?;
         let (inbox, chosen) = (self.clone(), input.clone());
         // Called once, when a file was chosen (browsers don't fire `change` on cancel).
         let on_change = wasm_bindgen::closure::Closure::once_into_js(move || {
-            if let Some(file) = chosen.files().and_then(|f| f.get(0)) {
-                inbox.read(purpose, file);
+            if let Some(files) = chosen.files() {
+                let count = if many { files.length() } else { files.length().min(1) };
+                for i in 0..count {
+                    if let Some(file) = files.get(i) {
+                        inbox.read(purpose.clone(), file);
+                    }
+                }
             }
             chosen.remove();
         });

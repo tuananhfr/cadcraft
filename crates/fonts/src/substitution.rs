@@ -97,7 +97,8 @@ pub(crate) fn resolve(font: &str, family: &str) -> Resolved {
         },
         None => alternative(font),
     };
-    let (face, with) = if face.is_none() && with.is_none() && !mapped && is_truetype(font, family) { latin_outline() } else { (face, with) };
+    let (face, with) =
+        if face.is_none() && with.is_none() && !mapped && is_truetype(font, family) { latin_outline(font, family) } else { (face, with) };
     Resolved { face, shx: None, info: FontInfo { state, with, mapped, legacy } }
 }
 
@@ -115,8 +116,42 @@ fn is_truetype(font: &str, family: &str) -> bool {
     [".ttf", ".ttc", ".otf", ".otc"].iter().any(|e| lower.ends_with(e)) || !family.is_empty()
 }
 
-fn latin_outline() -> (Option<ttf::Face>, Option<String>) {
-    LATIN_OUTLINE.iter().find_map(|n| ttf::find(n).map(|f| (Some(f), Some((*n).to_string())))).unwrap_or((None, None))
+/// Faces drawn for a missing narrow TrueType font (VHARIALN, .VnArial NarrowH, Arial Narrow): a
+/// normal-width face makes its lines longer, so MTEXT wraps where the drawing's didn't.
+const NARROW_OUTLINE: &[&str] = &["Arial Narrow", "ARIALN.TTF", "Liberation Sans Narrow", "LiberationSansNarrow-Regular", "Nimbus Sans Narrow"];
+
+/// Faces drawn for a missing serif TrueType font (.VnTime, VNTIMES, Times New Roman).
+const SERIF_OUTLINE: &[&str] = &["Times New Roman", "TIMES.TTF", "Liberation Serif", "LiberationSerif-Regular", "Noto Serif", "DejaVuSerif"];
+
+/// The look of a missing TrueType font, from its file and family names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Look {
+    Sans,
+    Narrow,
+    Serif,
+}
+
+fn look(font: &str, family: &str) -> Look {
+    let names = [ttf::key(font), family.trim().to_ascii_lowercase().replace(' ', "")];
+    // `arialn`, `vharialn` and `.vnarialnarrowh` are narrow; Vietnamese "time" fonts are Times.
+    let narrow = names.iter().any(|n| n.contains("narrow") || n.contains("condensed") || n.trim_end_matches('h').ends_with("arialn"));
+    if narrow {
+        Look::Narrow
+    } else if names.iter().any(|n| n.contains("time")) {
+        Look::Serif
+    } else {
+        Look::Sans
+    }
+}
+
+/// The installed face closest to a missing TrueType font: one of the same look, else Latin sans.
+fn latin_outline(font: &str, family: &str) -> (Option<ttf::Face>, Option<String>) {
+    let like: &[&str] = match look(font, family) {
+        Look::Narrow => NARROW_OUTLINE,
+        Look::Serif => SERIF_OUTLINE,
+        Look::Sans => &[],
+    };
+    like.iter().chain(LATIN_OUTLINE).find_map(|n| ttf::find(n).map(|f| (Some(f), Some((*n).to_string())))).unwrap_or((None, None))
 }
 
 /// FONTALT, for a font that isn't the built-in one.
@@ -194,6 +229,21 @@ mod tests {
         let stroke = resolve("VHARIAL.TTF", "");
         assert!(stroke.face.is_none() && stroke.info.with.is_none() && stroke.info.mapped);
         set_font_map([]);
+    }
+
+    #[test]
+    fn missing_fonts_are_matched_by_look() {
+        for (font, family, want) in [
+            ("VHARIALN.TTF", "", Look::Narrow),
+            ("", ".VnArial NarrowH", Look::Narrow),
+            ("arialn.ttf", "Arial Narrow", Look::Narrow),
+            ("VNTIMEH.TTF", "", Look::Serif),
+            ("times.ttf", "Times New Roman", Look::Serif),
+            ("VHARIAL.TTF", "", Look::Sans),
+            ("", ".VnArialH", Look::Sans),
+        ] {
+            assert_eq!(look(font, family), want, "{font} {family}");
+        }
     }
 
     #[test]

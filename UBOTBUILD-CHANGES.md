@@ -612,3 +612,18 @@ From a Zalo note with a video ("DLI-enter-enter thì chỉ cần chọn thanh l�
 - The installed and portable program is `UbotCAD.exe` (it was `cadcraft.exe`): the MSI, App Paths, Open with, the desktop shortcut and the portable zip use the new name, and the version resource's OriginalFilename says so. Cargo still builds `cadcraft.exe`; `package.ps1` renames it. The program's component has a new GUID.
 - The in-app updater looks for `UbotCAD.exe` in the recorded install folder (`self_update::APP_EXE`).
 - Updating from 0.10.16 or older through the app: the old version installs the update but reopens the program by its old name, which is gone, so open UbotCAD from its shortcut once. A taskbar pin of `cadcraft.exe` has to be pinned again.
+
+### UBOT CAD góp ý 11/11 (2026-11-11)
+
+From `UBOT CAD - Góp ý_20261111.1.docx` and `Ubot cad -Góp ý -Minh_20261111.1.docx`, the items still marked open (cyan). Report: `docs/ubotcad-gop-y-20261111.md`.
+
+- Hatch dialog: after a pick the hatch shows under the dialog with its pattern, scale and angle before OK (`cadcraft_engine::hatch_dialog_preview`); OK keeps the pattern, scale and angle as HPNAME/HPSCALE/HPANG (HATCH/GRADIENT `remember`), so the next hatch opens with them.
+- Text Style: New copies the selected style (`style` `copyFrom`; table and multileader styles copy the fields shown); Delete (not Standard, the current style or one in use, the reason shown in the dialog); the font list takes typing at once and lists names starting with what was typed first. Fonts: the Used by column shows three styles and "+N" (all on hover), so the dialog fits the screen.
+- Window ▸ Layers Palette hides and shows Layers as Ctrl+1 does Properties, closing an auto-hide strip with it; an auto-hidden palette's overlay has a Close button beside Pin.
+- Plot Style Manager ▸ Import takes several .ctb/.stb files at once (`Services::pick_open_many`; the web file input allows several).
+- Properties: Linetype menus draw each linetype's dashes beside its name; Lineweight menus draw each weight's thickness, and picking one with lineweights hidden turns LWDISPLAY on and says so.
+- Desktop: Ctrl+V with a picture on the clipboard (a screenshot, an image copied from a browser or an office document) starts IMAGEATTACH with it as PNG (`apps/cadcraft/src/paste_image.rs`).
+- Tables: cell text wraps at the cell's width inside its margins, as AutoCAD's does; header text no longer runs over the next cells. The width is written with the table block's MTEXT.
+- A missing TrueType font is drawn with an installed face of the same look: narrow (VHARIALN, .VnArial NarrowH) with Arial Narrow or Liberation Sans Narrow, Times-like (.VnTime) with Times New Roman or Liberation Serif, else Arial as before, so MTEXT doesn't wrap where the drawing's didn't.
+- Not done: DWF/DGN/PDF/point cloud underlays (new readers; DGN V8 and point clouds have no public specification); lines missing after import need the drawing (`nHAP.dwg`).
+- Tests: `engine tests/hatch_dialog_helpers.rs` (2 new), `engine tests/text_style_copy.rs`, `engine tests/table_styles.rs`, `fonts substitution::tests::missing_fonts_are_matched_by_look`, `ui-egui hatchdlg::tests::the_picks_show_filled_under_the_dialog_and_ok_keeps_the_scale`, `managers::style_manager_tests`, `fontmgr::tests::a_long_used_by_list_is_cut_to_three_names`, `cadcraft paste_image::tests`.

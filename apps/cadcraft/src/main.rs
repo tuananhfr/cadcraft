@@ -23,6 +23,8 @@ mod licence;
 mod logging;
 #[cfg(target_os = "macos")]
 mod native_menu;
+#[cfg(not(target_arch = "wasm32"))]
+mod paste_image;
 #[cfg(all(feature = "picore", not(target_arch = "wasm32")))]
 mod picore;
 #[cfg(not(target_arch = "wasm32"))]
@@ -111,6 +113,8 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         follow_desktop(raw, self.desktop_theme.current());
         self.cad.raw_input_hook(raw);
+        #[cfg(not(target_arch = "wasm32"))]
+        paste_image::hook(&mut self.cad, ctx, raw);
         cadcraft_ui_egui::cmdline::capture_tab(ctx, raw);
     }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -305,6 +309,16 @@ fn services() -> Services {
                 .fold(rfd::FileDialog::new(), |d, (label, exts)| d.add_filter(i18n::t(label), exts))
                 .pick_file()
                 .map(|p| p.to_string_lossy().to_string())
+        })),
+        pick_open_many: Some(Box::new(|kind| {
+            filters_for_kind(kind, true)
+                .iter()
+                .fold(rfd::FileDialog::new(), |d, (label, exts)| d.add_filter(i18n::t(label), exts))
+                .pick_files()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|p| p.to_string_lossy().to_string())
+                .collect()
         })),
         pick_save_kind: Some(Box::new(|name, kind| {
             filters_for_kind(kind, false)

@@ -4558,3 +4558,11 @@ echo	A save to UbotCAD Cloud is still in progress; try again when it finishes.	�
 	APPLOAD: {name} is compiled AutoLISP (VLX/FAS), which UbotCAD cannot read; load its .lsp source instead	APPLOAD: {name} — скомпільований AutoLISP (VLX/FAS), UbotCAD не може його прочитати; завантажте вихідний .lsp
 	APPLOAD: {name} is a VBA project, which UbotCAD does not run. The LPC macros TUB and TKTHEP are built in: load TUB.lsp or TKTHEP.lsp, or use VBARUN	APPLOAD: {name} — проєкт VBA, UbotCAD його не запускає. Макроси LPC TUB і TKTHEP вбудовані: завантажте TUB.lsp або TKTHEP.lsp або скористайтеся VBARUN
 	APPLOAD: {name} is an AutoCAD plug-in (ObjectARX or .NET), which UbotCAD cannot run	APPLOAD: {name} — плагін AutoCAD (ObjectARX або .NET), UbotCAD не може його запустити
+	Type to find a font	Введіть, щоб знайти шрифт
+	Delete the selected style (not Standard, the current style or one in use)	Видалити вибраний стиль (крім Standard, поточного стилю та стилю, що використовується)
+	A new style with the properties of {style}	Новий стиль із властивостями {style}
+	Close the palette and its edge tab; its command or shortcut opens it again	Закрити палітру та її вкладку на краю; її команда або сполучення клавіш відкриє її знову
+	{panel} hidden; {key} shows it again	{panel} сховано; {key} покаже знову
+	Load .ctb or .stb plot style table files; hold Shift or Ctrl to pick several	Завантажити файли таблиць стилів друку .ctb або .stb; утримуйте Shift або Ctrl, щоб вибрати кілька
+	Imported {loaded} of {count} plot style tables	Імпортовано {loaded} з {count} таблиць стилів друку
+	Lineweights are shown now; Show/Hide Lineweight on the status bar hides them	Товщини ліній тепер показано; кнопка Показати/сховати товщину в рядку стану ховає їх

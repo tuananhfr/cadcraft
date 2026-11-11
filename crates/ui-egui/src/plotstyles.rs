@@ -39,6 +39,18 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         // Errors are echoed on the command line by `run`.
         let _ = app.run(cmd, p);
     }
+    // Import: each picked table in turn; one that fails doesn't stop the others.
+    let imports = temp::<Vec<String>>(ctx, "pstyle_imports").unwrap_or_default();
+    if !imports.is_empty() {
+        set_temp(ctx, "pstyle_imports", Vec::<String>::new());
+        let mut loaded = 0;
+        for path in &imports {
+            loaded += usize::from(app.run("stylesmanager", json!({ "action": "load", "path": path })).is_ok());
+        }
+        if imports.len() > 1 {
+            app.set_status(crate::tf!("Imported {loaded} of {count} plot style tables", loaded = loaded, count = imports.len()));
+        }
+    }
 }
 
 fn window(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
@@ -91,12 +103,15 @@ fn window(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
             if ui.add_enabled(in_drawing, egui::Button::new(crate::tl!("Delete"))).clicked() {
                 action = Some(("stylesmanager", json!({ "action": "delete", "name": sel })));
             }
-            // AutoCAD .ctb/.stb files too. The browser reads the picked file in the background.
+            // AutoCAD .ctb/.stb files too, several at once (Shift or Ctrl in the file dialog). The
+            // browser reads the picked files in the background.
             if (app.services.pick_open_kind.is_some() || app.services.pick_open.is_some())
-                && ui.button(crate::tl!("Import...")).on_hover_text(crate::tl!("Load a .ctb or .stb plot style table file")).clicked()
-                && let Some(path) = app.services.open_file(&crate::PLOT_STYLE_FILE)
+                && ui
+                    .button(crate::tl!("Import..."))
+                    .on_hover_text(crate::tl!("Load .ctb or .stb plot style table files; hold Shift or Ctrl to pick several"))
+                    .clicked()
             {
-                action = Some(("stylesmanager", json!({ "action": "load", "path": path })));
+                set_temp(ctx, "pstyle_imports", app.services.open_files(&crate::PLOT_STYLE_FILE));
             }
         });
         if let Some((name, current, show)) = &layout {

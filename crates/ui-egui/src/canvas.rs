@@ -2086,6 +2086,14 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
             draw_list(&painter, &xf, &list, bg, false);
         }
     }
+    // The Hatch dialog's picks, filled as OK would fill them.
+    let hatch = crate::hatchdlg::preview(app);
+    if !hatch.is_empty()
+        && let Ok(st) = app.session.state()
+    {
+        let list = rebuilt_preview(&st.doc, hatch.iter(), scale);
+        draw_list(&painter, &xf, &list, bg, false);
+    }
     crate::ubplot::overlay::draw_marks(&painter, &xf, &app.session.marks(), &t);
     // Pending selection window.
     if let (Some(pw), Some(c)) = (app.session.pending_window, raw_world) {

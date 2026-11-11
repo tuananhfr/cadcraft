@@ -47,7 +47,7 @@ use serde_json::Value;
 pub use cadcraft_doc as doc;
 pub use cadcraft_geom as geom;
 pub use cadcraft_render as render;
-pub use cmd::hatch::{HatchPicks, PatternChoice, PickMode, pattern_choices, user_patterns};
+pub use cmd::hatch::{HatchPicks, PatternChoice, PickMode, dialog_preview as hatch_dialog_preview, pattern_choices, user_patterns};
 pub use cmd::outcome::Outcome;
 pub use cmd::{CommandInfo, CommandSpec, command_specs, find_command};
 pub use licence::{EditPolicy, is_view_only};

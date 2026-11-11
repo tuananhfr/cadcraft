@@ -92,6 +92,13 @@ pub(super) fn run_hatchpick(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(out)
 }
 
+/// The hatch the Hatch and Gradient dialog would make from `style` (its HATCH settings with the
+/// `points` and `handles` picked so far), drawn under the dialog before OK; empty when nothing is
+/// picked or the picks enclose nothing.
+pub fn dialog_preview(s: &Session, style: &Value) -> Vec<EntityKind> {
+    HatchPickM::with_style(s, style.clone()).preview(s, Vec2::ZERO)
+}
+
 /// One pick, so Undo can drop it.
 enum Pick {
     Point(Vec2, Vec<HatchLoop>),
@@ -111,7 +118,9 @@ pub(super) struct HatchPickM {
 
 impl HatchPickM {
     pub(super) fn new(s: &Session) -> Self {
-        let style = s.hatch_pick_style.clone().unwrap_or(Value::Null);
+        Self::with_style(s, s.hatch_pick_style.clone().unwrap_or(Value::Null))
+    }
+    fn with_style(s: &Session, style: Value) -> Self {
         let gradient = style.get("gradient").and_then(Value::as_bool).unwrap_or(false);
         let mut earlier = Vec::new();
         for q in points_param(&style, "points").unwrap_or_default().into_iter().take(MAX_PICKS) {

@@ -263,6 +263,9 @@ pub struct Services {
     pub pick_open: Option<Box<dyn Fn() -> Option<String>>>,
     pub pick_save: Option<Box<dyn Fn(&str) -> Option<String>>>,
     pub pick_open_kind: Option<Box<dyn Fn(&FileKind) -> Option<String>>>,
+    /// Several files of a kind at once (Shift/Ctrl in the host's dialog); `None` where the host
+    /// hands picked files over itself (the web).
+    pub pick_open_many: Option<Box<dyn Fn(&FileKind) -> Vec<String>>>,
     pub pick_save_kind: Option<Box<dyn Fn(&str, &FileKind) -> Option<String>>>,
     /// Pick a folder (the PDF folder in Options ▸ Open and Save); `None` where folders have no
     /// lasting paths (the web).
@@ -291,6 +294,14 @@ impl Services {
         match &self.pick_open_kind {
             Some(pick) => pick(&FileKind { label: i18n::t(kind.label), ..*kind }),
             None => self.pick_open.as_ref().and_then(|pick| pick()),
+        }
+    }
+
+    /// Files of `kind` to open, several at once where the host can; empty when cancelled.
+    pub fn open_files(&self, kind: &FileKind) -> Vec<String> {
+        match &self.pick_open_many {
+            Some(pick) => pick(&FileKind { label: i18n::t(kind.label), ..*kind }),
+            None => self.open_file(kind).into_iter().collect(),
         }
     }
 
@@ -385,6 +396,8 @@ pub struct CadApp {
     pub alias_dlg: Option<aliasdlg::AliasDlgState>,
     /// The Hatch and Gradient dialog while open or picking ([`hatchdlg`]).
     pub hatch_dlg: Option<hatchdlg::HatchDlgState>,
+    /// The hatch the open Hatch dialog would make, drawn under it, with the settings it is for.
+    pub(crate) hatch_preview: Option<(serde_json::Value, Vec<cadcraft_doc::Entity>)>,
     /// The Edit Block Definition dialog ([`bedit`]).
     pub bedit: bedit::State,
     /// The linetype and hatch pattern forms, and the patterns kept for the next start.
@@ -450,6 +463,7 @@ impl CadApp {
             gpu_notice: None,
             alias_dlg: None,
             hatch_dlg: None,
+            hatch_preview: None,
             bedit: bedit::State::default(),
             linepat: linepat::State::default(),
             ws: wsprofile::WsState::default(),

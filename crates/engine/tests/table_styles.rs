@@ -104,6 +104,8 @@ fn styles_are_drawn() {
     assert_eq!(a.attach, 3);
     let margin = style(&s, "Standard").margin;
     assert!((a.at.x - (8.0 - margin)).abs() < 1e-9);
+    // Cell text wraps inside the cell's margins, as AutoCAD wraps it, not over the next cell.
+    assert!((a.width - (t.col_widths[1] - 2.0 * margin)).abs() < 1e-9, "{} {:?}", a.width, t.col_widths);
     // The display list has the fill triangles.
     let list = render::build(s.doc().unwrap(), &cadcraft_engine::doc::Space::Model, &render::Options::default());
     assert!(list.prims.iter().any(|p| p.kind == render::Kind::Tris));

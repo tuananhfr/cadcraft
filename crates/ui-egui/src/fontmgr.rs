@@ -458,7 +458,9 @@ fn font_row(ui: &mut egui::Ui, r: &Row, act: &mut Option<Act>) {
     let name = if r.font.is_empty() { BUILTIN_FONT } else { r.font.as_str() };
     ui.label(dim(name.to_string()));
     let styles = r.styles.join(", ");
-    let shown = if r.used { styles.clone() } else { crate::tf!("{styles} (unused)", styles = styles) };
+    // A long list would widen the dialog past the screen: the first few, all of them on hover.
+    let short = short_list(&r.styles);
+    let shown = if r.used { short } else { crate::tf!("{styles} (unused)", styles = short) };
     let details =
         if r.object_ids.is_empty() { styles } else { crate::tf!("{styles}; object IDs: {ids}", styles = styles, ids = r.object_ids.join(", ")) };
     ui.label(dim(shown)).on_hover_text(details);
@@ -494,6 +496,19 @@ fn font_row(ui: &mut egui::Ui, r: &Row, act: &mut Option<Act>) {
         });
     }
     ui.end_row();
+}
+
+/// Most style names the Used by column shows before "+N".
+const USED_BY_SHOWN: usize = 3;
+
+/// `names` as the Used by column shows them: the first [`USED_BY_SHOWN`], then how many more.
+fn short_list(names: &[String]) -> String {
+    let mut out = names.iter().take(USED_BY_SHOWN).map(String::as_str).collect::<Vec<_>>().join(", ");
+    let more = names.len().saturating_sub(USED_BY_SHOWN);
+    if more > 0 {
+        out.push_str(&format!(" +{more}"));
+    }
+    out
 }
 
 /// The installed fonts the browser listed, narrowed by what the user types; a click adds one.
@@ -533,6 +548,14 @@ fn choices(ui: &mut egui::Ui, mut item: impl FnMut(&mut egui::Ui, &str, &str)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_used_by_list_is_cut_to_three_names() {
+        let names: Vec<String> = ["VTK_Arial", "KCS_SMTEXT", "0.KC_ARIAL", "Arial", "ARIAL2"].map(String::from).to_vec();
+        assert_eq!(short_list(&names), "VTK_Arial, KCS_SMTEXT, 0.KC_ARIAL +2");
+        assert_eq!(short_list(&names[..2]), "VTK_Arial, KCS_SMTEXT");
+        assert_eq!(short_list(&[]), "");
+    }
 
     #[test]
     fn desktop_font_read_failure_is_reported_without_registering_a_font() {
