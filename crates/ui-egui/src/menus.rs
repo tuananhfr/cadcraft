@@ -34,6 +34,7 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.panel.lisp", "LISP", &[], None),
     ("ui.panel.blocks", "Blocks", &["Window", "Blocks"], None),
     ("ui.panel.history", "Command History", &[], None),
+    ("ui.panel.assistant", "Trợ lý AI", &["View", "Trợ lý AI"], None),
     ("ui.panel.toolsets", "Tool Sets", &[], None),
     ("ui.panel.externalreferences", "External References", &[], None),
     ("ui.dock.reset", "Reset Panel Layout", &["Window", "Reset Panel Layout"], None),
@@ -252,6 +253,9 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
         return Some(result);
     }
     if let Some(result) = crate::picore::route(app, id) {
+        return Some(result);
+    }
+    if let Some(result) = crate::assistant::panel::route(app, id, params) {
         return Some(result);
     }
     if let Some(result) = crate::spacemouse::route(app, id, params) {
@@ -790,12 +794,13 @@ pub fn tree(app: &CadApp) -> Vec<(String, Vec<Entry>)> {
         }
     }
     for (id, label, menu, sc) in UI_COMMANDS {
-        // Only a host with a sign-in has an Account item, and only one with pi-core a pi-core item;
-        // the web and ungated builds match upstream.
+        // Only a host with a sign-in has an Account item, and only one with pi-core the pi-core
+        // and assistant items; the web and ungated builds match upstream.
         if !menu.is_empty()
             && (*id != crate::account::COMMAND || crate::account::enabled(app))
             && (*id != crate::updates::COMMAND || crate::updates::enabled(app))
             && (*id != crate::picore::COMMAND || crate::picore::enabled(app))
+            && (*id != crate::assistant::panel::COMMAND || crate::assistant::panel::enabled(app))
         {
             add(menu, label, id, *sc, true);
         }
@@ -1025,6 +1030,7 @@ pub fn panel_entries(app: &CadApp) -> Vec<Entry> {
         .iter()
         .chain(crate::docking::Panel::ON_DEMAND)
         .filter(|panel| **panel != crate::docking::Panel::Canvas)
+        .filter(|panel| **panel != crate::docking::Panel::Assistant || crate::assistant::panel::enabled(app))
         .map(|panel| Entry::Item {
             label: panel.label().into(),
             id: format!("ui.panel.{}", panel.id().to_ascii_lowercase()),

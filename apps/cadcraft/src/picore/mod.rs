@@ -156,9 +156,10 @@ impl Picore {
                     }
                     let request = &job.request;
                     let answer = self.runner.run(app, ctx, job.protocol, request);
-                    let drawing = answer.drawing.map(|uid| uid.to_string());
+                    let tab = answer.drawing;
+                    let drawing = tab.map(|uid| uid.to_string());
                     let _ = link.to_socket.send(socket::ToSocket::Reply { id: request.id.clone(), reply: answer.reply, drawing });
-                    cadcraft_ui_egui::picore::drawing(app);
+                    cadcraft_ui_egui::picore::drawing(app, tab);
                     ctx.request_repaint();
                     ran = true;
                 }

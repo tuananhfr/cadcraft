@@ -342,6 +342,8 @@ pub struct CadApp {
     pub account: account::State,
     pub updates: updates::State,
     pub picore: picore::State,
+    /// The "Trợ lý AI" panel's draft, chat list and other view state ([`assistant::panel`]).
+    pub assistant: assistant::panel::State,
     pub cmd: cmdline::CmdLine,
     pub status: Option<(String, f64)>,
     pub notifications: notifications::Center,
@@ -432,6 +434,7 @@ impl CadApp {
             account: account::State::default(),
             updates: updates::State::default(),
             picore: picore::State::default(),
+            assistant: assistant::panel::State::default(),
             cmd: cmdline::CmdLine::default(),
             status: None,
             notifications: notifications::Center::default(),

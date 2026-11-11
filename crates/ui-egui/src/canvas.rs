@@ -3069,7 +3069,7 @@ mod blockedit;
 /// The COMPARE overlay.
 mod compare;
 /// The pixels of raster images kept in the drawing.
-mod images;
+pub(crate) mod images;
 mod navigation;
 
 /// Background rebuilds of the display list for a new view.

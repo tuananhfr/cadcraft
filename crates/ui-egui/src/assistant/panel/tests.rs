@@ -1,0 +1,446 @@
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use cadcraft_engine::Session;
+use craft_ui::docking::{Placement, Zone};
+use egui::accesskit::Role;
+use egui::{Key, Modifiers, vec2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
+use serde_json::{Value, json};
+
+use super::*;
+use crate::Services;
+use crate::assistant::model::{Agent, Approval, ApprovalDecision};
+use crate::menus::Entry;
+use crate::picore::{PicoreHost, Status};
+
+#[derive(Default)]
+struct Fake {
+    link: Cell<ChatLink>,
+    chats: RefCell<Vec<ChatSummary>>,
+    current: RefCell<Option<Conversation>>,
+    agents: RefCell<AgentChoice>,
+    files: RefCell<HashMap<String, FileFetch>>,
+    sent: RefCell<Vec<String>>,
+    opened: RefCell<Vec<Option<String>>>,
+    stops: Cell<usize>,
+    decisions: RefCell<Vec<(String, ApprovalDecision)>>,
+    take_overs: Cell<usize>,
+}
+
+impl AssistantHost for Fake {
+    fn state(&self) -> ChatLink {
+        self.link.get()
+    }
+    fn chats(&self) -> Vec<ChatSummary> {
+        self.chats.borrow().clone()
+    }
+    fn current(&self) -> Option<Conversation> {
+        self.current.borrow().clone()
+    }
+    fn open_chat(&self, id: Option<&str>) {
+        self.opened.borrow_mut().push(id.map(str::to_owned));
+    }
+    fn send(&self, text: &str) {
+        self.sent.borrow_mut().push(text.to_owned());
+    }
+    fn stop(&self) {
+        self.stops.set(self.stops.get() + 1);
+    }
+    fn approve(&self, approval_id: &str, decision: ApprovalDecision) {
+        self.decisions.borrow_mut().push((approval_id.to_owned(), decision));
+    }
+    fn agents(&self) -> AgentChoice {
+        self.agents.borrow().clone()
+    }
+    fn select_agent(&self, _id: &str) {}
+    fn file(&self, file_id: &str) -> FileFetch {
+        self.files.borrow().get(file_id).cloned().unwrap_or(FileFetch::Pending)
+    }
+    fn take_over(&self) {
+        self.take_overs.set(self.take_overs.get() + 1);
+    }
+}
+
+struct Picore;
+
+impl PicoreHost for Picore {
+    fn status(&self) -> Status {
+        Status::Off
+    }
+    fn server(&self) -> String {
+        "https://pi-core.example/".into()
+    }
+    fn connect(&self, _server: &str) {}
+    fn disconnect(&self) {}
+}
+
+/// Online, one agent with the UbotCAD tools, and an empty chat `c1` open.
+fn online() -> Rc<Fake> {
+    let fake = Rc::new(Fake::default());
+    fake.link.set(ChatLink::Online);
+    *fake.agents.borrow_mut() =
+        AgentChoice { agents: vec![Agent { id: "a1".into(), name: "Kiến trúc".into() }], selected: Some("a1".into()), loaded: true };
+    *fake.current.borrow_mut() = Some(Conversation { id: Some("c1".into()), ..Conversation::default() });
+    fake
+}
+
+fn app_with(fake: &Rc<Fake>) -> CadApp {
+    let host: Rc<dyn AssistantHost> = fake.clone();
+    CadApp::new(Session::empty(), Services { assistant: Some(host), picore: Some(Rc::new(Picore)), ..Services::default() })
+}
+
+fn harness(app: CadApp, width: f32) -> Harness<'static, CadApp> {
+    let mut h = Harness::builder().with_size(vec2(width, 640.0)).build_ui_state(|ui, app: &mut CadApp| body(app, ui), app);
+    h.run_steps(3);
+    h
+}
+
+fn disabled(h: &Harness<'_, CadApp>, label: &str) -> bool {
+    h.get_by_label(label).accesskit_node().is_disabled()
+}
+
+fn view_item(app: &CadApp) -> bool {
+    let tree = crate::menus::tree(app);
+    tree.iter()
+        .filter(|(menu, _)| menu == "View")
+        .flat_map(|(_, entries)| entries)
+        .any(|entry| matches!(entry, Entry::Item { id, .. } if id == COMMAND))
+}
+
+#[test]
+fn assistant_panel_is_on_demand_and_docks_right() {
+    assert_eq!(Panel::Assistant.id(), "assistant");
+    assert_eq!(Panel::parse("assistant"), Ok(Panel::Assistant));
+    assert_eq!(serde_json::from_value::<Panel>(json!("assistant")).ok(), Some(Panel::Assistant));
+    assert_eq!(Panel::Assistant.label(), "Trợ lý AI");
+    assert!(Panel::ON_DEMAND.contains(&Panel::Assistant));
+    assert!(!Panel::ALL.contains(&Panel::Assistant));
+    assert!(!view_item(&CadApp::new(Session::empty(), Services::default())), "the web and builds without pi-core have no item");
+
+    let fake = online();
+    let mut app = app_with(&fake);
+    assert!(view_item(&app));
+    assert!(!app.ui.docking.layout.contains(&Panel::Assistant), "not in the default arrangement");
+    app.run(COMMAND, Value::Null).unwrap();
+    assert!(app.ui.docking.layout.contains(&Panel::Assistant));
+    assert!(app.ui.docking.layout.floating.is_empty());
+    assert_eq!(app.ui.docking.layout.location(&Panel::Assistant).unwrap().placement, Placement::Split(Zone::Right));
+    app.ui.docking.validate().unwrap();
+    app.run(COMMAND, Value::Null).unwrap();
+    assert!(!app.ui.docking.layout.contains(&Panel::Assistant), "the menu item and button hide it again");
+    app.run(COMMAND, json!({})).unwrap();
+    app.run(COMMAND, json!({})).unwrap();
+    assert!(app.ui.docking.layout.contains(&Panel::Assistant), "JSON calls only open it");
+    let limits = crate::docking::panel_limits(&Panel::Assistant);
+    assert_eq!((limits.min.x, limits.max.x), (280.0, 600.0));
+}
+
+#[test]
+fn the_status_bar_button_shows_the_panel() {
+    let fake = online();
+    let mut h =
+        Harness::builder().with_size(vec2(1366.0, 200.0)).build_ui_state(|ui, app: &mut CadApp| crate::chrome::status_bar(app, ui), app_with(&fake));
+    h.run_steps(2);
+    h.get_by_label("Trợ lý AI").click();
+    h.run_steps(2);
+    assert!(h.state().ui.docking.layout.contains(&Panel::Assistant));
+    let mut plain = Harness::builder()
+        .with_size(vec2(1366.0, 200.0))
+        .build_ui_state(|ui, app: &mut CadApp| crate::chrome::status_bar(app, ui), CadApp::new(Session::empty(), Services::default()));
+    plain.run_steps(2);
+    assert!(plain.query_by_label("Trợ lý AI").is_none());
+}
+
+#[test]
+fn unpaired_shows_connect_which_opens_the_picore_dialog() {
+    let fake = Rc::new(Fake::default());
+    let mut h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Chưa kết nối pi-core.").is_some());
+    assert!(h.query_by_role(Role::MultilineTextInput).is_none(), "nothing to type into before pairing");
+    h.get_by_label("Kết nối pi-core").click();
+    h.run_steps(2);
+    assert_eq!(h.state().ui.dialog.as_deref(), Some(crate::picore::DIALOG));
+}
+
+#[test]
+fn enter_sends_and_shift_enter_adds_a_line() {
+    let fake = online();
+    let mut h = harness(app_with(&fake), 400.0);
+    h.get_by_role(Role::MultilineTextInput).focus();
+    h.run_steps(2);
+    h.get_by_role(Role::MultilineTextInput).type_text("Vẽ lưới trục");
+    h.run_steps(1);
+    h.key_press_modifiers(Modifiers::SHIFT, Key::Enter);
+    h.run_steps(1);
+    h.get_by_role(Role::MultilineTextInput).type_text("6×4");
+    h.run_steps(1);
+    assert_eq!(h.state().assistant.draft, "Vẽ lưới trục\n6×4");
+    assert!(fake.sent.borrow().is_empty());
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    assert_eq!(*fake.sent.borrow(), ["Vẽ lưới trục\n6×4"]);
+    assert_eq!(h.state().assistant.draft, "", "the box empties once sent");
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    assert_eq!(fake.sent.borrow().len(), 1, "an empty box sends nothing");
+}
+
+#[test]
+fn stop_shows_only_while_running() {
+    let fake = online();
+    let mut h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Dừng").is_none());
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.running = true;
+        chat.streaming = Some("Đang vẽ lưới trục".into());
+    }
+    h.run_steps(2);
+    assert!(h.query_by_label("Đang vẽ lưới trục").is_some(), "the reply streams as it arrives");
+    h.get_by_label("Dừng").click();
+    h.run_steps(2);
+    assert_eq!(fake.stops.get(), 1);
+    assert!(!disabled(&h, "Gửi") || h.state().assistant.draft.is_empty(), "a message mid-run steers it");
+}
+
+#[test]
+fn approval_buttons_send_each_decision() {
+    let fake = online();
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.running = true;
+        chat.approvals = vec![Approval {
+            id: "ap1".into(),
+            tool: "cad_command".into(),
+            details: vec![("Lệnh".into(), "LINE 0,0 10,0".into())],
+            always_allowed: true,
+            ..Approval::default()
+        }];
+    }
+    let mut h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Trợ lý cần bạn cho phép chạy cad_command.").is_some());
+    assert!(h.query_by_label("Lệnh: LINE 0,0 10,0").is_some());
+    for label in ["Cho phép", "Luôn cho phép", "Từ chối"] {
+        assert!(!h.get_by_label(label).is_focused(), "{label} is not preselected");
+    }
+    for label in ["Cho phép", "Luôn cho phép", "Từ chối"] {
+        h.get_by_label(label).click();
+        h.run_steps(2);
+    }
+    let expected = [ApprovalDecision::Allow, ApprovalDecision::AlwaysAllow, ApprovalDecision::Deny].map(|decision| ("ap1".to_owned(), decision));
+    assert_eq!(*fake.decisions.borrow(), expected);
+    assert!(h.query_by_label("Đã từ chối.").is_some(), "a short confirmation follows");
+}
+
+fn one_approval(always_allowed: bool, awaiting_reviewer: bool) -> Rc<Fake> {
+    let fake = online();
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.running = true;
+        chat.approvals = vec![Approval { id: "ap1".into(), tool: "cad_save".into(), always_allowed, awaiting_reviewer, ..Approval::default() }];
+    }
+    fake
+}
+
+#[test]
+fn always_level_hides_always_allow() {
+    let fake = one_approval(false, false);
+    let mut h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Luôn cho phép").is_none(), "pi-core asks about this tool every time");
+    h.get_by_label("Cho phép").click();
+    h.run_steps(2);
+    assert_eq!(*fake.decisions.borrow(), [("ap1".to_owned(), ApprovalDecision::Allow)]);
+}
+
+#[test]
+fn reviewer_bound_approval_shows_waiting() {
+    let fake = one_approval(true, true);
+    let h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Trợ lý cần bạn cho phép chạy cad_save.").is_some());
+    assert!(h.query_by_label("Đang chờ người duyệt").is_some());
+    for label in ["Cho phép", "Luôn cho phép", "Từ chối"] {
+        assert!(h.query_by_label(label).is_none(), "{label}: only another person decides");
+    }
+}
+
+#[test]
+fn replaced_shows_take_over() {
+    let fake = online();
+    fake.link.set(ChatLink::Replaced);
+    let mut app = app_with(&fake);
+    app.assistant.draft = "Vẽ cột".into();
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("Cửa sổ UbotCAD khác đang nhận lệnh vẽ.").is_some());
+    assert!(disabled(&h, "Gửi"));
+    h.get_by_label("Dùng cửa sổ này").click();
+    h.run_steps(2);
+    assert_eq!(fake.take_overs.get(), 1);
+}
+
+#[test]
+fn offline_and_connecting_keep_the_history_but_not_sending() {
+    let fake = online();
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.messages = vec![ChatMessage::User("Vẽ cột".into()), ChatMessage::Assistant("Đã vẽ.".into())];
+    }
+    let mut app = app_with(&fake);
+    app.assistant.draft = "tiếp".into();
+    fake.link.set(ChatLink::Offline);
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("Mất kết nối, đang thử lại. Lịch sử vẫn xem được.").is_some());
+    assert!(h.query_by_label("Đã vẽ.").is_some());
+    assert!(disabled(&h, "Gửi"));
+    fake.link.set(ChatLink::Connecting);
+    h.run_steps(2);
+    assert!(h.query_by_label("Đang kết nối…").is_some());
+    assert!(disabled(&h, "Gửi"));
+    fake.link.set(ChatLink::Online);
+    h.run_steps(2);
+    assert!(!disabled(&h, "Gửi"));
+}
+
+#[test]
+fn no_cad_agent_shows_the_hint_and_disables_send() {
+    let fake = online();
+    *fake.agents.borrow_mut() = AgentChoice { agents: Vec::new(), selected: None, loaded: true };
+    let mut app = app_with(&fake);
+    app.assistant.draft = "Vẽ cột".into();
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("Chưa có agent nào bật công cụ UbotCAD; nhờ quản trị bật trong Danh mục Agent.").is_some());
+    assert!(disabled(&h, "Gửi"));
+    h.get_by_role(Role::MultilineTextInput).focus();
+    h.run_steps(1);
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    assert!(fake.sent.borrow().is_empty());
+    assert_eq!(h.state().assistant.draft, "Vẽ cột", "what was typed stays");
+}
+
+#[test]
+fn web_only_item_links_to_the_web() {
+    let fake = online();
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.id = Some("c-42".into());
+        chat.messages = vec![ChatMessage::Unsupported];
+    }
+    let mut h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Nội dung này chỉ xem được trên web.").is_some());
+    h.get_by_label("Mở trên web").click();
+    h.step();
+    let urls: Vec<String> = h
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            egui::OutputCommand::OpenUrl(open) => Some(open.url.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(urls, ["https://pi-core.example/chat/c-42"]);
+}
+
+#[test]
+fn chat_list_opens_a_chat_and_new_chat_starts_one() {
+    let fake = online();
+    *fake.chats.borrow_mut() = vec![
+        ChatSummary { id: "c1".into(), title: "Lưới trục".into(), updated: "2026-11-12T09:30:00Z".into() },
+        ChatSummary { id: "c0".into(), title: String::new(), updated: "2026-11-11T08:00:00Z".into() },
+    ];
+    let mut h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Lưới trục").is_some(), "the open chat's title");
+    h.get_by_label("Lịch sử chat").click();
+    h.run_steps(2);
+    h.get_by_label("Chat chưa đặt tên").click();
+    h.run_steps(2);
+    h.get_by_label("Chat mới").click();
+    h.run_steps(2);
+    assert_eq!(*fake.opened.borrow(), [Some("c0".to_owned()), None]);
+    assert!(!h.state().assistant.show_chats);
+}
+
+#[test]
+fn tool_steps_are_one_line_and_expand_to_the_result() {
+    let fake = online();
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.messages = vec![ChatMessage::Tool {
+            name: "cad_command".into(),
+            drawing_title: Some("Mặt bằng tầng 1.dwg".into()),
+            ok: Some(true),
+            detail: "Đã vẽ 1 đường.".into(),
+        }];
+    }
+    let mut h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Đã vẽ 1 đường.").is_none());
+    h.get_by_label("cad_command · Mặt bằng tầng 1.dwg").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Đã vẽ 1 đường.").is_some());
+}
+
+#[test]
+fn render_images_show_inline_and_other_files_save() {
+    let fake = online();
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(800, 400, image::Rgba([10, 20, 30, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    fake.files.borrow_mut().insert("img".into(), FileFetch::Ready(png.into(), "image/png".into()));
+    fake.files.borrow_mut().insert("dwg".into(), FileFetch::Ready(b"AC1032".as_slice().into(), "application/acad".into()));
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.messages = vec![
+            ChatMessage::File { id: "img".into(), name: "render.png".into(), mime: "image/png".into(), size: 1000 },
+            ChatMessage::File { id: "dwg".into(), name: "../Mặt bằng.dwg".into(), mime: "application/acad".into(), size: 2048 },
+        ];
+    }
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let log = asked.clone();
+    let mut app = app_with(&fake);
+    app.services.pick_save = Some(Box::new(move |name: &str| {
+        log.borrow_mut().push(name.to_owned());
+        None
+    }));
+    let mut h = harness(app, 300.0);
+    let image = h.get_by_role(Role::Image).rect();
+    assert!(image.width() <= 300.0 && (image.width() / image.height() - 2.0).abs() < 0.05, "{image:?}");
+    h.get_by_label("Lưu về máy…").click();
+    h.run_steps(2);
+    assert_eq!(*asked.borrow(), ["Mặt bằng.dwg"], "the dialog suggests the name, never a path");
+}
+
+#[test]
+fn narrow_panel_has_no_horizontal_scroll() {
+    let fake = online();
+    let reply = "## Kết quả kiểm tra\n\n\
+        Đường dẫn: https://pi-core.example/a/very/long/address/that/does/not/break/anywhere/at/all/0123456789\n\n\
+        - **Trục A**: nhịp 6 m\n- *Trục B*: `LINE 0,0 6000,0`\n\n\
+        ```\n(command \"_.LINE\" '(0 0) '(60000 0) \"\") ; a very long line of LISP that must wrap\n```\n\n\
+        | Trục | Nhịp | Cột | Ghi chú |\n|---|---|---|---|\n| A | 6000 | C1 | ổn định |\n\n\
+        | a | b | c | d | e | f |\n|---|---|---|---|---|---|\n| 1 | 2 | 3 | 4 | 5 | 6 |\n";
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.messages = vec![
+            ChatMessage::User("Kiểm tra lưới trục của bản vẽ Mặt bằng tầng 1 và báo nhịp".into()),
+            ChatMessage::Tool {
+                name: "cad_query".into(),
+                drawing_title: Some("Mặt bằng tầng 1 – phương án điều chỉnh lần thứ ba.dwg".into()),
+                ok: None,
+                detail: String::new(),
+            },
+            ChatMessage::Assistant(reply.into()),
+            ChatMessage::File { id: "f".into(), name: "Bao-cao-kiem-tra-luoi-truc-tang-1-phuong-an-3.xlsx".into(), mime: "x".into(), size: 12_345 },
+            ChatMessage::Unsupported,
+        ];
+        chat.approvals =
+            vec![Approval { id: "ap".into(), tool: "cad_execute".into(), args: "x".repeat(400), always_allowed: true, ..Approval::default() }];
+        chat.running = true;
+    }
+    fake.agents.borrow_mut().agents.push(Agent { id: "a2".into(), name: "Kết cấu và hạ tầng kỹ thuật khu đô thị".into() });
+    let h = harness(app_with(&fake), 280.0);
+    let wide: Vec<String> = h
+        .query_all_by(|_| true)
+        // The tree's root has no rect of its own.
+        .filter(|node| node.accesskit_node().bounding_box().is_some())
+        .filter(|node| node.rect().right() > 280.5 || node.rect().left() < -0.5)
+        .map(|node| format!("{:?} {:?} {:?}", node.accesskit_node().role(), node.accesskit_node().label(), node.rect()))
+        .collect();
+    assert!(wide.is_empty(), "wider than the panel:\n{}", wide.join("\n"));
+}

@@ -229,7 +229,9 @@ fn history_then_attach_builds_the_conversation() {
             id: "ap1".into(),
             tool: "cad_command".into(),
             details: vec![("Lệnh".into(), "ERASE".into())],
-            args: r#"{"text":"erase all"}"#.into()
+            args: r#"{"text":"erase all"}"#.into(),
+            always_allowed: true,
+            awaiting_reviewer: false,
         }]
     );
     assert!(!conversation.running);
@@ -326,7 +328,14 @@ fn approval_requested_shows_and_approve_sends_the_decision() {
     wait_for(&chat, "the approval", |chat| !chat.current().unwrap().approvals.is_empty());
     assert_eq!(
         chat.current().unwrap().approvals[0],
-        Approval { id: "ap1".into(), tool: "cad_command".into(), details: vec![], args: r#"{"text":"erase all"}"#.into() }
+        Approval {
+            id: "ap1".into(),
+            tool: "cad_command".into(),
+            details: vec![],
+            args: r#"{"text":"erase all"}"#.into(),
+            always_allowed: true,
+            awaiting_reviewer: false,
+        }
     );
     chat.approve("ap1", ApprovalDecision::AlwaysAllow);
     assert!(chat.current().unwrap().approvals.is_empty());
@@ -346,6 +355,29 @@ fn approval_requested_shows_and_approve_sends_the_decision() {
     wait_for(&chat, "the fourth approval", |chat| !chat.current().unwrap().approvals.is_empty());
     peer.event(json!({"type": "approval.resolved", "runId": "r1", "approvalId": "ap4", "toolCallId": "t1", "status": "allowed"}));
     wait_for(&chat, "the resolution", |chat| chat.current().unwrap().approvals.is_empty());
+}
+
+#[test]
+fn approval_level_and_reviewers_are_read() {
+    let (_listener, chat, mut peer) = online();
+    open(&chat, &mut peer, "s1", json!([]), active_run("r1", ""));
+    let approval = |id: &str, level: Value, reviewers: Value| {
+        let mut approval = json!({"id": id, "toolCallId": "t1", "toolName": "cad_command", "args": {}, "details": null});
+        if !level.is_null() {
+            approval["level"] = level;
+        }
+        if reviewers != json!("absent") {
+            approval["reviewerIds"] = reviewers;
+        }
+        json!({"type": "approval.requested", "runId": "r1", "approval": approval})
+    };
+    peer.event(approval("ap1", json!("always"), json!(["u2", "u3"])));
+    peer.event(approval("ap2", json!("write"), Value::Null));
+    peer.event(approval("ap3", Value::Null, json!("absent")));
+    wait_for(&chat, "three approvals", |chat| chat.current().unwrap().approvals.len() == 3);
+    let read: Vec<_> =
+        chat.current().unwrap().approvals.iter().map(|approval| (approval.id.clone(), approval.always_allowed, approval.awaiting_reviewer)).collect();
+    assert_eq!(read, [("ap1".to_owned(), false, true), ("ap2".to_owned(), true, false), ("ap3".to_owned(), true, false)]);
 }
 
 #[test]
