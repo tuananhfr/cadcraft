@@ -10,7 +10,6 @@ pub const DIALOG: &str = "updates";
 pub struct Release {
     pub version: String,
     pub url: String,
-    pub notes: String,
     /// The installer's SHA-256 (lowercase hex) and size in bytes, from the signed release metadata.
     pub sha256: String,
     pub size: u64,
@@ -172,14 +171,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                 ui.label(crate::tl!("Could not check for updates. Please try again."));
             }
             Status::Available(release) => {
+                // Only the versions: release notes and download size are left out on purpose.
                 ui.label(crate::tf!("Version {version} is available.", version = release.version));
-                if !release.notes.is_empty() {
-                    egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
-                        ui.label(&release.notes);
-                    });
-                }
                 if host.can_install() {
-                    ui.label(crate::tf!("Download size: {size} MB", size = megabytes(release.size)));
                     install_controls(app, ui, host.as_ref(), release);
                 } else {
                     ui.hyperlink_to(crate::tl!("Download Update"), &release.url);
@@ -238,7 +232,6 @@ mod tests {
             status: RefCell::new(Status::Available(Release {
                 version: "0.11.0".into(),
                 url: "https://ubotbuild.com/downloads/ubotcad/ubotcad-v0.11.0/UbotCAD-windows-x64.msi".into(),
-                notes: "Drawing improvements".into(),
                 sha256: "a".repeat(64),
                 size: 32 * 1024 * 1024,
             })),
@@ -249,6 +242,7 @@ mod tests {
             Harness::builder().with_size(egui::vec2(800.0, 600.0)).build_ui_state(|ui, app: &mut CadApp| dialog(app, ui.ctx(), &mut true), app);
         h.run_steps(3);
         assert!(h.query_by_label("Version 0.11.0 is available.").is_some());
+        assert!(h.query_by_label_contains("Download size").is_none(), "only the versions are shown");
         assert!(h.query_by_label("Download Update").is_some());
         assert!(h.query_by_label("Save your drawings before running the installer.").is_some());
         if let Some(path) = std::env::var_os("UBOTCAD_UPDATE_SHOT") {
@@ -267,7 +261,6 @@ mod tests {
             Status::Available(Release {
                 version: "0.11.0".into(),
                 url: "https://ubotbuild.com/downloads/ubotcad/ubotcad-v0.11.0/UbotCAD-windows-x64.msi".into(),
-                notes: String::new(),
                 sha256: "a".repeat(64),
                 size: 32 * 1024 * 1024,
             })

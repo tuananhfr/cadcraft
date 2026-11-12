@@ -4980,7 +4980,6 @@ echo	Enter positive distances separated by commas.	Nhập các khoảng cách d�
 	UbotCAD is view only: sign in with your UbotBuild account (Help > Account) to edit drawings	UbotCAD đang ở chế độ chỉ xem: đăng nhập tài khoản UbotBuild (Trợ giúp > Tài khoản) để chỉnh sửa bản vẽ
 	Signing in is unavailable on this machine; edits are disabled	Không đăng nhập được trên máy này; chỉnh sửa bị tắt
 	Update Now	Cập nhật ngay
-	Download size: {size} MB	Dung lượng tải: {size} MB
 	Downloading {received} of {total} MB	Đang tải {received} / {total} MB
 	UbotCAD will install the update when it closes.	UbotCAD sẽ cài bản cập nhật khi đóng.
 	The update is ready. UbotCAD will close, install it and open again.	Bản cập nhật đã sẵn sàng. UbotCAD sẽ đóng, cài đặt rồi tự mở lại.

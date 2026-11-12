@@ -220,7 +220,6 @@ fn parse(text: &str, current: &str) -> Result<Status, ()> {
         version: next.into(),
         // Never follow a manifest-supplied executable URL or a private GitLab redirect.
         url: format!("https://ubotbuild.com/downloads/ubotcad/{tag}/UbotCAD-windows-x64.msi"),
-        notes: value.get("body").and_then(Value::as_str).unwrap_or_default().chars().take(10_000).collect(),
         sha256: digest.to_ascii_lowercase(),
         size,
     }))

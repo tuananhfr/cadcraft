@@ -30,9 +30,8 @@ foreach ($name in 'UbotCAD-windows-x64.msi', 'UbotCAD-windows-x64-portable.zip')
   if ($file.size -gt 536870912) { throw 'Update installer exceeds 512 MiB' }
   $assets += [ordered]@{ name = $name; state = 'uploaded'; digest = "sha256:$($file.sha256)"; size = $file.size }
 }
-$notes = [IO.File]::ReadAllText((Join-Path $ReleaseDir 'release-notes.md'))
-if ($notes.Length -gt 10000) { $notes = $notes.Substring(0,10000) }
-$feed = [ordered]@{ product = 'ubotcad'; tag_name = "ubotcad-v$($release.version)"; draft = $false; prerelease = $false; body = $notes; assets = $assets }
+# The in-app dialog shows only the versions: an empty body keeps the release notes out of older clients' dialog too.
+$feed = [ordered]@{ product = 'ubotcad'; tag_name = "ubotcad-v$($release.version)"; draft = $false; prerelease = $false; body = ''; assets = $assets }
 $parent = Split-Path -Parent $OutputFile
 if (-not (Test-Path -LiteralPath $parent -PathType Container)) { throw 'Update manifest output directory does not exist' }
 $json = ($feed | ConvertTo-Json -Depth 6) + "`n"

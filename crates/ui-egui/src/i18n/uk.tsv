@@ -4300,7 +4300,6 @@ echo	Requires a number.	Потрібне число.
 	AI (pi-core) is drawing…	ШІ (pi-core) креслить…
 	pi-core is not available in this build.	У цій збірці немає pi-core.
 	Update Now	Оновити зараз
-	Download size: {size} MB	Розмір завантаження: {size} МБ
 	Downloading {received} of {total} MB	Завантажено {received} з {total} МБ
 	UbotCAD will install the update when it closes.	UbotCAD встановить оновлення після закриття.
 	The update is ready. UbotCAD will close, install it and open again.	Оновлення готове. UbotCAD закриється, встановить його і відкриється знову.
