@@ -1,0 +1,473 @@
+//! The "Trợ lý AI" panel (View ▸ Trợ lý AI, or the status bar's AI button): the chat list, the open
+//! chat with its tool steps, files and approval cards, and the input. Everything it shows comes
+//! from the host each frame; what the user does goes back to the host, which answers later.
+
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
+
+use egui::load::SizedTexture;
+use egui::{Align, Key, KeyboardShortcut, Layout, Margin, Modifiers, RichText, Sense, Stroke, vec2};
+use serde_json::{Value, json};
+
+use super::markdown::{self, Block};
+use super::model::{AgentChoice, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch};
+use super::{AssistantHost, approval, chat_list};
+use crate::CadApp;
+use crate::docking::Panel;
+
+pub const COMMAND: &str = "ui.panel.assistant";
+
+/// How long a confirmation (an approval answered, a file saved) stays.
+const NOTICE_MS: f64 = 4000.0;
+/// The longest tool result shown when a step is expanded.
+const MAX_DETAIL: usize = 20_000;
+/// Decoded images kept; more are forgotten at once (they decode again when shown).
+const MAX_IMAGES: usize = 32;
+/// Parsed replies kept; more are forgotten at once.
+const MAX_PARSED: usize = 256;
+const PICKER_WIDTH: f32 = 140.0;
+
+/// What the panel keeps between frames; the conversation itself is the host's.
+#[derive(Default)]
+pub struct State {
+    draft: String,
+    show_chats: bool,
+    notice: Option<(String, f64)>,
+    /// Tool steps the user opened: (chat id, position in the chat).
+    expanded: HashSet<(String, usize)>,
+    images: HashMap<String, Option<egui::TextureHandle>>,
+    /// Files whose save dialog waits for their bytes.
+    saving: HashSet<String>,
+    parsed: HashMap<u64, Rc<Vec<Block>>>,
+}
+
+impl State {
+    fn notify(&mut self, text: impl Into<String>) {
+        self.notice = Some((text.into(), crate::now_ms()));
+    }
+
+    fn parsed(&mut self, text: &str) -> Rc<Vec<Block>> {
+        let mut hasher = DefaultHasher::new();
+        text.hash(&mut hasher);
+        let key = hasher.finish();
+        if let Some(blocks) = self.parsed.get(&key) {
+            return blocks.clone();
+        }
+        if self.parsed.len() >= MAX_PARSED {
+            self.parsed.clear();
+        }
+        let blocks = Rc::new(markdown::parse(text));
+        self.parsed.insert(key, blocks.clone());
+        blocks
+    }
+}
+
+/// Only a host with the chat connection has the panel's menu item and status bar button.
+pub fn enabled(app: &CadApp) -> bool {
+    app.services.assistant.is_some()
+}
+
+/// `ui.panel.assistant`: from the View menu or the status bar it shows the panel, or hides it
+/// when it shows; JSON calls only open it.
+pub fn route(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
+    if id != COMMAND {
+        return None;
+    }
+    let panel = Panel::Assistant.id();
+    if params.is_null() && crate::docking::showing(&app.ui.docking.layout, Panel::Assistant) {
+        return Some(crate::docking::command(app, false, &json!({"operation": "close", "panel": panel})));
+    }
+    Some(crate::docking::command(app, false, &json!({"operation": "open", "panel": panel})))
+}
+
+pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
+    let Some(host) = app.services.assistant.clone() else {
+        ui.add(egui::Label::new(crate::tl!("Trợ lý AI không có trong bản dựng này.")).wrap());
+        return;
+    };
+    let link = host.state();
+    let margin = Margin::symmetric(6, 4);
+    match link {
+        ChatLink::Unpaired => {
+            egui::Frame::NONE.inner_margin(margin).show(ui, |ui| unpaired(app, ui));
+            return;
+        }
+        ChatLink::Unsupported => {
+            egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
+                ui.add(egui::Label::new(crate::tl!("Máy chủ pi-core chưa hỗ trợ chat trong UbotCAD.")).wrap());
+            });
+            return;
+        }
+        _ => {}
+    }
+    let mut state = std::mem::take(&mut app.assistant);
+    let agents = host.agents();
+    let chats = host.chats();
+    let current = host.current();
+    let running = current.as_ref().is_some_and(|chat| chat.running);
+    let can_send = link == ChatLink::Online && agents.selected.is_some();
+    egui::Panel::top("assistant-header").resizable(false).frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| {
+        header(ui, &mut state, host.as_ref(), &agents, &chats, current.as_ref());
+        banners(ui, host.as_ref(), link, &agents);
+    });
+    egui::Panel::bottom("assistant-input").resizable(false).frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| {
+        input(ui, &mut state, host.as_ref(), can_send, running);
+    });
+    egui::CentralPanel::default_margins().frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| {
+        if state.show_chats {
+            egui::ScrollArea::vertical().id_salt("assistant-chats").auto_shrink([false, false]).show(ui, |ui| {
+                let open = current.as_ref().and_then(|chat| chat.id.as_deref());
+                if let Some(id) = chat_list::show(ui, &chats, open) {
+                    host.open_chat(Some(&id));
+                    state.show_chats = false;
+                }
+            });
+            return;
+        }
+        egui::ScrollArea::vertical().id_salt("assistant-chat").auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            match &current {
+                Some(chat) => conversation(ui, app, &mut state, host.as_ref(), chat),
+                None => empty_chat(ui),
+            }
+        });
+    });
+    app.assistant = state;
+}
+
+fn unpaired(app: &mut CadApp, ui: &mut egui::Ui) {
+    ui.add(egui::Label::new(crate::tl!("Chưa kết nối pi-core.")).wrap());
+    if ui.add_enabled(crate::picore::enabled(app), egui::Button::new(crate::tl!("Kết nối pi-core"))).clicked()
+        && let Err(error) = app.run(crate::picore::COMMAND, Value::Null)
+    {
+        app.set_status(error);
+    }
+}
+
+fn header(
+    ui: &mut egui::Ui,
+    state: &mut State,
+    host: &dyn AssistantHost,
+    agents: &AgentChoice,
+    chats: &[ChatSummary],
+    current: Option<&Conversation>,
+) {
+    ui.horizontal_wrapped(|ui| {
+        if ui.selectable_label(state.show_chats, crate::tl!("Lịch sử chat")).clicked() {
+            state.show_chats = !state.show_chats;
+        }
+        if ui.button(crate::tl!("Chat mới")).clicked() {
+            host.open_chat(None);
+            state.show_chats = false;
+        }
+        // A picker only when there is a choice to make.
+        if agents.agents.len() > 1 {
+            let selected = agents.selected.as_ref().and_then(|id| agents.agents.iter().find(|agent| &agent.id == id));
+            let shown = selected.map_or(String::new(), |agent| agent.name.clone());
+            // A combo box does not wrap by itself: start a row of its own when it would overflow.
+            // (`available_width` in a wrapping row is the whole row, not what is left of it.)
+            let room = |ui: &egui::Ui| ui.available_rect_before_wrap().width();
+            if room(ui) < PICKER_WIDTH {
+                ui.end_row();
+            }
+            egui::ComboBox::from_id_salt("assistant-agent")
+                .selected_text(shown)
+                .width(PICKER_WIDTH.min(room(ui)))
+                .truncate()
+                .show_ui(ui, |ui| {
+                    for agent in &agents.agents {
+                        let on = agents.selected.as_deref() == Some(agent.id.as_str());
+                        if ui.selectable_label(on, &agent.name).clicked() {
+                            host.select_agent(&agent.id);
+                        }
+                    }
+                })
+                .response
+                .on_hover_text(crate::tl!("Agent cho chat mới"));
+        }
+    });
+    let open = current.and_then(|chat| chat.id.as_deref()).and_then(|id| chats.iter().find(|chat| chat.id == id));
+    if !state.show_chats
+        && let Some(chat) = open
+    {
+        ui.add(egui::Label::new(RichText::new(chat_list::title(chat)).strong()).truncate());
+    }
+}
+
+fn banner(ui: &mut egui::Ui, text: &str) {
+    let t = crate::theme::Tokens::get();
+    egui::Frame::NONE.fill(t.header).corner_radius(3.0).inner_margin(6.0).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.add(egui::Label::new(RichText::new(text).color(t.warn)).wrap());
+    });
+}
+
+fn banners(ui: &mut egui::Ui, host: &dyn AssistantHost, link: ChatLink, agents: &AgentChoice) {
+    match link {
+        ChatLink::Connecting => banner(ui, crate::tl!("Đang kết nối…")),
+        ChatLink::Offline => banner(ui, crate::tl!("Mất kết nối, đang thử lại. Lịch sử vẫn xem được.")),
+        ChatLink::Replaced => {
+            banner(ui, crate::tl!("Cửa sổ UbotCAD khác đang nhận lệnh vẽ."));
+            if ui.button(crate::tl!("Dùng cửa sổ này")).clicked() {
+                host.take_over();
+            }
+        }
+        _ => {}
+    }
+    if agents.loaded && agents.agents.is_empty() {
+        banner(ui, crate::tl!("Chưa có agent nào bật công cụ UbotCAD; nhờ quản trị bật trong Danh mục Agent."));
+    }
+}
+
+fn empty_chat(ui: &mut egui::Ui) {
+    let t = crate::theme::Tokens::get();
+    ui.add(
+        egui::Label::new(RichText::new(crate::tl!("Hỏi trợ lý về bản vẽ đang mở, ví dụ: \"Vẽ lưới trục 6×4 nhịp 6 m\".")).color(t.text_dim)).wrap(),
+    );
+}
+
+fn conversation(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dyn AssistantHost, chat: &Conversation) {
+    let t = crate::theme::Tokens::get();
+    if chat.loading {
+        ui.add(egui::Label::new(RichText::new(crate::tl!("Đang tải lịch sử chat…")).color(t.text_dim)).wrap());
+    } else if chat.messages.is_empty() && chat.streaming.is_none() {
+        empty_chat(ui);
+    }
+    let chat_id = chat.id.clone().unwrap_or_default();
+    for (i, message) in chat.messages.iter().enumerate() {
+        ui.push_id(i, |ui| match message {
+            ChatMessage::User(text) => user_message(ui, text),
+            ChatMessage::Assistant(text) => markdown::show(ui, &state.parsed(text)),
+            ChatMessage::Tool { name, drawing_title, ok, detail } => {
+                tool_step(ui, state, (chat_id.clone(), i), name, drawing_title.as_deref(), *ok, detail);
+            }
+            ChatMessage::File { id, name, mime, size } => {
+                if mime.starts_with("image/") {
+                    image(ui, state, host, id, name);
+                } else {
+                    file(ui, app, state, host, id, name, *size);
+                }
+            }
+            ChatMessage::Unsupported => web_only(ui, app, chat.id.as_deref()),
+        });
+        ui.add_space(6.0);
+    }
+    if let Some(text) = &chat.streaming {
+        // Shown as it arrives; parsed fresh, since it changes with every piece.
+        markdown::show(ui, &markdown::parse(text));
+        ui.add_space(6.0);
+    }
+    for card in &chat.approvals {
+        ui.push_id(&card.id, |ui| {
+            if let Some(decision) = approval::card(ui, card) {
+                host.approve(&card.id, decision);
+                state.notify(approval::confirmation(decision));
+            }
+        });
+        ui.add_space(6.0);
+    }
+    if let Some(error) = &chat.error {
+        ui.add(egui::Label::new(RichText::new(error).color(t.warn)).wrap());
+    }
+}
+
+fn user_message(ui: &mut egui::Ui, text: &str) {
+    let t = crate::theme::Tokens::get();
+    let width = ui.available_width();
+    ui.with_layout(Layout::top_down(Align::Max), |ui| {
+        egui::Frame::NONE.fill(t.select_bg).corner_radius(6.0).inner_margin(Margin::symmetric(8, 5)).show(ui, |ui| {
+            ui.set_max_width(width * 0.85);
+            ui.add(egui::Label::new(RichText::new(text).color(t.text)).wrap());
+        });
+    });
+}
+
+/// One line, `tool · drawing`; a click shows the raw result under it.
+fn tool_step(ui: &mut egui::Ui, state: &mut State, key: (String, usize), name: &str, drawing: Option<&str>, ok: Option<bool>, detail: &str) {
+    let t = crate::theme::Tokens::get();
+    let line = match drawing {
+        Some(title) => format!("{name} · {title}"),
+        None => name.to_owned(),
+    };
+    let open = state.expanded.contains(&key);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        match ok {
+            None => {
+                ui.add(egui::Spinner::new().size(10.0));
+            }
+            Some(ok) => {
+                let (dot, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+                ui.painter().circle_filled(dot.center(), 3.5, if ok { t.text_dim } else { t.warn });
+            }
+        }
+        let color = if ok == Some(false) { t.warn } else { t.text_dim };
+        let label = egui::Label::new(RichText::new(line).small().color(color)).truncate();
+        if detail.is_empty() {
+            ui.add(label);
+        } else if ui.add(label.sense(Sense::click())).on_hover_text(crate::tl!("Bấm để xem kết quả")).clicked() {
+            if open {
+                state.expanded.remove(&key);
+            } else {
+                state.expanded.insert(key.clone());
+            }
+        }
+    });
+    if open && !detail.is_empty() {
+        let shown: String = detail.chars().take(MAX_DETAIL).collect();
+        egui::Frame::NONE.fill(t.field).corner_radius(3.0).inner_margin(6.0).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(egui::Label::new(RichText::new(shown).monospace().small().color(t.text)).wrap());
+        });
+    }
+}
+
+/// A `cad_render` picture (or any image), scaled down to the panel's width.
+fn image(ui: &mut egui::Ui, state: &mut State, host: &dyn AssistantHost, id: &str, name: &str) {
+    let t = crate::theme::Tokens::get();
+    match host.file(id) {
+        FileFetch::Pending => {
+            ui.add(egui::Label::new(RichText::new(crate::tl!("Đang tải ảnh…")).color(t.text_dim)).wrap());
+        }
+        FileFetch::Failed(reason) => {
+            ui.add(egui::Label::new(RichText::new(crate::tf!("Không tải được {name}: {reason}", name = name, reason = reason)).color(t.warn)).wrap());
+        }
+        FileFetch::Ready(bytes, _) => {
+            if state.images.len() >= MAX_IMAGES && !state.images.contains_key(id) {
+                state.images.clear();
+            }
+            let ctx = ui.ctx().clone();
+            let texture = state
+                .images
+                .entry(id.to_owned())
+                .or_insert_with(|| {
+                    crate::canvas::images::decode(&bytes)
+                        .map(|image| ctx.load_texture(format!("assistant-{id}"), image, egui::TextureOptions::LINEAR))
+                })
+                .clone();
+            match texture {
+                Some(texture) => {
+                    let size = texture.size_vec2();
+                    let scale = if size.x > 0.0 { (ui.available_width() / size.x).min(1.0) } else { 1.0 };
+                    ui.add(egui::Image::from_texture(SizedTexture::from_handle(&texture)).fit_to_exact_size(size * scale)).on_hover_text(name);
+                }
+                None => {
+                    ui.add(egui::Label::new(RichText::new(crate::tf!("Không xem được ảnh {name}.", name = name)).color(t.warn)).wrap());
+                }
+            }
+        }
+    }
+}
+
+fn size_text(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    let n = bytes as f64;
+    if n < KB {
+        format!("{bytes} B")
+    } else if n < KB * KB {
+        format!("{:.0} KB", n / KB)
+    } else {
+        format!("{:.1} MB", n / KB / KB)
+    }
+}
+
+/// A file the assistant made: its name and a button that saves it where the user picks.
+fn file(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dyn AssistantHost, id: &str, name: &str, size: u64) {
+    // Pressed before the bytes arrived: the dialog opens once they are here.
+    if state.saving.contains(id) {
+        save(app, state, host, id, name);
+    }
+    let waiting = state.saving.contains(id);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(format!("{name} · {}", size_text(size)));
+        if ui.add_enabled(!waiting, egui::Button::new(crate::tl!("Lưu về máy…"))).clicked() {
+            save(app, state, host, id, name);
+        }
+        if waiting {
+            ui.add(egui::Spinner::new().size(12.0));
+        }
+    });
+}
+
+fn save(app: &CadApp, state: &mut State, host: &dyn AssistantHost, id: &str, name: &str) {
+    let bytes = match host.file(id) {
+        FileFetch::Pending => {
+            state.saving.insert(id.to_owned());
+            return;
+        }
+        FileFetch::Failed(reason) => {
+            state.saving.remove(id);
+            state.notify(crate::tf!("Không tải được {name}: {reason}", name = name, reason = reason));
+            return;
+        }
+        FileFetch::Ready(bytes, _) => bytes,
+    };
+    state.saving.remove(id);
+    // pi-core names the file; only its last part may suggest where it goes.
+    let suggested = std::path::Path::new(name).file_name().map_or_else(|| name.to_owned(), |file| file.to_string_lossy().into_owned());
+    let Some(path) = app.services.pick_save.as_ref().and_then(|pick| pick(&suggested)) else { return };
+    match cadcraft_engine::cmd::file::store_file(COMMAND, &path, &bytes) {
+        Ok(()) => state.notify(crate::tf!("Đã lưu {name}.", name = suggested)),
+        Err(error) => state.notify(crate::tf!("Không lưu được {name}: {error}", name = suggested, error = error)),
+    }
+}
+
+/// Something only the web app shows (a plan card, a delegated task…): a link to the chat there.
+fn web_only(ui: &mut egui::Ui, app: &CadApp, chat: Option<&str>) {
+    let t = crate::theme::Tokens::get();
+    let server = app.services.picore.as_ref().map(|picore| picore.server()).unwrap_or_default();
+    let server = server.trim_end_matches('/');
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(crate::tl!("Nội dung này chỉ xem được trên web.")).italics().color(t.text_dim));
+        if let Some(chat) = chat.filter(|_| !server.is_empty()) {
+            ui.hyperlink_to(crate::tl!("Mở trên web"), format!("{server}/chat/{chat}"));
+        }
+    });
+}
+
+fn input(ui: &mut egui::Ui, state: &mut State, host: &dyn AssistantHost, can_send: bool, running: bool) {
+    let t = crate::theme::Tokens::get();
+    if let Some((text, at)) = &state.notice {
+        let age = crate::now_ms() - at;
+        if age < NOTICE_MS {
+            ui.add(egui::Label::new(RichText::new(text).small().color(t.accent)).wrap());
+            let left = std::time::Duration::try_from_secs_f64((NOTICE_MS - age) / 1000.0).unwrap_or_default();
+            ui.ctx().request_repaint_after(left);
+        } else {
+            state.notice = None;
+        }
+    }
+    let editor = egui::TextEdit::multiline(&mut state.draft)
+        .hint_text(crate::tl!("Nhờ trợ lý vẽ, sửa hoặc kiểm tra bản vẽ…"))
+        .desired_rows(2)
+        .desired_width(f32::INFINITY)
+        // Shift+Enter adds a line; Enter alone sends.
+        .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter));
+    let editor = ui.add(editor);
+    let enter = editor.has_focus()
+        && ui.input(|i| {
+            i.events.iter().any(|event| matches!(event, egui::Event::Key { key: Key::Enter, pressed: true, modifiers, .. } if modifiers.is_none()))
+        });
+    let has_text = !state.draft.trim().is_empty();
+    let row = vec2(ui.available_width(), ui.spacing().interact_size.y);
+    let mut send = enter && can_send && has_text;
+    ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
+        if ui.add_enabled(can_send && has_text, egui::Button::new(RichText::new(crate::tl!("Gửi")).strong())).clicked() {
+            send = true;
+        }
+        if running && ui.button(crate::tl!("Dừng")).clicked() {
+            host.stop();
+        }
+    });
+    if send {
+        let text = state.draft.trim().to_owned();
+        host.send(&text);
+        state.draft.clear();
+    }
+    ui.painter().hline(ui.max_rect().x_range(), ui.max_rect().top(), Stroke::new(1.0, t.border));
+}
+
+#[cfg(test)]
+mod tests;

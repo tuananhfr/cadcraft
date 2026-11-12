@@ -1,5 +1,6 @@
 //! The desktop's [`PicoreHost`] (Help ▸ Connect to pi-core…): pairs on a worker thread, keeps the
-//! device token, and holds the [`Picore`] connection that the app drains every frame.
+//! device token, and holds the [`Picore`] connection that the app drains every frame, and the
+//! assistant panel's chat connection, which follows the device's server and token.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -10,6 +11,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 use cadcraft_ui_egui::CadApp;
 use cadcraft_ui_egui::picore::{PicoreHost, Problem, Status};
 
+use super::chat::DesktopAssistant;
 use super::pairing::{self, Opener};
 use super::token_store::{Device, TokenStore};
 use super::{Picore, PicoreStatus, socket};
@@ -34,6 +36,7 @@ struct Inner {
 
 pub struct DesktopPicore {
     inner: RefCell<Inner>,
+    assistant: Rc<DesktopAssistant>,
     store: Arc<dyn TokenStore>,
     open: Opener,
     ctx: egui::Context,
@@ -46,14 +49,16 @@ fn normalize(server: &str) -> String {
 impl DesktopPicore {
     pub fn new(ctx: egui::Context, store: Arc<dyn TokenStore>, open: Opener, server: &str) -> Self {
         let mut picore = Picore::new(ctx.clone());
-        let revoked = store.clone();
+        let assistant = Rc::new(DesktopAssistant::new(ctx.clone()));
+        let (revoked, chat) = (store.clone(), assistant.clone());
         picore.on_revoked(Box::new(move || {
             if let Err(e) = revoked.clear() {
                 log::error!("pi-core: the revoked device token could not be removed: {e}");
             }
+            chat.disconnect();
         }));
         let inner = Inner { picore, server: normalize(server), pairing: None, problem: None, email: String::new() };
-        DesktopPicore { inner: RefCell::new(inner), store, open, ctx }
+        DesktopPicore { inner: RefCell::new(inner), assistant, store, open, ctx }
     }
 
     /// Connects without asking when a token is stored for the current address.
@@ -73,6 +78,7 @@ impl DesktopPicore {
         }
         inner.email = device.email;
         inner.picore.connect(&device.server, &device.token, "");
+        self.assistant.connect(&device.server, &device.token);
     }
 
     /// Each frame, before [`Self::drain`]: a finished pairing connects.
@@ -89,14 +95,23 @@ impl DesktopPicore {
             Ok(device) => {
                 inner.email = device.email;
                 inner.picore.connect(&device.server, &device.token, "");
+                self.assistant.connect(&device.server, &device.token);
             }
             Err(problem) => inner.problem = Some(problem),
         }
     }
 
     pub fn drain(&self, app: &mut CadApp, ctx: &egui::Context) {
-        if let Ok(mut inner) = self.inner.try_borrow_mut() {
-            inner.picore.drain(app, ctx);
+        let replaced = match self.inner.try_borrow_mut() {
+            Ok(mut inner) => {
+                inner.picore.drain(app, ctx);
+                inner.picore.status() == PicoreStatus::Replaced
+            }
+            Err(_) => false,
+        };
+        // The panel's "use this window": connecting again takes the device socket back.
+        if self.assistant.update(app, replaced) {
+            self.resume();
         }
     }
 
@@ -170,6 +185,7 @@ impl PicoreHost for DesktopPicore {
         inner.problem = None;
         inner.email.clear();
         inner.picore.disconnect();
+        self.assistant.disconnect();
         if let Err(e) = self.store.clear() {
             log::error!("pi-core: the device token could not be removed: {e}");
             inner.problem = Some(Problem::Store);
@@ -199,5 +215,6 @@ pub fn install(app: &mut CadApp, ctx: &egui::Context, server: &str, config_dir: 
     let host = Rc::new(DesktopPicore::new(ctx.clone(), store, open, server));
     host.resume();
     app.services.picore = Some(host.clone());
+    app.services.assistant = Some(host.assistant.clone());
     Some(host)
 }

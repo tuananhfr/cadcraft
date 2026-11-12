@@ -11,8 +11,20 @@ fn app() -> CadApp {
     app
 }
 
+use crate::picore::protocol::{PROTOCOL_1, PROTOCOL_LATEST};
+
+fn request(session: &str, tool: &str, args: Value, drawing: Option<String>) -> Request {
+    Request { id: "r".into(), session: session.into(), tool: tool.into(), arguments: args, drawing }
+}
+
+/// A protocol-1 request, with the chat's binding.
 fn run(runner: &mut Runner, app: &mut CadApp, session: &str, tool: &str, args: Value) -> Reply {
-    runner.run(app, &egui::Context::default(), session, tool, &args)
+    runner.run(app, &egui::Context::default(), PROTOCOL_1, &request(session, tool, args, None)).reply
+}
+
+/// A protocol-2 request for the tab `drawing`, or the active tab.
+fn run2(runner: &mut Runner, app: &mut CadApp, tool: &str, args: Value, drawing: Option<u64>) -> Answer {
+    runner.run(app, &egui::Context::default(), PROTOCOL_LATEST, &request("s1", tool, args, drawing.map(|uid| uid.to_string())))
 }
 
 /// The text of a successful reply.
@@ -392,4 +404,239 @@ fn no_change_keeps_the_view() {
     let (x, y) = view_center(&app, index);
     assert!((x - 0.5).abs() < 0.01 && (y - 0.5).abs() < 0.01, "the window the call set: {x},{y}");
     assert!(app.session.docs[index].view().height < 2.0);
+}
+
+/// Tab A (index 0, made active) and tab B (index 1) of [`app`]; returns their uids.
+fn two_tabs(app: &mut CadApp) -> (u64, u64) {
+    assert_eq!(app.session.docs.len(), 2);
+    app.session.execute("document.switch", &json!({"index": 0})).unwrap();
+    (app.session.docs[0].uid, app.session.docs[1].uid)
+}
+
+fn running_id(app: &CadApp) -> Option<&str> {
+    app.session.running.as_ref().map(|running| running.id.as_str())
+}
+
+#[test]
+fn background_run_keeps_the_users_prompt_and_view() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (a, b) = two_tabs(&mut app);
+    assert!(app.cmdline("zoom w 0,0 100,100").is_none());
+    app.session.execute("circle", &json!({"center": [50, 50], "radius": 5})).unwrap();
+    let selected = app.session.docs[0].selection.clone();
+    assert!(app.cmdline("line").is_none());
+    assert!(app.cmdline("10,10").is_none());
+    let prompt = app.session.current_prompt();
+    assert_eq!(prompt.as_ref().and_then(|prompt| prompt.base), Some(cadcraft_engine::geom::Vec2::new(10.0, 10.0)), "the rubber band's origin");
+    let (view, last_point) = (app.session.docs[0].view(), app.session.last_point);
+    let answer = run2(&mut runner, &mut app, "command_line", json!({"text": "circle 0,0 5"}), Some(b));
+    done(&answer.reply);
+    assert_eq!(answer.drawing, Some(b));
+    assert_eq!(app.session.active, 0, "the user still looks at A");
+    assert_eq!(running_id(&app), Some("line"), "the user's LINE goes on");
+    assert_eq!(app.session.current_prompt(), prompt);
+    assert_eq!(app.session.docs[0].view(), view);
+    assert_eq!(app.session.docs[0].selection, selected);
+    assert_eq!(app.session.last_point, last_point);
+    assert_eq!((entities(&app, 0), entities(&app, 1)), (1, 1), "B has the circle");
+    // The user finishes the line they started, relative to their own last point.
+    assert!(app.cmdline("@20,0").is_none());
+    assert!(app.cmdline("").is_none());
+    assert_eq!(entities(&app, 0), 2);
+    let text = done(&run2(&mut runner, &mut app, "query_entities", json!({"type": "LINE"}), Some(a)).reply);
+    assert!(text.contains("30"), "the line ends at 30,10: {text}");
+}
+
+#[test]
+fn list_drawings_lists_tabs_in_order_with_viewing() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (a, b) = two_tabs(&mut app);
+    app.session.docs[1].title = "Mặt bằng.dwg".into();
+    app.session.execute("circle", &json!({"center": [0, 0], "radius": 5})).unwrap();
+    let answer = run2(&mut runner, &mut app, "list_drawings", json!({}), None);
+    assert_eq!(answer.drawing, None);
+    let list: Value = serde_json::from_str(&done(&answer.reply)).unwrap();
+    let title = app.session.docs[0].title.clone();
+    assert_eq!(
+        list,
+        json!({"drawings": [
+            {"id": a.to_string(), "title": title, "modified": true, "viewing": true},
+            {"id": b.to_string(), "title": "Mặt bằng.dwg", "modified": false, "viewing": false},
+        ]})
+    );
+    let mut empty = CadApp::new(Session::empty(), Services::default());
+    let list: Value = serde_json::from_str(&done(&run2(&mut runner, &mut empty, "list_drawings", json!({}), None).reply)).unwrap();
+    assert_eq!(list, json!({"drawings": []}));
+    let (error, _) = refused(&run(&mut runner, &mut app, "s1", "list_drawings", json!({})));
+    assert_eq!(error, ErrorCode::BadRequest, "protocol 1 has no list_drawings");
+}
+
+#[test]
+fn a_request_without_drawing_runs_on_the_active_tab() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (a, _) = two_tabs(&mut app);
+    let answer = run2(&mut runner, &mut app, "command_line", json!({"text": "circle 0,0 5"}), None);
+    done(&answer.reply);
+    assert_eq!(answer.drawing, Some(a));
+    assert_eq!((entities(&app, 0), entities(&app, 1)), (1, 0));
+    let mut empty = CadApp::new(Session::empty(), Services::default());
+    let answer = run2(&mut runner, &mut empty, "command_line", json!({"text": "circle 0,0 5"}), None);
+    assert_eq!(refused(&answer.reply), (ErrorCode::NoDrawing, NO_DRAWING_MESSAGE.to_owned()));
+}
+
+#[test]
+fn a_request_names_a_closed_tab_gets_no_drawing() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (_, b) = two_tabs(&mut app);
+    app.session.execute("document.switch", &json!({"index": 1})).unwrap();
+    app.session.execute("close", &json!({})).unwrap();
+    let answer = run2(&mut runner, &mut app, "command_line", json!({"text": "circle 0,0 5"}), Some(b));
+    assert_eq!(refused(&answer.reply), (ErrorCode::NoDrawing, NO_DRAWING_MESSAGE.to_owned()));
+    assert_eq!(answer.drawing, None);
+    let named = request("s1", "inspect_drawing", json!({}), Some("x1".into()));
+    let answer = runner.run(&mut app, &egui::Context::default(), PROTOCOL_LATEST, &named);
+    assert_eq!(refused(&answer.reply).0, ErrorCode::NoDrawing);
+    assert_eq!(entities(&app, 0), 0);
+}
+
+#[test]
+fn res_carries_the_tab_it_ran_on() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (a, b) = two_tabs(&mut app);
+    assert_eq!(run2(&mut runner, &mut app, "inspect_drawing", json!({}), Some(b)).drawing, Some(b));
+    assert_eq!(run2(&mut runner, &mut app, "render", json!({"width": 32, "height": 32}), None).drawing, Some(a));
+    let saved = run2(&mut runner, &mut app, "save", json!({"format": "dxf"}), Some(b));
+    assert!(matches!(saved.reply, Reply::Done { file: Some(_), .. }), "{saved:?}");
+    assert_eq!(saved.drawing, Some(b));
+    assert_eq!(run2(&mut runner, &mut app, "save", json!({"format": "exe"}), Some(b)).drawing, None, "a refusal names no tab");
+    assert_eq!(run2(&mut runner, &mut app, "list_commands", json!({}), None).drawing, None);
+}
+
+#[test]
+fn new_drawing_while_the_user_is_mid_command_is_busy() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    two_tabs(&mut app);
+    assert!(app.cmdline("line").is_none());
+    for (tool, args) in [("new_drawing", json!({})), ("open", json!({"name": "plan.dxf", "data": dxf_with_circle()}))] {
+        let answer = run2(&mut runner, &mut app, tool, args, None);
+        assert_eq!(refused(&answer.reply), (ErrorCode::Busy, BUSY_MESSAGE.to_owned()), "{tool}");
+    }
+    assert_eq!(app.session.docs.len(), 2);
+    assert_eq!((app.session.active, running_id(&app)), (0, Some("line")));
+}
+
+#[test]
+fn new_drawing_switches_to_the_new_tab() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    two_tabs(&mut app);
+    let answer = run2(&mut runner, &mut app, "new_drawing", json!({"metric": true}), None);
+    done(&answer.reply);
+    assert_eq!(app.session.active, 2);
+    assert_eq!(answer.drawing, Some(app.session.docs[2].uid));
+    let answer = run2(&mut runner, &mut app, "open", json!({"name": "plan.dxf", "data": dxf_with_circle()}), None);
+    done(&answer.reply);
+    assert_eq!(app.session.active, 3);
+    assert_eq!(answer.drawing, Some(app.session.docs[3].uid));
+    assert_eq!(entities(&app, 3), 1);
+}
+
+#[test]
+fn busy_only_for_the_users_work_on_the_target_tab() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (a, b) = two_tabs(&mut app);
+    assert!(app.cmdline("line").is_none());
+    for drawing in [Some(a), None] {
+        let answer = run2(&mut runner, &mut app, "command_line", json!({"text": "circle 0,0 5"}), drawing);
+        assert_eq!(refused(&answer.reply), (ErrorCode::Busy, BUSY_MESSAGE.to_owned()), "{drawing:?}");
+    }
+    done(&run2(&mut runner, &mut app, "command_line", json!({"text": "circle 0,0 5"}), Some(b)).reply);
+    assert_eq!((entities(&app, 0), entities(&app, 1)), (0, 1));
+    assert_eq!(running_id(&app), Some("line"));
+}
+
+#[test]
+fn a_routine_in_progress_keeps_background_requests_waiting() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (_, b) = two_tabs(&mut app);
+    let _ = app.cmdline(LONG_LISP);
+    assert!(app.session.lisp_running());
+    let answer = run2(&mut runner, &mut app, "command_line", json!({"text": "circle 0,0 5"}), Some(b));
+    assert_eq!(refused(&answer.reply), (ErrorCode::Busy, BUSY_MESSAGE.to_owned()));
+    assert_eq!(entities(&app, 1), 0);
+    assert!(app.session.lisp_busy(), "the user's routine goes on");
+    app.session.cancel();
+}
+
+#[test]
+fn a_prompt_left_on_a_background_tab_is_cancelled_with_the_exact_text() {
+    assert_eq!(
+        BACKGROUND_PROMPT_MESSAGE,
+        "The command stopped at a prompt on a drawing the user is not looking at, so it was cancelled. Send the whole command in one cad_command."
+    );
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (_, b) = two_tabs(&mut app);
+    for (text, user_command) in [("line 0,0 10,0", None), ("line 20,0 30,0", Some("circle")), (LONG_LISP, None)] {
+        if let Some(command) = user_command {
+            assert!(app.cmdline(command).is_none());
+        }
+        let answer = run2(&mut runner, &mut app, "command_line", json!({"text": text}), Some(b));
+        let Reply::Done { result, file: None } = &answer.reply else { panic!("{answer:?}") };
+        assert!(is_error(result), "{result}");
+        assert_eq!(texts(result), BACKGROUND_PROMPT_MESSAGE);
+        assert_eq!(answer.drawing, Some(b));
+        assert_eq!(app.session.active, 0);
+        assert_eq!(running_id(&app), user_command, "{text}");
+        assert!(!app.session.lisp_running(), "{text}");
+        app.session.cancel();
+    }
+    assert!(!app.session.prompting());
+    // Each cancelled LINE kept the segment it had drawn, as Esc does.
+    assert_eq!(entities(&app, 1), 2);
+}
+
+#[test]
+fn the_active_tab_may_keep_the_agents_own_prompt() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (a, _) = two_tabs(&mut app);
+    done(&run2(&mut runner, &mut app, "command_line", json!({"text": "line 0,0"}), None).reply);
+    assert!(app.session.prompting(), "pi-core's own LINE waits for its next point");
+    done(&run2(&mut runner, &mut app, "command_line", json!({"text": "10,0"}), Some(a)).reply);
+    done(&run2(&mut runner, &mut app, "command_line", json!({"text": ""}), None).reply);
+    assert!(!app.session.prompting());
+    assert_eq!(entities(&app, 0), 1);
+}
+
+#[test]
+fn zoom_extents_only_for_the_tab_in_view() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (a, b) = two_tabs(&mut app);
+    for index in [1, 0] {
+        app.session.execute("document.switch", &json!({"index": index})).unwrap();
+        assert!(app.cmdline("zoom w 0,0 1,1").is_none());
+    }
+    done(&run2(&mut runner, &mut app, "command_line", json!({"text": "circle 1000,1000 50"}), Some(b)).reply);
+    let (x, y) = view_center(&app, 1);
+    assert!((x - 0.5).abs() < 0.01 && (y - 0.5).abs() < 0.01, "B is not in view, so it keeps its view: {x},{y}");
+    done(&run2(&mut runner, &mut app, "command_line", json!({"text": "circle 1000,1000 50"}), Some(a)).reply);
+    let (x, y) = view_center(&app, 0);
+    assert!((x - 1000.0).abs() < 1.0 && (y - 1000.0).abs() < 1.0, "A is in view: {x},{y}");
+}
+
+#[test]
+fn protocol_1_keeps_binding_and_other_tab() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = bound(&mut runner, &mut app);
+    let uid = app.session.docs[index].uid;
+    app.session.execute("document.switch", &json!({"index": 0})).unwrap();
+    // A protocol-1 connection never targets a tab, even if a frame names one.
+    let named = request("s1", "command_line", json!({"text": "circle 0,0 5"}), Some(uid.to_string()));
+    let answer = runner.run(&mut app, &egui::Context::default(), PROTOCOL_1, &named);
+    assert_eq!(answer.drawing, None);
+    assert_eq!(refused(&answer.reply).0, ErrorCode::OtherTab);
+    assert_eq!((entities(&app, 0), entities(&app, index)), (0, 0));
+    app.session.execute("document.switch", &json!({"index": index})).unwrap();
+    done(&run(&mut runner, &mut app, "s1", "command_line", json!({"text": "circle 0,0 5"})));
+    assert_eq!(entities(&app, index), 1);
+    assert!(matches!(run(&mut runner, &mut app, "s1", "release", json!({})), Reply::Done { .. }));
+    assert_eq!(refused(&run(&mut runner, &mut app, "s1", "inspect_drawing", json!({}))).0, ErrorCode::NoDrawing);
 }

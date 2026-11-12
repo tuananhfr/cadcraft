@@ -23,6 +23,7 @@ pub enum Panel {
     Lisp,
     Blocks,
     History,
+    Assistant,
 }
 
 impl Panel {
@@ -39,6 +40,7 @@ impl Panel {
             Self::Lisp => "lisp",
             Self::Blocks => "blocks",
             Self::History => "history",
+            Self::Assistant => "assistant",
         }
     }
     pub fn label(self) -> &'static str {
@@ -53,6 +55,7 @@ impl Panel {
             Self::Lisp => crate::tl!("LISP"),
             Self::Blocks => crate::tl!("Blocks"),
             Self::History => crate::tl!("Command History"),
+            Self::Assistant => crate::tl!("Trợ lý AI"),
         }
     }
     fn default_side(self) -> Zone {
@@ -62,11 +65,11 @@ impl Panel {
             Self::QuickCalc => Zone::Right,
             Self::Layers => Zone::Right,
             Self::Properties => Zone::Right,
-            Self::ExternalRefs | Self::Fonts | Self::Lisp | Self::Blocks | Self::History => Zone::Right,
+            Self::ExternalRefs | Self::Fonts | Self::Lisp | Self::Blocks | Self::History | Self::Assistant => Zone::Right,
         }
     }
     /// Palettes outside the default arrangement, opened on request.
-    pub const ON_DEMAND: &[Self] = &[Self::QuickCalc, Self::Fonts, Self::Lisp, Self::Blocks, Self::History];
+    pub const ON_DEMAND: &[Self] = &[Self::QuickCalc, Self::Fonts, Self::Lisp, Self::Blocks, Self::History, Self::Assistant];
     pub fn parse(id: &str) -> Result<Self, String> {
         Self::ALL.iter().chain(Self::ON_DEMAND).copied().find(|panel| panel.id() == id).ok_or_else(|| crate::tf!("Unknown panel: {id}", id = id))
     }
@@ -490,6 +493,7 @@ pub(crate) fn panel_limits(panel: &Panel) -> PanelLimits {
         Panel::Fonts => (egui::vec2(260.0, 180.0), 900.0),
         Panel::Lisp => (egui::vec2(240.0, 140.0), 720.0),
         Panel::Blocks | Panel::History => (egui::vec2(220.0, 140.0), 720.0),
+        Panel::Assistant => (egui::vec2(280.0, 200.0), 600.0),
         Panel::Layers | Panel::Properties | Panel::ExternalRefs => (egui::vec2(220.0, 100.0), 720.0),
     };
     PanelLimits { min, max: egui::vec2(max_width, 1_000_000.0) }
@@ -552,5 +556,6 @@ pub(crate) fn body(app: &mut crate::CadApp, ui: &mut egui::Ui, panel: Panel) {
         Panel::Lisp => crate::lisp_panel::body(ui, app),
         Panel::Blocks => crate::dialogs::blocks_body(ui, app),
         Panel::History => crate::cmdline::history_body(ui, app),
+        Panel::Assistant => crate::assistant::panel::body(app, ui),
     }
 }

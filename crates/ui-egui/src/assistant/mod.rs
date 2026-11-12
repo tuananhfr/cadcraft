@@ -1,0 +1,13 @@
+//! The "Trợ lý AI" panel: the user chats with their pi-core assistant from inside the app. This
+//! crate makes no network request, so the host ([`AssistantHost`]) holds the chat connection and
+//! hands the panel plain data ([`model`]); [`panel`] draws it.
+
+mod approval;
+mod chat_list;
+pub mod host;
+pub mod markdown;
+pub mod model;
+pub mod panel;
+
+pub use host::AssistantHost;
+pub use model::{Agent, AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch};

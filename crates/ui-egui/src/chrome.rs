@@ -387,7 +387,9 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
         ];
         let toggles: Vec<_> = toggles.into_iter().filter(|(_, _, command, _)| status_item_visible(app, status_command_item(command))).collect();
         let size = 20.0;
-        let mut rx = r.right() - 8.0 - toggles.len() as f32 * (size + 4.0);
+        let assistant = crate::assistant::panel::enabled(app);
+        let buttons = toggles.len() + usize::from(assistant);
+        let mut rx = r.right() - 8.0 - buttons as f32 * (size + 4.0);
         // Coordinates.
         // In the current UCS, as AutoCAD's status bar.
         let coord = app.canvas.cursor.filter(|_| status_item_visible(app, "coordinates")).map(|c| {
@@ -576,6 +578,21 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
                 toggle_cmd = Some(cmd);
             }
             rx += size + 4.0;
+        }
+        if assistant {
+            let br = Rect::from_min_size(pos2(rx, r.center().y - size / 2.0), vec2(size, size));
+            let resp = ui.interact(br, ui.id().with("assistant_panel"), Sense::click());
+            let open = crate::docking::showing(&app.ui.docking.layout, crate::docking::Panel::Assistant);
+            if open {
+                p.rect_filled(br, 3.0, t.toggle_on.gamma_multiply(0.35));
+            } else if resp.hovered() {
+                p.rect_filled(br, 3.0, t.control_hover.gamma_multiply(0.5));
+            }
+            p.text(br.center(), egui::Align2::CENTER_CENTER, crate::tl!("AI"), crate::theme::small(), t.text);
+            icons::describe_control(ui, &resp, "Trợ lý AI", Some(open), false);
+            if resp.on_hover_text(crate::tl!("Trợ lý AI")).clicked() {
+                toggle_cmd = Some(crate::assistant::panel::COMMAND);
+            }
         }
         // The toggles don't cancel the active command (#1108); the dialog buttons start theirs.
         match toggle_cmd {
