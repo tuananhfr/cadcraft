@@ -263,10 +263,11 @@ mod tests {
 
     /// The extent of the points of `t`.
     fn extent(t: &[Shaped]) -> (Vec2, Vec2) {
-        t.iter().flat_map(|s| s.strokes.iter().flatten()).fold(
-            (Vec2::new(f64::INFINITY, f64::INFINITY), Vec2::new(f64::NEG_INFINITY, f64::NEG_INFINITY)),
-            |(lo, hi), p| (Vec2::new(lo.x.min(p.x), lo.y.min(p.y)), Vec2::new(hi.x.max(p.x), hi.y.max(p.y))),
-        )
+        t.iter()
+            .flat_map(|s| s.strokes.iter().flatten())
+            .fold((Vec2::new(f64::INFINITY, f64::INFINITY), Vec2::new(f64::NEG_INFINITY, f64::NEG_INFINITY)), |(lo, hi), p| {
+                (Vec2::new(lo.x.min(p.x), lo.y.min(p.y)), Vec2::new(hi.x.max(p.x), hi.y.max(p.y)))
+            })
     }
 
     fn near(a: Vec2, b: Vec2) -> bool {
@@ -326,7 +327,11 @@ mod tests {
         let (lo, hi) = extent(&t);
         assert!(near(lo, Vec2::new(-0.1, 0.0)) && near(hi, Vec2::new(0.3, 0.4)), "{lo:?} {hi:?}");
         // Other shape files still need the file.
-        let other = Linetype { name: "X".into(), description: String::new(), pattern: vec![DashElement { style: Some("mine.shx".into()), ..shape(133, 0.1, 0.0, 0.0, -0.1) }] };
+        let other = Linetype {
+            name: "X".into(),
+            description: String::new(),
+            pattern: vec![DashElement { style: Some("mine.shx".into()), ..shape(133, 0.1, 0.0, 0.0, -0.1) }],
+        };
         assert!(texts(&d, &line, &other, 1.0, 0.0).is_empty());
     }
 
