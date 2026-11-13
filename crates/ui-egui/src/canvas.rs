@@ -779,6 +779,10 @@ fn draw_grid(app: &CadApp, p: &egui::Painter, xf: &Xf) {
         }
         p.extend(lines);
     }
+    // The red and green axes belong to the grid: F7 (GRIDMODE) shows and hides both.
+    if !s.gridmode {
+        return;
+    }
     // Axes through the origin: the UCS's when it isn't the World.
     let ucs = app.session.ucs();
     if !ucs.is_world() {
