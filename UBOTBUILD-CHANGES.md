@@ -630,3 +630,12 @@ From `UBOT CAD - Góp ý_20261111.1.docx` and `Ubot cad -Góp ý -Minh_20261111.
 - Complex linetypes: shapes from AutoCAD's `ltypeshp.shx` (130 track tie, 131 zigzag tooth, 132 box, 133 circle, 134 batting loop) are drawn from our own outlines, sized from AutoCAD plots, when that file wasn't added, so FENCELINE1/2, TRACKS, ZIGZAG and BATTING no longer lose their symbols (`render linetype_text::standard_shape`). LTYPE element rotation (`50`) is read and written in degrees, as AutoCAD and the DWG bridge write it; ZIGZAG's and BATTING's turned elements (`r=180`) had been turned 180 radians.
 - Not done: DWF/DGN/PDF/point cloud underlays (new readers; DGN V8 and point clouds have no public specification); lines missing after import need the drawing (`nHAP.dwg`).
 - Tests: `engine tests/hatch_dialog_helpers.rs` (2 new), `engine tests/text_style_copy.rs`, `engine tests/table_styles.rs`, `fonts substitution::tests::missing_fonts_are_matched_by_look`, `ui-egui hatchdlg::tests::the_picks_show_filled_under_the_dialog_and_ok_keeps_the_scale`, `managers::style_manager_tests`, `fontmgr::tests::a_long_used_by_list_is_cut_to_three_names`, `cadcraft paste_image::tests`.
+
+### Update window (2026-11-13)
+
+Users found the in-app update "primitive": after Update, Windows Installer's own grey box appeared.
+
+- The copy that finishes an update shows UbotCAD's own window instead (`apps/cadcraft/src/update_window.rs`, ported from UbotBIM): closing UbotCAD, checking the package, waiting for Windows' permission, installing with a percentage read from the installer's log (`update_progress.rs`), done; after a failure the reason in Vietnamese with Thử lại / Mở lại UbotCAD. Windows Installer runs without a window of its own (`/qn`), started elevated through `crates/elevate` (`ubot-elevate`, the one crate allowed `unsafe`), so the permission prompt names Windows Installer.
+- The handover carries the release's SHA-256: the copy checks the MSI again and holds it open while Windows Installer runs. UbotCAD still reopens with `--updated` / `--update-failed <code>`.
+- The window draws with the software renderer (WARP); when no window can open, the update runs behind `msiexec /passive` as before. See `docs/desktop-updates.md`.
+- Tests: `cadcraft self_update::tests` (handover arguments, checksum, exit codes, 1620 retry, log reader), `cadcraft update_progress::tests`, `ubot-elevate tests`.

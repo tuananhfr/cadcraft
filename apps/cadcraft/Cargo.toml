@@ -27,6 +27,8 @@ egui = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }
+# The update window (`src/update_window.rs`) starts Windows Installer through Windows' permission prompt; off Windows it only says so.
+ubot-elevate = { workspace = true }
 
 [build-dependencies]
 winresource = "0.1"

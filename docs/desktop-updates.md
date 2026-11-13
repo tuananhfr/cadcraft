@@ -176,11 +176,21 @@ version: current and new version, download size, release notes, **Update Now**.
    changes is asked about first. Cancel keeps the app open; the update then installs
    when the app is closed later.
 3. On exit the app copies itself into the update folder and starts the copy with
-   `--finish-update MSI INSTALLED_EXE`. The copy waits until the app has exited (the
-   app's end of a stdin pipe closes), runs `msiexec /i MSI /passive /norestart /l*v`
-   (Windows asks for administrator approval: the MSI is per machine) and opens the
-   installed `UbotCAD.exe` again with `--updated`, or `--update-failed <msiexec exit
-   code>` (1602: approval declined). The status bar says which.
+   `--finish-update MSI sha256:<hex> INSTALLED_EXE`. The copy does nothing unless the
+   MSI is in the update folder and the program is `UbotCAD.exe`. It opens UbotCAD's
+   update window (`apps/cadcraft/src/update_window.rs`, the same window as UbotBIM's):
+   waits until the app has exited (the app's end of a stdin pipe closes), checks the
+   MSI's SHA-256 again while holding it open (read sharing only), then starts
+   `%SystemRoot%\System32\msiexec.exe /i MSI /qn /norestart /l*v! LOG` with
+   administrator rights through Windows' prompt (`crates/elevate`, ShellExecuteExW
+   "runas": the prompt names Windows Installer). The window shows a progress bar read
+   from the log (`update_progress.rs`) and, after a failure, the reason in Vietnamese
+   with **Thử lại** and **Mở lại UbotCAD**. Then it opens the installed `UbotCAD.exe`
+   again with `--updated`, or `--update-failed <code>` (the msiexec exit code, `1223`
+   approval declined, `start` msiexec not started, `checksum` file changed). The status
+   bar says which. The window is drawn with the software renderer (WARP), so a graphics
+   driver cannot keep it from opening; when no window can open at all, the copy installs
+   with `msiexec /passive` as before.
 
 "Installed" means the running `UbotCAD.exe` is in the `InstallFolder` the MSI wrote
 under `HKLM\Software\UbotBuild\UbotCAD`; anything else is treated as portable. The

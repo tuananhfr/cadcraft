@@ -46,6 +46,8 @@ pub const TABLE: &[(&str, Class)] = &[
     ("ui-egui", Class::Layer(5)),
     ("mcp", Class::Layer(5)),
     ("testkit", Class::Testkit),
+    // Starts Windows Installer elevated for the desktop app's update window: no workspace dependencies.
+    ("ubot-elevate", Class::Standalone),
     // apps and tooling
     ("cadcraft", Class::Exempt),
     ("cli", Class::Exempt),

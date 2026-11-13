@@ -22,8 +22,8 @@ pub struct DesktopUpdates {
     /// The installed UbotCAD.exe when this is the MSI install (found on the first check); a portable copy only links to the installer.
     installed: Arc<OnceLock<Option<PathBuf>>>,
     download: Arc<Mutex<Download>>,
-    /// The installer being downloaded, or downloaded and checked.
-    installer: RefCell<Option<PathBuf>>,
+    /// The installer being downloaded, or downloaded and checked, and its SHA-256 from the signed release.
+    installer: RefCell<Option<(PathBuf, String)>>,
     install: Cell<bool>,
 }
 
@@ -107,7 +107,7 @@ impl UpdateHost for DesktopUpdates {
             return;
         }
         let dest = self_update::installer_path(&release.version);
-        *self.installer.borrow_mut() = Some(dest.clone());
+        *self.installer.borrow_mut() = Some((dest.clone(), release.sha256.clone()));
         self.set_download(Download::Downloading { received: 0, total: release.size });
         let (state, ctx, release) = (Arc::clone(&self.download), self.ctx.clone(), release.clone());
         let spawned = std::thread::Builder::new().name("ubotcad-update-download".into()).spawn(move || {
@@ -145,8 +145,8 @@ impl UpdateHost for DesktopUpdates {
         if !self.install.get() {
             return;
         }
-        let (Some(msi), Some(Some(installed))) = (self.installer.borrow().clone(), self.installed.get().cloned()) else { return };
-        match self_update::hand_over(&msi, &installed) {
+        let (Some((msi, sha256)), Some(Some(installed))) = (self.installer.borrow().clone(), self.installed.get().cloned()) else { return };
+        match self_update::hand_over(&msi, &sha256, &installed) {
             Ok(()) => log::info!("installing update {} after exit", msi.display()),
             Err(e) => log::warn!("could not hand over to the update installer: {e}"),
         }

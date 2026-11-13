@@ -35,7 +35,11 @@ mod self_update;
 mod spacemouse;
 mod system_animations;
 #[cfg(any(all(target_os = "windows", target_arch = "x86_64"), test))]
+mod update_progress;
+#[cfg(any(all(target_os = "windows", target_arch = "x86_64"), test))]
 mod update_signature;
+#[cfg(any(all(target_os = "windows", target_arch = "x86_64"), test))]
+mod update_window;
 #[cfg(any(all(target_os = "windows", target_arch = "x86_64"), test))]
 mod updates;
 mod workspace;
@@ -471,10 +475,13 @@ fn parse_launch_args(mut args: impl Iterator<Item = String>, control_port: Optio
 }
 
 fn main() -> eframe::Result {
-    // A copy of the app that installs a downloaded update after the app has closed (self_update.rs).
+    // A copy of the app that installs a downloaded update after the app has closed (self_update.rs),
+    // in UbotCAD's update window (update_window.rs). Nothing at all for arguments an update does not make.
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     if std::env::args().nth(1).as_deref() == Some(self_update::FINISH_ARG) {
-        self_update::finish(std::env::args().skip(2));
+        if let Some(finish) = self_update::parse_finish(std::env::args().skip(2)) {
+            update_window::run(&update_window::UBOTCAD, finish);
+        }
         return Ok(());
     }
     // First, so every start-up record is captured; see `logging`.

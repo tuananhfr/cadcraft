@@ -1,0 +1,28 @@
+[package]
+name = "ubot-elevate"
+description = "Starts Windows Installer with administrator rights through Windows' own permission prompt, and watches it: the one place the updater needs the Windows API directly"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+# Not the workspace's lints: those forbid unsafe code outright, and this crate is the small, reviewed wrapper around the three
+# Windows calls that need it (ShellExecuteExW, WaitForSingleObject, GetExitCodeProcess). Everything else stays as strict.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
