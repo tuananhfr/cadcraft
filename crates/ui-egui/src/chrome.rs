@@ -11,6 +11,7 @@ use crate::wsprofile::schema::{Density, Dock};
 
 pub mod annoscale;
 pub mod title_bar;
+pub mod window_frame;
 
 pub(crate) const FILE_TABS_HEIGHT: f32 = 26.0;
 pub(crate) const STATUS_BAR_HEIGHT: f32 = 26.0;
@@ -73,12 +74,17 @@ pub fn title_and_toolbar(app: &mut CadApp, ui: &mut egui::Ui) {
     let qat_in_title = !crate::focus::hides(app, crate::focus::Chrome::QuickAccess)
         && quick_access_row(app) == QuickAccessRow::TitleBar
         && !app.ws.effective.layout.quick_access.is_empty();
-    if integrated || ribbon_hidden || qat_in_title || title_bar::menu_bar_hidden(app, ui.ctx()) || crate::account::enabled(app) {
+    // Without system decorations the title row is the window's title bar, so it is always there.
+    let frame = app.window_frame.enabled;
+    if integrated || frame || ribbon_hidden || qat_in_title || title_bar::menu_bar_hidden(app, ui.ctx()) || crate::account::enabled(app) {
         egui::Panel::top("cc_title_toolbar").exact_size(title_height).show_separator_line(false).frame(egui::Frame::NONE.fill(t.title_bar)).show(
             ui,
             |ui| {
                 let r = ui.max_rect();
-                let mut title_right = if integrated { r.right() } else { title_bar::trailing(app, ui, r) };
+                // Caption buttons (an undecorated window) at the far right, the app's own buttons before them.
+                let captions = window_frame::caption_buttons(app, ui, r);
+                let buttons_row = Rect::from_min_max(r.min, pos2(captions.max(r.left()), r.bottom()));
+                let mut title_right = if integrated { r.right() } else { title_bar::trailing(app, ui, buttons_row) };
                 if integrated && crate::account::enabled(app) {
                     let mut account = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::right_to_left(egui::Align::Center)));
                     crate::account::toolbar_button(app, &mut account);

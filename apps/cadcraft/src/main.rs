@@ -411,6 +411,17 @@ fn app_icon() -> Option<egui::IconData> {
     eframe::icon_data::from_png_bytes(APP_ICON_PNG).map_err(|e| log::warn!("app icon: {e}")).ok()
 }
 
+/// Turns the app-drawn title bar off: the system's decorations come back (the spec's fallback when
+/// the custom frame fails accessibility or OS compatibility).
+const NATIVE_TITLEBAR_ENV: &str = "UBOT_NATIVE_TITLEBAR";
+
+/// Whether the main window opens without system decorations, its title row serving as the only
+/// title bar (`ui-egui`'s `chrome::window_frame`). Windows only: macOS integrates its title bar
+/// already, and Linux/BSD window managers differ too much in client-side decorations.
+fn custom_window_frame(windows: bool, native_titlebar: Option<&str>) -> bool {
+    windows && native_titlebar.map(str::trim) != Some("1")
+}
+
 fn version_string() -> String {
     let sha = option_env!("CADCRAFT_BUILD_SHA").unwrap_or("dev");
     format!("cadcraft {} ({sha})", env!("CARGO_PKG_VERSION"))
@@ -508,6 +519,7 @@ fn main() -> eframe::Result {
         }
     }
     install_io();
+    let window_frame = custom_window_frame(cfg!(target_os = "windows"), std::env::var(NATIVE_TITLEBAR_ENV).ok().as_deref());
     let surface = cadcraft_ui_egui::gpu::surface_config(std::env::var("CADCRAFT_VSYNC").ok().as_deref(), cfg!(all(unix, not(target_os = "macos"))));
     let mut options = eframe::NativeOptions {
         // The crosshair is drawn by the app: present without a queue on Linux/BSD, where X11
@@ -521,6 +533,8 @@ fn main() -> eframe::Result {
             .with_fullsize_content_view(true)
             .with_titlebar_shown(false)
             .with_title_shown(false)
+            // The title (taskbar, Alt+Tab) stays when the title row replaces the system's bar.
+            .with_decorations(!window_frame)
             .with_app_id(APP_ID),
         persist_window: false,
         // A stencil buffer clips the contents of clipped layout viewports on the GPU.
@@ -643,6 +657,7 @@ fn main() -> eframe::Result {
                 store.load(&mut app);
             }
             app.integrated_titlebar = cfg!(target_os = "macos");
+            app.window_frame.enabled = window_frame;
             if surface.present_mode == eframe::wgpu::PresentMode::AutoNoVsync {
                 app.frame_cap = Some(cadcraft_ui_egui::gpu::FrameCap::new(240));
             }
@@ -701,7 +716,8 @@ fn main() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::{
-        append_lisp_audit, config_dir_from, control_flag, control_port_from, filters_for_kind, filters_for_save, follow_desktop, parse_launch_args,
+        append_lisp_audit, config_dir_from, control_flag, control_port_from, custom_window_frame, filters_for_kind, filters_for_save, follow_desktop,
+        parse_launch_args,
     };
     use cadcraft_ui_egui::wsprofile::WORKSPACE_FILE;
     use std::ffi::OsString;
@@ -709,6 +725,16 @@ mod tests {
 
     fn env<'a>(vars: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
         move |k| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| OsString::from(v))
+    }
+
+    #[test]
+    fn the_title_row_replaces_the_system_title_bar_on_windows_unless_turned_off() {
+        assert!(custom_window_frame(true, None));
+        assert!(custom_window_frame(true, Some("0")));
+        assert!(custom_window_frame(true, Some("")));
+        assert!(!custom_window_frame(true, Some("1")));
+        assert!(!custom_window_frame(true, Some(" 1 ")));
+        assert!(!custom_window_frame(false, None));
     }
 
     #[test]

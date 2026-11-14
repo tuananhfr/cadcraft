@@ -350,6 +350,9 @@ pub struct CadApp {
     /// Drawings being read on worker threads ([`opening`]).
     pub opening: opening::Opening,
     pub integrated_titlebar: bool,
+    /// The app draws the main window's title bar, caption buttons, edges and outline
+    /// ([`chrome::window_frame`]); the host sets `enabled` for a window it opened undecorated.
+    pub window_frame: chrome::window_frame::State,
     /// A host that frames or scripts the app (an embedding page, `?sample`) sets this so a first run
     /// opens straight into the default workspace instead of the picker.
     pub skip_first_run_picker: bool,
@@ -440,6 +443,7 @@ impl CadApp {
             notifications: notifications::Center::default(),
             opening: opening::Opening::default(),
             integrated_titlebar: false,
+            window_frame: chrome::window_frame::State::default(),
             skip_first_run_picker: false,
             host_saves: std::collections::VecDeque::new(),
             preferred_workspace: None,
@@ -902,6 +906,7 @@ impl CadApp {
         if ctx.input(|i| i.viewport().close_requested()) && self.request_quit() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
+        chrome::window_frame::logic(self, ctx);
         let language = self.language();
         if self.fonts_language != Some(language) {
             theme::install_fonts(ctx, language);
@@ -966,6 +971,8 @@ impl CadApp {
 
     /// Wait for the frame cap (if any), then inject synthetic events (one pointer event per frame).
     pub fn raw_input_hook(&mut self, raw: &mut egui::RawInput) {
+        // Before the synthetic events, so a scripted click is never taken for a window resize.
+        chrome::window_frame::input_hook(self, raw);
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(cap) = &mut self.frame_cap {
             cap.wait();
@@ -1074,6 +1081,7 @@ impl CadApp {
         closing::prompt(self, ui.ctx());
         autosave::show(self, ui.ctx());
         autosave::gpu_notice(self, ui.ctx());
+        chrome::window_frame::overlay(self, ui.ctx());
         self.frame_ms = now_ms() - t0;
     }
 

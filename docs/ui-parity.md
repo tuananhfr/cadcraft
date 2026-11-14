@@ -1,6 +1,6 @@
 # UI parity
 
-> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-10-21 · **Change:** minor (workspace client inventory; acceptance pending) · **Target:** Autodesk AutoCAD 2027 for Mac (26.0)
+> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-14 · **Change:** minor (Windows title row is the window's only title bar) · **Target:** Autodesk AutoCAD 2027 for Mac (26.0)
 
 How CADCraft's interaction compares with AutoCAD's: point entry, object snaps, tracking, dynamic
 input, grips, selection, the command line, chrome and navigation. A drafter's speed in AutoCAD
@@ -157,6 +157,7 @@ down-arrow options menu (DYNPROMPT), and DYNDIM.
 | Feature | AutoCAD for Mac | CADCraft |
 |---|---|---|
 | Menu bar | 11 menus, 491 leaf items | same 11 menus; 245/491 items covered (233 by `cargo xtask parity`, which counts engine commands only, plus 12 UI-only items: see [parity-checklist.md](parity-checklist.md)); hover switches between open menu titles |
+| Window title bar | system title bar | macOS: integrated title row beside the traffic lights. Windows: the main window opens undecorated and the title row (product mark, drawing name, Options/Help/Account) is its only title bar, with drawn Minimize / Maximize-Restore Down / Close buttons, drag and double-click to maximize on empty space, 6 px edge / 12 px corner resize zones and a 1 px outline while not maximized (`chrome/window_frame.rs`); `UBOT_NATIVE_TITLEBAR=1` restores the system title bar. Linux/BSD: system title bar |
 | Tool Bar, File tabs, Start tab, layout tabs | yes | yes; data-driven toolbars dock on four edges or float inside the window, with hide/show, lock and reorder; persistence test source in `ws_toolbars.rs`, gate/visual QA pending |
 | Ribbon and Quick Access | yes | seven standard tabs, Dimension/Hatch context, custom tabs/groups, overflow/collapse, pin/unpin/reorder and favorites; `ws_ribbon.rs` coverage, acceptance pending |
 | Tool Sets palette (Drafting, Modeling, … with flyouts) | yes | yes for 2D groups |
@@ -205,6 +206,7 @@ down-arrow options menu (DYNPROMPT), and DYNDIM.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-14 | minor | Windows: one header instead of the system title bar stacked over the title row; drawn caption buttons, edge resize, Close through the unsaved-changes prompt; `UBOT_NATIVE_TITLEBAR=1` fallback |
 | 2026-10-21 | minor | Workspace/ribbon/toolbar/customization and Font/LISP panel source inventory updated; SHX support limits recorded; no acceptance or parity percentage uplift claimed before QA |
 | 2026-10-13 | minor | Filled-region highlight boundaries are traversed in deterministic coordinate order, fixing dash-phase jumps on CPU hover/selection redraws and GPU highlight rebuilds; CPU dash-position, pixel and GPU mesh regressions |
 | 2026-10-14 | minor | Selection cycling (#1143): the list and badge of SELECTIONCYCLING, Shift+Space through overlapping objects (#1145) |
