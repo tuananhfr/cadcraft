@@ -35,6 +35,10 @@ mod self_update;
 mod spacemouse;
 mod system_animations;
 #[cfg(any(all(target_os = "windows", target_arch = "x86_64"), test))]
+mod uninstall;
+#[cfg(any(all(target_os = "windows", target_arch = "x86_64"), test))]
+mod uninstall_window;
+#[cfg(any(all(target_os = "windows", target_arch = "x86_64"), test))]
 mod update_progress;
 #[cfg(any(all(target_os = "windows", target_arch = "x86_64"), test))]
 mod update_signature;
@@ -486,6 +490,12 @@ fn parse_launch_args(mut args: impl Iterator<Item = String>, control_port: Optio
 }
 
 fn main() -> eframe::Result {
+    // Settings ▸ Apps ▸ Uninstall (`--uninstall {ProductCode}`, see uninstall.rs), and the copy that shows UbotCAD's uninstall
+    // window (`--uninstall-run {ProductCode}`, uninstall_window.rs). Read losslessly enough: a product code is ASCII.
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    if let Some(request) = uninstall::parse_args(std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned())) {
+        std::process::exit(uninstall::main(request));
+    }
     // A copy of the app that installs a downloaded update after the app has closed (self_update.rs),
     // in UbotCAD's update window (update_window.rs). Nothing at all for arguments an update does not make.
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]

@@ -42,19 +42,19 @@ pub fn installed_exe() -> Option<PathBuf> {
     same_file(&exe, &installed).then_some(installed)
 }
 
-fn same_file(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(a), Ok(b)) => a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy()),
         _ => false,
     }
 }
 
-fn system32(program: &str) -> PathBuf {
+pub(crate) fn system32(program: &str) -> PathBuf {
     std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(program), |root| Path::new(&root).join("System32").join(program))
 }
 
 /// `InstallFolder` under HKLM\Software\UbotBuild\UbotCAD, which the MSI writes (cadcraft.wxs).
-fn registered_install_folder() -> Option<String> {
+pub(crate) fn registered_install_folder() -> Option<String> {
     let mut command = Command::new(system32("reg.exe"));
     command.args(["query", r"HKLM\Software\UbotBuild\UbotCAD", "/v", "InstallFolder"]).stdin(Stdio::null()).stderr(Stdio::null());
     hide_window(&mut command);
@@ -63,7 +63,7 @@ fn registered_install_folder() -> Option<String> {
 }
 
 /// The value of `name` in `reg query` output: `    InstallFolder    REG_SZ    C:\Program Files\UbotCAD\`.
-fn parse_reg_value(output: &str, name: &str) -> Option<String> {
+pub(crate) fn parse_reg_value(output: &str, name: &str) -> Option<String> {
     output.lines().find_map(|line| {
         let rest = line.trim_start().strip_prefix(name)?;
         let value = rest.trim_start().strip_prefix("REG_SZ")?.trim();
@@ -72,14 +72,14 @@ fn parse_reg_value(output: &str, name: &str) -> Option<String> {
 }
 
 #[cfg(windows)]
-fn hide_window(command: &mut Command) {
+pub(crate) fn hide_window(command: &mut Command) {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     command.creation_flags(CREATE_NO_WINDOW);
 }
 
 #[cfg(not(windows))]
-fn hide_window(_command: &mut Command) {}
+pub(crate) fn hide_window(_command: &mut Command) {}
 
 /// Removes the leftovers of earlier updates: installers of other versions and copies of the updater.
 pub fn clean_up(keep: Option<&Path>) {
@@ -307,13 +307,20 @@ pub fn elevated_parameters(msi: &Path, log: &Path) -> String {
 /// through Windows' permission prompt, which names Windows Installer; `on` is told the stage, with a
 /// percentage read from its log as it grows.
 pub fn run_elevated(msi: &Path, log: &Path, on: &dyn Fn(Stage)) -> Result<i32, Failure> {
+    run_msiexec_elevated(&elevated_parameters(msi, log), log, LogProgress::default(), on)
+}
+
+/// Windows Installer started with `parameters` (which name `log` as its verbose log) as [`run_elevated`] starts it: `on` is told
+/// [`Stage::Permission`] while Windows asks, then [`Stage::Installing`] with `progress` read from the log as it grows. Its exit
+/// code once it has ended; [`Failure::Declined`] when the prompt is answered No, [`Failure::NotStarted`] when it cannot start.
+/// The uninstall window runs `msiexec /x` this way too.
+pub fn run_msiexec_elevated(parameters: &str, log: &Path, mut progress: LogProgress, on: &dyn Fn(Stage)) -> Result<i32, Failure> {
     let _ = std::fs::remove_file(log);
     on(Stage::Permission);
-    let process = ubot_elevate::spawn(&system32("msiexec.exe"), &elevated_parameters(msi, log)).map_err(|e| match e.raw_os_error() {
+    let process = ubot_elevate::spawn(&system32("msiexec.exe"), parameters).map_err(|e| match e.raw_os_error() {
         Some(ubot_elevate::DECLINED) => Failure::Declined,
         _ => Failure::NotStarted(e.to_string()),
     })?;
-    let mut progress = LogProgress::default();
     let mut reader = LogReader::default();
     let mut last = Instant::now();
     on(progress.stage());

@@ -12,6 +12,12 @@
   The setup wizard is the PI Desktop one shared with UbotBIM (ubot-ui.wxi): Vietnamese by default
   (ubot-ui.vi-VN.wxl), English with -culture en-US -loc ubot-ui.en-US.wxl.
 
+  Settings > Apps (and Control Panel) list UbotCAD by its own entry (the UninstallEntry component),
+  whose Uninstall starts UbotCAD.exe with the uninstall argument and the product code: UbotCAD's own
+  uninstall window (apps/cadcraft/src/uninstall.rs) instead of Windows Installer's grey box. Windows
+  Installer's entry is hidden (ARPSYSTEMCOMPONENT). Scripts keep QuietUninstallString, or
+  `msiexec /x {ProductCode} /qn`.
+
   Desktop shortcut: a fresh install through the wizard ticks it. Silent installs leave it out
   unless asked: `msiexec /i cadcraft.msi /qn DESKTOPSHORTCUT=1`. Upgrades keep the previous choice
   unless DESKTOPSHORTCUT=1 or DESKTOPSHORTCUT=0 is given.
@@ -38,6 +44,8 @@
     <Property Id="ARPURLINFOABOUT" Value="https://ubotbuild.com/tools/ubotcad" />
     <Property Id="ARPURLUPDATEINFO" Value="https://ubotbuild.com/tools/ubotcad" />
     <Property Id="ARPHELPLINK" Value="https://ubotbuild.com/tools/ubotcad" />
+    <!-- Windows Installer's own entry in Settings > Apps is hidden: UbotCAD's (UninstallEntry) is the one shown. -->
+    <Property Id="ARPSYSTEMCOMPONENT" Value="1" />
 
     <StandardDirectory Id="ProgramFiles6432Folder">
       <Directory Id="INSTALLFOLDER" Name="UbotCAD" />
@@ -94,6 +102,25 @@
         <RegistryValue Root="HKLM" Key="Software\Classes\UbotCAD.Drawing" Value="UbotCAD drawing" Type="string" />
         <RegistryValue Root="HKLM" Key="Software\Classes\UbotCAD.Drawing\shell\open\command" Value="&quot;[#CadcraftExe]&quot; &quot;%1&quot;" Type="string" />
         <RegistryValue Root="HKLM" Key="Software\UbotBuild\UbotCAD" Name="InstallFolder" Value="[INSTALLFOLDER]" Type="string" />
+      </Component>
+
+      <!-- UbotCAD's entry in Settings > Apps and Control Panel (Windows Installer's is hidden, ARPSYSTEMCOMPONENT). Uninstall
+           starts UbotCAD's own uninstall window, which copies itself to %TEMP% and runs msiexec /x [ProductCode] with no
+           interface of its own. It goes with the product, so an upgrade (which removes the old product first) writes it anew. -->
+      <Component Id="UninstallEntry" Guid="7BA6E7AB-F6BC-4BE0-A674-1A2D93809F88" Bitness="always64">
+        <RegistryKey Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\UbotCAD">
+          <RegistryValue Name="DisplayName" Value="UbotCAD" Type="string" KeyPath="yes" />
+          <RegistryValue Name="DisplayVersion" Value="[ProductVersion]" Type="string" />
+          <RegistryValue Name="Publisher" Value="UbotBuild" Type="string" />
+          <RegistryValue Name="DisplayIcon" Value="[#CadcraftExe],0" Type="string" />
+          <RegistryValue Name="InstallLocation" Value="[INSTALLFOLDER]" Type="string" />
+          <RegistryValue Name="URLInfoAbout" Value="https://ubotbuild.com/tools/ubotcad" Type="string" />
+          <RegistryValue Name="HelpLink" Value="https://ubotbuild.com/tools/ubotcad" Type="string" />
+          <RegistryValue Name="NoModify" Value="1" Type="integer" />
+          <RegistryValue Name="NoRepair" Value="1" Type="integer" />
+          <RegistryValue Name="UninstallString" Value="&quot;[#CadcraftExe]&quot; --uninstall [ProductCode]" Type="string" />
+          <RegistryValue Name="QuietUninstallString" Value="MsiExec.exe /X[ProductCode] /qn" Type="string" />
+        </RegistryKey>
       </Component>
 
       <!-- Optional desktop shortcut, removed on uninstall. A non-advertised shortcut needs a registry

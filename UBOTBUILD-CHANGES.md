@@ -639,3 +639,12 @@ Users found the in-app update "primitive": after Update, Windows Installer's own
 - The handover carries the release's SHA-256: the copy checks the MSI again and holds it open while Windows Installer runs. UbotCAD still reopens with `--updated` / `--update-failed <code>`.
 - The window draws with the software renderer (WARP); when no window can open, the update runs behind `msiexec /passive` as before. See `docs/desktop-updates.md`.
 - Tests: `cadcraft self_update::tests` (handover arguments, checksum, exit codes, 1620 retry, log reader), `cadcraft update_progress::tests`, `ubot-elevate tests`.
+
+### Uninstall window (2026-11-14, 0.10.26)
+
+Settings ▸ Apps ▸ Uninstall showed Windows Installer's grey "Are you sure…" box and progress bar.
+
+- The MSI hides Windows Installer's entry (`ARPSYSTEMCOMPONENT=1`) and writes UbotCAD's own under `HKLM\…\Uninstall\UbotCAD` (`packaging/windows/cadcraft.wxs`, `UninstallEntry`): its Uninstall runs `"UbotCAD.exe" --uninstall [ProductCode]`; `QuietUninstallString` keeps `msiexec /x … /qn` for scripts. Upgrades are unchanged.
+- `--uninstall {GUID}` copies the program to a fresh `%TEMP%\ubotcad-uninstall-…` folder and starts the copy with `--uninstall-run {GUID}`, which shows UbotCAD's uninstall window (`apps/cadcraft/src/uninstall.rs`, `uninstall_window.rs`, drawn with the update window's pieces): confirm, Windows' permission, progress read from the `msiexec /x /qn` log with uninstall steps, done (restart note for 3010/1641) or the reason with Thử lại / Đóng. A malformed product code, or one Windows lists under another name, is refused. When no window can open, `msiexec /x` runs with its own interface.
+- `run_elevated` became `self_update::run_msiexec_elevated` (any msiexec parameters and landmark set); the log parser also reads `Executing op: ActionStart(Name=…)` and `Action ended` marks.
+- Tests: `cadcraft uninstall::tests` (product code, arguments, msiexec parameters, exit codes, messages, copy folder, cleanup command), `cadcraft update_progress::tests` (uninstall steps and landmarks, hostile log lines), `cadcraft uninstall_window::tests` (each page laid out and clicked with egui_kittest; `UBOTCAD_UNINSTALL_SHOTS=<dir>` with `--test-threads=1` saves PNGs).

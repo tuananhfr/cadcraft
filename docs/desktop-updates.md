@@ -197,6 +197,32 @@ under `HKLM\Software\UbotBuild\UbotCAD`; anything else is treated as portable. T
 next start removes leftover installers, logs and updater copies. There is no resume of
 an interrupted download and no staged rollout yet (Bộ 02 UPD-005, UPD-011).
 
+## Uninstalling (0.10.26)
+
+From 0.10.26 the MSI hides Windows Installer's own entry in Settings ▸ Apps and Control
+Panel (`ARPSYSTEMCOMPONENT=1`) and writes UbotCAD's under
+`HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\UbotCAD` (`cadcraft.wxs`,
+component `UninstallEntry`): name, version, publisher, icon, install folder, links,
+`NoModify`/`NoRepair`, `UninstallString` `"UbotCAD.exe" --uninstall [ProductCode]` and
+`QuietUninstallString` `MsiExec.exe /X[ProductCode] /qn` for scripts. The entry goes
+with the product, so upgrades (which remove the old product first) are unchanged.
+
+1. `--uninstall {GUID}` (exactly `{8-4-4-4-12}` hex digits; anything else, or a product
+   code Windows lists under another name than UbotCAD, is refused with a message and exit
+   code 87). From the install folder the program copies itself to
+   `%TEMP%\ubotcad-uninstall-<pid>-<nanos>\UbotCAD-uninstall.exe`, starts the copy with
+   `--uninstall-run {GUID}` and exits 0, so Windows Installer can delete `UbotCAD.exe`.
+2. The copy shows the uninstall window (`apps/cadcraft/src/uninstall_window.rs`, the update
+   window's look): **Gỡ cài đặt** / **Huỷ**; then Windows' permission prompt (Windows
+   Installer, started elevated through `crates/elevate`) and
+   `msiexec /x {GUID} /qn /norestart /l*v! "<copy folder>\uninstall.log"` with a bar read
+   from the log (`update_progress.rs`, uninstall landmarks); then "Đã gỡ UbotCAD khỏi máy."
+   (0, 1605; 3010/1641 add "restart to remove the remaining files"), or the reason with
+   **Thử lại** / **Đóng** (1223/1602 declined, 1618 another install running, other codes).
+3. The copy's folder is removed a few seconds after it exits (kept after a failure, for
+   its log; the next uninstall clears folders older than an hour). When no window can open,
+   `msiexec /x {GUID}` runs with Windows Installer's own interface and its exit code.
+
 ## Sign-in through ubotbuild.com (0.10.6)
 
 0.10.6 replaces the PI device licence of 0.10.0–0.10.5 with the UbotBIM scheme

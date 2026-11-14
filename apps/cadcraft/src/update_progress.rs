@@ -2,7 +2,8 @@
 //! got, read from its log as it writes it. The copy no longer shows Windows Installer's own grey progress box (`/passive`): it runs
 //! the installer with no interface of its own (`/qn`), started with administrator rights through Windows' own permission prompt,
 //! and draws UbotCAD's window instead (`update_window.rs`). Everything here is plain logic, so it is tested without Windows.
-//! Ported from UbotBIM (`bimcraft/crates/update/src/progress.rs`), so both products' updates look and read the same.
+//! Ported from UbotBIM (`bimcraft/crates/update/src/progress.rs`), so both products' updates look and read the same. The
+//! uninstall window (`uninstall_window.rs`) follows Windows Installer's log the same way, with its own landmarks and steps.
 
 use std::path::Path;
 use std::time::Duration;
@@ -32,6 +33,12 @@ pub enum Step {
     CopyingFiles,
     Registering,
     Finishing,
+    /// Uninstalling: Windows Installer works out what to remove.
+    PreparingRemoval,
+    /// Uninstalling: the program's files, shortcuts and registry entries go.
+    DeletingFiles,
+    /// Uninstalling: UbotCAD is taken off Windows' list of installed programs.
+    Unregistering,
 }
 
 impl Step {
@@ -43,6 +50,9 @@ impl Step {
             Step::CopyingFiles => "Đang chép tệp chương trình…",
             Step::Registering => "Đang đăng ký với Windows…",
             Step::Finishing => "Đang hoàn tất…",
+            Step::PreparingRemoval => "Đang chuẩn bị gỡ…",
+            Step::DeletingFiles => "Đang xoá tệp chương trình…",
+            Step::Unregistering => "Đang gỡ đăng ký với Windows…",
         }
     }
 }
@@ -126,6 +136,8 @@ pub fn version_of(msi: &Path) -> Option<String> {
 /// never reaches the end before the installer does.
 #[derive(Clone, Debug)]
 pub struct LogProgress {
+    /// The landmarks of what Windows Installer is doing: installing ([`INSTALL`]) or uninstalling ([`UNINSTALL`]).
+    landmarks: &'static [Landmark],
     percent: f32,
     /// The landmark reached and the next one: the bar creeps from one towards the other.
     floor: f32,
@@ -136,25 +148,57 @@ pub struct LogProgress {
 }
 
 impl Default for LogProgress {
+    /// An install's progress.
     fn default() -> Self {
-        LogProgress { percent: 2.0, floor: 2.0, ceiling: 15.0, step: Step::Preparing, partial: String::new() }
+        LogProgress { landmarks: &INSTALL, percent: 2.0, floor: 2.0, ceiling: 15.0, step: Step::Preparing, partial: String::new() }
     }
 }
 
-/// Actions Windows Installer logs (`Action start hh:mm:ss: Name.`), where they put the bar, and the next landmark's place.
-const LANDMARKS: [(&str, f32, f32, Step); 12] = [
-    ("FindRelatedProducts", 4.0, 10.0, Step::Preparing),
-    ("CostFinalize", 8.0, 14.0, Step::Preparing),
-    ("InstallValidate", 12.0, 20.0, Step::Preparing),
-    ("InstallInitialize", 16.0, 24.0, Step::Preparing),
-    ("RemoveExistingProducts", 20.0, 40.0, Step::RemovingOld),
-    ("RemoveFiles", 40.0, 46.0, Step::CopyingFiles),
-    ("InstallFiles", 46.0, 56.0, Step::CopyingFiles),
-    ("CreateShortcuts", 56.0, 60.0, Step::Registering),
-    ("WriteRegistryValues", 58.0, 62.0, Step::Registering),
-    ("RegisterProduct", 60.0, 64.0, Step::Registering),
-    ("PublishProduct", 62.0, 66.0, Step::Registering),
-    ("InstallFinalize", 66.0, 97.0, Step::Finishing),
+/// A line of Windows Installer's log that marks where it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// `Action start hh:mm:ss: Name.`: the action begins (for most actions, that only writes down the install script).
+    Start(&'static str),
+    /// `Executing op: ActionStart(Name=Name,…)`: the install script, which does the real work, reaches the action.
+    Op(&'static str),
+    /// `Action ended hh:mm:ss: Name. Return value 1.`: the action is over.
+    Ended(&'static str),
+}
+
+/// A mark, where it puts the bar, the next landmark's place, and the step it starts.
+pub type Landmark = (Mark, f32, f32, Step);
+
+/// An install's landmarks.
+const INSTALL: [Landmark; 12] = [
+    (Mark::Start("FindRelatedProducts"), 4.0, 10.0, Step::Preparing),
+    (Mark::Start("CostFinalize"), 8.0, 14.0, Step::Preparing),
+    (Mark::Start("InstallValidate"), 12.0, 20.0, Step::Preparing),
+    (Mark::Start("InstallInitialize"), 16.0, 24.0, Step::Preparing),
+    (Mark::Start("RemoveExistingProducts"), 20.0, 40.0, Step::RemovingOld),
+    (Mark::Start("RemoveFiles"), 40.0, 46.0, Step::CopyingFiles),
+    (Mark::Start("InstallFiles"), 46.0, 56.0, Step::CopyingFiles),
+    (Mark::Start("CreateShortcuts"), 56.0, 60.0, Step::Registering),
+    (Mark::Start("WriteRegistryValues"), 58.0, 62.0, Step::Registering),
+    (Mark::Start("RegisterProduct"), 60.0, 64.0, Step::Registering),
+    (Mark::Start("PublishProduct"), 62.0, 66.0, Step::Registering),
+    (Mark::Start("InstallFinalize"), 66.0, 97.0, Step::Finishing),
+];
+
+/// An uninstall's landmarks (`msiexec /x`). Before `InstallFinalize` Windows Installer only works out and writes down what to
+/// remove; the files and registry entries really go while it runs that script, whose own action marks then move the bar on.
+const UNINSTALL: [Landmark; 12] = [
+    (Mark::Start("FindRelatedProducts"), 4.0, 8.0, Step::PreparingRemoval),
+    (Mark::Start("CostFinalize"), 6.0, 12.0, Step::PreparingRemoval),
+    (Mark::Start("InstallValidate"), 10.0, 16.0, Step::PreparingRemoval),
+    (Mark::Start("InstallInitialize"), 14.0, 20.0, Step::PreparingRemoval),
+    (Mark::Start("InstallFinalize"), 20.0, 30.0, Step::DeletingFiles),
+    (Mark::Op("RemoveRegistryValues"), 24.0, 30.0, Step::DeletingFiles),
+    (Mark::Op("RemoveShortcuts"), 28.0, 34.0, Step::DeletingFiles),
+    (Mark::Op("RemoveFiles"), 32.0, 72.0, Step::DeletingFiles),
+    (Mark::Op("RemoveFolders"), 72.0, 76.0, Step::DeletingFiles),
+    (Mark::Op("RegisterProduct"), 76.0, 82.0, Step::Unregistering),
+    (Mark::Op("PublishProduct"), 82.0, 90.0, Step::Unregistering),
+    (Mark::Ended("InstallFinalize"), 92.0, 97.0, Step::Finishing),
 ];
 
 impl LogProgress {
@@ -168,18 +212,21 @@ impl LogProgress {
         }
     }
 
+    /// An uninstall's progress.
+    pub fn uninstall() -> Self {
+        LogProgress { landmarks: &UNINSTALL, ceiling: 8.0, step: Step::PreparingRemoval, ..LogProgress::default() }
+    }
+
     fn line(&mut self, line: &str) {
-        if let Some(rest) = line.find("Action start ").map(|i| &line[i + "Action start ".len()..]) {
-            let action = rest.split_once(": ").map_or("", |(_, a)| a).trim().trim_end_matches('.');
-            if let Some(&(_, at, next, step)) = LANDMARKS.iter().find(|(name, ..)| *name == action)
-                && at >= self.floor
-            {
+        let landmark = mark_of(line).and_then(|mark| self.landmarks.iter().find(|(m, ..)| *m == mark));
+        if let Some(&(_, at, next, step)) = landmark {
+            if at >= self.floor {
                 self.floor = at;
                 self.ceiling = next;
                 self.step = step;
                 self.percent = self.percent.max(at);
             }
-        } else if line.contains("Executing op: ") && self.step != Step::Preparing {
+        } else if line.contains("Executing op: ") && !matches!(self.step, Step::Preparing | Step::PreparingRemoval) {
             // Each operation of the install script: a small step towards the next landmark.
             self.percent += (self.ceiling - self.percent) * 0.02;
         }
@@ -204,6 +251,32 @@ impl LogProgress {
     pub fn stage(&self) -> Stage {
         Stage::Installing { percent: self.percent(), step: self.step }
     }
+}
+
+/// What mark `line` is, if any: `Action start 10:00:01: Name.`, `Action ended 10:00:07: Name. Return value 1.` or
+/// `Executing op: ActionStart(Name=Name,Description=…)`, for a `Name` some landmark has.
+fn mark_of(line: &str) -> Option<Mark> {
+    // After the time: the name, up to its full stop.
+    fn action(rest: &str) -> Option<&str> {
+        rest.split_once(": ").and_then(|(_, a)| a.split('.').next()).map(str::trim)
+    }
+    let after = |prefix: &str| line.find(prefix).and_then(|i| line.get(i + prefix.len()..));
+    if let Some(rest) = after("Action start ") {
+        return action(rest).and_then(known).map(Mark::Start);
+    }
+    if let Some(rest) = after("Action ended ") {
+        return action(rest).and_then(known).map(Mark::Ended);
+    }
+    let rest = after("Executing op: ActionStart(Name=")?;
+    rest.split([',', ')']).next().map(str::trim).and_then(known).map(Mark::Op)
+}
+
+/// The name of a landmark's action that is `name`, if one is.
+fn known(name: &str) -> Option<&'static str> {
+    INSTALL.iter().chain(UNINSTALL.iter()).find_map(|(mark, ..)| match mark {
+        Mark::Start(n) | Mark::Op(n) | Mark::Ended(n) if *n == name => Some(*n),
+        _ => None,
+    })
 }
 
 /// Text of Windows Installer's log as read from disk: UTF-16 (with its byte-order mark) or the system code page (read as UTF-8,
@@ -298,6 +371,68 @@ mod tests {
         assert!(moved > 2);
         p.tick(Duration::from_secs(1000));
         assert!(p.percent() <= 15);
+    }
+
+    #[test]
+    fn an_uninstall_says_what_it_is_doing_in_vietnamese() {
+        assert_eq!(Step::PreparingRemoval.label(), "Đang chuẩn bị gỡ…");
+        assert_eq!(Step::DeletingFiles.label(), "Đang xoá tệp chương trình…");
+        assert_eq!(Step::Unregistering.label(), "Đang gỡ đăng ký với Windows…");
+        assert_eq!(Step::Finishing.label(), "Đang hoàn tất…");
+        assert_eq!(LogProgress::uninstall().step(), Step::PreparingRemoval);
+    }
+
+    #[test]
+    fn an_uninstall_s_bar_follows_the_script_and_only_goes_up() {
+        let mut p = LogProgress::uninstall();
+        p.feed("MSI (s) (D4:E8) [12:00:00:001]: Doing action: INSTALL\nAction start 12:00:00: InstallValidate.\n");
+        assert_eq!((p.step(), p.percent()), (Step::PreparingRemoval, 10));
+        // Writing down the script names RemoveFiles long before any file goes: that does not move the bar.
+        p.feed("Action start 12:00:01: RemoveFiles.\n");
+        assert_eq!((p.step(), p.percent()), (Step::PreparingRemoval, 10));
+        p.feed("Action start 12:00:01: InstallFinalize.\n");
+        assert_eq!(p.step(), Step::DeletingFiles);
+        p.feed("MSI (s) (D4:E8) [12:00:02:000]: Executing op: ActionStart(Name=RemoveFiles,Description=Removing files,Template=File: [1])\n");
+        assert_eq!((p.step(), p.percent()), (Step::DeletingFiles, 32));
+        for _ in 0..200 {
+            p.feed("MSI (s) (D4:E8) [12:00:02:100]: Executing op: FileRemove(,FileName=UbotCAD.exe,,)\n");
+        }
+        let deleting = p.percent();
+        assert!(deleting > 32 && deleting < 72, "{deleting}");
+        p.feed("Executing op: ActionStart(Name=PublishProduct,Description=Removing product information,)\n");
+        assert_eq!(p.step(), Step::Unregistering);
+        // An earlier mark after a later one does not move the bar back.
+        p.feed("Executing op: ActionStart(Name=RemoveShortcuts,Description=Removing shortcuts,)\n");
+        assert_eq!(p.step(), Step::Unregistering);
+        p.feed("Action ended 12:00:09: InstallFinalize. Return value 1.\n");
+        assert_eq!((p.step(), p.percent()), (Step::Finishing, 92));
+        p.tick(Duration::from_secs(600));
+        assert!(p.percent() <= 97);
+        // An install's bar is not moved by the uninstall's script marks.
+        let mut install = LogProgress::default();
+        install.feed("Executing op: ActionStart(Name=PublishProduct,Description=x)\n");
+        assert_eq!(install.step(), Step::Preparing);
+    }
+
+    #[test]
+    fn hostile_log_lines_neither_move_nor_break_the_bar() {
+        let mut p = LogProgress::uninstall();
+        for line in [
+            "Action start ",
+            "Action start 1",
+            "Action start 1: ",
+            "Action ended : .",
+            "Action ended 12:00:00: InstallFinalizeX. Return value 1.",
+            "Executing op: ActionStart(Name=",
+            "Executing op: ActionStart(Name=,)",
+            "Executing op: ActionStart(Name=RemoveFilesX,)",
+            "Action start 12:00:00: Remove\u{1F600}Files.",
+            "\u{FEFF}\u{0}\u{FFFD}",
+        ] {
+            p.feed(line);
+            p.feed("\n");
+        }
+        assert_eq!((p.step(), p.percent()), (Step::PreparingRemoval, 2));
     }
 
     #[test]

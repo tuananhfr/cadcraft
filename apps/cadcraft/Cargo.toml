@@ -68,6 +68,8 @@ unicode-normalization = { version = "0.1.26", optional = true }
 tempfile = "3"
 # The fake ubotbuild.com and browser of the licence and update tests.
 ureq = { version = "3.4", default-features = false }
+# The uninstall window's pages, laid out and clicked headless (`src/uninstall_window.rs`); rendered to PNGs on request.
+egui_kittest = { workspace = true, features = ["wgpu"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = { version = "0.21", default-features = false }
