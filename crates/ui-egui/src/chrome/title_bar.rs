@@ -31,16 +31,38 @@ pub(crate) fn menu_bar_hidden(app: &CadApp, ctx: &egui::Context) -> bool {
 /// Paints the product mark from `left`, centred in `row`; returns its right edge.
 pub(crate) fn brand(ui: &egui::Ui, row: Rect, left: f32) -> f32 {
     let t = Tokens::get();
-    let side = (row.height() - 14.0).clamp(16.0, 22.0);
+    let side = (row.height() - 8.0).clamp(20.0, 28.0);
     let mark = Rect::from_min_size(pos2(left, row.center().y - side / 2.0), vec2(side, side));
     let painter = ui.painter();
-    painter.rect_filled(mark, 4.0, t.accent);
-    painter.text(mark.center(), Align2::CENTER_CENTER, "U", FontId::proportional(side * 0.72), Color32::WHITE);
+    match logo(ui.ctx()) {
+        Some(texture) => {
+            painter.image(texture.id(), mark, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        }
+        // Only if the bundled logo will not decode: the old lettered tile, so the row still says whose it is.
+        None => {
+            painter.rect_filled(mark, 4.0, t.accent);
+            painter.text(mark.center(), Align2::CENTER_CENTER, "U", FontId::proportional(side * 0.72), Color32::WHITE);
+        }
+    }
     let galley = painter.layout_no_wrap("UbotCAD".to_owned(), FontId::proportional(14.0), t.text);
     let at = pos2(mark.right() + 7.0, row.center().y - galley.size().y / 2.0);
     let right = at.x + galley.size().x;
     painter.galley(at, galley, t.text);
     right
+}
+
+/// UbotCAD's logo (`assets/app-icon/cadcraft-64.png`, the app icon), decoded once and kept in the context.
+fn logo(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+    let id = egui::Id::new("ubotcad-title-logo");
+    if let Some(texture) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return Some(texture);
+    }
+    let png = include_bytes!("../../../../assets/app-icon/cadcraft-64.png");
+    let rgba = image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?.to_rgba8();
+    let size = [rgba.width() as usize, rgba.height() as usize];
+    let texture = ctx.load_texture("ubotcad-title-logo", egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()), egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
+    Some(texture)
 }
 
 /// Lays out the right-hand buttons inside `row`; returns the left edge they leave free.
