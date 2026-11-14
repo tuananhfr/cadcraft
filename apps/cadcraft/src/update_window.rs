@@ -329,7 +329,7 @@ pub fn button(label: &str, primary: bool, p: &Palette) -> egui::Button<'static> 
         .fill(if primary { p.primary } else { p.bg })
         .stroke(Stroke::new(1.0, if primary { p.primary } else { p.line }))
         .corner_radius(CornerRadius::same(8))
-        .min_size(Vec2::new(0.0, 34.0))
+        .min_size(Vec2::new(96.0, 36.0))
 }
 
 impl Window {

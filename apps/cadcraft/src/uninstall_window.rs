@@ -16,6 +16,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
+/// The removal button's red: removing is not undone, so it does not look like the update's go-ahead.
+const DANGER: egui::Color32 = egui::Color32::from_rgb(0xC4, 0x2B, 0x1C);
+
 /// Where the uninstall is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Stage {
@@ -252,7 +255,8 @@ pub fn page(ui: &mut egui::Ui, brand: &Brand, logo: Option<&egui::TextureHandle>
             Stage::Confirm => {
                 note(ui, &format!("{name} sẽ được gỡ khỏi máy này. Các bản vẽ và tệp của bạn không bị xoá."));
                 ui.horizontal(|ui| {
-                    if ui.add(button("Gỡ cài đặt", true, p)).clicked() {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    if ui.add(button("Gỡ cài đặt", true, p).fill(DANGER).stroke(Stroke::new(1.0, DANGER))).clicked() {
                         action = Some(Action::Uninstall);
                     }
                     if ui.add(button("Huỷ", false, p)).clicked() {
@@ -269,6 +273,7 @@ pub fn page(ui: &mut egui::Ui, brand: &Brand, logo: Option<&egui::TextureHandle>
             Stage::Failed(failure) => {
                 note(ui, &failure.message(name));
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
                     if ui.add(button("Thử lại", true, p)).clicked() {
                         action = Some(Action::Uninstall);
                     }
