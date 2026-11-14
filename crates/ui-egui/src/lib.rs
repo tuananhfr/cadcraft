@@ -24,7 +24,6 @@ pub mod cloud_save;
 pub mod cmdline;
 pub mod context_menu;
 pub mod control;
-pub mod credits;
 pub mod customize;
 pub mod dialogs;
 pub mod dispatch;

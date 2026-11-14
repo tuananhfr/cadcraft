@@ -7,12 +7,9 @@
 	  Cancel  	  Cancelar  
 	  OK  	  OK  
 	 or [	 ou [
-	% of all commits	% de todos os commits
 	* Wildcard Match	* Correspondência com curinga
 	*VARIES*	*VARIADO*
 	+  |  Top  |  2D Wireframe	+  |  Superior  |  Wireframe 2D
-	+Bin	+bin.
-	+LOC	+linhas
 	1 Viewport	1 viewport
 	2 Points	2 pontos
 	2 Viewports	2 viewports
@@ -29,7 +26,6 @@
 	> Greater than	> Maior que
 	A drawing opened from a file keeps that file's format.	Um desenho aberto de um arquivo mantém o formato desse arquivo.
 	A variable name starts with a letter and has only letters, digits and _	Um nome de variável começa com uma letra e contém apenas letras, dígitos e _
-	About	Sobre
 	About UbotCAD	Sobre o UbotCAD
 	Absolute	Absoluto
 	Add Current Scale	Adicionar escala atual
@@ -79,8 +75,6 @@
 	Baseline	Linha de base
 	Batch Publish	Publicação em lote
 	Batch Publish...	Publicação em lote...
-	Binary assets added	Recursos binários adicionados
-	Binary assets removed	Recursos binários removidos
 	Bind	Vincular
 	Bind...	Vincular...
 	Blend	Mesclar
@@ -155,7 +149,6 @@
 	Command Line History Lines	Linhas do histórico da linha de comando
 	Command Reference	Referência de comandos
 	Command line history	Histórico da linha de comando
-	Commits	Commits
 	Company	Empresa
 	Compare Drawings...	Comparar desenhos...
 	Computer-aided design and drafting: an open-source, clean-room CAD application written in pure Rust.	Projeto e desenho assistidos por computador: um aplicativo CAD de código aberto, desenvolvido em clean-room e escrito em Rust puro.
@@ -166,7 +159,6 @@
 	Construction Line	Linha de construção
 	Contents	Conteúdo
 	Continue	Continuar
-	Contributors	Colaboradores
 	Control Vertices	Vértices de controle
 	Convert	Converter
 	Convert to Arc	Converter em arco
@@ -241,7 +233,6 @@
 	Dimensional Constraints	Restrições dimensionais
 	Disassociate Dimensions	Desassociar cotas
 	Display	Exibição
-	Display name	Nome de exibição
 	Distance	Distância
 	Divide	Dividir
 	Do not plot (click: plot)	Não plotar (clique para plotar)
@@ -350,7 +341,6 @@
 	Find and Replace	Localizar e substituir
 	Find...	Localizar...
 	First	Primeiro
-	First commit	Primeiro commit
 	Fit Points	Pontos de ajuste
 	Fix	Fixo
 	Flatten Objects	Achatar objetos
@@ -374,7 +364,6 @@
 	Get from the Drawing	Obter do desenho
 	Global	Global
 	Global width	Largura global
-	Grab bag	Lista
 	Gradient	Gradiente
 	Gradient...	Gradiente...
 	Green	Verde
@@ -459,7 +448,6 @@
 	Language	Idioma
 	Largest array	Matriz maior
 	Last	Último
-	Last commit	Último commit
 	Layer	Camada
 	Layer Delete	Excluir camada
 	Layer Match	Corresponder camada
@@ -488,11 +476,7 @@
 	Lengthen	Alongar
 	Light	Claro
 	Line	Linha
-	Line delta	Delta da linha
 	Linear	Linear
-	Lines +/−	Linhas +/−
-	Lines added	Linhas adicionadas
-	Lines deleted	Linhas excluídas
 	Lines of Command History	Linhas do histórico de comandos
 	Linetype	Tipo de linha
 	Linetype Scale	Escala do tipo de linha
@@ -534,7 +518,6 @@
 	Measure Distance	Medir distância
 	Measure Geometry	Medir geometria
 	Merge Cells	Mesclar células
-	Merged PRs	PRs mesclados
 	Mid Between 2 Points	Ponto médio entre 2 pontos
 	Midpoint	Ponto médio
 	Mirror	Espelhar
@@ -542,7 +525,6 @@
 	Model Space (in viewport)	Espaço do modelo (no viewport)
 	Model background	Plano de fundo do modelo
 	Modeling	Modelagem
-	Models	Modelos
 	Modify	Modificar
 	More toolbar commands	Mais comandos da barra de ferramentas
 	Move	Mover
@@ -560,7 +542,6 @@
 	My properties: not available yet	Minhas propriedades: ainda não disponível
 	N	N
 	Name	Nome
-	Name (A–Z)	Nome (A–Z)
 	Named Views...	Vistas nomeadas...
 	Nearest	Mais próximo
 	New	Novo
@@ -578,9 +559,7 @@
 	Next Change	Próxima alteração
 	No	Não
 	No blocks defined in this drawing.	Nenhum bloco definido neste desenho.
-	No contributor data was built into this copy.	Nenhum dado de colaboradores foi incluído nesta cópia.
 	No external references are attached.	Nenhuma referência externa está anexada.
-	No model credits were built into this copy.	Nenhum crédito de modelos foi incluído nesta cópia.
 	No saved layer states	Nenhum estado de camada salvo
 	No selection	Nenhuma seleção
 	Node	Nó
@@ -635,7 +614,6 @@
 	Plotter Manager	Gerenciador de plotagem
 	Plotter Manager...	Gerenciador de plotagem...
 	Polar (distance < angle)	Polar (distância < ângulo)
-	PRs	PRs
 	Page Setup Manager	Gerenciador de configurações de página
 	Page Setup Manager...	Gerenciador de configurações de página...
 	Pan	Pan
@@ -791,7 +769,6 @@
 	Raster Image	Imagem raster
 	Ray	Semirreta
 	Read-only	Somente leitura
-	Real name	Nome real
 	Realtime	Tempo real
 	Reassociate Dimensions	Reassociar cotas
 	Recent	Recentes
@@ -822,7 +799,6 @@
 	Restore	Restaurar
 	Restore Layer State	Restaurar estado de camada
 	Reverse	Inverter
-	Reverse the order	Inverter a ordem
 	Revision Cloud	Nuvem de revisão
 	Revolve	Revolucionar
 	Right	Direita
@@ -941,7 +917,6 @@
 	Snap X spacing	Espaçamento X do snap
 	Snap and Grid	Snap e grade
 	Solid	Sólido
-	Sort	Ordenar
 	Specify a point	Especifique um ponto
 	Specify a scale for the hatch pattern	Especifique a escala do padrão de hachura
 	Specify a second extension line origin	Especifique a origem da segunda linha de extensão
@@ -1147,13 +1122,11 @@
 	User	Usuário
 	User Parameters	Parâmetros do usuário
 	User Preferences	Preferências do usuário
-	Username	Nome de usuário
 	VP Color	Cor do VP
 	VP Freeze	Congelar no VP
 	Value	Valor
 	Value:	Valor:
 	Variables	Variáveis
-	Version	Versão
 	Version 2000	Versão 2000
 	Version 2004	Versão 2004
 	Version 2007	Versão 2007
@@ -1199,14 +1172,10 @@
 	error	erro
 	min	min
 	objects	objetos
-	{contributors} · {commits}	{contributors} · {commits}
 	{kind} (constraint {id})	{kind} (restrição {id})
 	{kind} constraint {name} = {expression}  (double-click to edit)	Restrição {kind} {name} = {expression}  (clique duas vezes para editar)
 	{name}: {distance} < {angle}°	{name}: {distance} < {angle}°
 	ƒx  New User Parameter	ƒx  Novo parâmetro do usuário
-	ΔLOC	Δlinhas
-	−Bin	−bin.
-	−LOC	−linhas
 	⌘↩ to finish	⌘↩ para concluir
 @plural	{n} commit	{n} commit|{n} commits
 @plural	{n} contributor	{n} colaborador|{n} colaboradores

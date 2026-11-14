@@ -7,12 +7,9 @@
 	  Cancel  	  Abbrechen  
 	  OK  	  OK  
 	 or [	 oder [
-	% of all commits	% aller Commits
 	* Wildcard Match	* Wildcard-Abgleich
 	*VARIES*	*VARIIERT*
 	+  |  Top  |  2D Wireframe	+  |  Oben  |  2D-Drahtmodell
-	+Bin	+Binär
-	+LOC	+Zeilen
 	1 Viewport	1 Ansichtsfenster
 	2 Points	2 Punkte
 	2 Viewports	2 Ansichtsfenster
@@ -27,7 +24,6 @@
 	<> Not Equal	<> Ungleich
 	= Equals	= Gleich
 	> Greater than	> Größer als
-	About	Über
 	About UbotCAD	Über UbotCAD
 	Absolute	Absolut
 	Add Leader	Führungslinie hinzufügen
@@ -62,8 +58,6 @@
 	Base	Basis
 	Baseline	Basislinie
 	Batch Publish	Stapelveröffentlichung
-	Binary assets added	Binärdateien hinzugefügt
-	Binary assets removed	Binärdateien entfernt
 	Blend	Übergang
 	Block	Block
 	Block Attribute Manager...	Blockattribut-Manager...
@@ -120,7 +114,6 @@
 	Command Line	Befehlszeile
 	Command Line History Lines	Protokollzeilen der Befehlszeile
 	Command Reference	Befehlsreferenz
-	Commits	Commits
 	Company	Firma
 	Computer-aided design and drafting: an open-source, clean-room CAD application written in pure Rust.	Rechnergestütztes Konstruieren und Zeichnen: eine quelloffene, unabhängig entwickelte CAD-Anwendung in reinem Rust.
 	Concentric	Konzentrisch
@@ -130,7 +123,6 @@
 	Construction Line	Konstruktionslinie
 	Contents	Inhalt
 	Continue	Fortfahren
-	Contributors	Mitwirkende
 	Control Vertices	Steuerpunkte
 	Copy	Kopieren
 	Copy Layout	Layout kopieren
@@ -182,7 +174,6 @@
 	Dimensional Constraint Parameters	Parameter der Bemaßungsabhängigkeiten
 	Dimensional Constraints	Bemaßungsabhängigkeiten
 	Disassociate Dimensions	Assoziativität der Bemaßungen aufheben
-	Display name	Anzeigename
 	Distance	Abstand
 	Divide	Teilen
 	Do not plot (click: plot)	Nicht plotten (Klick: plotten)
@@ -277,7 +268,6 @@
 	Find and Replace	Suchen und Ersetzen
 	Find...	Suchen...
 	First	Erster
-	First commit	Erster Commit
 	Fit Points	Anpassungspunkte
 	Fix	Fixieren
 	Flatten Objects	Objekte abflachen
@@ -299,7 +289,6 @@
 	Get View	Ansicht abrufen
 	Global	Global
 	Global width	Globale Breite
-	Grab bag	Sammelsurium
 	Gradient	Farbverlauf
 	Gradient...	Farbverlauf...
 	Green	Grün
@@ -363,7 +352,6 @@
 	Join	Verbinden
 	Language	Sprache
 	Last	Letzter
-	Last commit	Letzter Commit
 	Layer	Layer
 	Layer Delete	Layer samt Objekten löschen
 	Layer Match	Layer angleichen
@@ -390,11 +378,7 @@
 	Lengthen	Länge ändern
 	Light	Hell
 	Line	Linie
-	Line delta	Zeilenänderung
 	Linear	Linear
-	Lines +/−	Zeilen +/−
-	Lines added	Zeilen hinzugefügt
-	Lines deleted	Zeilen gelöscht
 	Linetype	Linientyp
 	Linetype Scale	Linientypfaktor
 	Linetype scale	Linientypfaktor
@@ -431,14 +415,12 @@
 	Measure Distance	Abstand messen
 	Measure Geometry	Geometrie messen
 	Merge Cells	Zellen verbinden
-	Merged PRs	Gemergte PRs
 	Mid Between 2 Points	Mitte zwischen 2 Punkten
 	Midpoint	Mittelpunkt
 	Mirror	Spiegeln
 	Model	Modell
 	Model Space (in viewport)	Modellbereich (im Ansichtsfenster)
 	Modeling	Modellieren
-	Models	Modelle
 	Modify	Ändern
 	Move	Verschieben
 	Multileader	Multiführungslinie
@@ -453,7 +435,6 @@
 	My properties: not available yet	Meine Eigenschaften: noch nicht verfügbar
 	N	N
 	Name	Name
-	Name (A–Z)	Name (A–Z)
 	Nearest	Nächstgelegener
 	New	Neu
 	New (metric)	Neu (metrisch)
@@ -468,8 +449,6 @@
 	New state name	Name des neuen Status
 	No	Nein
 	No blocks defined in this drawing.	In dieser Zeichnung sind keine Blöcke definiert.
-	No contributor data was built into this copy.	In diese Kopie wurden keine Mitwirkendendaten eingebaut.
-	No model credits were built into this copy.	In diese Kopie wurden keine Modellnachweise eingebaut.
 	No saved layer states	Keine gespeicherten Layerstatus
 	No selection	Keine Auswahl
 	Node	Knoten
@@ -504,7 +483,6 @@
 	PAPER	PAPIER
 	Percent	Prozent
 	Polar (distance < angle)	Polar (Abstand < Winkel)
-	PRs	PRs
 	Page Setup Manager	Seiteneinrichtungs-Manager
 	Page Setup Manager...	Seiteneinrichtungs-Manager...
 	Pan	Schwenken
@@ -593,7 +571,6 @@
 	Raster Image	Rasterbild
 	Ray	Strahl
 	Read-only	Schreibgeschützt
-	Real name	Echter Name
 	Realtime	In Echtzeit
 	Reassociate Dimensions	Bemaßungen neu zuordnen
 	Recent	Zuletzt verwendet
@@ -624,7 +601,6 @@
 	Restore	Wiederherstellen
 	Restore Layer State	Layerstatus wiederherstellen
 	Reverse	Umkehren
-	Reverse the order	Reihenfolge umkehren
 	Revision Cloud	Revisionswolke
 	Revolve	Rotieren
 	Right	Rechts
@@ -743,7 +719,6 @@
 	Snap X spacing	Fangabstand X
 	Snap and Grid	Fang und Raster
 	Solid	Volumenkörper
-	Sort	Sortieren
 	Specify a point	Geben Sie einen Punkt an
 	Specify a scale for the hatch pattern	Geben Sie einen Maßstab für das Schraffurmuster an
 	Specify a second extension line origin	Geben Sie den Ursprung der zweiten Hilfslinie an
@@ -948,12 +923,10 @@
 	Use System Setting	Systemeinstellung verwenden
 	User	Benutzer
 	User Parameters	Benutzerparameter
-	Username	Benutzername
 	VP Color	AF-Farbe
 	VP Freeze	AF-Frieren
 	Value	Wert
 	Value:	Wert:
-	Version	Version
 	Version {version}	Version {version}
 	Vertical	Vertikal
 	VerticalDistance	Vertikaler Abstand
@@ -984,14 +957,10 @@
 	Zoom Previous	Zoom Zurück
 	Zoom Window	Zoom Fenster
 	error	Fehler
-	{contributors} · {commits}	{contributors} · {commits}
 	{kind} (constraint {id})	{kind} (Abhängigkeit {id})
 	{kind} constraint {name} = {expression}  (double-click to edit)	Abhängigkeit {kind} {name} = {expression}  (Doppelklick zum Bearbeiten)
 	{name}: {distance} < {angle}°	{name}: {distance} < {angle}°
 	ƒx  New User Parameter	ƒx  Neuer Benutzerparameter
-	ΔLOC	ΔZeilen
-	−Bin	−Binär
-	−LOC	−Zeilen
 	⌘↩ to finish	⌘↩ zum Abschließen
 @plural	{n} commit	{n} Commit|{n} Commits
 @plural	{n} contributor	{n} Mitwirkender|{n} Mitwirkende

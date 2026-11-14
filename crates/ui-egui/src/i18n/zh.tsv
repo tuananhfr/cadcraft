@@ -7,12 +7,9 @@
 	  Cancel  	取消
 	  OK  	确定
 	 or [	 或 [
-	% of all commits	% 的所有提交
 	* Wildcard Match	* 通配符匹配
 	*VARIES*	*多值*
 	+  |  Top  |  2D Wireframe	+  |  俯视  |  二维线框
-	+Bin	+Bin
-	+LOC	+LOC
 	1 Viewport	1 个视口
 	2 Points	2 点
 	2 Viewports	2 个视口
@@ -27,7 +24,6 @@
 	<> Not Equal	<> 不等于
 	= Equals	= 等于
 	> Greater than	> 大于
-	About	关于
 	About UbotCAD	关于 UbotCAD
 	Absolute	绝对
 	Add Leader	添加引线
@@ -62,8 +58,6 @@
 	Base	基准
 	Baseline	基线
 	Batch Publish	批量发布
-	Binary assets added	已添加二进制资产
-	Binary assets removed	已移除二进制资产
 	Blend	过渡
 	Block	块
 	Block Attribute Manager...	块属性管理器...
@@ -120,7 +114,6 @@
 	Command Line	命令行
 	Command Line History Lines	命令行历史行数
 	Command Reference	命令参考
-	Commits	提交
 	Company	公司
 	Computer-aided design and drafting: an open-source, clean-room CAD application written in pure Rust.	计算机辅助设计与绘图：一个用纯 Rust 编写的开源、自主实现的 CAD 应用程序。
 	Concentric	同心
@@ -130,7 +123,6 @@
 	Construction Line	构造线
 	Contents	内容
 	Continue	继续
-	Contributors	贡献者
 	Control Vertices	控制点
 	Copy	复制
 	Copy Layout	复制布局
@@ -182,7 +174,6 @@
 	Dimensional Constraint Parameters	尺寸约束参数
 	Dimensional Constraints	尺寸约束
 	Disassociate Dimensions	取消标注关联
-	Display name	显示名称
 	Distance	距离
 	Divide	定数等分
 	Do not plot (click: plot)	不打印（点击：打印）
@@ -277,7 +268,6 @@
 	Find and Replace	查找和替换
 	Find...	查找...
 	First	第一
-	First commit	首次提交
 	Fit Points	拟合点
 	Fix	固定
 	Flatten Objects	展平对象
@@ -299,7 +289,6 @@
 	Get View	获取视图
 	Global	全局
 	Global width	全局宽度
-	Grab bag	杂项
 	Gradient	渐变色
 	Gradient...	渐变色...
 	Green	绿色
@@ -359,7 +348,6 @@
 	Join	合并
 	Language	语言
 	Last	最后
-	Last commit	最后提交
 	Layer	图层
 	Layer Delete	删除图层
 	Layer Match	匹配图层
@@ -386,11 +374,7 @@
 	Lengthen	拉长
 	Light	浅色
 	Line	直线
-	Line delta	直线增量
 	Linear	线性
-	Lines +/−	直线 +/−
-	Lines added	添加的行数
-	Lines deleted	删除的行数
 	Linetype	线型
 	Linetype Scale	线型比例
 	Linetype scale	线型比例
@@ -427,14 +411,12 @@
 	Measure Distance	测量距离
 	Measure Geometry	测量几何图形
 	Merge Cells	合并单元格
-	Merged PRs	已合并的 PR
 	Mid Between 2 Points	两点之间的中点
 	Midpoint	中点
 	Mirror	镜像
 	Model	模型
 	Model Space (in viewport)	模型空间（在视口中）
 	Modeling	建模
-	Models	模型
 	Modify	修改
 	Move	移动
 	Multileader	多重引线
@@ -449,7 +431,6 @@
 	My properties: not available yet	我的属性：暂不可用
 	N	N
 	Name	名称
-	Name (A–Z)	名称 (A–Z)
 	Nearest	最近点
 	New	新建
 	New (metric)	新建（公制）
@@ -464,8 +445,6 @@
 	New state name	新状态名称
 	No	否
 	No blocks defined in this drawing.	此图形中未定义块。
-	No contributor data was built into this copy.	此副本中未内置贡献者数据。
-	No model credits were built into this copy.	此副本中未内置模型鸣谢数据。
 	No saved layer states	没有保存的图层状态
 	No selection	未选择
 	Node	节点
@@ -500,7 +479,6 @@
 	PAPER	图纸
 	Percent	百分比
 	Polar (distance < angle)	极轴 (距离 < 角度)
-	PRs	PR
 	Page Setup Manager	页面设置管理器
 	Page Setup Manager...	页面设置管理器...
 	Pan	平移
@@ -588,7 +566,6 @@
 	Raster Image	光栅图像
 	Ray	射线
 	Read-only	只读
-	Real name	真实姓名
 	Realtime	实时
 	Reassociate Dimensions	重新关联标注
 	Recent	最近
@@ -619,7 +596,6 @@
 	Restore	恢复
 	Restore Layer State	恢复图层状态
 	Reverse	反向
-	Reverse the order	反转顺序
 	Revision Cloud	修订云线
 	Revolve	旋转
 	Right	右
@@ -738,7 +714,6 @@
 	Snap X spacing	捕捉 X 间距
 	Snap and Grid	捕捉和栅格
 	Solid	实心区域
-	Sort	排序
 	Specify a point	指定点
 	Specify a scale for the hatch pattern	指定图案填充的比例
 	Specify a second extension line origin	指定第二条尺寸界线原点
@@ -943,12 +918,10 @@
 	Use System Setting	使用系统设置
 	User	用户
 	User Parameters	用户参数
-	Username	用户名
 	VP Color	视口颜色
 	VP Freeze	视口冻结
 	Value	值
 	Value:	值:
-	Version	版本
 	Version {version}	版本 {version}
 	Vertical	垂直
 	VerticalDistance	垂直距离
@@ -979,14 +952,10 @@
 	Zoom Previous	上一个缩放
 	Zoom Window	窗口缩放
 	error	错误
-	{contributors} · {commits}	{contributors} · {commits}
 	{kind} (constraint {id})	{kind} (约束 {id})
 	{kind} constraint {name} = {expression}  (double-click to edit)	{kind} 约束 {name} = {expression}  (双击编辑)
 	{name}: {distance} < {angle}°	{name}: {distance} < {angle}°
 	ƒx  New User Parameter	ƒx  新建用户参数
-	ΔLOC	ΔLOC
-	−Bin	−Bin
-	−LOC	−LOC
 	⌘↩ to finish	⌘↩ 完成
 @plural	{n} commit	{n} 次提交|{n} 次提交
 @plural	{n} contributor	{n} 位贡献者|{n} 位贡献者

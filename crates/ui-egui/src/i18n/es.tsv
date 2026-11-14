@@ -7,12 +7,9 @@
 	  Cancel  	Cancelar
 	  OK  	Aceptar
 	 or [	 o [
-	% of all commits	% de todos los commits
 	* Wildcard Match	* Coincidencia con comodines
 	*VARIES*	*VARIOS*
 	+  |  Top  |  2D Wireframe	+  |  Superior  |  Estructura alámbrica 2D
-	+Bin	+Bin
-	+LOC	+Líneas
 	1 Viewport	1 ventana gráfica
 	2 Points	2 puntos
 	2 Viewports	2 ventanas gráficas
@@ -29,7 +26,6 @@
 	> Greater than	> Mayor que
 	A drawing opened from a file keeps that file's format.	Un dibujo abierto desde un archivo conserva el formato de ese archivo.
 	A variable name starts with a letter and has only letters, digits and _	El nombre de una variable empieza por una letra y solo lleva letras, dígitos y _
-	About	Acerca de
 	About UbotCAD	Acerca de UbotCAD
 	Absolute	Absolutas
 	Add Current Scale	Añadir escala actual
@@ -80,8 +76,6 @@
 	Baseline	Línea base
 	Batch Publish	Publicar en lote
 	Batch Publish...	Publicar en lote...
-	Binary assets added	Recursos binarios añadidos
-	Binary assets removed	Recursos binarios eliminados
 	Bind	Unir
 	Bind...	Unir...
 	Blend	Fusión de curvas
@@ -156,7 +150,6 @@
 	Command Line History Lines	Líneas del historial de comandos
 	Command Reference	Referencia de comandos
 	Command line history	Historial de la línea de comandos
-	Commits	Commits
 	Company	Empresa
 	Compare Drawings...	Comparar dibujos...
 	Computer-aided design and drafting: an open-source, clean-room CAD application written in pure Rust.	Diseño y dibujo asistidos por computadora: una aplicación CAD de código abierto, desarrollada de forma independiente y escrita íntegramente en Rust.
@@ -167,7 +160,6 @@
 	Construction Line	Línea auxiliar
 	Contents	Contenido
 	Continue	Continuar
-	Contributors	Colaboradores
 	Control Vertices	Vértices de control
 	Convert	Convertir
 	Convert to Arc	Convertir en arco
@@ -243,7 +235,6 @@
 	Dimensional Constraints	Restricciones dimensionales
 	Disassociate Dimensions	Desasociar cotas
 	Display	Visualización
-	Display name	Nombre visible
 	Distance	Distancia
 	Divide	Dividir
 	Do not plot (click: plot)	No se trazará (clic: trazar)
@@ -352,7 +343,6 @@
 	Find and Replace	Buscar y reemplazar
 	Find...	Buscar...
 	First	Primero
-	First commit	Primer commit
 	Fit Points	Puntos de ajuste
 	Fix	Fijar
 	Flatten Objects	Aplanar objetos
@@ -376,7 +366,6 @@
 	Get from the Drawing	Obtener del dibujo
 	Global	Global
 	Global width	Anchura global
-	Grab bag	Miscelánea
 	Gradient	Degradado
 	Gradient...	Degradado...
 	Green	Verde
@@ -461,7 +450,6 @@
 	Language	Idioma
 	Largest array	Matriz más grande
 	Last	Último
-	Last commit	Último commit
 	Layer	Capa
 	Layer Delete	Eliminar capa
 	Layer Match	Igualar capa
@@ -490,11 +478,7 @@
 	Lengthen	Longitud
 	Light	Claro
 	Line	Línea
-	Line delta	Diferencia de líneas
 	Linear	Lineal
-	Lines +/−	Líneas +/−
-	Lines added	Líneas añadidas
-	Lines deleted	Líneas eliminadas
 	Lines of Command History	Líneas del historial de comandos
 	Linetype	Tipo de línea
 	Linetype Scale	Escala del tipo de línea
@@ -536,7 +520,6 @@
 	Measure Distance	Medir distancia
 	Measure Geometry	Medir geometría
 	Merge Cells	Combinar celdas
-	Merged PRs	PR integradas
 	Mid Between 2 Points	Punto medio entre 2 puntos
 	Midpoint	Punto medio
 	Mirror	Simetría
@@ -544,7 +527,6 @@
 	Model Space (in viewport)	Espacio modelo (en ventana gráfica)
 	Model background	Fondo del modelo
 	Modeling	Modelado
-	Models	Modelos
 	Modify	Modificar
 	More toolbar commands	Más comandos de la barra de herramientas
 	Move	Desplazar
@@ -562,7 +544,6 @@
 	My properties: not available yet	Mis propiedades: aún no disponible
 	N	N
 	Name	Nombre
-	Name (A–Z)	Nombre (A–Z)
 	Named Views...	Vistas con nombre...
 	Nearest	Cercano
 	New	Nuevo
@@ -580,9 +561,7 @@
 	Next Change	Cambio siguiente
 	No	No
 	No blocks defined in this drawing.	No hay bloques definidos en este dibujo.
-	No contributor data was built into this copy.	Esta copia no incluye datos de colaboradores.
 	No external references are attached.	No hay referencias externas adjuntas.
-	No model credits were built into this copy.	Esta copia no incluye créditos de modelos.
 	No saved layer states	No hay estados de capas guardados
 	No selection	Sin selección
 	Node	Nodo
@@ -637,7 +616,6 @@
 	Plotter Manager	Administrador de trazadores
 	Plotter Manager...	Administrador de trazadores...
 	Polar (distance < angle)	Polares (distancia < ángulo)
-	PRs	PRs
 	Page Setup Manager	Administrador de configuración de página
 	Page Setup Manager...	Administrador de configuración de página...
 	Pan	Encuadre
@@ -794,7 +772,6 @@
 	Raster Image	Imagen ráster
 	Ray	Semirrecta
 	Read-only	Solo lectura
-	Real name	Nombre real
 	Realtime	Tiempo real
 	Reassociate Dimensions	Reasociar cotas
 	Recent	Recientes
@@ -830,7 +807,6 @@
 	Restore	Restaurar
 	Restore Layer State	Restaurar estado de capas
 	Reverse	Invertir
-	Reverse the order	Invertir el orden
 	Revision Cloud	Nube de revisión
 	Revolve	Revolución
 	Right	Derecha
@@ -944,7 +920,6 @@
 	Snap X spacing	Intervalo X de forzado de cursor
 	Snap and Grid	Forzar cursor y rejilla
 	Solid	Sólido
-	Sort	Ordenar
 	Specify a point	Indica un punto
 	Specify a scale for the hatch pattern	Indica la escala del patrón de sombreado
 	Specify a second extension line origin	Indica el origen de la segunda línea de referencia
@@ -1150,13 +1125,11 @@
 	User	Usuario
 	User Parameters	Parámetros de usuario
 	User Preferences	Preferencias de usuario
-	Username	Nombre de usuario
 	VP Color	Color en ventana gráfica
 	VP Freeze	Inutilizar en ventana gráfica
 	Value	Valor
 	Value:	Valor:
 	Variables	Variables
-	Version	Versión
 	Version 2000	Versión 2000
 	Version 2004	Versión 2004
 	Version 2007	Versión 2007
@@ -1202,14 +1175,10 @@
 	error	error
 	min	min
 	objects	objetos
-	{contributors} · {commits}	{contributors} · {commits}
 	{kind} (constraint {id})	{kind} (restricción {id})
 	{kind} constraint {name} = {expression}  (double-click to edit)	Restricción {kind} {name} = {expression}  (doble clic para editar)
 	{name}: {distance} < {angle}°	{name}: {distance} < {angle}°
 	ƒx  New User Parameter	ƒx  Nuevo parámetro de usuario
-	ΔLOC	ΔLíneas
-	−Bin	−Bin
-	−LOC	−Líneas
 	⌘↩ to finish	⌘↩ para terminar
 @plural	{n} commit	{n} commit|{n} commits
 @plural	{n} contributor	{n} colaborador|{n} colaboradores

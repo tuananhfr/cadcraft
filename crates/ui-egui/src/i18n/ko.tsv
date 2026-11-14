@@ -28,12 +28,9 @@
 	  Cancel  	  취소  
 	  OK  	  확인  
 	 or [	 또는 [
-	% of all commits	전체 커밋 중 비율(%)
 	* Wildcard Match	* 와일드카드 일치
 	*VARIES*	*다양함*
 	+  |  Top  |  2D Wireframe	+  |  평면  |  2D 와이어프레임
-	+Bin	+Bin
-	+LOC	+LOC
 	1 Viewport	뷰포트 1개
 	2 Points	2점
 	2 Viewports	뷰포트 2개
@@ -49,7 +46,6 @@
 	= Equals	= 같음
 	> Greater than	> 초과
 	A variable name starts with a letter and has only letters, digits and _	변수 이름은 문자로 시작하며 문자, 숫자, _만 사용할 수 있습니다
-	About	정보
 	About UbotCAD	UbotCAD 정보
 	Absolute	절대
 	Add Leader	지시선 추가
@@ -86,8 +82,6 @@
 	Base	기준
 	Baseline	기준선
 	Batch Publish	일괄 게시
-	Binary assets added	추가된 바이너리 자산
-	Binary assets removed	삭제된 바이너리 자산
 	Bind...	결합...
 	Blend	곡선 연결
 	Block	블록
@@ -156,7 +150,6 @@
 	Command Line	명령행
 	Command Line History Lines	명령행 기록 줄 수
 	Command Reference	명령 참조
-	Commits	커밋
 	Company	회사
 	Compare Drawings...	도면 비교...
 	Computer-aided design and drafting: an open-source, clean-room CAD application written in pure Rust.	컴퓨터 지원 설계 및 제도를 위한 순수 Rust 기반 오픈 소스 CAD 프로그램입니다. 독립적으로 개발되었습니다.
@@ -167,7 +160,6 @@
 	Construction Line	구성선
 	Contents	내용
 	Continue	계속
-	Contributors	기여자
 	Control Vertices	조정 정점
 	Convert	변환
 	Copy	복사
@@ -233,7 +225,6 @@
 	Dimensional Constraint Parameters	치수 구속조건 매개변수
 	Dimensional Constraints	치수 구속조건
 	Disassociate Dimensions	치수 연관 해제
-	Display name	표시 이름
 	Distance	거리
 	Divide	등분할
 	Do not plot (click: plot)	플롯 안 함(클릭: 플롯)
@@ -339,7 +330,6 @@
 	Find and Replace	찾기 및 바꾸기
 	Find...	찾기...
 	First	첫 번째
-	First commit	첫 커밋
 	Fit Points	맞춤점
 	Fix	고정
 	Flatten Objects	객체 평면화
@@ -363,7 +353,6 @@
 	Get View	뷰 조회
 	Global	전체
 	Global width	전체 폭
-	Grab bag	모아 보기
 	Gradient	그라데이션
 	Gradient...	그라데이션...
 	Green	초록색
@@ -440,7 +429,6 @@
 	Isometric snap	등각 스냅
 	Language	언어
 	Last	마지막
-	Last commit	마지막 커밋
 	Layer	도면층
 	Layer Delete	도면층 삭제
 	Layer Match	도면층 일치
@@ -469,11 +457,7 @@
 	Lengthen	길이 조정
 	Light	밝게
 	Line	선
-	Line delta	코드 줄 변화량
 	Linear	선형
-	Lines +/−	코드 줄 +/−
-	Lines added	추가된 코드 줄
-	Lines deleted	삭제된 코드 줄
 	Lines of Command History	명령 기록 줄 수
 	Linetype	선종류
 	Linetype Scale	선종류 축척
@@ -512,14 +496,12 @@
 	Measure Distance	거리 측정
 	Measure Geometry	형상 측정
 	Merge Cells	셀 병합
-	Merged PRs	병합된 PR
 	Mid Between 2 Points	두 점 사이의 중간점
 	Midpoint	중간점
 	Mirror	대칭 복사
 	Model	모형
 	Model Space (in viewport)	모형 공간(뷰포트 내부)
 	Modeling	모델링
-	Models	모델
 	Modify	수정
 	Move	이동
 	Multileader	다중 지시선
@@ -534,7 +516,6 @@
 	My properties: not available yet	내 특성: 아직 사용할 수 없습니다
 	N	북
 	Name	이름
-	Name (A–Z)	이름(A–Z)
 	Named Views...	명명된 뷰...
 	Nearest	근처점
 	New	새로 만들기
@@ -552,8 +533,6 @@
 	Next Change	다음 변경 사항
 	No	아니요
 	No blocks defined in this drawing.	이 도면에 정의된 블록이 없습니다.
-	No contributor data was built into this copy.	이 빌드에는 기여자 정보가 포함되어 있지 않습니다.
-	No model credits were built into this copy.	이 빌드에는 모델 크레딧이 포함되어 있지 않습니다.
 	No saved layer states	저장된 도면층 상태 없음
 	No selection	선택 항목 없음
 	Node	노드
@@ -595,7 +574,6 @@
 	PAPER	도면
 	Percent	백분율
 	Polar (distance < angle)	극좌표(거리 < 각도)
-	PRs	PR
 	Page Setup Manager	페이지 설정 관리자
 	Page Setup Manager...	페이지 설정 관리자...
 	Pan	초점 이동
@@ -697,7 +675,6 @@
 	Raster Image	래스터 이미지
 	Ray	반직선
 	Read-only	읽기 전용
-	Real name	실명
 	Realtime	실시간
 	Reassociate Dimensions	치수 재연관
 	Recent	최근
@@ -734,7 +711,6 @@
 	Restore	복원
 	Restore Layer State	도면층 상태 복원
 	Reverse	방향 반전
-	Reverse the order	순서 반전
 	Revision Cloud	구름형 수정 기호
 	Revolve	회전 솔리드
 	Right	오른쪽
@@ -856,7 +832,6 @@
 	Snap and Grid	스냅 및 그리드
 	Snap type	스냅 유형
 	Solid	솔리드
-	Sort	정렬
 	Specify a point	점 지정
 	Specify a scale for the hatch pattern	해치 패턴 축척 지정
 	Specify a second extension line origin	두 번째 치수보조선 시작점 지정
@@ -1108,14 +1083,12 @@
 	Use System Setting	시스템 설정 사용
 	User	사용자
 	User Parameters	사용자 매개변수
-	Username	사용자 이름
 	Volume	체적
 	VP Color	뷰포트 색상
 	VP Freeze	뷰포트 동결
 	Value	값
 	Value:	값:
 	Variables	변수
-	Version	버전
 	Version 2000	버전 2000
 	Version 2004	버전 2004
 	Version 2007	버전 2007
@@ -1156,14 +1129,10 @@
 	Zoom Realtime	실시간 줌
 	Zoom Window	창 줌
 	error	오류
-	{contributors} · {commits}	{contributors} · {commits}
 	{kind} (constraint {id})	{kind}(구속조건 {id})
 	{kind} constraint {name} = {expression}  (double-click to edit)	{kind} 구속조건 {name} = {expression}  (두 번 클릭하여 편집)
 	{name}: {distance} < {angle}°	{name}: {distance} < {angle}°
 	ƒx  New User Parameter	ƒx  새 사용자 매개변수
-	ΔLOC	ΔLOC
-	−Bin	−Bin
-	−LOC	−LOC
 	⌘↩ to finish	⌘↩로 완료
 @plural	{n} commit	커밋 {n}개
 @plural	{n} contributor	기여자 {n}명

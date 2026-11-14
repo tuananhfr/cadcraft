@@ -28,12 +28,9 @@
 	  Cancel  	  Zrušit  
 	  OK  	  OK  
 	 or [	 nebo [
-	% of all commits	% všech commitů
 	* Wildcard Match	* Shoda se zástupnými znaky
 	*VARIES*	*RŮZNÉ*
 	+  |  Top  |  2D Wireframe	+  |  Shora  |  2D drátový model
-	+Bin	+Bin
-	+LOC	+LOC
 	1 Viewport	1 výřez
 	2 Points	2 body
 	2 Viewports	2 výřezy
@@ -49,7 +46,6 @@
 	= Equals	= Rovná se
 	> Greater than	> Větší než
 	A variable name starts with a letter and has only letters, digits and _	Název proměnné začíná písmenem a obsahuje pouze písmena, číslice a _
-	About	O aplikaci
 	About UbotCAD	O aplikaci UbotCAD
 	Absolute	Absolutní
 	Add Leader	Přidat odkaz
@@ -86,8 +82,6 @@
 	Base	Základní bod
 	Baseline	Od základny
 	Batch Publish	Dávkově publikovat
-	Binary assets added	Přidané binární soubory
-	Binary assets removed	Odebrané binární soubory
 	Bind...	Svázat...
 	Blend	Spojit křivky
 	Block	Blok
@@ -155,7 +149,6 @@
 	Command Line	Příkazový řádek
 	Command Line History Lines	Počet řádků historie příkazového řádku
 	Command Reference	Přehled příkazů
-	Commits	Commity
 	Company	Společnost
 	Compare Drawings...	Porovnat výkresy...
 	Computer-aided design and drafting: an open-source, clean-room CAD application written in pure Rust.	Počítačem podporované navrhování a kreslení: CAD aplikace s otevřeným zdrojovým kódem, napsaná nezávisle v čistém Rustu.
@@ -166,7 +159,6 @@
 	Construction Line	Přímka
 	Contents	Obsah
 	Continue	Pokračovat
-	Contributors	Přispěvatelé
 	Control Vertices	Řídicí vrcholy
 	Convert	Převést
 	Copy	Kopírovat
@@ -232,7 +224,6 @@
 	Dimensional Constraint Parameters	Parametry rozměrových vazeb
 	Dimensional Constraints	Rozměrové vazby
 	Disassociate Dimensions	Zrušit asociativitu kót
-	Display name	Zobrazované jméno
 	Distance	Vzdálenost
 	Divide	Dělit
 	Do not plot (click: plot)	Netisknout (kliknutím: tisknout)
@@ -337,7 +328,6 @@
 	Find and Replace	Najít a nahradit
 	Find...	Najít...
 	First	První
-	First commit	První commit
 	Fit Points	Prokládací body
 	Fix	Pevná vazba
 	Flatten Objects	Převést objekty do roviny
@@ -361,7 +351,6 @@
 	Get View	Získat pohled
 	Global	Globální
 	Global width	Celková šířka
-	Grab bag	Přehled přispěvatelů
 	Gradient	Přechod
 	Gradient...	Přechod...
 	Green	Zelená
@@ -438,7 +427,6 @@
 	Isometric snap	Izometrické uchopení
 	Language	Jazyk
 	Last	Poslední
-	Last commit	Poslední commit
 	Layer	Hladina
 	Layer Delete	Odstranění hladiny
 	Layer Match	Převzetí hladiny
@@ -467,11 +455,7 @@
 	Lengthen	Změnit délku
 	Light	Světlé
 	Line	Úsečka
-	Line delta	Rozdíl počtu řádků
 	Linear	Lineární
-	Lines +/−	Řádky +/−
-	Lines added	Přidané řádky
-	Lines deleted	Odstraněné řádky
 	Lines of Command History	Řádky historie příkazů
 	Linetype	Typ čáry
 	Linetype Scale	Měřítko typu čáry
@@ -510,14 +494,12 @@
 	Measure Distance	Změřit vzdálenost
 	Measure Geometry	Změřit geometrii
 	Merge Cells	Sloučit buňky
-	Merged PRs	Sloučené PR
 	Mid Between 2 Points	Střed mezi 2 body
 	Midpoint	Polovina
 	Mirror	Zrcadlit
 	Model	Model
 	Model Space (in viewport)	Modelový prostor (ve výřezu)
 	Modeling	Modelování
-	Models	Modely
 	Modify	Upravit
 	Move	Posunout
 	Multileader	Multiodkaz
@@ -532,7 +514,6 @@
 	My properties: not available yet	Moje vlastnosti: zatím nejsou k dispozici
 	N	S
 	Name	Název
-	Name (A–Z)	Název (A–Z)
 	Named Views...	Pojmenované pohledy...
 	Nearest	Nejbližší
 	New	Nový
@@ -550,8 +531,6 @@
 	Next Change	Další změna
 	No	Ne
 	No blocks defined in this drawing.	V tomto výkresu nejsou definovány žádné bloky.
-	No contributor data was built into this copy.	Tato kopie neobsahuje údaje o přispěvatelích.
-	No model credits were built into this copy.	Tato kopie neobsahuje kredity modelů.
 	No saved layer states	Žádné uložené stavy hladin
 	No selection	Žádný výběr
 	Node	Bod
@@ -593,7 +572,6 @@
 	PAPER	PAPÍR
 	Percent	Procenta
 	Polar (distance < angle)	Polární (vzdálenost < úhel)
-	PRs	PR
 	Page Setup Manager	Správce nastavení stránky
 	Page Setup Manager...	Správce nastavení stránky...
 	Pan	Posun pohledu
@@ -695,7 +673,6 @@
 	Raster Image	Rastrový obrázek
 	Ray	Polopřímka
 	Read-only	Pouze pro čtení
-	Real name	Skutečné jméno
 	Realtime	V reálném čase
 	Reassociate Dimensions	Obnovit asociativitu kót
 	Recent	Nedávné
@@ -732,7 +709,6 @@
 	Restore	Obnovit
 	Restore Layer State	Obnovit stav hladin
 	Reverse	Obrátit
-	Reverse the order	Obrátit pořadí
 	Revision Cloud	Revizní obláček
 	Revolve	Rotovat profil
 	Right	Vpravo
@@ -857,7 +833,6 @@
 	Snap and Grid	Uchopení a rastr
 	Snap type	Typ uchopení
 	Solid	Tělesa
-	Sort	Seřadit
 	Specify a point	Určete bod
 	Specify a scale for the hatch pattern	Určete měřítko šrafovacího vzoru
 	Specify a second extension line origin	Určete počátek druhé vynášecí čáry
@@ -1109,14 +1084,12 @@
 	Use System Setting	Použít nastavení systému
 	User	Uživatel
 	User Parameters	Uživatelské parametry
-	Username	Uživatelské jméno
 	Volume	Objem
 	VP Color	Barva ve výřezu
 	VP Freeze	Zmrazení ve výřezu
 	Value	Hodnota
 	Value:	Hodnota:
 	Variables	Proměnné
-	Version	Verze
 	Version 2000	Verze 2000
 	Version 2004	Verze 2004
 	Version 2007	Verze 2007
@@ -1157,14 +1130,10 @@
 	Zoom Realtime	Přiblížení v reálném čase
 	Zoom Window	Přiblížit oknem
 	error	chyba
-	{contributors} · {commits}	{contributors} · {commits}
 	{kind} (constraint {id})	{kind} (vazba {id})
 	{kind} constraint {name} = {expression}  (double-click to edit)	Vazba {kind} {name} = {expression}  (dvojitým kliknutím upravíte)
 	{name}: {distance} < {angle}°	{name}: {distance} < {angle}°
 	ƒx  New User Parameter	ƒx  Nový uživatelský parametr
-	ΔLOC	ΔLOC
-	−Bin	−Bin
-	−LOC	−LOC
 	⌘↩ to finish	⌘↩ pro dokončení
 @plural	{n} commit	{n} commit|{n} commity|{n} commitů
 @plural	{n} contributor	{n} přispěvatel|{n} přispěvatelé|{n} přispěvatelů

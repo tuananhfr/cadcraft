@@ -17,12 +17,9 @@
 	  Cancel  	  İptal  
 	  OK  	  Tamam  
 	 or [	 veya [
-	% of all commits	Tüm commit'lerin yüzdesi
 	* Wildcard Match	* Joker Karakter Eşleşmesi
 	*VARIES*	*DEĞİŞKEN*
 	+  |  Top  |  2D Wireframe	+  |  Üst  |  2B Tel Kafes
-	+Bin	+Bin
-	+LOC	+LOC
 	1 Viewport	1 Görünüm Penceresi
 	2 Points	2 Nokta
 	2 Viewports	2 Görünüm Penceresi
@@ -48,7 +45,6 @@
 	A built-in table: editing it keeps an edited copy in the drawing.	Yerleşik bir tablo: düzenlendiğinde düzenlenmiş bir kopyası çizimde tutulur.
 	A drawing opened from a file keeps that file's format.	Bir dosyadan açılan çizim o dosyanın biçimini korur.
 	A variable name starts with a letter and has only letters, digits and _	Değişken adı bir harfle başlar ve yalnızca harf, rakam ve _ içerir
-	About	Hakkında
 	About CADCraft	CADCraft Hakkında
 	Absolute	Mutlak
 	Accessibility	Erişilebilirlik
@@ -107,8 +103,6 @@
 	Baseline	Taban Çizgisi
 	Batch Publish	Toplu Yayımla
 	Batch Publish...	Toplu Yayımla...
-	Binary assets added	Eklenen ikili varlıklar
-	Binary assets removed	Kaldırılan ikili varlıklar
 	Bind	Bağla
 	Bind...	Bağla...
 	Blend	Harmanla
@@ -200,7 +194,6 @@
 	Command Line History Lines	Komut Satırı Geçmiş Satırları
 	Command Reference	Komut Başvurusu
 	Command line history	Komut satırı geçmişi
-	Commits	Commit'ler
 	Company	Şirket
 	Compare Drawings...	Çizimleri Karşılaştır...
 	Computer-aided design and drafting: an open-source, clean-room CAD application written in pure Rust.	Bilgisayar destekli tasarım ve teknik çizim: saf Rust ile yazılmış, açık kaynaklı, clean-room bir CAD uygulaması.
@@ -211,7 +204,6 @@
 	Construction Line	Yapı Çizgisi
 	Contents	İçindekiler
 	Continue	Devam
-	Contributors	Katkıda Bulunanlar
 	Control Vertices	Kontrol Köşe Noktaları
 	Convert	Dönüştür
 	Convert to Arc	Yaya Dönüştür
@@ -291,7 +283,6 @@
 	Dimensional Constraints	Boyutsal Kısıtlamalar
 	Disassociate Dimensions	Ölçülerin İlişkisini Kaldır
 	Display	Görüntü
-	Display name	Görünen ad
 	Display plot styles	Çizim stillerini göster
 	Distance	Uzaklık
 	Divide	Böl
@@ -412,7 +403,6 @@
 	Find and Replace	Bul ve Değiştir
 	Find...	Bul...
 	First	İlk
-	First commit	İlk commit
 	Fit Points	Uydurma Noktaları
 	Fix	Sabitle
 	Flatten Objects	Nesneleri Düzleştir
@@ -436,7 +426,6 @@
 	Get from the Drawing	Çizimden Al
 	Global	Genel
 	Global width	Genel genişlik
-	Grab bag	Karışık
 	Gradient	Degrade
 	Gradient...	Degrade...
 	Grayscale	Gri Tonlama
@@ -540,7 +529,6 @@
 	Language	Dil
 	Largest array	En büyük dizi
 	Last	Son
-	Last commit	Son commit
 	Layer	Katman
 	Layer Delete	Katman Sil
 	Layer Match	Katman Eşle
@@ -571,11 +559,7 @@
 	Lengthen	Uzat/Kısalt
 	Light	Açık
 	Line	Çizgi
-	Line delta	Satır farkı
 	Linear	Doğrusal
-	Lines +/−	Satırlar +/−
-	Lines added	Eklenen satırlar
-	Lines deleted	Silinen satırlar
 	Lines of Command History	Komut Geçmişi Satır Sayısı
 	Linetype	Çizgi Tipi
 	Linetype Scale	Çizgi Tipi Ölçeği
@@ -618,7 +602,6 @@
 	Measure Distance	Uzaklık Ölç
 	Measure Geometry	Geometri Ölç
 	Merge Cells	Hücreleri Birleştir
-	Merged PRs	Birleştirilen PR'lar
 	Mid Between 2 Points	İki Noktanın Ortası
 	Midpoint	Orta Nokta
 	Mirror	Aynala
@@ -626,7 +609,6 @@
 	Model Space (in viewport)	Model Alanı (görünüm penceresinde)
 	Model background	Model arka planı
 	Modeling	Modelleme
-	Models	Modeller
 	Modify	Değiştir
 	More toolbar commands	Diğer araç çubuğu komutları
 	Move	Taşı
@@ -646,7 +628,6 @@
 	My properties: not available yet	Özelliklerim: henüz kullanılamıyor
 	N	K
 	Name	Ad
-	Name (A–Z)	Ad (A–Z)
 	Named	Adlandırılmış
 	Named Views...	Adlandırılmış Görünümler...
 	Nearest	En Yakın
@@ -669,9 +650,7 @@
 	Next Change	Sonraki Değişiklik
 	No	Hayır
 	No blocks defined in this drawing.	Bu çizimde tanımlı blok yok.
-	No contributor data was built into this copy.	Bu kopyaya katkıda bulunan verisi eklenmemiş.
 	No external references are attached.	İliştirilmiş dış referans yok.
-	No model credits were built into this copy.	Bu kopyaya model emeği bilgisi eklenmemiş.
 	No plot style tables.	Çizim stili tablosu yok.
 	No saved layer states	Kayıtlı katman durumu yok
 	No selection	Seçim yok
@@ -733,7 +712,6 @@
 	Overline	Üst çizgi
 	Override	Geçersiz Kıl
 	PAPER	KAĞIT
-	PRs	PR'lar
 	Page Setup Manager	Sayfa Yapısı Yöneticisi
 	Page Setup Manager...	Sayfa Yapısı Yöneticisi...
 	Pan	Kaydır
@@ -820,7 +798,6 @@
 	Raster Image	Raster Görüntü
 	Ray	Işın
 	Read-only	Salt okunur
-	Real name	Gerçek ad
 	Realtime	Gerçek zamanlı
 	Reassociate Dimensions	Ölçüleri Yeniden İlişkilendir
 	Recalculate Table Formulas	Tablo Formüllerini Yeniden Hesapla
@@ -868,7 +845,6 @@
 	Restore	Geri Yükle
 	Restore Layer State	Katman Durumunu Geri Yükle
 	Reverse	Ters Çevir
-	Reverse the order	Sırayı ters çevir
 	Reverse zoom direction	Yakınlaştırma yönünü ters çevir
 	Revision Cloud	Revizyon Bulutu
 	Revolve	Döndürerek Oluştur
@@ -1023,7 +999,6 @@
 	Snap, grid, polar tracking and Dynamic Input:	Kenetleme, ızgara, kutupsal izleme ve Dinamik Giriş:
 	Solid	Katı
 	Solid Editing	Katı Düzenleme
-	Sort	Sırala
 	Specified origin	Belirtilen orijin
 	Specify a point	Bir nokta belirtin
 	Specify a scale for the hatch pattern	Tarama deseni için bir ölçek belirtin
@@ -1265,13 +1240,11 @@
 	User	Kullanıcı
 	User Parameters	Kullanıcı Parametreleri
 	User Preferences	Kullanıcı Tercihleri
-	Username	Kullanıcı adı
 	VP Color	GP Rengi
 	VP Freeze	GP'de Dondur
 	Value	Değer
 	Value:	Değer:
 	Variables	Değişkenler
-	Version	Sürüm
 	Version 2000	Sürüm 2000
 	Version 2004	Sürüm 2004
 	Version 2007	Sürüm 2007
@@ -1327,14 +1300,10 @@
 	error	hata
 	min	dk
 	objects	nesne
-	{contributors} · {commits}	{contributors} · {commits}
 	{kind} (constraint {id})	{kind} (kısıtlama {id})
 	{kind} constraint {name} = {expression}  (double-click to edit)	{kind} kısıtlaması {name} = {expression}  (düzenlemek için çift tıklayın)
 	{name}: {distance} < {angle}°	{name}: {distance} < {angle}°
 	ƒx  New User Parameter	ƒx  Yeni Kullanıcı Parametresi
-	ΔLOC	ΔLOC
-	−Bin	−Bin
-	−LOC	−LOC
 	⌘↩ to finish	Bitirmek için ⌘↩
 @plural	{n} commit	{n} commit
 @plural	{n} contributor	{n} katkıda bulunan

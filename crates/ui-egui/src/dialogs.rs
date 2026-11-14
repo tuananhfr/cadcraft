@@ -335,60 +335,45 @@ fn units(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
 
 fn about(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let t = Tokens::get();
-    let tab_id = egui::Id::new("about_tab");
+    // Product information and the licence notices only: no contributor, AI-model or source-control
+    // details are shown or built into the binary.
     egui::Window::new(crate::tl!("About UbotCAD"))
         .id(egui::Id::new("About UbotCAD"))
         .open(open)
         .default_size(vec2(640.0, 420.0))
         .collapsible(false)
         .show(ctx, |ui| {
-            let mut tab = ui.data_mut(|d| d.get_temp::<u8>(tab_id)).unwrap_or(0);
-            ui.horizontal(|ui| {
-                for (i, l) in [crate::tl!("About"), crate::tl!("Contributors"), crate::tl!("Models")].iter().enumerate() {
-                    if ui.selectable_label(tab == i as u8, crate::i18n::t(l)).clicked() {
-                        tab = i as u8;
-                    }
-                }
-            });
-            ui.data_mut(|d| d.insert_temp(tab_id, tab));
-            ui.separator();
-            match tab {
-                1 => crate::credits::contributors_ui(ui),
-                2 => crate::credits::models_ui(ui),
-                _ => {
-                    ui.heading(crate::tl!("UbotCAD"));
-                    ui.label(crate::tf!("Version {version}", version = env!("CARGO_PKG_VERSION")));
-                    if let Some(adapter) = &app.canvas.gpu_adapter {
-                        ui.label(RichText::new(crate::tf!("Graphics: {adapter}", adapter = adapter)).color(t.text_dim));
-                        if app.canvas.gpu.is_none() {
-                            ui.label(RichText::new(crate::tl!("Hardware acceleration is off (Options > System): large drawings are slower.")).color(t.warn));
-                        }
-                    }
-                    ui.label(crate::tl!("Computer-aided design and drafting: an open-source, clean-room CAD application written in pure Rust."));
-                    ui.add_space(6.0);
-                    ui.label(RichText::new(crate::tl!("UbotCAD — based on CADCraft by the ArtCraft team.")).color(t.text_dim));
-                    ui.hyperlink_to("ubotbuild.com", "https://ubotbuild.com/");
-                    if crate::updates::enabled(app) && ui.button(crate::tl!("Check for Updates")).clicked() {
-                        let _ = app.run(crate::updates::COMMAND, json!(null));
-                    }
-                    ui.add_space(6.0);
-                    ui.label(RichText::new(crate::tl!("MIT OR Apache-2.0. Not affiliated with Autodesk, Inc.")).small().color(t.text_faint));
-                    // MPL-2.0 §3.2(a): every executable copy must say where acadrust's source is.
-                    ui.add_space(6.0);
-                    ui.label(
-                        RichText::new(crate::tl!(
-                            "Includes acadrust 0.6.8 (DWG reading and writing) with UbotCAD's fixes, under the Mozilla Public License 2.0. The source code of the version included, with its list of changes, and the original:"
-                        ))
-                        .small()
-                        .color(t.text_faint),
-                    );
-                    // The modified source the web build publishes next to itself (`apps/cadcraft-web/index.html`
-                    // copies `third_party/acadrust`); its UBOTCAD-CHANGES.md names every changed file.
-                    ui.hyperlink("https://ubotbuild.com/cad/third_party/acadrust/UBOTCAD-CHANGES.md");
-                    ui.hyperlink("https://github.com/hakanaktt/acadrust");
-                    ui.hyperlink("https://mozilla.org/MPL/2.0/");
+            ui.heading(crate::tl!("UbotCAD"));
+            ui.label(crate::tf!("Version {version}", version = env!("CARGO_PKG_VERSION")));
+            if let Some(adapter) = &app.canvas.gpu_adapter {
+                ui.label(RichText::new(crate::tf!("Graphics: {adapter}", adapter = adapter)).color(t.text_dim));
+                if app.canvas.gpu.is_none() {
+                    ui.label(RichText::new(crate::tl!("Hardware acceleration is off (Options > System): large drawings are slower.")).color(t.warn));
                 }
             }
+            ui.label(crate::tl!("Computer-aided design and drafting: an open-source, clean-room CAD application written in pure Rust."));
+            ui.add_space(6.0);
+            ui.label(RichText::new(crate::tl!("UbotCAD — based on CADCraft by the ArtCraft team.")).color(t.text_dim));
+            ui.hyperlink_to("ubotbuild.com", "https://ubotbuild.com/");
+            if crate::updates::enabled(app) && ui.button(crate::tl!("Check for Updates")).clicked() {
+                let _ = app.run(crate::updates::COMMAND, json!(null));
+            }
+            ui.add_space(6.0);
+            ui.label(RichText::new(crate::tl!("MIT OR Apache-2.0. Not affiliated with Autodesk, Inc.")).small().color(t.text_faint));
+            // MPL-2.0 §3.2(a): every executable copy must say where acadrust's source is.
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(crate::tl!(
+                    "Includes acadrust 0.6.8 (DWG reading and writing) with UbotCAD's fixes, under the Mozilla Public License 2.0. The source code of the version included, with its list of changes, and the original:"
+                ))
+                .small()
+                .color(t.text_faint),
+            );
+            // The modified source the web build publishes next to itself (`apps/cadcraft-web/index.html`
+            // copies `third_party/acadrust`); its UBOTCAD-CHANGES.md names every changed file.
+            ui.hyperlink("https://ubotbuild.com/cad/third_party/acadrust/UBOTCAD-CHANGES.md");
+            ui.hyperlink("https://github.com/hakanaktt/acadrust");
+            ui.hyperlink("https://mozilla.org/MPL/2.0/");
         });
 }
 

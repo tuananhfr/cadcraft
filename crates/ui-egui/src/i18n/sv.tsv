@@ -11,12 +11,9 @@
 	  Cancel  	  Avbryt  
 	  OK  	  OK  
 	 or [	 eller [
-	% of all commits	% av alla commits
 	* Wildcard Match	* Jokerteckenmatchning
 	*VARIES*	*VARIERAR*
 	+  |  Top  |  2D Wireframe	+  |  Ovanifrån  |  2D-trådmodell
-	+Bin	+Bin
-	+LOC	+LOC
 	1 Viewport	1 vyfönster
 	2 Points	2 punkter
 	2 Viewports	2 vyfönster
@@ -33,7 +30,6 @@
 	> Greater than	> Större än
 	A drawing opened from a file keeps that file's format.	En ritning som öppnats från en fil behåller filens format.
 	A variable name starts with a letter and has only letters, digits and _	Ett variabelnamn börjar med en bokstav och innehåller bara bokstäver, siffror och _
-	About	Om
 	About UbotCAD	Om UbotCAD
 	Absolute	Absolut
 	Add Current Scale	Lägg till aktuell skala
@@ -83,8 +79,6 @@
 	Baseline	Baslinje
 	Batch Publish	Publicera flera
 	Batch Publish...	Publicera flera...
-	Binary assets added	Tillagda binärfiler
-	Binary assets removed	Borttagna binärfiler
 	Bind	Bädda in
 	Bind...	Bädda in...
 	Blend	Mjuk övergång
@@ -159,7 +153,6 @@
 	Command Line History Lines	Rader i kommandoradens historik
 	Command Reference	Kommandoreferens
 	Command line history	Kommandoradens historik
-	Commits	Commits
 	Company	Företag
 	Compare Drawings...	Jämför ritningar...
 	Computer-aided design and drafting: an open-source, clean-room CAD application written in pure Rust.	Datorstödd konstruktion och ritning: ett CAD-program med öppen källkod, skrivet från grunden i ren Rust.
@@ -170,7 +163,6 @@
 	Construction Line	Konstruktionslinje
 	Contents	Innehåll
 	Continue	Fortsätt
-	Contributors	Bidragsgivare
 	Control Vertices	Styrpunkter
 	Convert	Konvertera
 	Convert to Arc	Konvertera till båge
@@ -245,7 +237,6 @@
 	Dimensional Constraints	Måttvillkor
 	Disassociate Dimensions	Lösgör mått
 	Display	Visning
-	Display name	Visningsnamn
 	Distance	Avstånd
 	Divide	Dela in
 	Do not plot (click: plot)	Plotta inte (klicka: plotta)
@@ -354,7 +345,6 @@
 	Find and Replace	Sök och ersätt
 	Find...	Sök...
 	First	Första
-	First commit	Första commit
 	Fit Points	Anpassningspunkter
 	Fix	Fixera
 	Flatten Objects	Platta till objekt
@@ -378,7 +368,6 @@
 	Get from the Drawing	Hämta från ritningen
 	Global	Global
 	Global width	Global bredd
-	Grab bag	Blandat
 	Gradient	Toning
 	Gradient...	Toning...
 	Green	Grön
@@ -463,7 +452,6 @@
 	Language	Språk
 	Largest array	Största mönster
 	Last	Senaste
-	Last commit	Senaste commit
 	Layer	Lager
 	Layer Delete	Ta bort lager
 	Layer Match	Matcha lager
@@ -492,11 +480,7 @@
 	Lengthen	Ändra längd
 	Light	Ljust
 	Line	Linje
-	Line delta	Radskillnad
 	Linear	Linjärt
-	Lines +/−	Rader +/−
-	Lines added	Tillagda rader
-	Lines deleted	Borttagna rader
 	Lines of Command History	Rader i kommandohistoriken
 	Linetype	Linjetyp
 	Linetype Scale	Linjetypsskala
@@ -538,7 +522,6 @@
 	Measure Distance	Mät avstånd
 	Measure Geometry	Mät geometri
 	Merge Cells	Sammanfoga celler
-	Merged PRs	Sammanslagna PR:er
 	Mid Between 2 Points	Mitt mellan 2 punkter
 	Midpoint	Mittpunkt
 	Mirror	Spegla
@@ -546,7 +529,6 @@
 	Model Space (in viewport)	Modellrymd (i vyfönster)
 	Model background	Modellbakgrund
 	Modeling	Modellering
-	Models	Modeller
 	Modify	Ändra
 	More toolbar commands	Fler verktygsfältskommandon
 	Move	Flytta
@@ -564,7 +546,6 @@
 	My properties: not available yet	Mina egenskaper: inte tillgängligt än
 	N	N
 	Name	Namn
-	Name (A–Z)	Namn (A–Ö)
 	Named Views...	Namngivna vyer...
 	Nearest	Närmaste
 	New	Ny
@@ -582,9 +563,7 @@
 	Next Change	Nästa ändring
 	No	Nej
 	No blocks defined in this drawing.	Inga block är definierade i den här ritningen.
-	No contributor data was built into this copy.	Den här kopian innehåller inga uppgifter om bidragsgivare.
 	No external references are attached.	Inga externa referenser är kopplade.
-	No model credits were built into this copy.	Den här kopian innehåller inga uppgifter om medverkande AI-modeller.
 	No saved layer states	Inga sparade lagertillstånd
 	No selection	Ingen markering
 	Node	Nod
@@ -639,7 +618,6 @@
 	Plotter Manager	Hantera plottrar
 	Plotter Manager...	Hantera plottrar...
 	Polar (distance < angle)	Polär (avstånd < vinkel)
-	PRs	PR:er
 	Page Setup Manager	Hantera sidinställningar
 	Page Setup Manager...	Hantera sidinställningar...
 	Pan	Panorera
@@ -795,7 +773,6 @@
 	Raster Image	Rasterbild
 	Ray	Stråle
 	Read-only	Skrivskyddad
-	Real name	Riktigt namn
 	Realtime	Realtid
 	Reassociate Dimensions	Återkoppla mått
 	Recent	Senaste
@@ -826,7 +803,6 @@
 	Restore	Återställ
 	Restore Layer State	Återställ lagertillstånd
 	Reverse	Vänd riktning
-	Reverse the order	Vänd på ordningen
 	Revision Cloud	Revideringsmoln
 	Revolve	Rotera runt axel
 	Right	Höger
@@ -940,7 +916,6 @@
 	Snap X spacing	Fästavstånd X
 	Snap and Grid	Fäst och rutnät
 	Solid	Solid
-	Sort	Sortera
 	Specify a point	Ange en punkt
 	Specify a scale for the hatch pattern	Ange en skala för skrafferingsmönstret
 	Specify a second extension line origin	Ange startpunkt för andra hjälplinjen
@@ -1146,13 +1121,11 @@
 	User	Användare
 	User Parameters	Användarparametrar
 	User Preferences	Användarinställningar
-	Username	Användarnamn
 	VP Color	Färg i vyfönster
 	VP Freeze	Frys i vyfönster
 	Value	Värde
 	Value:	Värde:
 	Variables	Variabler
-	Version	Version
 	Version 2000	Version 2000
 	Version 2004	Version 2004
 	Version 2007	Version 2007
@@ -1198,14 +1171,10 @@
 	error	fel
 	min	min
 	objects	objekt
-	{contributors} · {commits}	{contributors} · {commits}
 	{kind} (constraint {id})	{kind} (villkor {id})
 	{kind} constraint {name} = {expression}  (double-click to edit)	Villkor {kind} {name} = {expression}  (dubbelklicka för att redigera)
 	{name}: {distance} < {angle}°	{name}: {distance} < {angle}°
 	ƒx  New User Parameter	ƒx  Ny användarparameter
-	ΔLOC	ΔLOC
-	−Bin	−Bin
-	−LOC	−LOC
 	⌘↩ to finish	⌘↩ för att avsluta
 @plural	{n} commit	{n} commit|{n} commits
 @plural	{n} contributor	{n} bidragsgivare|{n} bidragsgivare

@@ -18,12 +18,9 @@
 	  Cancel  	  Mégse  
 	  OK  	  OK  
 	 or [	 vagy [
-	% of all commits	Commitok aránya (%)
 	* Wildcard Match	* Helyettesítő karakteres egyezés
 	*VARIES*	*ELTÉRŐ*
 	+  |  Top  |  2D Wireframe	+  |  Felülnézet  |  2D drótváz
-	+Bin	+bin
-	+LOC	+sor
 	1 Viewport	1 nézetablak
 	2 Points	2 pont
 	2 Viewports	2 nézetablak
@@ -49,7 +46,6 @@
 	A built-in table: editing it keeps an edited copy in the drawing.	Beépített táblázat: szerkesztéskor a módosított másolata a rajzba kerül.
 	A drawing opened from a file keeps that file's format.	A fájlból megnyitott rajz megtartja a fájl formátumát.
 	A variable name starts with a letter and has only letters, digits and _	A változónév betűvel kezdődik, és csak betűt, számjegyet és _ jelet tartalmazhat
-	About	Névjegy
 	About CADCraft	A CADCraft névjegye
 	Absolute	Abszolút
 	Accessibility	Akadálymentesség
@@ -107,8 +103,6 @@
 	Baseline	Bázisvonalas méretezés
 	Batch Publish	Kötegelt közzététel
 	Batch Publish...	Kötegelt közzététel...
-	Binary assets added	Hozzáadott bináris fájlok
-	Binary assets removed	Eltávolított bináris fájlok
 	Bind	Beépítés
 	Bind...	Beépítés...
 	Blend	Átmenetgörbe
@@ -199,7 +193,6 @@
 	Command Line History Lines	Parancssori előzmények sorai
 	Command Reference	Parancsreferencia
 	Command line history	Parancssori előzmények
-	Commits	Commitok
 	Company	Cég
 	Compare Drawings...	Rajzok összehasonlítása...
 	Computer-aided design and drafting: an open-source, clean-room CAD application written in pure Rust.	Számítógépes tervezés és rajzolás: nyílt forráskódú, clean room módszerrel fejlesztett, tisztán Rustban írt CAD-alkalmazás.
@@ -210,7 +203,6 @@
 	Construction Line	Szerkesztővonal
 	Contents	Tartalom
 	Continue	Folytatás
-	Contributors	Közreműködők
 	Control Vertices	Vezérlőpontok
 	Convert	Átvált
 	Convert to Arc	Átalakítás ívvé
@@ -290,7 +282,6 @@
 	Dimensional Constraints	Méretkényszerek
 	Disassociate Dimensions	Méretek társításának megszüntetése
 	Display	Megjelenítés
-	Display name	Megjelenített név
 	Display plot styles	Nyomtatási stílusok megjelenítése
 	Distance	Távolság
 	Divide	Felosztás
@@ -411,7 +402,6 @@
 	Find and Replace	Keresés és csere
 	Find...	Keresés...
 	First	Első
-	First commit	Első commit
 	Fit Points	Illesztőpontok
 	Fix	Rögzített
 	Flatten Objects	Objektumok síkba lapítása
@@ -435,7 +425,6 @@
 	Get from the Drawing	Átvétel a rajzból
 	Global	Egyszerre
 	Global width	Egységes szélesség
-	Grab bag	Ömlesztve
 	Gradient	Színátmenet
 	Gradient...	Színátmenet...
 	Grayscale	Szürkeárnyalatos
@@ -539,7 +528,6 @@
 	Language	Nyelv
 	Largest array	Legnagyobb kiosztás
 	Last	Utolsó
-	Last commit	Utolsó commit
 	Layer	Réteg
 	Layer Delete	Réteg törlése
 	Layer Match	Réteg egyeztetése
@@ -570,11 +558,7 @@
 	Lengthen	Hossz módosítása
 	Light	Világos
 	Line	Vonal
-	Line delta	Sorváltozás
 	Linear	Lineáris
-	Lines +/−	Sorok +/−
-	Lines added	Hozzáadott sorok
-	Lines deleted	Törölt sorok
 	Lines of Command History	Parancssori előzmények sorai
 	Linetype	Vonaltípus
 	Linetype Scale	Vonaltípuslépték
@@ -617,7 +601,6 @@
 	Measure Distance	Távolságmérés
 	Measure Geometry	Geometria mérése
 	Merge Cells	Cellák egyesítése
-	Merged PRs	Egyesített PR-ek
 	Mid Between 2 Points	Két pont felezője
 	Midpoint	Felezőpont
 	Mirror	Tükrözés
@@ -625,7 +608,6 @@
 	Model Space (in viewport)	Modelltér (nézetablakban)
 	Model background	Modelltér háttere
 	Modeling	Modellezés
-	Models	Modellek
 	Modify	Módosítás
 	More toolbar commands	További eszköztárparancsok
 	Move	Áthelyezés
@@ -645,7 +627,6 @@
 	My properties: not available yet	Saját tulajdonságok: még nem érhető el
 	N	É
 	Name	Név
-	Name (A–Z)	Név (A–Z)
 	Named	Elnevezett
 	Named Views...	Elnevezett nézetek...
 	Nearest	Legközelebbi
@@ -668,9 +649,7 @@
 	Next Change	Következő változás
 	No	Nem
 	No blocks defined in this drawing.	Ebben a rajzban nincs blokk.
-	No contributor data was built into this copy.	Ez a példány nem tartalmaz közreműködői adatokat.
 	No external references are attached.	Nincs csatolt külső hivatkozás.
-	No model credits were built into this copy.	Ez a példány nem tartalmaz adatokat a közreműködő modellekről.
 	No plot style tables.	Nincs nyomtatásistílus-táblázat.
 	No saved layer states	Nincs mentett rétegállapot
 	No selection	Nincs kijelölés
@@ -732,7 +711,6 @@
 	Overline	Felülhúzás
 	Override	Felülbírálás
 	PAPER	PAPÍR
-	PRs	PR-ek
 	Page Setup Manager	Oldalbeállítás-kezelő
 	Page Setup Manager...	Oldalbeállítás-kezelő...
 	Pan	Nézet mozgatása
@@ -819,7 +797,6 @@
 	Raster Image	Raszterkép
 	Ray	Félegyenes
 	Read-only	Csak olvasható
-	Real name	Valódi név
 	Realtime	Valós idejű
 	Reassociate Dimensions	Méretek újratársítása
 	Recalculate Table Formulas	Táblázatképletek újraszámítása
@@ -867,7 +844,6 @@
 	Restore	Visszaállít
 	Restore Layer State	Rétegállapot visszaállítása
 	Reverse	Megfordítás
-	Reverse the order	Sorrend megfordítása
 	Reverse zoom direction	Fordított nagyítási irány
 	Revision Cloud	Revíziós felhő
 	Revolve	Forgatás tengely körül
@@ -1022,7 +998,6 @@
 	Snap, grid, polar tracking and Dynamic Input:	Illesztés, rács, poláris követés és dinamikus bevitel:
 	Solid	Test
 	Solid Editing	Testszerkesztés
-	Sort	Rendezés
 	Specified origin	Megadott kezdőpont
 	Specify a point	Adj meg egy pontot
 	Specify a scale for the hatch pattern	Add meg a sraffozási mintázat léptékét
@@ -1264,13 +1239,11 @@
 	User	Felhasználói
 	User Parameters	Felhasználói paraméterek
 	User Preferences	Felhasználói beállítások
-	Username	Felhasználónév
 	VP Color	NA-szín
 	VP Freeze	NA-fagyasztás
 	Value	Érték
 	Value:	Érték:
 	Variables	Változók
-	Version	Verzió
 	Version 2000	2000-es verzió
 	Version 2004	2004-es verzió
 	Version 2007	2007-es verzió
@@ -1324,14 +1297,10 @@
 	error	hiba
 	min	perc
 	objects	objektum
-	{contributors} · {commits}	{contributors} · {commits}
 	{kind} (constraint {id})	{kind} (kényszer: {id})
 	{kind} constraint {name} = {expression}  (double-click to edit)	{kind} kényszer: {name} = {expression}  (dupla kattintással szerkesztheted)
 	{name}: {distance} < {angle}°	{name}: {distance} < {angle}°
 	ƒx  New User Parameter	ƒx  Új felhasználói paraméter
-	ΔLOC	Δsor
-	−Bin	−bin
-	−LOC	−sor
 	⌘↩ to finish	⌘↩: befejezés
 @plural	{n} commit	{n} commit
 @plural	{n} contributor	{n} közreműködő

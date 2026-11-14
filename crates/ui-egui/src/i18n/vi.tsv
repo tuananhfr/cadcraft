@@ -799,7 +799,6 @@ menu	Help	Trợ giúp
 	Get from the Drawing	Lấy từ bản vẽ
 	Gigameters	Gigameters
 	Global scale factor	Hệ số tỉ lệ chung
-	Grab bag	Tổng hợp
 	Grads	Grads
 	Graphics error	Lỗi đồ họa
 	Grid On (F7)	Bật lưới (F7)
@@ -917,10 +916,8 @@ menu	Help	Trợ giúp
 	Next ribbon groups	Các nhóm Ribbon tiếp theo
 	No	Không
 	No blocks defined in this drawing.	Chưa định nghĩa khối nào trong bản vẽ này.
-	No contributor data was built into this copy.	Bản dựng này không có dữ liệu người đóng góp.
 	No drawing is open.	Chưa mở bản vẽ.
 	No external references are attached.	Chưa đính kèm tham chiếu ngoài nào.
-	No model credits were built into this copy.	Bản dựng này không có thông tin ghi nhận mô hình.
 	No saved layer states	Chưa lưu trạng thái lớp nào
 	No selection	Chưa chọn đối tượng
 	None	Không có
@@ -1028,7 +1025,6 @@ menu	Help	Trợ giúp
 	Reset keeps the interface language.	Đặt lại vẫn giữ ngôn ngữ giao diện.
 	Reset to Defaults	Đặt lại mặc định
 	Restore	Khôi phục
-	Reverse the order	Đảo thứ tự
 	Ribbon	Ribbon
 	Ribbon group was not found	Không tìm thấy nhóm Ribbon
 	Ribbon groups	Nhóm Ribbon
@@ -1082,7 +1078,6 @@ menu	Help	Trợ giúp
 	Snap and Grid	Bước nhảy và lưới
 	Snap type	Loại bước nhảy
 	Snap, grid, polar tracking and Dynamic Input:	Bước nhảy, lưới, truy bắt cực và nhập động:
-	Sort	Sắp xếp
 	Specified origin	Gốc chỉ định
 	Spherical	Cầu
 	Status bar	Thanh trạng thái
@@ -1203,7 +1198,6 @@ menu	Help	Trợ giúp
 	objects	đối tượng
 	to must be a whole number	to phải là số nguyên
 	units	đơn vị
-	{contributors} · {commits}	{contributors} · {commits}
 	{date} UTC · {size} KB	{date} UTC · {size} KB
 	{description} ({output})	{description} ({output})
 	{font} (added)	{font} (đã thêm)
@@ -2544,32 +2538,8 @@ ribbon	Fonts	Phông chữ
 	Show {panel}	Hiện {panel}
 	Panel layout could not be restored: {error}	Không thể khôi phục bố trí bảng: {error}
 	Panel move was not applied: {error}	Không thể di chuyển bảng: {error}
-	Username	Tên người dùng
-	Display name	Tên hiển thị
-	Real name	Tên thật
-	Name (A–Z)	Tên (A–Z)
-	Merged PRs	PR đã hợp nhất
-	PRs	PR
-	Commits	Lần commit
-	Lines added	Dòng thêm
-	Lines deleted	Dòng xóa
-	Line delta	Chênh lệch số dòng
-	Binary assets added	Tài nguyên nhị phân đã thêm
-	Binary assets removed	Tài nguyên nhị phân đã xóa
-	First commit	Commit đầu
-	Last commit	Commit cuối
 	First	Đầu tiên
 	Last	Cuối cùng
-	Version	Phiên bản
-	Lines +/−	Dòng +/−
-	+LOC	+Dòng
-	−LOC	−Dòng
-	ΔLOC	ΔDòng
-	+Bin	+Nhị phân
-	−Bin	−Nhị phân
-	About	Giới thiệu
-	Contributors	Người đóng góp
-	Models	Mô hình AI
 	This drawing	Bản vẽ này
 	Copy Selection	Sao chép vùng chọn
 	Recent Commands	Lệnh gần đây
@@ -2693,11 +2663,9 @@ ribbon	Fonts	Phông chữ
 	SOURCE_CHANGED: open the same source drawing before resuming this print job	SOURCE_CHANGED: mở đúng bản vẽ nguồn trước khi tiếp tục công việc in này
 	 and {n} more	 và {n} phông khác
 	{n} fonts missing: {shown}{more}. Tools > Fonts... lets you choose what to draw instead.	Thiếu {n} phông chữ: {shown}{more}. Vào Công cụ > Phông chữ... để chọn phông thay thế.
-	@{login}: {prs} PRs, {commits} commits, +{added} / −{deleted} lines (Δ {delta}), +{binary_added} / −{binary_deleted} binary assets, {first} – {last}	@{login}: {prs} PR, {commits} lần commit, +{added} / −{deleted} dòng (Δ {delta}), +{binary_added} / −{binary_deleted} tài nguyên nhị phân, {first} – {last}
 	APPLOAD: can't read {path}	APPLOAD: không thể đọc {path}
 	Open: {name} is {mb} MB; the browser opens DWG files up to {max} MB. Open it in the desktop app.	Mở: {name} có dung lượng {mb} MB; trình duyệt mở được tệp DWG tối đa {max} MB. Hãy mở bằng ứng dụng máy tính.
 	Open: {name} is {mb} MB, larger than the {max} MB UbotCAD opens in the browser	Mở: {name} có dung lượng {mb} MB, vượt quá giới hạn {max} MB mà UbotCAD mở được trong trình duyệt
-	% of all commits	% tổng số commit
 	ByColor	Theo màu
 	3D mouse input is unavailable on this platform	Nền tảng này không hỗ trợ đầu vào chuột 3D
 	3D mouse connected	Đã kết nối chuột 3D

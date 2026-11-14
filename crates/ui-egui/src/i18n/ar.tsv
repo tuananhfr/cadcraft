@@ -7,12 +7,9 @@
 	  Cancel  	  إلغاء  
 	  OK  	  موافق  
 	 or [	 أو [
-	% of all commits	% من كل الإيداعات
 	* Wildcard Match	* مطابقة أحرف البدل
 	*VARIES*	*متفاوت*
 	+  |  Top  |  2D Wireframe	+  |  علوي  |  هيكل سلكي ثنائي الأبعاد
-	+Bin	+Bin
-	+LOC	+LOC
 	1 Viewport	إطار عرض واحد
 	2 Points	نقطتان
 	2 Viewports	إطاران للعرض
@@ -38,7 +35,6 @@
 	A built-in table: editing it keeps an edited copy in the drawing.	جدول مدمج: تحريره يُبقي نسخة محررة في الرسم.
 	A drawing opened from a file keeps that file's format.	الرسم المفتوح من ملف يحتفظ بتنسيق ذلك الملف.
 	A variable name starts with a letter and has only letters, digits and _	يبدأ اسم المتغير بحرف ولا يحوي إلا أحرفاً وأرقاماً و _
-	About	حول
 	About UbotCAD	حول UbotCAD
 	Absolute	مطلق
 	Accessibility	إمكانية الوصول
@@ -89,8 +85,6 @@
 	Baseline	خط الأساس
 	Batch Publish	نشر دفعي
 	Batch Publish...	نشر دفعي...
-	Binary assets added	الأصول الثنائية المضافة
-	Binary assets removed	الأصول الثنائية المُزالة
 	Bind	ربط
 	Bind...	ربط...
 	Blend	دمج تدريجي
@@ -167,7 +161,6 @@
 	Command Line History Lines	أسطر سجل سطر الأوامر
 	Command Reference	مرجع الأوامر
 	Command line history	سجل سطر الأوامر
-	Commits	الإيداعات
 	Company	الشركة
 	Compare Drawings...	مقارنة الرسومات...
 	Computer-aided design and drafting: an open-source, clean-room CAD application written in pure Rust.	تصميم وصياغة بمساعدة الحاسوب: تطبيق CAD مفتوح المصدر بمنهجية النسخ النظيف مكتوب بلغة Rust خالصة.
@@ -178,7 +171,6 @@
 	Construction Line	خط إنشائي
 	Contents	المحتويات
 	Continue	متابعة
-	Contributors	المساهمون
 	Control Vertices	رؤوس التحكم
 	Convert	تحويل
 	Convert to Arc	تحويل إلى قوس
@@ -253,7 +245,6 @@
 	Dimensional Constraints	قيود بُعدية
 	Disassociate Dimensions	فصل ارتباط التأشيرات
 	Display	عرض
-	Display name	الاسم المعروض
 	Display plot styles	عرض أنماط الطباعة
 	Distance	المسافة
 	Divide	قسمة
@@ -364,7 +355,6 @@
 	Find and Replace	بحث واستبدال
 	Find...	بحث...
 	First	الأول
-	First commit	أول إيداع
 	Fit Points	نقاط الملاءمة
 	Fix	إصلاح
 	Flatten Objects	تسطيح الكائنات
@@ -388,7 +378,6 @@
 	Get from the Drawing	جلب من الرسم
 	Global	شامل
 	Global width	العرض الشامل
-	Grab bag	متفرقات
 	Gradient	التدرج اللوني
 	Gradient...	تدرج...
 	Grayscale	تدرج رمادي
@@ -478,7 +467,6 @@
 	Language	اللغة
 	Largest array	أكبر مصفوفة
 	Last	الأخير
-	Last commit	آخر إيداع
 	Layer	طبقة
 	Layer Delete	حذف طبقة
 	Layer Match	مطابقة طبقة
@@ -509,11 +497,7 @@
 	Lengthen	إطالة
 	Light	فاتح
 	Line	خط
-	Line delta	فرق الأسطر
 	Linear	خطي
-	Lines +/−	الأسطر +/−
-	Lines added	الأسطر المضافة
-	Lines deleted	الأسطر المحذوفة
 	Lines of Command History	أسطر سجل الأوامر
 	Linetype	نوع الخط
 	Linetype Scale	مقياس نوع الخط
@@ -555,7 +539,6 @@
 	Measure Distance	قياس مسافة
 	Measure Geometry	قياس هندسة
 	Merge Cells	دمج الخلايا
-	Merged PRs	طلبات السحب المدموجة
 	Mid Between 2 Points	الوسط بين نقطتين
 	Midpoint	نقطة منتصف
 	Mirror	مرآة
@@ -563,7 +546,6 @@
 	Model Space (in viewport)	فراغ النموذج (في إطار العرض)
 	Model background	خلفية النموذج
 	Modeling	النمذجة
-	Models	النماذج
 	Modify	تعديل
 	More toolbar commands	المزيد من أوامر شريط الأدوات
 	Move	نقل
@@ -581,7 +563,6 @@
 	My	بلدي
 	My properties: not available yet	خصائصي: غير متاحة بعد
 	Name	الاسم
-	Name (A–Z)	الاسم (أ–ي)
 	Named	مسمى
 	Named Views...	طرق عرض مسماة...
 	Nearest	الأقرب
@@ -603,9 +584,7 @@
 	Next Change	التغيير التالي
 	No	لا
 	No blocks defined in this drawing.	لا كتل معرَّفة في هذا الرسم.
-	No contributor data was built into this copy.	لم تُضمَّن بيانات المساهمين في هذه النسخة.
 	No external references are attached.	لا مراجع خارجية مرفقة.
-	No model credits were built into this copy.	لم يُضمَّن ذكر النماذج في هذه النسخة.
 	No plot style tables.	لا جداول أنماط طباعة.
 	No saved layer states	لا حالات طبقات محفوظة
 	No selection	لا تحديد
@@ -657,7 +636,6 @@
 	Overlay	تراكب
 	Override	تجاوز
 	PAPER	ورقة
-	PRs	طلبات السحب
 	Page Setup Manager	مدير إعداد الصفحة
 	Page Setup Manager...	مدير إعداد الصفحة...
 	Pan	إزاحة
@@ -742,7 +720,6 @@
 	Raster Image	صورة نقطية
 	Ray	شعاع
 	Read-only	للقراءة فقط
-	Real name	الاسم الحقيقي
 	Realtime	في الوقت الحقيقي
 	Reassociate Dimensions	إعادة ارتباط التأشيرات
 	Recalculate Table Formulas	إعادة حساب صيغ الجدول
@@ -790,7 +767,6 @@
 	Restore	استعادة
 	Restore Layer State	استعادة حالة الطبقة
 	Reverse	عكس
-	Reverse the order	عكس الترتيب
 	Reverse zoom direction	عكس اتجاه التكبير
 	Revision Cloud	سحابة المراجعة
 	Revolve	دوران
@@ -931,7 +907,6 @@
 	Snap, grid, polar tracking and Dynamic Input:	الالتقاط والشبكة والتعقب القطبي والإدخال الديناميكي:
 	Solid	متصل
 	Solid Editing	تحرير مجسمات
-	Sort	فرز
 	Specify a point	حدد نقطة
 	Specify a scale for the hatch pattern	حدد مقياساً لنمط التهشير
 	Specify a second extension line origin	حدد منشأ خط الإسناد الثاني
@@ -1163,13 +1138,11 @@
 	User	مستخدم
 	User Parameters	معلمات المستخدم
 	User Preferences	تفضيلات المستخدم
-	Username	اسم المستخدم
 	VP Color	لون إطار العرض
 	VP Freeze	تجميد إطار العرض
 	Value	القيمة
 	Value:	القيمة:
 	Variables	متغيرات
-	Version	الإصدار
 	Version 2000	الإصدار 2000
 	Version 2004	الإصدار 2004
 	Version 2007	الإصدار 2007
@@ -1215,14 +1188,10 @@
 	error	خطأ
 	min	دقيقة
 	objects	كائنات
-	{contributors} · {commits}	{contributors} · {commits}
 	{kind} (constraint {id})	{kind} (قيد {id})
 	{kind} constraint {name} = {expression}  (double-click to edit)	قيد {kind} {name} = {expression}  (انقر نقراً مزدوجاً للتحرير)
 	{name}: {distance} < {angle}°	{name}: {distance} < {angle}°
 	ƒx  New User Parameter	ƒx  معلمة مستخدم جديدة
-	ΔLOC	ΔLOC
-	−Bin	−Bin
-	−LOC	−LOC
 	⌘↩ to finish	⌘↩ للإنهاء
 menu	Dimension	تأشير
 menu	Draw	رسم

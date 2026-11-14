@@ -7,12 +7,9 @@
 	  Cancel  	  Отмена  
 	  OK  	  ОК  
 	 or [	 или [
-	% of all commits	% всех коммитов
 	* Wildcard Match	* По шаблону
 	*VARIES*	*РАЗНЫЕ*
 	+  |  Top  |  2D Wireframe	+  |  Сверху  |  2D-каркас
-	+Bin	+двоич.
-	+LOC	+строк
 	1 Viewport	1 видовой экран
 	2 Points	2 точки
 	2 Viewports	2 видовых экрана
@@ -27,7 +24,6 @@
 	<> Not Equal	<> Не равно
 	= Equals	= Равно
 	> Greater than	> Больше чем
-	About	О программе
 	About UbotCAD	О UbotCAD
 	Absolute	Абсолютные
 	Add Leader	Добавить выноску
@@ -62,8 +58,6 @@
 	Base	База
 	Baseline	Базовый
 	Batch Publish	Пакетная публикация
-	Binary assets added	Добавленные двоичные ресурсы
-	Binary assets removed	Удаленные двоичные ресурсы
 	Blend	Сгладить
 	Block	Блок
 	Block Attribute Manager...	Диспетчер атрибутов блоков...
@@ -119,7 +113,6 @@
 	Command Line	Командная строка
 	Command Line History Lines	Строки журнала командной строки
 	Command Reference	Справочник команд
-	Commits	Коммиты
 	Company	Организация
 	Computer-aided design and drafting: an open-source, clean-room CAD application written in pure Rust.	Автоматизированное проектирование и черчение: CAD-приложение с открытым кодом, независимо разработанное на Rust.
 	Concentric	Концентричность
@@ -129,7 +122,6 @@
 	Construction Line	Вспомогательная прямая
 	Contents	Содержание
 	Continue	Продолжить
-	Contributors	Участники
 	Control Vertices	Управляющие вершины
 	Copy	Копировать
 	Copy Layout	Копировать лист
@@ -181,7 +173,6 @@
 	Dimensional Constraint Parameters	Параметры размерных ограничений
 	Dimensional Constraints	Размерные ограничения
 	Disassociate Dimensions	Разъединить размеры
-	Display name	Отображаемое имя
 	Distance	Расстояние
 	Divide	Поделить
 	Do not plot (click: plot)	Не выводить на печать (щелкните для печати)
@@ -276,7 +267,6 @@
 	Find and Replace	Найти и заменить
 	Find...	Найти...
 	First	Первый
-	First commit	Первый коммит
 	Fit Points	Точки сглаживания
 	Fix	Фиксация
 	Flatten Objects	Спроецировать объекты на плоскость
@@ -298,7 +288,6 @@
 	Get View	Получить вид
 	Global	Глобально
 	Global width	Общая ширина
-	Grab bag	Список
 	Gradient	Градиент
 	Gradient...	Градиент...
 	Green	Зеленый
@@ -358,7 +347,6 @@
 	Join	Объединить
 	Language	Язык
 	Last	Последний
-	Last commit	Последний коммит
 	Layer	Слой
 	Layer Delete	Удалить слой с объектами
 	Layer Match	Согласовать слой
@@ -385,11 +373,7 @@
 	Lengthen	Изменить длину
 	Light	Светлая
 	Line	Отрезок
-	Line delta	Изменение количества строк
 	Linear	Линейный
-	Lines +/−	Строки +/−
-	Lines added	Добавленные строки
-	Lines deleted	Удаленные строки
 	Linetype	Тип линии
 	Linetype Scale	Масштаб типа линии
 	Linetype scale	Масштаб типа линии
@@ -426,14 +410,12 @@
 	Measure Distance	Измерить расстояние
 	Measure Geometry	Измерить геометрию
 	Merge Cells	Объединить ячейки
-	Merged PRs	Принятые PR
 	Mid Between 2 Points	Середина между двумя точками
 	Midpoint	Середина
 	Mirror	Зеркальное отражение
 	Model	Модель
 	Model Space (in viewport)	Пространство модели (в видовом экране)
 	Modeling	Моделирование
-	Models	Модели
 	Modify	Модификация
 	Move	Переместить
 	Multileader	Мультивыноска
@@ -448,7 +430,6 @@
 	My properties: not available yet	Мои свойства: пока недоступно
 	N	С
 	Name	Название
-	Name (A–Z)	Название (А–Я)
 	Nearest	Ближайшая точка
 	New	Создать
 	New (metric)	Создать (метрический)
@@ -463,8 +444,6 @@
 	New state name	Название нового состояния
 	No	Нет
 	No blocks defined in this drawing.	В этом чертеже нет определенных блоков.
-	No contributor data was built into this copy.	В эту сборку не включены данные об участниках.
-	No model credits were built into this copy.	В эту сборку не включены данные о моделях.
 	No saved layer states	Нет сохраненных состояний слоев
 	No selection	Ничего не выделено
 	Node	Узел
@@ -499,7 +478,6 @@
 	PAPER	ЛИСТ
 	Percent	Процент
 	Polar (distance < angle)	Полярные (расстояние < угол)
-	PRs	PR
 	Page Setup Manager	Диспетчер параметров листов
 	Page Setup Manager...	Диспетчер параметров листов...
 	Pan	Панорамирование
@@ -587,7 +565,6 @@
 	Raster Image	Растровое изображение
 	Ray	Луч
 	Read-only	Только для чтения
-	Real name	Настоящее имя
 	Realtime	В реальном времени
 	Reassociate Dimensions	Восстановить ассоциативность размеров
 	Recent	Недавние
@@ -618,7 +595,6 @@
 	Restore	Восстановить
 	Restore Layer State	Восстановить состояние слоев
 	Reverse	Изменить направление
-	Reverse the order	Изменить порядок на обратный
 	Revision Cloud	Облако
 	Revolve	Тело вращения
 	Right	Справа
@@ -737,7 +713,6 @@
 	Snap X spacing	Шаг привязки X
 	Snap and Grid	Шаговая привязка и сетка
 	Solid	Тело
-	Sort	Сортировка
 	Specify a point	Укажите точку
 	Specify a scale for the hatch pattern	Укажите масштаб шаблона штриховки
 	Specify a second extension line origin	Укажите начало второй выносной линии
@@ -942,12 +917,10 @@
 	Use System Setting	Как в системе
 	User	Пользователь
 	User Parameters	Пользовательские параметры
-	Username	Имя пользователя
 	VP Color	Цвет ВЭ
 	VP Freeze	Заморозка ВЭ
 	Value	Значение
 	Value:	Значение:
-	Version	Версия
 	Version {version}	Версия {version}
 	Vertical	Вертикальность
 	VerticalDistance	ВертикальноеРасстояние
@@ -978,14 +951,10 @@
 	Zoom Previous	Предыдущий масштаб
 	Zoom Window	Показать рамкой
 	error	ошибка
-	{contributors} · {commits}	{contributors} · {commits}
 	{kind} (constraint {id})	{kind} (ограничение {id})
 	{kind} constraint {name} = {expression}  (double-click to edit)	Ограничение «{kind}» {name} = {expression}  (дважды щелкните для редактирования)
 	{name}: {distance} < {angle}°	{name}: {distance} < {angle}°
 	ƒx  New User Parameter	ƒx  Новый пользовательский параметр
-	ΔLOC	Δстрок
-	−Bin	−двоич.
-	−LOC	−строк
 	⌘↩ to finish	⌘↩ для завершения
 @plural	{n} commit	{n} коммит|{n} коммита|{n} коммитов
 @plural	{n} contributor	{n} участник|{n} участника|{n} участников

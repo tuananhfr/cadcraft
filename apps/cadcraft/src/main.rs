@@ -422,9 +422,9 @@ fn custom_window_frame(windows: bool, native_titlebar: Option<&str>) -> bool {
     windows && native_titlebar.map(str::trim) != Some("1")
 }
 
+/// `--version` and the log's first line: the release version only (no source-control details).
 fn version_string() -> String {
-    let sha = option_env!("CADCRAFT_BUILD_SHA").unwrap_or("dev");
-    format!("cadcraft {} ({sha})", env!("CARGO_PKG_VERSION"))
+    format!("cadcraft {}", env!("CARGO_PKG_VERSION"))
 }
 
 /// The control port from `--control <port>` or `CADCRAFT_CONTROL_PORT` (`source`); a value that is

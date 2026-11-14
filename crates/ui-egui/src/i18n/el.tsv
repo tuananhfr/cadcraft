@@ -3,12 +3,9 @@
 	  Cancel  	  Ακύρωση
 	  OK  	  Εντάξει
 	 or [	 ή [
-	% of all commits	% όλων των υποβολών κώδικα
 	* Wildcard Match	* Αντιστοίχιση με χαρακτήρες μπαλαντέρ
 	*VARIES*	*ΜΕΤΑΒΑΛΛΕΤΑΙ*
 	+  |  Top  |  2D Wireframe	+  |  Κάτοψη  |  2Δ συρμάτινο μοντέλο (Wireframe)
-	+Bin	+Δυαδικά αρχεία
-	+LOC	+Γραμμές κώδικα
 	1 Viewport	1 παράθυρο προβολής (Viewport)
 	2 Points	2 σημεία
 	2 Viewports	2 παράθυρα προβολής (Viewports)
@@ -34,7 +31,6 @@
 	A built-in table: editing it keeps an edited copy in the drawing.	Ενσωματωμένος πίνακας: με την επεξεργασία του αποθηκεύεται τροποποιημένο αντίγραφο στο σχέδιο.
 	A drawing opened from a file keeps that file's format.	Ένα σχέδιο που ανοίγεται από αρχείο διατηρεί τη μορφή του αρχείου του.
 	A variable name starts with a letter and has only letters, digits and _	Το όνομα μιας μεταβλητής αρχίζει με γράμμα και περιέχει μόνο γράμματα, ψηφία και _
-	About	Πληροφορίες
 	About CADCraft	Πληροφορίες για το CADCraft
 	Absolute	Απόλυτο
 	Accessibility	Προσβασιμότητα
@@ -93,8 +89,6 @@
 	Baseline	Γραμμή βάσης (Baseline)
 	Batch Publish	Μαζική δημοσίευση
 	Batch Publish...	Μαζική δημοσίευση...
-	Binary assets added	Προστέθηκαν δυαδικά αρχεία
-	Binary assets removed	Αφαιρέθηκαν δυαδικά αρχεία
 	Bind	Σύνδεση (Bind)
 	Bind...	Σύνδεση (Bind)...
 	Blend	Ομαλή σύνδεση (Blend)
@@ -186,7 +180,6 @@
 	Command line history	Ιστορικό γραμμής εντολών
 	Command Line History Lines	Γραμμές ιστορικού εντολών
 	Command Reference	Κατάλογος εντολών
-	Commits	Υποβολές κώδικα
 	Company	Εταιρεία
 	Compare Drawings...	Σύγκριση σχεδίων...
 	Computer-aided design and drafting: an open-source, clean-room CAD application written in pure Rust.	Σχεδίαση με υπολογιστή: εφαρμογή CAD ανοιχτού κώδικα, υλοποιημένη ανεξάρτητα σε Rust.
@@ -198,7 +191,6 @@
 	contains authoring elements. Open in Block Editor?	περιέχει στοιχεία δημιουργίας. Άνοιγμα στον επεξεργαστή μπλοκ;
 	Contents	Περιεχόμενα
 	Continue	Συνέχεια
-	Contributors	Συνεισφέροντες
 	Control Vertices	Κορυφές ελέγχου (Control Vertices)
 	Convert	Μετατροπή
 	Convert to Arc	Μετατροπή σε τόξο
@@ -275,7 +267,6 @@
 	Dimensional Constraints	Διαστασιακοί περιορισμοί
 	Disassociate Dimensions	Κατάργηση συσχέτισης διαστάσεων
 	Display	Εμφάνιση
-	Display name	Εμφανιζόμενο όνομα
 	Display plot styles	Εμφάνιση στυλ εκτύπωσης
 	Distance	Απόσταση
 	Divide	Διαίρεση (Divide)
@@ -400,7 +391,6 @@
 	Find and Replace	Εύρεση και αντικατάσταση
 	Find...	Εύρεση...
 	First	Πρώτο
-	First commit	Πρώτη υποβολή κώδικα
 	Fit Points	Σημεία προσαρμογής (Fit Points)
 	Fix	Σταθεροποίηση (Fix)
 	Flatten Objects	Ισοπέδωση αντικειμένων (Flatten)
@@ -424,7 +414,6 @@
 	Get View	Λήψη όψης
 	Global	Καθολικό
 	Global width	Καθολικό πλάτος
-	Grab bag	Συλλογή διάφορων στοιχείων
 	Gradient	Διαβάθμιση (Gradient)
 	Gradient...	Διαβάθμιση (Gradient)...
 	Grayscale	Αποχρώσεις του γκρι
@@ -528,7 +517,6 @@
 	Language	Γλώσσα
 	Largest array	Μεγαλύτερη διάταξη
 	Last	Τελευταίο
-	Last commit	Τελευταία υποβολή κώδικα
 	Layer	Επίπεδο (Layer)
 	Layer contains objects (double-click to make current)	Το επίπεδο περιέχει αντικείμενα (διπλό κλικ για να γίνει τρέχον)
 	Layer Delete	Διαγραφή επιπέδου (Layer)
@@ -559,11 +547,7 @@
 	Lengthen	Επιμήκυνση (Lengthen)
 	Light	Φωτεινό
 	Line	Γραμμή (Line)
-	Line delta	Μεταβολή γραμμής
 	Linear	Γραμμικό
-	Lines +/−	Γραμμές +/−
-	Lines added	Γραμμές που προστέθηκαν
-	Lines deleted	Γραμμές που διαγράφηκαν
 	Lines of Command History	Γραμμές ιστορικού εντολών
 	Linetype	Τύπος γραμμής (Linetype)
 	Linetype Scale	Κλίμακα τύπου γραμμής (Linetype Scale)
@@ -603,7 +587,6 @@
 	Measure Distance	Μέτρηση απόστασης
 	Measure Geometry	Μέτρηση γεωμετρίας
 	Merge Cells	Συγχώνευση κελιών
-	Merged PRs	Συγχωνευμένα αιτήματα συνεισφοράς (PR)
 	Mid Between 2 Points	Μέσο μεταξύ 2 σημείων
 	Midpoint	Μέσο σημείο (Midpoint)
 	min	λεπτά
@@ -614,7 +597,6 @@
 	Model background	Φόντο μοντέλου
 	Model Space (in viewport)	Χώρος μοντέλου (σε παράθυρο προβολής)
 	Modeling	Μοντελοποίηση
-	Models	Μοντέλα
 	Modify	Τροποποίηση
 	More toolbar commands	Περισσότερες εντολές γραμμής εργαλείων
 	Move	Μετακίνηση (Move)
@@ -635,7 +617,6 @@
 	My properties: not available yet	Οι ιδιότητές μου: δεν είναι ακόμη διαθέσιμες
 	N	N
 	Name	Όνομα
-	Name (A–Z)	Όνομα (Α–Ω)
 	Named	Με όνομα
 	Named Views...	Αποθηκευμένες όψεις...
 	Nearest	Πλησιέστερο (Nearest)
@@ -658,9 +639,7 @@
 	Next Change	Επόμενη αλλαγή
 	No	Όχι
 	No blocks defined in this drawing.	Δεν έχουν οριστεί μπλοκ σε αυτό το σχέδιο.
-	No contributor data was built into this copy.	Δεν περιλαμβάνονται δεδομένα συνεισφερόντων σε αυτή την έκδοση.
 	No external references are attached.	Δεν έχουν επισυναφθεί εξωτερικές αναφορές.
-	No model credits were built into this copy.	Δεν περιλαμβάνονται πιστώσεις μοντέλων σε αυτή την έκδοση.
 	No plot style tables.	Δεν υπάρχουν πίνακες στυλ εκτύπωσης.
 	No saved layer states	Δεν υπάρχουν αποθηκευμένες καταστάσεις επιπέδων
 	No selection	Καμία επιλογή
@@ -791,7 +770,6 @@
 	Properties Inspector	Επιθεώρηση ιδιοτήτων
 	Properties:	Ιδιότητες:
 	Proxy	Αντικείμενο διαμεσολάβησης (Proxy)
-	PRs	Αιτήματα συνεισφοράς (PR)
 	Purge	Εκκαθάριση αχρησιμοποίητων στοιχείων (Purge)
 	Pyramid	Πυραμίδα
 	Quadrant	Τεταρτημόριο (Quadrant)
@@ -810,7 +788,6 @@
 	Raster Image	Εικόνα ψηφίδων (Raster Image)
 	Ray	Ημιευθεία (Ray)
 	Read-only	Μόνο για ανάγνωση
-	Real name	Πραγματικό όνομα
 	Realtime	Σε πραγματικό χρόνο
 	Reassociate Dimensions	Επανασυσχέτιση διαστάσεων
 	Recalculate Table Formulas	Επανυπολογισμός τύπων πίνακα
@@ -858,7 +835,6 @@
 	Restore	Επαναφορά
 	Restore Layer State	Επαναφορά κατάστασης επιπέδων
 	Reverse	Αντιστροφή
-	Reverse the order	Αντιστροφή σειράς
 	Reverse zoom direction	Αντιστροφή κατεύθυνσης μεγέθυνσης
 	Revision Cloud	Σύννεφο αναθεώρησης (Revision Cloud)
 	Revolve	Περιστροφή για δημιουργία στερεού (Revolve)
@@ -1012,7 +988,6 @@
 	Snap, grid, polar tracking and Dynamic Input:	Έλξη, πλέγμα, πολική παρακολούθηση και δυναμική εισαγωγή:
 	Solid	Στερεό (Solid)
 	Solid Editing	Επεξεργασία στερεών
-	Sort	Ταξινόμηση
 	Specified origin	Καθορισμένη αρχή συντεταγμένων
 	Specify a point	Καθορίστε σημείο
 	Specify a scale for the hatch pattern	Καθορίστε κλίμακα μοτίβου διαγράμμισης
@@ -1255,11 +1230,9 @@
 	User	Χρήστης
 	User Parameters	Παράμετροι χρήστη
 	User Preferences	Προτιμήσεις χρήστη
-	Username	Όνομα χρήστη
 	Value	Τιμή
 	Value:	Τιμή:
 	Variables	Μεταβλητές
-	Version	Έκδοση
 	Version 2000	Έκδοση 2000
 	Version 2004	Έκδοση 2004
 	Version 2007	Έκδοση 2007
@@ -1313,14 +1286,10 @@
 	Zoom Realtime	Μεγέθυνση σε πραγματικό χρόνο
 	Zoom sensitivity	Ευαισθησία μεγέθυνσης
 	Zoom Window	Μεγέθυνση περιοχής παραθύρου
-	{contributors} · {commits}	{contributors} · {commits}
 	{kind} (constraint {id})	{kind} (περιορισμός {id})
 	{kind} constraint {name} = {expression}  (double-click to edit)	{kind} περιορισμός {name} = {expression}  (διπλό κλικ για επεξεργασία)
 	{name}: {distance} < {angle}°	{name}: {distance} < {angle}°
 	ƒx  New User Parameter	ƒx  Νέα παράμετρος χρήστη
-	ΔLOC	ΔΓΚ
-	−Bin	−Δυαδικά αρχεία
-	−LOC	−Γραμμές κώδικα
 	⌘↩ to finish	⌘↩ για ολοκλήρωση
 @plural	{n} commit	{n} υποβολή κώδικα|{n} υποβολές κώδικα
 @plural	{n} contributor	{n} συνεισφέρων|{n} συνεισφέροντες

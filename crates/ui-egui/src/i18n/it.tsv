@@ -33,12 +33,9 @@ menu	Modify	Edita
 	  Cancel  	  Annulla
 	  OK  	  OK
 	 or [	 o [
-	% of all commits	% di tutti i commit
 	* Wildcard Match	* Corrispondenza con caratteri jolly
 	*VARIES*	*VARIA*
 	+  |  Top  |  2D Wireframe	+  |  Alto  |  Wireframe 2D
-	+Bin	+Bin
-	+LOC	+LOC
 	1 Viewport	1 finestra
 	2 Points	2 punti
 	2 Viewports	2 finestre
@@ -54,7 +51,6 @@ menu	Modify	Edita
 	= Equals	= Uguale a
 	> Greater than	> Maggiore di
 	A variable name starts with a letter and has only letters, digits and _	Un nome di variabile inizia con una lettera e contiene solo lettere, cifre e _
-	About	Informazioni
 	About UbotCAD	Informazioni su UbotCAD
 	Absolute	Assoluto
 	Add Leader	Aggiungi direttrice
@@ -91,8 +87,6 @@ menu	Modify	Edita
 	Base	Base
 	Baseline	Linea di base
 	Batch Publish	Pubblicazione batch
-	Binary assets added	Risorse binarie aggiunte
-	Binary assets removed	Risorse binarie rimosse
 	Bind...	Unisci...
 	Blend	Fondi
 	Block	Blocco
@@ -162,7 +156,6 @@ menu	Modify	Edita
 	Command Line	Riga di comando
 	Command Line History Lines	Righe della cronologia della riga di comando
 	Command Reference	Riferimento comandi
-	Commits	Commit
 	Company	Azienda
 	Compare Drawings...	Confronta disegni...
 	Computer-aided design and drafting: an open-source, clean-room CAD application written in pure Rust.	Progettazione e disegno assistiti dal computer: un'applicazione CAD open source, sviluppata in clean room e scritta interamente in Rust.
@@ -173,7 +166,6 @@ menu	Modify	Edita
 	Construction Line	Linea di costruzione
 	Contents	Contenuto
 	Continue	Continua
-	Contributors	Collaboratori
 	Control Vertices	Vertici di controllo
 	Convert	Converti
 	Convert Text to Mtext	Converti testo in testo multilinea
@@ -240,7 +232,6 @@ menu	Modify	Edita
 	Dimensional Constraint Parameters	Parametri dei vincoli dimensionali
 	Dimensional Constraints	Vincoli dimensionali
 	Disassociate Dimensions	Disassocia quote
-	Display name	Nome visualizzato
 	Distance	Distanza
 	Divide	Dividi
 	Do not plot (click: plot)	Non stampare (clic: stampa)
@@ -348,7 +339,6 @@ menu	Modify	Edita
 	Find and Replace	Trova e sostituisci
 	Find...	Trova...
 	First	Primo
-	First commit	Primo commit
 	Fit Points	Punti di adattamento
 	Fix	Fisso
 	Flatten Objects	Appiattisci oggetti
@@ -372,7 +362,6 @@ menu	Modify	Edita
 	Get View	Leggi vista
 	Global	Globale
 	Global width	Larghezza globale
-	Grab bag	Varie
 	Gradient	Sfumatura
 	Gradient...	Sfumatura...
 	Green	Verde
@@ -449,7 +438,6 @@ menu	Modify	Edita
 	Isometric snap	Snap isometrico
 	Language	Lingua
 	Last	Ultimo
-	Last commit	Ultimo commit
 	Layer	Layer
 	Layer Delete	Elimina layer
 	Layer Match	Associa layer
@@ -478,11 +466,7 @@ menu	Modify	Edita
 	Lengthen	Allunga
 	Light	Chiaro
 	Line	Linea
-	Line delta	Delta linea
 	Linear	Lineare
-	Lines +/−	Righe +/−
-	Lines added	Righe aggiunte
-	Lines deleted	Righe eliminate
 	Lines of Command History	Righe della cronologia comandi
 	Linetype	Tipo di linea
 	Linetype Scale	Scala tipo di linea
@@ -521,14 +505,12 @@ menu	Modify	Edita
 	Measure Distance	Misura distanza
 	Measure Geometry	Misura geometria
 	Merge Cells	Unisci celle
-	Merged PRs	PR unite
 	Mid Between 2 Points	Medio tra 2 punti
 	Midpoint	Medio
 	Mirror	Specchio
 	Model	Modello
 	Model Space (in viewport)	Spazio modello (nella finestra)
 	Modeling	Modellazione
-	Models	Modelli
 	Modify	Modifica
 	Move	Sposta
 	Move/Copy/Rotate	Sposta/Copia/Ruota
@@ -544,7 +526,6 @@ menu	Modify	Edita
 	My properties: not available yet	Le mie proprietà: non ancora disponibili
 	N	N
 	Name	Nome
-	Name (A–Z)	Nome (A–Z)
 	Named Views...	Viste con nome...
 	Nearest	Vicino
 	New	Nuovo
@@ -562,8 +543,6 @@ menu	Modify	Edita
 	Next Change	Modifica successiva
 	No	No
 	No blocks defined in this drawing.	Nessun blocco definito in questo disegno.
-	No contributor data was built into this copy.	In questa copia non sono inclusi i dati dei collaboratori.
-	No model credits were built into this copy.	In questa copia non sono inclusi i crediti dei modelli.
 	No saved layer states	Nessuno stato layer salvato
 	No selection	Nessuna selezione
 	Node	Nodo
@@ -605,7 +584,6 @@ menu	Modify	Edita
 	PAPER	CARTA
 	Percent	Percentuale
 	Polar (distance < angle)	Polari (distanza < angolo)
-	PRs	PR
 	Page Setup Manager	Gestore impostazioni pagina
 	Page Setup Manager...	Gestore impostazioni pagina...
 	Pan	Pan
@@ -707,7 +685,6 @@ menu	Modify	Edita
 	Raster Image	Immagine raster
 	Ray	Semiretta
 	Read-only	Sola lettura
-	Real name	Nome reale
 	Realtime	Tempo reale
 	Reassociate Dimensions	Riassocia quote
 	Recent	Recenti
@@ -744,7 +721,6 @@ menu	Modify	Edita
 	Restore	Ripristina
 	Restore Layer State	Ripristina stato layer
 	Reverse	Inverti
-	Reverse the order	Inverti l'ordine
 	Revision Cloud	Nuvola di revisione
 	Revolve	Rivoluzione
 	Right	Destra
@@ -865,7 +841,6 @@ menu	Modify	Edita
 	Snap and Grid	Snap e griglia
 	Snap type	Tipo di snap
 	Solid	Solido
-	Sort	Ordina
 	Specify a point	Specificare un punto
 	Specify a scale for the hatch pattern	Specificare la scala del modello di tratteggio
 	Specify a second extension line origin	Specificare l'origine della seconda linea di estensione
@@ -1117,14 +1092,12 @@ menu	Modify	Edita
 	Use System Setting	Usa impostazione di sistema
 	User	Utente
 	User Parameters	Parametri utente
-	Username	Nome utente
 	Volume	Volume
 	VP Color	Colore FV
 	VP Freeze	Congela FV
 	Value	Valore
 	Value:	Valore:
 	Variables	Variabili
-	Version	Versione
 	Version 2000	Versione 2000
 	Version 2004	Versione 2004
 	Version 2007	Versione 2007
@@ -1165,14 +1138,10 @@ menu	Modify	Edita
 	Zoom Realtime	Zoom in tempo reale
 	Zoom Window	Zoom finestra
 	error	errore
-	{contributors} · {commits}	{contributors} · {commits}
 	{kind} (constraint {id})	{kind} (vincolo {id})
 	{kind} constraint {name} = {expression}  (double-click to edit)	Vincolo {kind} {name} = {expression}  (doppio clic per modificare)
 	{name}: {distance} < {angle}°	{name}: {distance} < {angle}°
 	ƒx  New User Parameter	ƒx  Nuovo parametro utente
-	ΔLOC	ΔLOC
-	−Bin	−Bin
-	−LOC	−LOC
 	⌘↩ to finish	⌘↩ per terminare
 @plural	{n} commit	{n} commit|{n} commit
 @plural	{n} contributor	{n} collaboratore|{n} collaboratori

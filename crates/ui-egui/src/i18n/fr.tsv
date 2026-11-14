@@ -7,12 +7,9 @@
 	  Cancel  	  Annuler  
 	  OK  	  OK  
 	 or [	 ou [
-	% of all commits	% de toutes les révisions
 	* Wildcard Match	* Correspondance générique
 	*VARIES*	*DIVER*
 	+  |  Top  |  2D Wireframe	+  |  Dessus  |  Filaire 2D
-	+Bin	+bin.
-	+LOC	+lignes
 	1 Viewport	1 fenêtre
 	2 Points	2 points
 	2 Viewports	2 fenêtres
@@ -27,7 +24,6 @@
 	<> Not Equal	<> Différent de
 	= Equals	= Égal à
 	> Greater than	> Supérieur à
-	About	À propos
 	About UbotCAD	À propos de UbotCAD
 	Absolute	Absolu
 	Add Leader	Ajouter un repère
@@ -62,8 +58,6 @@
 	Base	Base
 	Baseline	Ligne de base
 	Batch Publish	Publication par lots
-	Binary assets added	Ressources binaires ajoutées
-	Binary assets removed	Ressources binaires supprimées
 	Blend	Raccord lissé
 	Block	Bloc
 	Block Attribute Manager...	Gestionnaire des attributs de bloc...
@@ -119,7 +113,6 @@
 	Command Line	Ligne de commande
 	Command Line History Lines	Lignes d'historique de la ligne de commande
 	Command Reference	Référence des commandes
-	Commits	Révisions
 	Company	Société
 	Computer-aided design and drafting: an open-source, clean-room CAD application written in pure Rust.	Conception et dessin assistés par ordinateur : application de CAO open source, développée de manière indépendante en pur Rust.
 	Concentric	Concentricité
@@ -129,7 +122,6 @@
 	Construction Line	Ligne de construction
 	Contents	Sommaire
 	Continue	Continuer
-	Contributors	Contributeurs
 	Control Vertices	Sommets de contrôle
 	Copy	Copier
 	Copy Layout	Copier la présentation
@@ -181,7 +173,6 @@
 	Dimensional Constraint Parameters	Paramètres de contraintes dimensionnelles
 	Dimensional Constraints	Contraintes dimensionnelles
 	Disassociate Dimensions	Dissocier les cotations
-	Display name	Nom d'affichage
 	Distance	Distance
 	Divide	Diviser
 	Do not plot (click: plot)	Ne pas tracer (cliquer pour tracer)
@@ -276,7 +267,6 @@
 	Find and Replace	Rechercher et remplacer
 	Find...	Rechercher...
 	First	Premier
-	First commit	Première révision
 	Fit Points	Points d'ajustement
 	Fix	Fixation
 	Flatten Objects	Aplatir les objets
@@ -298,7 +288,6 @@
 	Get View	Obtenir la vue
 	Global	Global
 	Global width	Largeur globale
-	Grab bag	Liste
 	Gradient	Dégradé
 	Gradient...	Dégradé...
 	Green	Vert
@@ -358,7 +347,6 @@
 	Join	Rejoindre
 	Language	Langue
 	Last	Dernier
-	Last commit	Dernière révision
 	Layer	Calque
 	Layer Delete	Supprimer le calque
 	Layer Match	Faire correspondre le calque
@@ -385,11 +373,7 @@
 	Lengthen	Modifier la longueur
 	Light	Clair
 	Line	Ligne
-	Line delta	Variation de lignes
 	Linear	Linéaire
-	Lines +/−	Lignes +/−
-	Lines added	Lignes ajoutées
-	Lines deleted	Lignes supprimées
 	Linetype	Type de ligne
 	Linetype Scale	Échelle du type de ligne
 	Linetype scale	Échelle du type de ligne
@@ -426,14 +410,12 @@
 	Measure Distance	Mesurer la distance
 	Measure Geometry	Mesurer la géométrie
 	Merge Cells	Fusionner les cellules
-	Merged PRs	PR fusionnés
 	Mid Between 2 Points	Milieu entre 2 points
 	Midpoint	Milieu
 	Mirror	Miroir
 	Model	Modèle
 	Model Space (in viewport)	Espace objet (dans la fenêtre)
 	Modeling	Modélisation
-	Models	Modèles
 	Modify	Modifier
 	Move	Déplacer
 	Multileader	Repère multiple
@@ -448,7 +430,6 @@
 	My properties: not available yet	Mes propriétés : pas encore disponibles
 	N	N
 	Name	Nom
-	Name (A–Z)	Nom (A–Z)
 	Nearest	Plus proche
 	New	Nouveau
 	New (metric)	Nouveau (métrique)
@@ -463,8 +444,6 @@
 	New state name	Nom du nouvel état
 	No	Non
 	No blocks defined in this drawing.	Aucun bloc défini dans ce dessin.
-	No contributor data was built into this copy.	Cette version ne contient pas de données sur les contributeurs.
-	No model credits were built into this copy.	Cette version ne contient pas de crédits de modèles.
 	No saved layer states	Aucun état de calque enregistré
 	No selection	Aucune sélection
 	Node	Nœud
@@ -499,7 +478,6 @@
 	PAPER	PAPIER
 	Percent	Pourcentage
 	Polar (distance < angle)	Polaire (distance < angle)
-	PRs	PR
 	Page Setup Manager	Gestionnaire des mises en page
 	Page Setup Manager...	Gestionnaire des mises en page...
 	Pan	Panoramique
@@ -587,7 +565,6 @@
 	Raster Image	Image raster
 	Ray	Rayon
 	Read-only	Lecture seule
-	Real name	Nom réel
 	Realtime	Temps réel
 	Reassociate Dimensions	Réassocier les cotes
 	Recent	Récents
@@ -618,7 +595,6 @@
 	Restore	Restaurer
 	Restore Layer State	Restaurer l'état des calques
 	Reverse	Inverser
-	Reverse the order	Inverser l'ordre
 	Revision Cloud	Nuage de révisions
 	Revolve	Révolution
 	Right	Droite
@@ -737,7 +713,6 @@
 	Snap X spacing	Pas d'accrochage X
 	Snap and Grid	Accrochage et grille
 	Solid	Solide
-	Sort	Trier
 	Specify a point	Spécifier un point
 	Specify a scale for the hatch pattern	Spécifier une échelle pour le motif de hachures
 	Specify a second extension line origin	Spécifier l'origine de la deuxième ligne d'attache
@@ -942,12 +917,10 @@
 	Use System Setting	Utiliser le paramètre système
 	User	Utilisateur
 	User Parameters	Paramètres utilisateur
-	Username	Nom d'utilisateur
 	VP Color	Couleur de la fenêtre
 	VP Freeze	Gel dans la fenêtre
 	Value	Valeur
 	Value:	Valeur :
-	Version	Version
 	Version {version}	Version {version}
 	Vertical	Vertical
 	VerticalDistance	VerticalDistance
@@ -978,14 +951,10 @@
 	Zoom Previous	Zoom précédent
 	Zoom Window	Zoom fenêtre
 	error	erreur
-	{contributors} · {commits}	{contributors} · {commits}
 	{kind} (constraint {id})	{kind} (contrainte {id})
 	{kind} constraint {name} = {expression}  (double-click to edit)	Contrainte {kind} {name} = {expression}  (double-cliquez pour modifier)
 	{name}: {distance} < {angle}°	{name} : {distance} < {angle}°
 	ƒx  New User Parameter	ƒx  Nouveau paramètre utilisateur
-	ΔLOC	ΔLOC
-	−Bin	−Bin
-	−LOC	−LOC
 	⌘↩ to finish	⌘↩ pour terminer
 @plural	{n} commit	{n} révision|{n} révisions
 @plural	{n} contributor	{n} contributeur|{n} contributeurs

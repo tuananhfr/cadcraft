@@ -49,12 +49,9 @@
 	  Cancel  	Скасувати
 	  OK  	Гаразд
 	 or [	 або [
-	% of all commits	% усіх комітів
 	* Wildcard Match	* За шаблоном
 	*VARIES*	*РІЗНІ*
 	+  |  Top  |  2D Wireframe	+  |  Зверху  |  2D-каркас
-	+Bin	+двійк.
-	+LOC	+рядків
 	1 Viewport	1 видовий екран
 	2 Points	2 точки
 	2 Viewports	2 видові екрани
@@ -70,7 +67,6 @@
 	= Equals	= Дорівнює
 	> Greater than	> Більше ніж
 	A variable name starts with a letter and has only letters, digits and _	Ім'я змінної починається з літери й містить лише літери, цифри та _
-	About	Про програму
 	About UbotCAD	Про UbotCAD
 	Absolute	Абсолютні
 	Add Leader	Додати виноску
@@ -107,8 +103,6 @@
 	Base	База
 	Baseline	Базовий
 	Batch Publish	Пакетне публікування
-	Binary assets added	Додані двійкові ресурси
-	Binary assets removed	Видалені двійкові ресурси
 	Bind...	Вбудувати...
 	Blend	Плавне з'єднання
 	Block	Блок
@@ -180,7 +174,6 @@
 	Command Line	Командний рядок
 	Command Line History Lines	Рядки історії командного рядка
 	Command Reference	Довідник команд
-	Commits	Коміти
 	Company	Компанія
 	Compare Drawings...	Порівняти креслення...
 	Computer-aided design and drafting: an open-source, clean-room CAD application written in pure Rust.	Автоматизоване проєктування та креслення: CAD-програма з відкритим кодом, незалежно розроблена мовою Rust.
@@ -191,7 +184,6 @@
 	Construction Line	Допоміжна пряма
 	Contents	Вміст
 	Continue	Продовжити
-	Contributors	Учасники
 	Control Vertices	Керувальні вершини
 	Convert	Перетворити
 	Convert Text to Mtext	Перетворити текст на багаторядковий текст
@@ -258,7 +250,6 @@
 	Dimensional Constraint Parameters	Параметри розмірних обмежень
 	Dimensional Constraints	Розмірні обмеження
 	Disassociate Dimensions	Скасувати асоціативність розмірів
-	Display name	Відображуване ім'я
 	Distance	Відстань
 	Divide	Поділити
 	Do not plot (click: plot)	Не друкувати (натисніть для друку)
@@ -369,7 +360,6 @@
 	Find and Replace	Знайти й замінити
 	Find...	Знайти...
 	First	Перший
-	First commit	Перший коміт
 	Fit Points	Точки апроксимації
 	Fix	Фіксація
 	Flatten Objects	Спроєктувати об'єкти на площину
@@ -394,7 +384,6 @@
 	Get View	Отримати вид
 	Global	Глобально
 	Global width	Загальна ширина
-	Grab bag	Список
 	Gradient	Градієнт
 	Gradient...	Градієнт...
 	Green	Зелений
@@ -475,7 +464,6 @@
 	Isometric snap	Ізометрична крокова прив'язка
 	Language	Мова
 	Last	Останній
-	Last commit	Останній коміт
 	Layer	Шар
 	Layer Delete	Видалити шар з об'єктами
 	Layer Match	Узгодити шар
@@ -504,11 +492,7 @@
 	Lengthen	Змінити довжину
 	Light	Світла
 	Line	Відрізок
-	Line delta	Зміна кількості рядків
 	Linear	Лінійний
-	Lines +/−	Рядки +/−
-	Lines added	Додані рядки
-	Lines deleted	Видалені рядки
 	Lines of Command History	Рядки історії команд
 	Linetype	Тип лінії
 	Linetype Scale	Масштаб типу лінії
@@ -551,14 +535,12 @@
 	Measure Distance	Виміряти відстань
 	Measure Geometry	Виміряти геометрію
 	Merge Cells	Об'єднати комірки
-	Merged PRs	Об'єднані PR
 	Mid Between 2 Points	Середина між 2 точками
 	Midpoint	Середина
 	Mirror	Дзеркальне відображення
 	Model	Модель
 	Model Space (in viewport)	Простір моделі (у видовому екрані)
 	Modeling	Моделювання
-	Models	Моделі
 	Modify	Модифікація
 	Move	Перемістити
 	Move/Copy/Rotate	Перемістити/Копіювати/Повернути
@@ -574,7 +556,6 @@
 	My properties: not available yet	Мої властивості: поки недоступно
 	N	Пн
 	Name	Назва
-	Name (A–Z)	Назва (А–Я)
 	Named Views...	Іменовані види...
 	Nearest	Найближча точка
 	New	Створити
@@ -592,8 +573,6 @@
 	Next Change	Наступна зміна
 	No	Ні
 	No blocks defined in this drawing.	У цьому кресленні немає визначених блоків.
-	No contributor data was built into this copy.	Ця збірка не містить даних про учасників.
-	No model credits were built into this copy.	Ця збірка не містить даних про моделі.
 	No saved layer states	Немає збережених станів шарів
 	No selection	Нічого не вибрано
 	Node	Вузол
@@ -638,7 +617,6 @@
 	PAPER	АРКУШ
 	Percent	Відсоток
 	Polar (distance < angle)	Полярні (відстань < кут)
-	PRs	PR
 	Page Setup Manager	Диспетчер параметрів аркушів
 	Page Setup Manager...	Диспетчер параметрів аркушів...
 	Pan	Панорамування
@@ -740,7 +718,6 @@
 	Raster Image	Растрове зображення
 	Ray	Промінь
 	Read-only	Лише для читання
-	Real name	Справжнє ім'я
 	Realtime	У реальному часі
 	Reassociate Dimensions	Відновити асоціативність розмірів
 	Recent	Нещодавні
@@ -777,7 +754,6 @@
 	Restore	Відновити
 	Restore Layer State	Відновити стан шарів
 	Reverse	Змінити напрямок
-	Reverse the order	Змінити порядок на зворотний
 	Revision Cloud	Хмарка змін
 	Revolve	Тіло обертання
 	Right	Праворуч
@@ -904,7 +880,6 @@
 	Snap and Grid	Крокова прив'язка та сітка
 	Snap type	Тип крокової прив'язки
 	Solid	Тіло
-	Sort	Сортування
 	Specify a point	Укажіть точку
 	Specify a scale for the hatch pattern	Укажіть масштаб візерунка штрихування
 	Specify a second extension line origin	Укажіть початок другої виносної лінії
@@ -1182,14 +1157,12 @@
 	Use System Setting	Як у системі
 	User	Користувач
 	User Parameters	Параметри користувача
-	Username	Ім'я користувача
 	Volume	Об'єм
 	VP Color	Колір ВЕ
 	VP Freeze	Заморожування ВЕ
 	Value	Значення
 	Value:	Значення:
 	Variables	Змінні
-	Version	Версія
 	Version 2000	Версія 2000
 	Version 2004	Версія 2004
 	Version 2007	Версія 2007
@@ -1230,14 +1203,10 @@
 	Zoom Realtime	Масштабування в реальному часі
 	Zoom Window	Масштабувати рамкою
 	error	помилка
-	{contributors} · {commits}	{contributors} · {commits}
 	{kind} (constraint {id})	{kind} (обмеження {id})
 	{kind} constraint {name} = {expression}  (double-click to edit)	Обмеження «{kind}» {name} = {expression}  (двічі клацніть для редагування)
 	{name}: {distance} < {angle}°	{name}: {distance} < {angle}°
 	ƒx  New User Parameter	ƒx  Новий параметр користувача
-	ΔLOC	Δрядків
-	−Bin	−двійк.
-	−LOC	−рядків
 	⌘↩ to finish	⌘↩ для завершення
 @plural	{n} commit	{n} коміт|{n} коміти|{n} комітів
 @plural	{n} contributor	{n} учасник|{n} учасники|{n} учасників
@@ -2130,7 +2099,6 @@ ribbon	Plot	Друк креслення
 
 # --- UbotCAD uk batch W1: UI strings (AI-assisted, review pending) ---
 	 and {n} more	 та ще {n}
-	@{login}: {prs} PRs, {commits} commits, +{added} / −{deleted} lines (Δ {delta}), +{binary_added} / −{binary_deleted} binary assets, {first} – {last}	@{login}: {prs} PR, {commits} комітів, +{added} / −{deleted} рядків (Δ {delta}), +{binary_added} / −{binary_deleted} двійкових ресурсів, {first} – {last}
 	A hidden panel cannot restore over the document view	Приховану панель не можна відновити поверх області перегляду документа
 	A hidden panel has an invalid or duplicate identity	Прихована панель має недійсний або повторюваний ідентифікатор
 	A tool bar docks to the top, bottom, left or right edge	Панель інструментів прикріплюється до верхнього, нижнього, лівого або правого краю
