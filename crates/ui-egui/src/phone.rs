@@ -16,6 +16,13 @@ pub const LEAVE_ABOVE: f32 = 760.0;
 /// Palettes offered by the "Panels" button, in menu order.
 pub const LAUNCHER: &[Panel] = &[Panel::Layers, Panel::Properties, Panel::ToolSets, Panel::History, Panel::Blocks];
 
+/// Status-bar toggles a phone keeps on the bar; the others go behind its "…" button.
+pub const STATUS_PRIMARY: &[&str] = &["grid", "snap", "ortho", "polar", "otrack", "osnap", "dynmode"];
+
+pub fn status_primary(command: &str) -> bool {
+    STATUS_PRIMARY.contains(&command)
+}
+
 #[derive(Default)]
 pub struct State {
     pub active: bool,
@@ -165,6 +172,19 @@ mod tests {
         assert!(next_active(true, 0.0));
         assert!(!next_active(false, f32::NAN));
         assert!(next_active(true, f32::INFINITY));
+    }
+
+    #[test]
+    fn the_phone_status_bar_keeps_the_drafting_toggles() {
+        for command in ["grid", "snap", "ortho", "polar", "osnap"] {
+            assert!(status_primary(command), "{command}");
+        }
+        for command in ["isodraft", "lwdisplay", "transparencydisplay", "qpmode", "annovisible.toggle", "ui.workspace.select", "ui.dialog.dsettings"] {
+            assert!(!status_primary(command), "{command}");
+        }
+        // The kept toggles, "…" and the AI button leave a 360-point screen room for the Model tab and "+".
+        let buttons = STATUS_PRIMARY.len() + 2;
+        assert!(8.0 + buttons as f32 * (22.0 + 4.0) <= 360.0 - 100.0);
     }
 
     #[test]

@@ -461,10 +461,17 @@ fn visible_lines(app: &CadApp, canvas: Rect, bar: Rect) -> usize {
 }
 
 fn history_lines(app: &CadApp) -> usize {
+    // A phone keeps one input row; the chevron (or F2) opens the history over the drawing.
+    if app.phone.active && app.cmd.resize_preview.is_none() {
+        return 0;
+    }
     app.cmd.resize_preview.unwrap_or(app.ui.history_lines)
 }
 
 pub(crate) fn docked_height(app: &CadApp, screen_height: f32) -> f32 {
+    if app.phone.active && app.cmd.resize_preview.is_none() {
+        return INPUT_ROW_HEIGHT;
+    }
     let ratio = app.ws.effective.layout.command_line.height_ratio;
     let minimum = history_lines(app).min(MAX_LINES) as f32 * LINE_H + INPUT_ROW_HEIGHT;
     let requested = screen_height * ratio;

@@ -392,9 +392,13 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
             (Icon::Gear, false, "ui.dialog.dsettings", "Drafting Settings"),
         ];
         let toggles: Vec<_> = toggles.into_iter().filter(|(_, _, command, _)| status_item_visible(app, status_command_item(command))).collect();
-        let size = 20.0;
+        // A phone keeps the drafting toggles; the rest wait behind "…" so nothing is cut at the left edge.
+        let phone = app.phone.active;
+        let (toggles, overflow): (Vec<_>, Vec<_>) =
+            if phone { toggles.into_iter().partition(|(_, _, command, _)| crate::phone::status_primary(command)) } else { (toggles, Vec::new()) };
+        let size = if phone { 22.0 } else { 20.0 };
         let assistant = crate::assistant::panel::enabled(app);
-        let buttons = toggles.len() + usize::from(assistant);
+        let buttons = toggles.len() + usize::from(assistant) + usize::from(!overflow.is_empty());
         let mut rx = r.right() - 8.0 - buttons as f32 * (size + 4.0);
         // Coordinates.
         // In the current UCS, as AutoCAD's status bar.
@@ -408,11 +412,12 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
                 cadcraft_engine::units::format_distance(0.0, lu, lp)
             )
         });
-        let content_right = crate::wsprofile::picker::status(app, ui, rx, r.center().y);
+        // The workspace save state ("Layout saved") has no room on a phone.
+        let content_right = if phone { rx } else { crate::wsprofile::picker::status(app, ui, rx, r.center().y) };
         let mut coord_right = content_right - 8.0;
         // MODEL / PAPER (layouts only): toggles MSPACE and PSPACE like AutoCAD's status button.
         // The annotation scale list (model space).
-        if status_item_visible(app, "annotation") {
+        if !phone && status_item_visible(app, "annotation") {
             coord_right = annoscale::status(app, ui, coord_right, r.center().y);
         }
         if matches!(app.session.layout_space(), cadcraft_doc::Space::Paper(_)) {
@@ -583,6 +588,25 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
             } else if resp.clicked() {
                 toggle_cmd = Some(cmd);
             }
+            rx += size + 4.0;
+        }
+        if !overflow.is_empty() {
+            let br = Rect::from_min_size(pos2(rx, r.center().y - size / 2.0), vec2(size, size));
+            let resp = ui.interact(br, ui.id().with("status_more"), Sense::click());
+            if resp.hovered() {
+                p.rect_filled(br, 3.0, t.control_hover.gamma_multiply(0.5));
+            }
+            p.text(br.center(), egui::Align2::CENTER_CENTER, "…", crate::theme::body(), t.text);
+            icons::describe_control(ui, &resp, "More status bar items", None, false);
+            let resp = resp.on_hover_text(crate::tl!("More status bar items"));
+            egui::Popup::from_toggle_button_response(&resp).width(240.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+                for (_, on, cmd, tip) in &overflow {
+                    if ui.add(egui::Button::selectable(*on, crate::i18n::t(tip)).min_size(vec2(220.0, 32.0))).clicked() {
+                        toggle_cmd = Some(*cmd);
+                        ui.close();
+                    }
+                }
+            });
             rx += size + 4.0;
         }
         if assistant {
