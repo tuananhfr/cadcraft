@@ -160,3 +160,60 @@ fn a_level_mark_follows_its_block_and_its_copies() {
     assert_eq!(attrib(&s, copy), ("+9.999".into(), false));
     assert_eq!(attrib(&s, mark), ("+3.500".into(), true));
 }
+
+/// Góp ý 16/11 mục 8: a text showing a block's attribute (a title block's sheet name), in the
+/// letter case chosen, follows the attribute; a field in the middle of a text keeps the text
+/// around it.
+#[test]
+fn a_text_shows_a_block_attribute_in_a_letter_case() {
+    let mut s = level_session();
+    let block = handle(&s.execute("insert", &json!({ "name": "LEVEL", "at": [0, 0], "attribs": { "H": "mặt bằng tầng 2" } })).unwrap());
+    let info = s.execute("field", &json!({ "object": block.hex(), "info": true })).unwrap();
+    assert_eq!(info["blockName"], "LEVEL");
+    assert_eq!(info["attributes"][0]["tag"], "H");
+    assert_eq!(info["attributes"][0]["value"], "mặt bằng tầng 2");
+
+    let f = s.execute("field", &json!({ "object": block.hex(), "attribute": "h", "textCase": "upper", "at": [0, -500] })).unwrap();
+    assert_eq!(f["value"], "MẶT BẰNG TẦNG 2");
+    let t = handle(&f);
+    s.execute("attedit", &json!({ "handle": block.hex(), "values": { "H": "mặt bằng tầng 3" } })).unwrap();
+    assert_eq!(text(&s, t), "MẶT BẰNG TẦNG 3", "follows the attribute");
+
+    // In the middle of a text, as Insert Field puts it at the caret.
+    let label = handle(&s.execute("mtext", &json!({ "at": [0, -1000], "text": "x" })).unwrap());
+    let r = s
+        .execute(
+            "field",
+            &json!({ "object": block.hex(), "attribute": "H", "textCase": "title", "text": label.hex(), "template": "{\\fArial;Bản vẽ: %<\\_FldIdx 0>%}" }),
+        )
+        .unwrap();
+    assert_eq!(r["value"], "{\\fArial;Bản vẽ: Mặt Bằng Tầng 3}");
+    s.execute("attedit", &json!({ "handle": block.hex(), "values": { "H": "mặt cắt a-a" } })).unwrap();
+    assert_eq!(text(&s, label), "{\\fArial;Bản vẽ: Mặt Cắt A-a}");
+
+    // Refused: no such attribute, not a block, a template without the field's place.
+    assert!(s.execute("field", &json!({ "object": block.hex(), "attribute": "NOPE", "at": [0, 0] })).is_err());
+    assert!(s.execute("field", &json!({ "object": label.hex(), "attribute": "H", "at": [0, 0] })).is_err());
+    assert!(s.execute("field", &json!({ "object": block.hex(), "attribute": "H", "text": label.hex(), "template": "no place" })).is_err());
+    assert!(s.execute("field", &json!({ "object": block.hex(), "attribute": "H", "at": [0, 0], "textCase": "shouting" })).is_err());
+}
+
+/// The command line: a block reference offers its attribute tags as keywords, and a text value
+/// a letter case.
+#[test]
+fn field_prompts_offer_attribute_tags_and_letter_case() {
+    use cadcraft_engine::Input;
+    let mut s = level_session();
+    let block = handle(&s.execute("insert", &json!({ "name": "LEVEL", "at": [0, 0], "attribs": { "H": "tầng 2" } })).unwrap());
+    s.start("field").unwrap();
+    s.input(Input::Pick(vec![block])).unwrap();
+    let kws = s.current_prompt().unwrap().keywords.clone();
+    assert!(kws.iter().any(|k| k == "H"), "{kws:?}");
+    s.input(Input::Keyword("H".into())).unwrap();
+    s.input(Input::Keyword("Uppercase".into())).unwrap();
+    s.input(Input::Point(cadcraft_engine::geom::Vec2::new(0.0, -800.0))).unwrap();
+    let d = s.doc().unwrap();
+    let (t, f) = d.fields.iter().next().map(|(t, f)| (*t, f.clone())).unwrap();
+    assert!(matches!(&f.nodes[..], [FieldNode::Attrib { tag, format, .. }] if tag == "H" && format.text_case == 1));
+    assert_eq!(text(&s, t), "TẦNG 2");
+}

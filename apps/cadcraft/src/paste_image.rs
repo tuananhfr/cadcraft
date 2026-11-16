@@ -36,6 +36,7 @@ fn clipboard_png() -> Option<Vec<u8>> {
 /// IMAGEATTACH with it and is taken out of the input; otherwise the key goes on to PASTECLIP.
 /// A text field with the focus keeps the key.
 pub fn hook(app: &mut cadcraft_ui_egui::CadApp, ctx: &egui::Context, raw: &mut egui::RawInput) {
+    offer_sheet_html(ctx, raw);
     let Some(at) = untexted_paste(raw) else { return };
     if ctx.egui_wants_keyboard_input() {
         return;
@@ -43,6 +44,18 @@ pub fn hook(app: &mut cadcraft_ui_egui::CadApp, ctx: &egui::Context, raw: &mut e
     let Some(png) = clipboard_png() else { return };
     raw.events.remove(at);
     app.attach_image_bytes("clipboard.png", png);
+}
+
+/// A text paste of spreadsheet cells: Excel's HTML on the clipboard tells their merged cells and
+/// column widths, which the tab-separated text egui hands over doesn't.
+fn offer_sheet_html(ctx: &egui::Context, raw: &egui::RawInput) {
+    let Some(text) = raw.events.iter().find_map(|e| if let egui::Event::Paste(t) = e { Some(t) } else { None }) else { return };
+    if ctx.egui_wants_keyboard_input() || !cadcraft_ui_egui::clipboard::looks_like_sheet(text) {
+        return;
+    }
+    if let Some(html) = arboard::Clipboard::new().ok().and_then(|mut c| c.get().html().ok()) {
+        cadcraft_ui_egui::clipboard::offer_html(ctx, html);
+    }
 }
 
 #[cfg(test)]

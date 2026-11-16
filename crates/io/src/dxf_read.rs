@@ -2241,7 +2241,7 @@ impl Objects {
             if prop == FieldProp::TextString
                 && let Some((insert, tag)) = rx.attrib_owners.get(&object)
             {
-                return Some(FieldNode::Attrib { insert: own(*insert), tag: tag.clone() });
+                return Some(FieldNode::Attrib { insert: own(*insert), tag: tag.clone(), format });
             }
             let h = Handle::parse_hex(&object)?;
             d.entity(h)?;

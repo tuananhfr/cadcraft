@@ -32,6 +32,7 @@ mod printers;
 mod profile_store;
 #[cfg(any(all(target_os = "windows", target_arch = "x86_64"), test))]
 mod self_update;
+mod single_instance;
 mod spacemouse;
 mod system_animations;
 #[cfg(any(all(target_os = "windows", target_arch = "x86_64"), test))]
@@ -60,6 +61,8 @@ struct App {
     system_animations: system_animations::SystemAnimations,
     /// The fonts the user added, kept in `<settings dir>/fonts`.
     fonts: Option<cadcraft_ui_egui::fontstore::FontStore>,
+    /// Drawings double-clicked in the file manager while this window runs (single_instance.rs).
+    instance: Option<single_instance::Inbox>,
     #[cfg(target_os = "macos")]
     native_menu: Option<native_menu::NativeMenu>,
     /// The connection to the user's pi-core assistant, which draws in this app.
@@ -107,6 +110,16 @@ impl eframe::App for App {
             }
         }
         self.cad.system_animations = self.system_animations.current();
+        // Files handed over by a second start: opened here (an open one's tab comes to the front),
+        // and the window comes forward.
+        let handed = self.instance.as_ref().map(single_instance::Inbox::take).unwrap_or_default();
+        if !handed.is_empty() {
+            for f in &handed {
+                self.cad.open_path(f);
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
         #[cfg(all(feature = "picore", not(target_arch = "wasm32")))]
         if let Some(picore) = &self.picore {
             picore.poll();
@@ -516,6 +529,12 @@ fn main() -> eframe::Result {
         println!("{}", version_string());
         return Ok(());
     }
+    // A drawing double-clicked while UbotCAD runs opens in the running window (single_instance.rs).
+    // A scripted, sample or safe-mode start always gets its own window.
+    let own_window = sample || safe_mode || control_port.is_some();
+    if !own_window && config_dir().is_some_and(|d| single_instance::forward(&d, &files)) {
+        return Ok(());
+    }
     // The log file lives under the settings directory; opened after the arguments, so `--version`
     // leaves no file behind. Records logged until now are written to it first.
     if let Some(logger) = logger {
@@ -658,11 +677,15 @@ fn main() -> eframe::Result {
                     log::warn!("no LISP output folder {}: {e}", lisp_out.display());
                 }
                 cadcraft_engine::lisp::sandbox::set_write_roots(vec![support.clone(), lisp_out]);
+                // Plot style tables installed once for every drawing (AutoCAD's Plot Styles folder).
+                cadcraft_engine::plot_style_library::set_dir(Some(dir.join(cadcraft_engine::plot_style_library::FOLDER)));
                 app.session.set_lisp_support_dir(Some(support));
             }
             app.fontmgr.pick_file = Some(Box::new(pick_font));
             app.fontmgr.pick_folder = Some(Box::new(pick_font_folder));
             let fonts = config_dir().map(|d| cadcraft_ui_egui::fontstore::FontStore::new(d.join("fonts")));
+            // Shown in Tools > Fonts: font files copied into it are added at start-up or with Reload.
+            app.fontmgr.folder = config_dir().map(|d| d.join("fonts"));
             if let Some(store) = &fonts {
                 store.load(&mut app);
             }
@@ -708,12 +731,14 @@ fn main() -> eframe::Result {
             let desktop_theme = desktop_theme::DesktopTheme::start(move || ctx.request_repaint());
             let ctx = cc.egui_ctx.clone();
             let system_animations = system_animations::SystemAnimations::start(move || ctx.request_repaint());
+            let instance = if own_window { None } else { config_dir().and_then(|d| single_instance::listen(&d, cc.egui_ctx.clone())) };
             Ok(Box::new(App {
                 desktop_theme,
                 system_animations,
                 cad: app,
                 spacemouse: spacemouse::SpaceMouse::start(cc.egui_ctx.clone()),
                 fonts,
+                instance,
                 #[cfg(target_os = "macos")]
                 native_menu: None,
                 #[cfg(all(feature = "picore", not(target_arch = "wasm32")))]

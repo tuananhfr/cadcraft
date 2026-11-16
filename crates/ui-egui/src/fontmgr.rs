@@ -85,6 +85,9 @@ pub struct State {
     local_chosen: Vec<String>,
     /// What the last add or remove said.
     note: Option<String>,
+    /// The folder the desktop keeps added fonts in (`<settings>/fonts`): font files copied into it
+    /// are read at start-up or with Reload, as AutoCAD's Fonts folder (góp ý 16/11 mục 13).
+    pub folder: Option<std::path::PathBuf>,
     /// The report the dialog shows, and the revision and table it was made for.
     report: Option<(u64, u64, usize, Value)>,
 }
@@ -212,6 +215,19 @@ impl CadApp {
         }
     }
 
+    /// Read the fonts folder again: font files copied into it since start-up are added.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn reload_font_folder(&mut self) {
+        let Some(dir) = self.fontmgr.folder.clone() else { return };
+        let before = ttf::user_fonts().len();
+        crate::fontstore::FontStore::new(dir).load(self);
+        let added = ttf::user_fonts().len().saturating_sub(before);
+        self.after_font_change(crate::tf!("Fonts folder read: {count} new fonts", count = added));
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn reload_font_folder(&mut self) {}
+
     fn after_font_change(&mut self, note: String) {
         self.set_status(note.clone());
         self.fontmgr.note = Some(note);
@@ -325,6 +341,8 @@ enum Act {
     Remove(String),
     ListLocal,
     AddLocal(String),
+    OpenFolder,
+    ReloadFolder,
 }
 
 pub fn report(app: &mut CadApp) -> Value {
@@ -339,15 +357,24 @@ pub fn report(app: &mut CadApp) -> Value {
 }
 
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
+    // Never taller than the window: with hundreds of added fonts the list scrolls inside, and the
+    // title bar (and its close button) stays on screen (góp ý 16/11 mục 13).
+    let screen = ctx.content_rect();
+    let max_h = (screen.height() - 48.0).max(240.0);
     egui::Window::new(crate::tl!("Fonts"))
         .id(egui::Id::new("cc_fonts"))
         .open(open)
         .collapsible(false)
         .resizable(true)
-        .default_width(640.0)
+        .default_width(680.0)
+        .default_height(max_h.min(620.0))
+        .max_height(max_h)
+        .constrain_to(screen)
         .pivot(egui::Align2::CENTER_CENTER)
-        .default_pos(ctx.content_rect().center())
-        .show(ctx, |ui| body(ui, app));
+        .default_pos(screen.center())
+        .show(ctx, |ui| {
+            egui::ScrollArea::vertical().id_salt("fonts-body").auto_shrink([false, false]).show(ui, |ui| body(ui, app));
+        });
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         *open = false;
     }
@@ -399,18 +426,23 @@ pub fn body(ui: &mut egui::Ui, app: &mut CadApp) {
         });
     });
     ui.add_space(8.0);
-    ui.heading(crate::tl!("Fonts you added"));
-    if added.is_empty() {
-        ui.label(RichText::new(crate::tl!("None yet. Add the font files a drawing needs (.ttf, .otf, .ttc, .shx).")).color(t.text_dim));
-    }
-    for f in &added {
-        ui.horizontal(|ui| {
-            ui.label(f.families.first().unwrap_or(&f.stem));
-            ui.label(RichText::new(crate::tf!("{font} · {size} KB", font = f.stem, size = f.bytes.div_ceil(1024))).color(t.text_dim));
-            if ui.small_button(crate::tl!("Remove")).clicked() {
-                act = Some(Act::Remove(f.stem.clone()));
+    ui.heading(crate::tf!("Fonts you added ({count})", count = added.len()));
+    // Installed once for every drawing: the folder they are kept in, to copy more font files into.
+    if let Some(dir) = &app.fontmgr.folder {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(crate::tf!("Fonts folder: {path}", path = dir.display().to_string())).color(t.text_dim));
+            if ui.button(crate::tl!("Open folder")).on_hover_text(crate::tl!("Copy .ttf, .otf, .ttc or .shx files here, then Reload")).clicked() {
+                act = Some(Act::OpenFolder);
+            }
+            if ui.button(crate::tl!("Reload")).on_hover_text(crate::tl!("Read the folder again after copying files into it")).clicked() {
+                act = Some(Act::ReloadFolder);
             }
         });
+    }
+    if added.is_empty() {
+        ui.label(RichText::new(crate::tl!("None yet. Add the font files a drawing needs (.ttf, .otf, .ttc, .shx).")).color(t.text_dim));
+    } else {
+        added_list(ui, &added, &mut act);
     }
     if let Some(list) = &local {
         ui.add_space(4.0);
@@ -441,6 +473,14 @@ pub fn body(ui: &mut egui::Ui, app: &mut CadApp) {
         Some(Act::Remove(stem)) => app.remove_font(&stem),
         Some(Act::ListLocal) => app.fontmgr.local_wanted = true,
         Some(Act::AddLocal(name)) => app.fontmgr.local_chosen.push(name),
+        Some(Act::OpenFolder) => {
+            if let Some(dir) = app.fontmgr.folder.clone()
+                && let Err(e) = crate::folder::open(&dir)
+            {
+                app.font_add_failed(e);
+            }
+        }
+        Some(Act::ReloadFolder) => app.reload_font_folder(),
         None => {}
     }
 }
@@ -509,6 +549,38 @@ fn short_list(names: &[String]) -> String {
         out.push_str(&format!(" +{more}"));
     }
     out
+}
+
+/// The fonts the user added, as a table that scrolls and is narrowed by what the user types
+/// (the name, family or file).
+fn added_list(ui: &mut egui::Ui, added: &[ttf::UserFont], act: &mut Option<Act>) {
+    let t = Tokens::get();
+    let id = ui.id().with("fonts-added-filter");
+    let mut filter = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_default();
+    ui.add(egui::TextEdit::singleline(&mut filter).hint_text(crate::tl!("Find a font")).desired_width(260.0));
+    let needle = filter.trim().to_lowercase();
+    ui.data_mut(|d| d.insert_temp(id, filter));
+    let shown: Vec<&ttf::UserFont> = added
+        .iter()
+        .filter(|f| needle.is_empty() || f.stem.to_lowercase().contains(&needle) || f.families.iter().any(|n| n.to_lowercase().contains(&needle)))
+        .collect();
+    egui::ScrollArea::vertical().max_height(240.0).auto_shrink([false, true]).id_salt("fonts-added").show(ui, |ui| {
+        egui::Grid::new("fonts-added-grid").num_columns(4).striped(true).spacing([12.0, 4.0]).show(ui, |ui| {
+            for h in [crate::tl!("Font"), crate::tl!("File"), crate::tl!("Size"), ""] {
+                ui.label(RichText::new(h).color(t.text_dim));
+            }
+            ui.end_row();
+            for f in shown {
+                ui.label(f.families.first().unwrap_or(&f.stem));
+                ui.label(RichText::new(&f.stem).color(t.text_dim));
+                ui.label(RichText::new(crate::tf!("{size} KB", size = f.bytes.div_ceil(1024))).color(t.text_dim));
+                if ui.small_button(crate::tl!("Remove")).clicked() {
+                    *act = Some(Act::Remove(f.stem.clone()));
+                }
+                ui.end_row();
+            }
+        });
+    });
 }
 
 /// The installed fonts the browser listed, narrowed by what the user types; a click adds one.

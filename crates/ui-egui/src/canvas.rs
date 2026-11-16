@@ -2027,6 +2027,22 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         let p = painter.with_clip_rect(clip);
         crate::parametric::draw_overlay(app, ui, &p, &xf);
     }
+    // Properties' Current Vertex: a cross on that vertex of the one selected polyline.
+    if let [h] = sel.as_slice()
+        && let Some(Some(v)) = ui.ctx().data(|d| d.get_temp::<Option<Vec2>>(crate::palettes::current_vertex_id()))
+        && app
+            .session
+            .doc()
+            .ok()
+            .and_then(|d| d.entity(*h))
+            .is_some_and(|e| matches!(&e.kind, cadcraft_doc::EntityKind::LwPolyline(pl) if pl.vertices.iter().any(|q| q.p == v)))
+    {
+        let c = xf.to_screen(v);
+        let r = 7.0;
+        let stroke = Stroke::new(2.0, Tokens::get().accent);
+        painter.line_segment([c + vec2(-r, -r), c + vec2(r, r)], stroke);
+        painter.line_segment([c + vec2(-r, r), c + vec2(r, -r)], stroke);
+    }
     // Grips on selected objects (when idle or editing grips).
     let grip_edit = app.session.running.as_ref().is_some_and(|r| r.id == "grip");
     if (!grip_edit && (app.canvas.grip_editing || app.session.prompting())) || sel.is_empty() {

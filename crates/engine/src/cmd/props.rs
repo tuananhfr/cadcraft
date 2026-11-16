@@ -1,8 +1,10 @@
 //! Properties: per-object property edits, current properties, MATCHPROP, linetypes, units, RENAME.
 
+mod justify;
 mod matchprop;
 mod rename;
 
+pub use justify::{JUSTIFY_CODES, justify_code};
 pub use matchprop::MatchProps;
 
 use cadcraft_color::Color;
@@ -16,7 +18,7 @@ use crate::{Accept, Input, Interactive, Prompt, Result, Session, Step};
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("properties", "Properties", run_get).menu(&["Modify", "Properties"]).alias(&["pr", "props", "ch", "mo"]).params("{handles?} → properties of the selection").noundo(),
-        CommandSpec::new("properties.set", "Set Properties", run_set).params("{handles?, layer?, color?, linetype?, lineweight?, ltscale?, transparency?: \"ByLayer\" | \"ByBlock\" | 0..90, visible?, <geometry fields: radius, center, start, end, text, height, rotation…>; dimensions: textOverride, dimStyle, textHeight, arrowSize, dimScale, precision (per-dimension overrides)}"),
+        CommandSpec::new("properties.set", "Set Properties", run_set).params("{handles?, layer?, color?, linetype?, lineweight?, ltscale?, transparency?: \"ByLayer\" | \"ByBlock\" | 0..90, visible?, <geometry fields: radius, center, start, end, text, height, rotation…>; text: justify (L C R A M F TL TC TR ML MC MR BL BC BR, the text stays in place); polylines: vertex (0-based) with vertexX, vertexY, startWidth, endWidth; dimensions: textOverride, dimStyle, textHeight, arrowSize, dimScale, precision (per-dimension overrides)}"),
         CommandSpec::new("matchprop", "Match Properties", matchprop::run_matchprop)
             .menu(&["Modify", "Match Properties"])
             .alias(&["ma", "painter"])
@@ -208,6 +210,21 @@ fn run_set(s: &mut Session, p: &Value) -> Result<Value> {
         .transpose()?;
     let dim_over = dim_overrides(p)?;
     let anno_scale = d.current_anno_scale();
+    // Justify: each TEXT re-placed so that it stays where it is (measured before any change).
+    let rejustified: std::collections::HashMap<cadcraft_doc::Handle, cadcraft_doc::Text> = match str_param(p, "justify") {
+        None => Default::default(),
+        Some(code) => {
+            let j = super::draw::justify(code)
+                .ok_or_else(|| bad("properties.set", "`justify` must be L, C, R, A, M, F, TL, TC, TR, ML, MC, MR, BL, BC or BR"))?;
+            let dr: &cadcraft_doc::Drawing = d;
+            hs.iter()
+                .filter_map(|h| match dr.entity(*h).map(|e| &e.kind) {
+                    Some(EntityKind::Text(t)) => Some((*h, justify::rejustify(dr, t, j))),
+                    _ => None,
+                })
+                .collect()
+        }
+    };
     for h in &hs {
         d.modify_entity(*h, |e| {
             // Annotative: Yes supports the current annotation scale; No drops every scale.
@@ -288,6 +305,9 @@ fn run_set(s: &mut Session, p: &Value) -> Result<Value> {
                     }
                 }
                 EntityKind::Text(t) => {
+                    if let Some(n) = rejustified.get(&e.handle) {
+                        t.clone_from(n);
+                    }
                     if let Some(v) = str_param(p, "text") {
                         t.value = v.to_string();
                     }
@@ -324,8 +344,42 @@ fn run_set(s: &mut Session, p: &Value) -> Result<Value> {
                     }
                 }
                 EntityKind::LwPolyline(pl) => {
-                    if let Some(x) = num("width").filter(|x| *x >= 0.0) {
+                    if let Some(x) = num("width").filter(|x| *x >= 0.0 && *x < 1e15) {
+                        // Global width: every segment as wide (segment widths give way to it).
                         pl.const_width = x;
+                        for v in &mut pl.vertices {
+                            v.start_width = 0.0;
+                            v.end_width = 0.0;
+                        }
+                    }
+                    // One vertex (Properties' Current Vertex): its position and its segment's widths.
+                    let at = p.get("vertex").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok());
+                    if let Some(i) = at.filter(|i| *i < pl.vertices.len()) {
+                        let width = |k: &str| num(k).filter(|x| *x >= 0.0 && *x < 1e15);
+                        let (sw, ew) = (width("startWidth"), width("endWidth"));
+                        if (sw.is_some() || ew.is_some()) && pl.const_width > 0.0 {
+                            // A segment width of its own: the global width becomes each segment's.
+                            let w = pl.const_width;
+                            for v in &mut pl.vertices {
+                                v.start_width = w;
+                                v.end_width = w;
+                            }
+                            pl.const_width = 0.0;
+                        }
+                        if let Some(v) = pl.vertices.get_mut(i) {
+                            if let Some(x) = num("vertexX").filter(|x| x.abs() < 1e15) {
+                                v.p.x = x;
+                            }
+                            if let Some(y) = num("vertexY").filter(|y| y.abs() < 1e15) {
+                                v.p.y = y;
+                            }
+                            if let Some(w) = sw {
+                                v.start_width = w;
+                            }
+                            if let Some(w) = ew {
+                                v.end_width = w;
+                            }
+                        }
                     }
                     if let Some(c) = p.get("closed").and_then(Value::as_bool) {
                         pl.closed = c;

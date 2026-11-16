@@ -8,7 +8,10 @@
 //! taken gets a fresh one. Pasted objects get new handles.
 //!
 //! The clipboard can also travel as DXF text ([`system_text`], [`load_system_text`]), so a front
-//! end can put it on the system clipboard and paste it into another CADCraft window.
+//! end can put it on the system clipboard and paste it into another CADCraft window. Cells copied
+//! from a spreadsheet arrive as tab-separated text and become a TABLE ([`load_sheet_text`]).
+
+pub mod sheet;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
@@ -35,6 +38,8 @@ pub struct ClipSource {
     pub defs: Arc<Drawing>,
     /// Counts copies, so a front end mirrors each new clipboard to the system clipboard once.
     pub serial: u64,
+    /// Made in the active drawing's units (a table from spreadsheet cells): pasted at scale 1.
+    pub drawing_units: bool,
 }
 
 /// Put copies of `ents` from the active drawing on the clipboard, with `base` as base point.
@@ -49,7 +54,7 @@ fn set(s: &mut Session, ents: Vec<Entity>, base: Vec2, defs: Drawing, uid: Optio
     let serial = s.clipboard_source.as_ref().map_or(0, |c| c.serial).wrapping_add(1);
     s.clipboard = ents;
     s.clipboard_base = base;
-    s.clipboard_source = Some(ClipSource { uid, defs: Arc::new(defs), serial });
+    s.clipboard_source = Some(ClipSource { uid, defs: Arc::new(defs), serial, drawing_units: false });
 }
 
 /// Enabled check of PASTECLIP and PASTEBLOCK: something to paste.
@@ -80,6 +85,9 @@ pub(crate) fn automatic_scale(s: &Session) -> Option<f64> {
         return Some(1.0);
     }
     let Some(source) = &s.clipboard_source else { return Some(1.0) };
+    if source.drawing_units {
+        return Some(1.0);
+    }
     let from = cadcraft_render::paper::insunits_mm(source.defs.header.i64("INSUNITS", 0))?;
     let to = cadcraft_render::paper::insunits_mm(s.doc().ok()?.header.i64("INSUNITS", 0))?;
     let factor = from / to;
@@ -183,6 +191,41 @@ pub fn load_system_text(s: &mut Session, text: &str) -> bool {
     let base = src.header.point("INSBASE").map(|p| p.xy()).filter(|p| p.is_finite()).unwrap_or(Vec2::ZERO);
     let defs = defs_for(&src, &ents);
     set(s, ents, base, defs, None);
+    true
+}
+
+/// Make cells copied from a spreadsheet (`text`: tab-separated; `html`: the clipboard's HTML when
+/// the front end can read it, for merged cells and column widths) the clipboard: a TABLE in the
+/// current table style, layer and colour, its base point at its top left corner. `false`
+/// (clipboard unchanged) when the text isn't spreadsheet cells or there is no drawing.
+pub fn load_sheet_text(s: &mut Session, text: &str, html: Option<&str>) -> bool {
+    if !sheet::is_sheet(text, html) {
+        return false;
+    }
+    let grid = sheet::with_layout(sheet::parse_tsv(text), html.and_then(sheet::html_layout));
+    if grid.cells.is_empty() {
+        return false;
+    }
+    let Ok(d) = s.doc() else { return false };
+    let style = super::table::current_style(s);
+    let mut common = s.current_common();
+    if let Some(rgb) = d.header.get("CECOLOR_RGB").and_then(|v| v.as_i64()) {
+        common.color = cadcraft_color::Color::True(cadcraft_color::Rgb::from_u32(rgb as u32));
+    }
+    let mut e = Entity::new(Handle(0), EntityKind::Table(sheet::table(&style, &grid, Vec2::ZERO)));
+    e.common = common;
+    let ents = vec![e];
+    let defs = defs_for(d, &ents);
+    let (rows, cols) = (grid.cells.len(), grid.cells.first().map_or(0, Vec::len));
+    set(s, ents, Vec2::ZERO, defs, None);
+    if let Some(c) = s.clipboard_source.as_mut() {
+        c.drawing_units = true;
+    }
+    s.echo(format!("Spreadsheet cells: table of {rows} rows × {cols} columns."));
+    if grid.truncated {
+        let (max_rows, max_cols) = (sheet::MAX_ROWS, sheet::MAX_COLS);
+        s.echo(format!("Only the first {max_rows} rows and {max_cols} columns are pasted."));
+    }
     true
 }
 

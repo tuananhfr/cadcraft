@@ -175,6 +175,40 @@ impl LegacyVi {
         }
     }
 
+    /// Whether `s` is TCVN3 text for this font (so a text editor shows it in Unicode and writes it
+    /// back in TCVN3), and if so whether the font draws every letter as a capital. VNI, whose
+    /// marks are separate characters, is left as typed.
+    pub fn editable_tcvn3(self, s: &str) -> Option<bool> {
+        match self.settled(s)? {
+            LegacyVi::Tcvn3 { upper } => s.chars().any(|c| tcvn3_char(c).is_some() || (upper && c.is_lowercase())).then_some(upper),
+            _ => None,
+        }
+    }
+
+    /// One character of TCVN3 text in Unicode, as the font draws it (one for one).
+    pub fn tcvn3_to_unicode(c: char, upper: bool) -> char {
+        let d = tcvn3_char(c).unwrap_or(c);
+        if !upper {
+            return d;
+        }
+        let mut u = d.to_uppercase();
+        match (u.next(), u.next()) {
+            (Some(x), None) => x,
+            _ => d,
+        }
+    }
+
+    /// The TCVN3 character for Unicode `c`; an all-capitals font takes a capital that TCVN3 has
+    /// no code for (the toned ones) as its small letter, which it draws as a capital. `None`: no
+    /// TCVN3 character draws it.
+    pub fn unicode_to_tcvn3(c: char, upper: bool) -> Option<char> {
+        if c.is_ascii() {
+            return Some(c);
+        }
+        let find = |want: char| TCVN3.iter().find(|(_, v)| *v == want).map(|(k, _)| char::from(*k));
+        find(c).or_else(|| if upper { c.to_lowercase().next().and_then(find) } else { None })
+    }
+
     /// `s` as the font would show it, in Unicode.
     pub fn decode(self, s: &str) -> Cow<'_, str> {
         match self {
@@ -299,6 +333,27 @@ mod tests {
     /// Text as a drawing stores it: each byte as the Latin-1 character.
     fn bytes(b: &[u8]) -> String {
         b.iter().map(|&b| char::from(b)).collect()
+    }
+
+    /// Góp ý 16/11 mục 14: the text editor shows TCVN3 text in Unicode ("§ÞNH VÞ CéT" is ĐỊNH VỊ
+    /// CỘT in an all-capitals font) and writes it back unchanged; Unicode typed there becomes TCVN3.
+    #[test]
+    fn tcvn3_round_trips_through_the_editor() {
+        let raw = "§ÞNH VÞ CéT";
+        let l = LegacyVi::Guess { upper: true };
+        assert_eq!(l.editable_tcvn3(raw), Some(true));
+        let shown: String = raw.chars().map(|c| LegacyVi::tcvn3_to_unicode(c, true)).collect();
+        assert_eq!(shown, "ĐỊNH VỊ CỘT");
+        let back: String = shown.chars().map(|c| LegacyVi::unicode_to_tcvn3(c, true).unwrap_or(c)).collect();
+        assert_eq!(back, raw);
+        // Typed in Unicode, lower case, in a mixed-case font.
+        let typed = "mặt bằng";
+        let raw: String = typed.chars().map(|c| LegacyVi::unicode_to_tcvn3(c, false).unwrap_or(c)).collect();
+        assert_eq!(LegacyVi::Tcvn3 { upper: false }.decode(&raw), typed);
+        // Unicode text in a Vietnamese-named font is not TCVN3: left as typed.
+        assert_eq!(LegacyVi::Guess { upper: false }.editable_tcvn3("Mặt bằng"), None);
+        assert_eq!(LegacyVi::Vni.editable_tcvn3("Ma80t"), None);
+        assert_eq!(LegacyVi::unicode_to_tcvn3('€', false), None);
     }
 
     #[test]

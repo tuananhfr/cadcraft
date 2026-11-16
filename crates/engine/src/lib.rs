@@ -23,6 +23,8 @@ pub mod licence;
 pub mod lisp;
 pub mod mtext_edit;
 pub mod navigation;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod plot_style_library;
 pub mod pointmod;
 pub mod prompt;
 mod recent;

@@ -3,7 +3,9 @@
 //!
 //! egui turns Cmd/Ctrl+C, X and V into `Copy`, `Cut` and `Paste(text)` events instead of key
 //! presses, so the clipboard shortcuts are read from those. A `Paste` arrives only when the system
-//! clipboard holds text; every copy therefore puts its DXF text there.
+//! clipboard holds text; every copy therefore puts its DXF text there. Cells copied from a
+//! spreadsheet (tab-separated text) paste as a table; a desktop host also hands over the
+//! clipboard's HTML ([`offer_html`]) for their merged cells and column widths.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -17,6 +19,17 @@ fn serial_id() -> egui::Id {
 }
 fn text_id() -> egui::Id {
     egui::Id::new("cc_clipboard_text")
+}
+
+/// egui memory: the clipboard's HTML for this frame's paste.
+fn html_id() -> egui::Id {
+    egui::Id::new("cc_clipboard_html")
+}
+
+/// A host that can read the system clipboard's HTML hands it over before a paste is handled
+/// (egui reports only the text).
+pub fn offer_html(ctx: &egui::Context, html: String) {
+    ctx.data_mut(|d| d.insert_temp(html_id(), html));
 }
 
 /// Line endings normalised (pasted text arrives with `\n`), so our own text is recognised.
@@ -54,7 +67,10 @@ pub fn shortcut_commands(app: &mut CadApp, ctx: &egui::Context) -> Vec<&'static 
             egui::Event::Cut => out.push("cutclip"),
             egui::Event::Paste(text) => {
                 let h = hash(&text);
-                if ctx.data(|d| d.get_temp::<u64>(text_id())) != Some(h) && clipboard::load_system_text(&mut app.session, &text) {
+                let html = ctx.data_mut(|d| d.remove_temp::<String>(html_id()));
+                if ctx.data(|d| d.get_temp::<u64>(text_id())) != Some(h)
+                    && (clipboard::load_system_text(&mut app.session, &text) || clipboard::load_sheet_text(&mut app.session, &text, html.as_deref()))
+                {
                     ctx.data_mut(|d| d.insert_temp(text_id(), h));
                 }
                 out.push(if shift { "pasteblock" } else { "pasteclip" });
@@ -63,4 +79,9 @@ pub fn shortcut_commands(app: &mut CadApp, ctx: &egui::Context) -> Vec<&'static 
         }
     }
     out
+}
+
+/// Whether pasted `text` may be spreadsheet cells, so a host fetches the clipboard's HTML.
+pub fn looks_like_sheet(text: &str) -> bool {
+    text.contains('\t') || text.ends_with('\n')
 }

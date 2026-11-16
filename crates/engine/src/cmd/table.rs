@@ -45,6 +45,11 @@ fn usize_param(p: &Value, key: &str) -> Option<usize> {
     p.get(key).and_then(Value::as_u64).and_then(|v| usize::try_from(v).ok())
 }
 
+/// The current table style (CTABLESTYLE).
+pub(crate) fn current_style(s: &Session) -> cadcraft_doc::TableStyle {
+    style_of(s)
+}
+
 fn style_of(s: &Session) -> cadcraft_doc::TableStyle {
     let Ok(d) = s.doc() else { return Default::default() };
     let cur = d.header.str("CTABLESTYLE", "Standard");

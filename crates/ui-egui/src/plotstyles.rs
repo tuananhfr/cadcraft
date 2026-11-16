@@ -27,6 +27,14 @@ fn set_temp<T: Clone + Send + Sync + 'static>(ctx: &egui::Context, id: &str, v: 
     ctx.data_mut(|d| d.insert_temp(egui::Id::new(id), v));
 }
 
+/// The Plot Styles folder, where there is one (not on the web).
+fn library_folder() -> Option<std::path::PathBuf> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return cadcraft_engine::plot_style_library::dir();
+    #[cfg(target_arch = "wasm32")]
+    None
+}
+
 /// Lineweights offered for a style, in millimetres.
 const LINEWEIGHTS: [f64; 12] = [0.0, 0.09, 0.13, 0.18, 0.25, 0.3, 0.35, 0.5, 0.7, 1.0, 1.4, 2.11];
 
@@ -44,10 +52,15 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     if !imports.is_empty() {
         set_temp(ctx, "pstyle_imports", Vec::<String>::new());
         let mut loaded = 0;
+        // With a Plot Styles folder the files are installed once for every drawing; the web keeps
+        // them in the drawing.
+        let install = library_folder().is_some();
         for path in &imports {
-            loaded += usize::from(app.run("stylesmanager", json!({ "action": "load", "path": path })).is_ok());
+            loaded += usize::from(app.run("stylesmanager", json!({ "action": "load", "path": path, "install": install })).is_ok());
         }
-        if imports.len() > 1 {
+        if install {
+            app.set_status(crate::tf!("Installed {loaded} of {count} plot style tables for every drawing", loaded = loaded, count = imports.len()));
+        } else if imports.len() > 1 {
             app.set_status(crate::tf!("Imported {loaded} of {count} plot style tables", loaded = loaded, count = imports.len()));
         }
     }
@@ -72,6 +85,9 @@ fn window(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
         .unwrap_or_default();
     let table = cadcraft_doc::plot_style_table(d, &sel);
     let in_drawing = d.plot_style_tables.iter().any(|x| x.name.eq_ignore_ascii_case(&sel));
+    // Installed in the Plot Styles folder: every drawing can use it (góp ý 16/11 mục 3).
+    let installed = !in_drawing && cadcraft_doc::library_plot_style_table(&sel).is_some();
+    let folder = library_folder();
     let linetypes: Vec<String> =
         d.linetypes.iter().map(|l| l.name.clone()).filter(|n| !n.eq_ignore_ascii_case("ByLayer") && !n.eq_ignore_ascii_case("ByBlock")).collect();
     let mut new_style = temp::<String>(ctx, "pstyle_new").unwrap_or_default();
@@ -100,7 +116,13 @@ fn window(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
             if ui.button(crate::tl!("New STB")).clicked() {
                 action = Some(("stylesmanager", json!({ "action": "new", "name": "new.stb" })));
             }
-            if ui.add_enabled(in_drawing, egui::Button::new(crate::tl!("Delete"))).clicked() {
+            let delete = ui.add_enabled(in_drawing || installed, egui::Button::new(crate::tl!("Delete")));
+            let delete = if installed {
+                delete.on_hover_text(crate::tl!("Remove from the Plot Styles folder: no drawing can use it any more"))
+            } else {
+                delete
+            };
+            if delete.clicked() {
                 action = Some(("stylesmanager", json!({ "action": "delete", "name": sel })));
             }
             // AutoCAD .ctb/.stb files too, several at once (Shift or Ctrl in the file dialog). The
@@ -108,12 +130,31 @@ fn window(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
             if (app.services.pick_open_kind.is_some() || app.services.pick_open.is_some())
                 && ui
                     .button(crate::tl!("Import..."))
-                    .on_hover_text(crate::tl!("Load .ctb or .stb plot style table files; hold Shift or Ctrl to pick several"))
+                    .on_hover_text(if folder.is_some() {
+                        crate::tl!("Install .ctb or .stb files once for every drawing; hold Shift or Ctrl to pick several")
+                    } else {
+                        crate::tl!("Load .ctb or .stb plot style table files; hold Shift or Ctrl to pick several")
+                    })
                     .clicked()
             {
                 set_temp(ctx, "pstyle_imports", app.services.open_files(&crate::PLOT_STYLE_FILE));
             }
         });
+        // The folder every drawing reads its plot styles from, as AutoCAD's Plot Styles folder:
+        // copy .ctb/.stb files into it, then Reload.
+        if let Some(dir) = &folder {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(crate::tf!("Plot Styles folder: {path}", path = dir.display().to_string())).color(t.text_dim));
+                if ui.button(crate::tl!("Open folder")).clicked()
+                    && let Err(e) = crate::folder::open(dir)
+                {
+                    app.set_status(e);
+                }
+                if ui.button(crate::tl!("Reload")).on_hover_text(crate::tl!("Read the folder again after copying files into it")).clicked() {
+                    action = Some(("stylesmanager", json!({ "action": "library", "reload": true })));
+                }
+            });
+        }
         if let Some((name, current, show)) = &layout {
             ui.horizontal(|ui| {
                 ui.label(
@@ -141,7 +182,12 @@ fn window(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
         let named = !table.is_color_dependent();
         picked.retain(|n| table.styles.iter().any(|st| st.name.eq_ignore_ascii_case(n)));
         ui.label(RichText::new(&table.description).color(t.text_dim));
-        if !in_drawing {
+        if installed {
+            ui.label(
+                RichText::new(crate::tl!("Installed for every drawing (Plot Styles folder): editing it keeps an edited copy in this drawing."))
+                    .color(t.text_faint),
+            );
+        } else if !in_drawing {
             ui.label(RichText::new(crate::tl!("A built-in table: editing it keeps an edited copy in the drawing.")).color(t.text_faint));
         }
         if let Some(a) = bulk_row(ui, &table.name, &picked) {

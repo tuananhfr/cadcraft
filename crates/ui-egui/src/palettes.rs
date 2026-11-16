@@ -544,6 +544,26 @@ pub(crate) fn layers_section(app: &mut CadApp, ui: &mut egui::Ui) {
     }
 }
 
+/// The names of TEXT justifications (codes of `cadcraft_engine::cmd::JUSTIFY_CODES`), as
+/// AutoCAD's Properties lists them.
+pub(crate) const JUSTIFY_LABELS: [(&str, &str); 15] = [
+    ("L", "Left"),
+    ("C", "Center"),
+    ("R", "Right"),
+    ("A", "Aligned"),
+    ("M", "Middle"),
+    ("F", "Fit"),
+    ("TL", "Top left"),
+    ("TC", "Top center"),
+    ("TR", "Top right"),
+    ("ML", "Middle left"),
+    ("MC", "Middle center"),
+    ("MR", "Middle right"),
+    ("BL", "Bottom left"),
+    ("BC", "Bottom center"),
+    ("BR", "Bottom right"),
+];
+
 fn prop_row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
     let t = Tokens::get();
     ui.horizontal(|ui| {
@@ -835,8 +855,16 @@ fn cumulative_area<'a>(kinds: impl Iterator<Item = &'a EntityKind>) -> Option<(f
     total
 }
 
+/// egui memory: the polyline vertex Properties' Current Vertex shows (world point), which the
+/// canvas marks with a cross as AutoCAD does; `None` when no single polyline is shown.
+pub(crate) fn current_vertex_id() -> egui::Id {
+    egui::Id::new("cc_properties_current_vertex")
+}
+
 pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     let t = Tokens::get();
+    // Set again below while one polyline is shown.
+    ui.ctx().data_mut(|d| d.insert_temp::<Option<cadcraft_geom::Vec2>>(current_vertex_id(), None));
     properties_header(app, ui);
     let sel = app.session.selection();
     let Ok(d) = app.session.doc() else { return };
@@ -1220,6 +1248,21 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
                 num(ui, crate::tl!("Height"), "height", len(tx.height), &mut set, &mut bad, &ids);
                 num(ui, crate::tl!("Rotation"), "rotation", real(angles.shown(tx.rotation).to_degrees()), &mut set, &mut bad, &ids);
                 num(ui, crate::tl!("Width factor"), "widthFactor", real(tx.width_factor), &mut set, &mut bad, &ids);
+                // Justify, as AutoCAD lists it: the text stays where it is, its placement point moves.
+                prop_row(ui, crate::tl!("Justify"), |ui| {
+                    let current = cadcraft_engine::cmd::justify_code(tx);
+                    let label = |code: &'static str| -> &'static str { JUSTIFY_LABELS.iter().find(|(c, _)| *c == code).map_or(code, |(_, l)| *l) };
+                    ui.menu_button(crate::i18n::t(label(current)), |ui| {
+                        for code in cadcraft_engine::cmd::JUSTIFY_CODES {
+                            if ui.selectable_label(code == current, crate::i18n::t(label(code))).clicked() {
+                                if code != current {
+                                    set = Some(json!({ "handles": ids, "justify": code }));
+                                }
+                                ui.close();
+                            }
+                        }
+                    });
+                });
             }
             EntityKind::MText(tx) => {
                 prop_row(ui, crate::tl!("Contents"), |ui| {
@@ -1231,6 +1274,49 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
                 num(ui, crate::tl!("Defined width"), "width", len(tx.width), &mut set, &mut bad, &ids);
             }
             EntityKind::LwPolyline(pl) => {
+                // Current Vertex, as AutoCAD's: step through the vertices; the one shown is marked
+                // in the drawing, with its position and the widths of the segment starting there.
+                let n = pl.vertices.len();
+                let vid = ui.id().with(("cur_vertex", &ids));
+                let mut cur = ui.data(|d| d.get_temp::<usize>(vid)).unwrap_or(0).min(n.saturating_sub(1));
+                prop_row(ui, crate::tl!("Current vertex"), |ui| {
+                    if ui.small_button("◀").on_hover_text(crate::tl!("Previous vertex")).clicked() {
+                        cur = if cur == 0 { n.saturating_sub(1) } else { cur - 1 };
+                    }
+                    ui.label(format!("{} / {n}", cur + 1));
+                    if ui.small_button("▶").on_hover_text(crate::tl!("Next vertex")).clicked() {
+                        cur = if cur + 1 >= n { 0 } else { cur + 1 };
+                    }
+                });
+                ui.data_mut(|d| d.insert_temp(vid, cur));
+                let mark = pl.vertices.get(cur).map(|v| v.p).filter(|_| sel.len() == 1);
+                ui.ctx().data_mut(|d| d.insert_temp(current_vertex_id(), mark));
+                if let Some(v) = pl.vertices.get(cur) {
+                    prop_row(ui, crate::tl!("Vertex X"), |ui| {
+                        if let Some(f) = number(edit_field(ui, ui.id().with(("vx", &ids, cur)), len(v.p.x)), &mut bad) {
+                            set = Some(json!({ "handles": ids, "vertex": cur, "vertexX": f }));
+                        }
+                    });
+                    prop_row(ui, crate::tl!("Vertex Y"), |ui| {
+                        if let Some(f) = number(edit_field(ui, ui.id().with(("vy", &ids, cur)), len(v.p.y)), &mut bad) {
+                            set = Some(json!({ "handles": ids, "vertex": cur, "vertexY": f }));
+                        }
+                    });
+                    // The last vertex of an open polyline starts no segment.
+                    if pl.closed || cur + 1 < n {
+                        let (sw, ew) = if pl.const_width > 0.0 { (pl.const_width, pl.const_width) } else { (v.start_width, v.end_width) };
+                        prop_row(ui, crate::tl!("Start segment width"), |ui| {
+                            if let Some(f) = number(edit_field(ui, ui.id().with(("sw", &ids, cur)), len(sw)), &mut bad) {
+                                set = Some(json!({ "handles": ids, "vertex": cur, "startWidth": f }));
+                            }
+                        });
+                        prop_row(ui, crate::tl!("End segment width"), |ui| {
+                            if let Some(f) = number(edit_field(ui, ui.id().with(("ew", &ids, cur)), len(ew)), &mut bad) {
+                                set = Some(json!({ "handles": ids, "vertex": cur, "endWidth": f }));
+                            }
+                        });
+                    }
+                }
                 num(ui, crate::tl!("Global width"), "width", len(pl.const_width), &mut set, &mut bad, &ids);
                 let g = cadcraft_geom::Polyline { vertices: pl.vertices.clone(), closed: pl.closed };
                 prop_row(ui, crate::tl!("Length"), |ui| read_only(ui, &len(g.len())));

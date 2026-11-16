@@ -36,6 +36,56 @@ struct State {
     sel: (usize, usize),
     /// A caret position to set on the text box in the next frame (after a toolbar insertion).
     caret: Option<usize>,
+    /// The text is TCVN3 for its font (`.VnArialH`, `chhbg.shx`): shown in Unicode here and written
+    /// back in TCVN3, so the drawing keeps what AutoCAD reads (góp ý 16/11 mục 14). `Some(true)`:
+    /// an all-capitals font.
+    legacy: Option<bool>,
+    /// The field put in with Insert Field: its value is in the text, and it becomes live on OK.
+    field: Option<crate::fielddlg::Picked>,
+}
+
+/// The TCVN3 encoding the text style's font implies for `text`, if the editor should translate it.
+fn legacy_of(app: &CadApp, style: &str, text: &str) -> Option<bool> {
+    let d = app.session.doc().ok()?;
+    let st = d.text_style(style)?;
+    // As the text is drawn: the family the style names (`.VnArialH`), else its font file.
+    let legacy = cadcraft_fonts::LegacyVi::from_name(&st.family).or_else(|| cadcraft_fonts::LegacyVi::from_name(&st.font))?;
+    legacy.editable_tcvn3(text)
+}
+
+/// `contents` with the field's value replaced by its place: the field's template. `None` when
+/// the value was edited away.
+fn field_template(contents: &str, value: &str) -> Option<String> {
+    let esc = value.replace('\\', "\\\\").replace('{', "\\{").replace('}', "\\}");
+    if esc.is_empty() {
+        return None;
+    }
+    let at = contents.find(&esc)?;
+    let mut t = String::with_capacity(contents.len() + 16);
+    t.push_str(contents.get(..at)?);
+    t.push_str(cadcraft_engine::doc::FIELD_INDEX);
+    t.push_str("0>%");
+    t.push_str(contents.get(at + esc.len()..)?);
+    Some(t)
+}
+
+/// After the editor's text went in: the field it holds made live on the text that now has
+/// `contents` (the one edited, or the new one).
+fn attach_field(app: &mut CadApp, contents: &str, picked: &crate::fielddlg::Picked) {
+    let Some(template) = field_template(contents, &picked.value) else { return };
+    let host = app.session.state().ok().and_then(|st| {
+        let space = st.edit_space();
+        st.doc.space(&space).and_then(|store| {
+            store.iter().filter(|e| matches!(&e.kind, cadcraft_engine::doc::EntityKind::MText(m) if m.contents == contents)).map(|e| e.handle).max()
+        })
+    });
+    let Some(h) = host else { return };
+    let mut p = picked.params();
+    p["text"] = serde_json::json!(h.hex());
+    p["template"] = serde_json::json!(template);
+    if let Err(e) = app.run("field", p) {
+        app.session.echo(e);
+    }
 }
 
 fn state_id() -> egui::Id {
@@ -74,8 +124,21 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
                 fmt.base_font = f;
             }
         }
-        State { fmt, typing: CharFmt::default(), typing_at: 0, top: 70.0, sel: (0, 0), caret: None }
+        let legacy = legacy_of(app, &mt.style, fmt.text());
+        if let Some(upper) = legacy {
+            fmt.map_chars(|c| Some(cadcraft_fonts::LegacyVi::tcvn3_to_unicode(c, upper)));
+        }
+        State { fmt, typing: CharFmt::default(), typing_at: 0, top: 70.0, sel: (0, 0), caret: None, legacy, field: None }
     });
+    // A field chosen in the Field dialog goes in at the caret, shown as the font draws it.
+    if let Some(p) = crate::fielddlg::take_picked(ctx) {
+        let shown: String = match st.legacy {
+            Some(upper) => p.value.chars().map(|c| cadcraft_fonts::LegacyVi::tcvn3_to_unicode(c, upper)).collect(),
+            None => p.value.clone(),
+        };
+        insert(&mut st, &shown);
+        st.field = Some(p);
+    }
     let base_h = if mt.height > 0.0 { mt.height } else { 0.2 };
     let px = ((base_h * scale) as f32).clamp(MIN_PX, MAX_PX);
     let width = if mt.width > 0.0 { ((mt.width * scale) as f32).clamp(280.0, rect.width().max(280.0) * 0.9) } else { 380.0 };
@@ -89,6 +152,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     let pos = pos2(at.x.clamp(rect.left(), max_x), at.y.clamp(rect.top() + st.top, (rect.bottom() - 120.0).max(rect.top() + st.top)));
 
     let mut done = Done::No;
+    let mut want_field = false;
     let top_start = pos.y - st.top;
     egui::Area::new(egui::Id::new("mtext_editor_area")).order(egui::Order::Foreground).fixed_pos(pos2(pos.x, top_start)).show(ctx, |ui| {
         egui::Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.accent)).inner_margin(egui::Margin::same(0)).show(ui, |ui| {
@@ -97,7 +161,9 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
             toolbar(ui, &mut st, base_h);
             ruler(ui, &mut st, px, width, base_h);
             st.top = ui.cursor().top() - y0;
-            text_box(ui, &mut st, base_h, px, width, &t);
+            if text_box(ui, &mut st, base_h, px, width, &t) {
+                want_field = true;
+            }
             ui.horizontal(|ui| {
                 ui.add_space(4.0);
                 if ui.button(crate::tl!("OK")).clicked() {
@@ -111,10 +177,16 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
             });
         });
     });
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    // The Field dialog over the editor takes the keys while it is open.
+    if crate::fielddlg::editor_open(ctx) {
+        crate::fielddlg::editor_dialog(app, ctx);
+    } else if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         done = Done::Cancel;
     } else if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter)) {
         done = Done::Ok;
+    } else if want_field || ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+        // Insert Field, as AutoCAD's Ctrl+F in the text editor.
+        crate::fielddlg::open_editor(app, ctx);
     }
     match done {
         Done::No => {
@@ -125,8 +197,16 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
             // The editor holds the whole contents: one input, then Enter ends MTEXT's text entry.
             let creating = app.session.running.as_ref().is_some_and(|r| r.id == "mtext");
             if !st.fmt.is_empty() {
-                let contents = crate::i18n::fold::nfc(&st.fmt.to_contents()).into_owned();
-                let _ = app.session.input(cadcraft_engine::Input::Text(contents));
+                // Back to TCVN3 for a TCVN3 font; a character TCVN3 has no code for stays as typed.
+                let mut fmt = st.fmt.clone();
+                if let Some(upper) = st.legacy {
+                    fmt.map_chars(|c| Some(cadcraft_fonts::LegacyVi::unicode_to_tcvn3(c, upper).unwrap_or(c)));
+                }
+                let contents = crate::i18n::fold::nfc(&fmt.to_contents()).into_owned();
+                let _ = app.session.input(cadcraft_engine::Input::Text(contents.clone()));
+                if let Some(p) = &st.field {
+                    attach_field(app, &contents, p);
+                }
             } else if !creating {
                 // Emptied existing text: TEXTEDIT keeps it as it was rather than leaving nothing.
                 let _ = app.session.input(cadcraft_engine::Input::Enter);
@@ -147,6 +227,8 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
 struct TextBox {
     from: String,
     value: String,
+    /// TCVN3 for its font: edited in Unicode, written back in TCVN3 (see [`State::legacy`]).
+    legacy: Option<bool>,
 }
 
 fn text_box_id() -> egui::Id {
@@ -163,10 +245,14 @@ pub fn show_text(app: &mut CadApp, ctx: &egui::Context) {
     };
     let t = Tokens::get();
     let (rect, scale) = app.canvas.xf.map_or((ctx.content_rect(), 20.0), |x| (x.rect, x.scale.max(1e-6)));
-    let mut st = ctx
-        .data_mut(|d| d.get_temp::<TextBox>(text_box_id()))
-        .filter(|b| b.from == text.value)
-        .unwrap_or_else(|| TextBox { from: text.value.clone(), value: text.value.clone() });
+    let mut st = ctx.data_mut(|d| d.get_temp::<TextBox>(text_box_id())).filter(|b| b.from == text.value).unwrap_or_else(|| {
+        let legacy = legacy_of(app, &text.style, &text.value);
+        let value = match legacy {
+            Some(upper) => text.value.chars().map(|c| cadcraft_fonts::LegacyVi::tcvn3_to_unicode(c, upper)).collect(),
+            None => text.value.clone(),
+        };
+        TextBox { from: text.value.clone(), value, legacy }
+    });
     let px = ((text.height * scale) as f32).clamp(MIN_PX, MAX_PX);
     // The box sits on the text's baseline (rotation is ignored while editing).
     let at = app.canvas.xf.map_or(rect.center(), |x| x.to_screen(text.insert.xy()));
@@ -202,11 +288,12 @@ pub fn show_text(app: &mut CadApp, ctx: &egui::Context) {
         Done::Ok => {
             ctx.data_mut(|d| d.remove::<TextBox>(text_box_id()));
             // An emptied box keeps the text as it was rather than leaving an empty object.
-            let input = if st.value.trim().is_empty() || st.value == st.from {
-                cadcraft_engine::Input::Enter
-            } else {
-                cadcraft_engine::Input::Text(crate::i18n::fold::nfc(&st.value).into_owned())
+            let typed = crate::i18n::fold::nfc(&st.value).into_owned();
+            let value = match st.legacy {
+                Some(upper) => typed.chars().map(|c| cadcraft_fonts::LegacyVi::unicode_to_tcvn3(c, upper).unwrap_or(c)).collect(),
+                None => typed,
             };
+            let input = if value.trim().is_empty() || value == st.from { cadcraft_engine::Input::Enter } else { cadcraft_engine::Input::Text(value) };
             if let Err(e) = app.session.input(input) {
                 app.session.echo(e.to_string());
             }
@@ -308,7 +395,7 @@ fn toolbar(ui: &mut egui::Ui, st: &mut State, base_h: f64) {
         }
         // Colour
         let swatch = cur.color.map_or(ui.visuals().text_color(), color32);
-        ui.menu_button(RichText::new("A▾").color(swatch).strong(), |ui| {
+        ui.menu_button(RichText::new("A").color(swatch).strong().underline(), |ui| {
             if ui.button(crate::tl!("ByLayer")).clicked() {
                 change(st, |c| c.color = None);
                 refocus = true;
@@ -339,14 +426,14 @@ fn toolbar(ui: &mut egui::Ui, st: &mut State, base_h: f64) {
         ui.separator();
         // Paragraph alignment
         let para = st.fmt.para(st.fmt.paragraph_of(range.start));
-        for (al, glyph, tip) in [
-            (ParaAlign::Left, "⇤", crate::tl!("Left")),
-            (ParaAlign::Center, "↔", crate::tl!("Center")),
-            (ParaAlign::Right, "⇥", crate::tl!("Right")),
-            (ParaAlign::Justify, "≡", crate::tl!("Justify")),
+        for (al, tip) in [
+            (ParaAlign::Left, crate::tl!("Left")),
+            (ParaAlign::Center, crate::tl!("Center")),
+            (ParaAlign::Right, crate::tl!("Right")),
+            (ParaAlign::Justify, crate::tl!("Justify")),
         ] {
             let on = para.align == al;
-            if ui.selectable_label(on, glyph).on_hover_text(tip).clicked() {
+            if align_button(ui, on, al).on_hover_text(tip).clicked() {
                 st.fmt.edit_paras(range.clone(), |p| p.align = if on { ParaAlign::Default } else { al });
                 refocus = true;
             }
@@ -362,10 +449,10 @@ fn toolbar(ui: &mut egui::Ui, st: &mut State, base_h: f64) {
             refocus = true;
         }
         for (glyph, tip, code) in [
-            ("⇥|", crate::tl!("Insert tab"), "\t"),
+            ("→|", crate::tl!("Insert tab"), "\t"),
             ("°", crate::tl!("Degree"), "°"),
             ("±", crate::tl!("Plus/minus"), "±"),
-            ("⌀", crate::tl!("Diameter"), "⌀"),
+            ("Ø", crate::tl!("Diameter"), "⌀"),
         ] {
             if ui.button(glyph).on_hover_text(tip).clicked() {
                 insert(st, code);
@@ -376,6 +463,30 @@ fn toolbar(ui: &mut egui::Ui, st: &mut State, base_h: f64) {
     if refocus {
         ui.ctx().memory_mut(|m| m.request_focus(edit_id()));
     }
+}
+
+/// A paragraph alignment button: four lines drawn as the alignment sets them (the UI font has no
+/// alignment glyphs).
+fn align_button(ui: &mut egui::Ui, on: bool, al: ParaAlign) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 20.0), Sense::click());
+    let vis = ui.style().interact_selectable(&resp, on);
+    if on || resp.hovered() {
+        ui.painter().rect_filled(rect, 3.0, vis.weak_bg_fill);
+    }
+    let stroke = Stroke::new(1.5, vis.fg_stroke.color);
+    let inner = rect.shrink2(vec2(6.0, 5.0));
+    for i in 0..4 {
+        let y = inner.top() + i as f32 * inner.height() / 3.0;
+        let long = i % 2 == 0;
+        let w = if long || al == ParaAlign::Justify { inner.width() } else { inner.width() * 0.6 };
+        let x0 = match al {
+            ParaAlign::Center => inner.center().x - w / 2.0,
+            ParaAlign::Right => inner.right() - w,
+            _ => inner.left(),
+        };
+        ui.painter().line_segment([pos2(x0, y), pos2(x0 + w, y)], stroke);
+    }
+    resp
 }
 
 /// Insert `s` at the caret (over the selection).
@@ -456,7 +567,8 @@ fn ruler(ui: &mut egui::Ui, st: &mut State, px: f32, width: f32, base_h: f64) {
     bg.on_hover_text(crate::tl!("Click the ruler to add a tab stop, right-click to remove one"));
 }
 
-fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32, t: &Tokens) {
+/// The text box; true when its right-click menu asked for Insert Field.
+fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32, t: &Tokens) -> bool {
     let id = edit_id();
     if let Some(at) = st.caret.take()
         && let Some(mut s) = egui::TextEdit::load_state(ui.ctx(), id)
@@ -521,6 +633,22 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
     if !out.response.has_focus() && buf.is_empty() && st.fmt.is_empty() {
         out.response.request_focus();
     }
+    // Right-click: Insert Field (Ctrl+F) and the symbols, as AutoCAD's editor menu.
+    let mut want_field = false;
+    out.response.context_menu(|ui| {
+        let keys = ui.ctx().format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::F));
+        if ui.add(egui::Button::new(crate::tl!("Insert Field...")).shortcut_text(keys)).clicked() {
+            want_field = true;
+            ui.close();
+        }
+        ui.separator();
+        for (label, code) in [(crate::tl!("Degree"), "°"), (crate::tl!("Plus/minus"), "±"), (crate::tl!("Diameter"), "⌀")] {
+            if ui.button(format!("{label}  {code}")).clicked() {
+                insert(st, code);
+                ui.close();
+            }
+        }
+    });
     if out.response.changed() {
         let typing = st.typing.clone();
         st.fmt.set_text(&buf, &typing);
@@ -538,6 +666,7 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
             }
         }
     }
+    want_field
 }
 
 #[cfg(test)]

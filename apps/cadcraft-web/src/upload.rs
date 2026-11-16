@@ -154,6 +154,20 @@ impl Inbox {
         let Some(document) = web_sys::window().and_then(|w| w.document()) else { return };
         let inbox = self.clone();
         let on_paste = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::ClipboardEvent)>::new(move |e: web_sys::ClipboardEvent| {
+            // Cells copied from Excel come with a picture of them too: paste the cells (egui gets
+            // their text; their HTML tells merged cells and column widths), not the picture.
+            if let Some(data) = e.clipboard_data() {
+                let text = data.get_data("text/plain").unwrap_or_default();
+                let html = data.get_data("text/html").unwrap_or_default();
+                if !text.trim().is_empty()
+                    && (cadcraft_ui_egui::clipboard::looks_like_sheet(&text) || html.to_ascii_lowercase().contains("<td"))
+                {
+                    if !html.is_empty() {
+                        cadcraft_ui_egui::clipboard::offer_html(&inbox.ctx, html);
+                    }
+                    return;
+                }
+            }
             let Some(files) = e.clipboard_data().and_then(|d| d.files()) else { return };
             for i in 0..files.length() {
                 let Some(file) = files.get(i) else { continue };

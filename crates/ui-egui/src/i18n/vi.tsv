@@ -5301,3 +5301,58 @@ echo	Drawing extents include very distant objects. Review outliers; all visible 
 	Maximize	Phóng to
 	Restore Down	Thu về
 	More status bar items	Thêm mục thanh trạng thái
+	Top center	Trên giữa
+	Middle left	Giữa trái
+	Middle center	Chính giữa
+	Middle right	Giữa phải
+	Bottom center	Dưới giữa
+	Current vertex	Đỉnh hiện tại
+	Previous vertex	Đỉnh trước
+	Next vertex	Đỉnh sau
+	Vertex X	Đỉnh X
+	Vertex Y	Đỉnh Y
+	Start segment width	Bề rộng đầu đoạn
+	End segment width	Bề rộng cuối đoạn
+echo	Spreadsheet cells: table of {rows} rows × {cols} columns.	Ô bảng tính: bảng {rows} hàng × {cols} cột.
+echo	Only the first {max_rows} rows and {max_cols} columns are pasted.	Chỉ dán {max_rows} hàng và {max_cols} cột đầu tiên.
+	{path} is already open; switched to it.	{path} đã đang mở; đã chuyển sang bản vẽ đó.
+	Remove from the Plot Styles folder: no drawing can use it any more	Gỡ khỏi thư mục Plot Styles: không bản vẽ nào dùng được nữa
+	Install .ctb or .stb files once for every drawing; hold Shift or Ctrl to pick several	Cài tệp .ctb hoặc .stb một lần cho mọi bản vẽ; giữ Shift hoặc Ctrl để chọn nhiều tệp
+	Plot Styles folder: {path}	Thư mục nét in (Plot Styles): {path}
+	Read the folder again after copying files into it	Đọc lại thư mục sau khi chép tệp vào
+	Installed for every drawing (Plot Styles folder): editing it keeps an edited copy in this drawing.	Đã cài cho mọi bản vẽ (thư mục Plot Styles): sửa bảng này sẽ lưu một bản đã sửa trong bản vẽ hiện tại.
+	Installed {loaded} of {count} plot style tables for every drawing	Đã cài {loaded}/{count} bảng nét in cho mọi bản vẽ
+	Fonts you added ({count})	Font đã thêm ({count})
+	Fonts folder: {path}	Thư mục font: {path}
+	Copy .ttf, .otf, .ttc or .shx files here, then Reload	Chép tệp .ttf, .otf, .ttc hoặc .shx vào đây rồi bấm Tải lại
+	Fonts folder read: {count} new fonts	Đã đọc thư mục font: {count} font mới
+	Find a font	Tìm font
+	{size} KB	{size} KB
+	Size	Dung lượng
+	Select the object the field shows; Esc returns to the dialog	Chọn đối tượng mà Field hiển thị; Esc để quay lại hộp thoại
+	Find a block	Tìm block
+	Selected objects	Đối tượng đang chọn
+	Blocks with attributes	Block có thuộc tính (attribute)
+	None in this space.	Không có trong không gian này.
+	Hide the dialog and click the object in the drawing	Ẩn hộp thoại và bấm vào đối tượng trong bản vẽ
+	Property	Thuộc tính
+	Choose an object first.	Hãy chọn đối tượng trước.
+	Block attribute	Thuộc tính của block
+	The field goes in at the caret and follows its object.	Field được chèn tại con trỏ và tự cập nhật theo đối tượng.
+	After OK, click where the field text goes.	Sau khi bấm OK, bấm vào chỗ đặt chữ Field.
+	(none)	(không)
+	Uppercase	IN HOA
+	Lowercase	chữ thường
+	First capital	Hoa chữ đầu
+	Title case	Hoa Đầu Mỗi Từ
+	Position	Vị trí
+	Start point	Điểm đầu
+	End point	Điểm cuối
+	Insert Field...	Chèn Field...
+echo	`attribute` needs `object` to be a block reference	`attribute` cần `object` là một block (block reference)
+echo	`template` goes with `text`	`template` phải đi kèm `text`
+echo	`template` must hold the field's place %<\_FldIdx 0>% once	`template` phải chứa đúng một chỗ đặt field %<\_FldIdx 0>%
+echo	The object has no area, length, position or attributes.	Đối tượng không có diện tích, chiều dài, vị trí hay thuộc tính (attribute).
+echo	tables can't be installed here; leave out `install` to keep the table in the drawing	không cài được bảng nét in ở đây; bỏ `install` để giữ bảng trong bản vẽ
+echo	unknown action `{other}` (list, get, new, set, delete, load, save, library)	không nhận diện được thao tác `{other}` (list, get, new, set, delete, load, save, library)
+echo	`{file_name}` is not a .ctb or .stb file	`{file_name}` không phải tệp .ctb hoặc .stb

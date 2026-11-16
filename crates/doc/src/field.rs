@@ -104,11 +104,52 @@ pub struct NumFormat {
     /// Decimal separator (`%dsN`, a character code); `None`: a point.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decimal: Option<char>,
+    /// Letter case of a text value (`%tcN`): 0 as it is, 1 UPPERCASE, 2 lowercase, 3 First
+    /// capital, 4 Title Case (góp ý 16/11 mục 8).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub text_case: u8,
+}
+
+fn is_zero(n: &u8) -> bool {
+    *n == 0
+}
+
+/// `t` in letter case `case` (see [`NumFormat::text_case`]).
+pub fn apply_text_case(t: &str, case: u8) -> String {
+    match case {
+        1 => t.to_uppercase(),
+        2 => t.to_lowercase(),
+        3 => {
+            let lower = t.to_lowercase();
+            let mut c = lower.chars();
+            match c.next() {
+                Some(f) => f.to_uppercase().chain(c).collect(),
+                None => String::new(),
+            }
+        }
+        4 => {
+            let mut out = String::with_capacity(t.len());
+            let mut start = true;
+            for ch in t.chars() {
+                if ch.is_whitespace() {
+                    start = true;
+                    out.push(ch);
+                } else if start {
+                    out.extend(ch.to_uppercase());
+                    start = false;
+                } else {
+                    out.extend(ch.to_lowercase());
+                }
+            }
+            out
+        }
+        _ => t.to_string(),
+    }
 }
 
 impl Default for NumFormat {
     fn default() -> Self {
-        NumFormat { precision: None, factor: 1.0, prefix: String::new(), suffix: String::new(), coords: 3, zeros: 0, decimal: None }
+        NumFormat { precision: None, factor: 1.0, prefix: String::new(), suffix: String::new(), coords: 3, zeros: 0, decimal: None, text_case: 0 }
     }
 }
 
@@ -143,6 +184,7 @@ impl NumFormat {
                 ("pt", Some(p)) => out.coords = (p & 7) as u8,
                 ("zs", Some(z)) => out.zeros = (z & 12) as u8,
                 ("ds", Some(c)) => out.decimal = char::from_u32(c).filter(|c| !c.is_control()),
+                ("tc", Some(c)) => out.text_case = c.min(4) as u8,
                 ("ct", Some(8)) => {
                     if let Some(f) = bracket.as_deref().and_then(|b| b.trim().parse::<f64>().ok()).filter(|f| f.is_finite() && *f != 0.0) {
                         out.factor = f;
@@ -197,7 +239,7 @@ impl NumFormat {
                     p.iter().enumerate().filter(|(i, _)| self.coords & (1 << i) != 0).map(|(_, c)| self.number(*c, luprec)).collect();
                 parts.join(", ")
             }
-            FieldValue::Text(t) => t.clone(),
+            FieldValue::Text(t) => apply_text_case(t, self.text_case),
         };
         format!("{}{}{}", self.prefix, body, self.suffix)
     }
@@ -240,7 +282,13 @@ pub enum FieldNode {
     },
     /// The text of an attribute of a block reference ([`SELF`]: the one holding the field).
     #[serde(rename_all = "camelCase")]
-    Attrib { insert: Handle, tag: String },
+    Attrib {
+        insert: Handle,
+        tag: String,
+        /// Letter case, prefix and suffix of the text shown.
+        #[serde(default)]
+        format: NumFormat,
+    },
     /// A formula: numbers, `+ - * / ^`, parentheses and `%<\_FldIdx n>%` for the value of
     /// `nodes[n]`.
     #[serde(rename_all = "camelCase")]
@@ -266,6 +314,11 @@ pub struct Field {
 }
 
 impl Field {
+    /// The field showing one value.
+    pub fn single(node: FieldNode) -> Field {
+        Field { template: format!("{FIELD_INDEX}0>%"), nodes: vec![node], shown: String::new() }
+    }
+
     /// The field showing one object property.
     pub fn simple(object: Handle, prop: FieldProp, format: NumFormat) -> Field {
         Field { template: format!("{FIELD_INDEX}0>%"), nodes: vec![FieldNode::Prop { object, prop, format }], shown: String::new() }
@@ -421,6 +474,26 @@ impl ExprParser<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_case_formats() {
+        let v = FieldValue::Text("mặt BẰNG rải thép".into());
+        let show = |c: u8| NumFormat { text_case: c, ..NumFormat::default() }.show(&v, 4);
+        assert_eq!(show(0), "mặt BẰNG rải thép");
+        assert_eq!(show(1), "MẶT BẰNG RẢI THÉP");
+        assert_eq!(show(2), "mặt bằng rải thép");
+        assert_eq!(show(3), "Mặt bằng rải thép");
+        assert_eq!(show(4), "Mặt Bằng Rải Thép");
+        assert_eq!(NumFormat::from_acad("%tc3").text_case, 3);
+        assert_eq!(NumFormat::from_acad("%tc9").text_case, 4);
+        // Fields kept before text cases read the same.
+        let old: FieldNode = serde_json::from_str(r#"{"kind":"attrib","insert":0,"tag":"A"}"#).unwrap_or(FieldNode::Expr {
+            expr: String::new(),
+            nodes: Vec::new(),
+            format: NumFormat::default(),
+        });
+        assert!(matches!(old, FieldNode::Attrib { ref format, .. } if format.text_case == 0), "{old:?}");
+    }
 
     #[test]
     fn autocad_formats_are_read_and_applied() {

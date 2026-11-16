@@ -21,7 +21,10 @@ pub fn specs() -> Vec<CommandSpec> {
                 "{object: handle, property: area|perimeter|length|position|x|y|startPoint|endPoint|radius|diameter|measurement|textString, \
                  at?: [x,y] (a new MTEXT) | text?: handle (an existing TEXT or MTEXT) | insert?: handle + tag (a block attribute; \
                  object = the same block follows its copies), height?, precision? (default LUPREC), factor? (e.g. 0.000001 for mm² to m²), \
-                 prefix?, suffix?} → {handle, value}: the text shows the property and follows the object",
+                 prefix?, suffix?, textCase?: none|upper|lower|first|title, attribute?: tag (object = a block reference: the text of \
+                 its attribute, in place of property), template?: the TEXT/MTEXT's text with %<\\_FldIdx 0>% where the value goes} → \
+                 {handle, value}: the text shows the property and follows the object. {object, info: true} → {attributes: \
+                 [{tag, value}], properties: [{name, value}], blockName} without a change",
             )
             .interactive(|_| Ok(Box::new(FieldM::default()))),
         CommandSpec::new("updatefield", "Update Fields", run_updatefield)
@@ -119,7 +122,7 @@ impl Ctx<'_> {
     fn value(&self, n: &FieldNode, depth: usize) -> Option<FieldValue> {
         match n {
             FieldNode::Prop { object, prop, .. } => prop_value(self.d, self.object(*object)?, *prop),
-            FieldNode::Attrib { insert, tag } => {
+            FieldNode::Attrib { insert, tag, .. } => {
                 let EntityKind::Insert(i) = self.object(*insert)? else { return None };
                 i.attribs.iter().find(|a| a.tag.eq_ignore_ascii_case(tag)).map(|a| FieldValue::Text(a.text.value.clone()))
             }
@@ -155,8 +158,7 @@ impl Ctx<'_> {
 
 fn format_of(n: &FieldNode) -> Option<&NumFormat> {
     match n {
-        FieldNode::Prop { format, .. } | FieldNode::Expr { format, .. } => Some(format),
-        FieldNode::Attrib { .. } => None,
+        FieldNode::Prop { format, .. } | FieldNode::Expr { format, .. } | FieldNode::Attrib { format, .. } => Some(format),
     }
 }
 
@@ -304,8 +306,52 @@ enum Host {
     Attrib(Handle, usize),
 }
 
+/// The letter case a `textCase` parameter names (see [`NumFormat::text_case`]).
+fn text_case(cmd: &str, p: &Value) -> Result<u8> {
+    match p.get("textCase") {
+        None | Some(Value::Null) => Ok(0),
+        Some(Value::Number(n)) => n.as_u64().filter(|n| *n <= 4).map(|n| n as u8).ok_or_else(|| bad(cmd, "`textCase` must be 0 to 4")),
+        Some(Value::String(t)) => case_keyword(t).ok_or_else(|| bad(cmd, "`textCase` must be none, upper, lower, first or title")),
+        Some(_) => Err(bad(cmd, "`textCase` must be none, upper, lower, first or title")),
+    }
+}
+
+/// The letter case a word names (`upper`, `Titlecase`...).
+fn case_keyword(t: &str) -> Option<u8> {
+    match t.trim().to_ascii_lowercase().as_str() {
+        "" | "none" => Some(0),
+        "upper" | "uppercase" => Some(1),
+        "lower" | "lowercase" => Some(2),
+        "first" | "firstcapital" => Some(3),
+        "title" | "titlecase" => Some(4),
+        _ => None,
+    }
+}
+
+/// What a field could show of `object`: its properties and, for a block reference, its
+/// attributes (the Field dialog's lists).
+pub fn field_info(d: &Drawing, object: Handle) -> Result<Value> {
+    let e = d.entity(object).ok_or_else(|| bad("field", "no such object"))?;
+    let lp = luprec(d);
+    let properties: Vec<Value> = props_of(d, &e.kind)
+        .into_iter()
+        .map(|p| json!({ "name": p.name(), "value": prop_value(d, &e.kind, p).map(|v| NumFormat::default().show(&v, lp)) }))
+        .collect();
+    let (attributes, block) = match &e.kind {
+        EntityKind::Insert(i) => {
+            (i.attribs.iter().map(|a| json!({ "tag": a.tag, "value": a.text.value })).collect::<Vec<_>>(), Some(i.block.clone()))
+        }
+        _ => (Vec::new(), None),
+    };
+    Ok(json!({ "properties": properties, "attributes": attributes, "blockName": block }))
+}
+
 fn run_field(s: &mut Session, p: &Value) -> Result<Value> {
     let d = s.doc()?;
+    if p.get("info").and_then(Value::as_bool) == Some(true) {
+        let object = handle_of("field", p, "object")?.ok_or_else(|| bad("field", "`object` is required"))?;
+        return field_info(d, object);
+    }
     let host = if let Some(t) = handle_of("field", p, "text")? {
         if !d.entity(t).is_some_and(|e| matches!(e.kind, EntityKind::Text(_) | EntityKind::MText(_))) {
             return Err(bad("field", "`text` must be a TEXT or MTEXT"));
@@ -324,7 +370,13 @@ fn run_field(s: &mut Session, p: &Value) -> Result<Value> {
         Host::New(point_req("field", p, "at")?)
     };
     let mut object = handle_of("field", p, "object")?.ok_or_else(|| bad("field", "`object` is required"))?;
-    let name = str_param(p, "property").ok_or_else(|| bad("field", "`property` is required"))?;
+    let case = text_case("field", p)?;
+    // The text of one attribute of a block reference (a title block's TENBANVE...).
+    let attribute = str_param(p, "attribute").map(str::trim).filter(|t| !t.is_empty());
+    let name = match attribute {
+        Some(_) => "textString",
+        None => str_param(p, "property").ok_or_else(|| bad("field", "`property` or `attribute` is required"))?,
+    };
     let (prop, coords) = match name.trim().to_ascii_lowercase().as_str() {
         "x" => (FieldProp::Position, 1),
         "y" => (FieldProp::Position, 2),
@@ -340,9 +392,36 @@ fn run_field(s: &mut Session, p: &Value) -> Result<Value> {
         ),
     };
     let src = d.entity(object).ok_or_else(|| bad("field", "no such object"))?;
-    if prop_value(d, &src.kind, prop).is_none() {
-        return Err(bad("field", format!("the object has no {}", prop.name())));
-    }
+    let attribute = match attribute {
+        Some(tag) => {
+            let EntityKind::Insert(i) = &src.kind else { return Err(bad("field", "`attribute` needs `object` to be a block reference")) };
+            let a = i
+                .attribs
+                .iter()
+                .find(|a| a.tag.eq_ignore_ascii_case(tag))
+                .ok_or_else(|| bad("field", format!("the block has no attribute {tag}")))?;
+            Some(a.tag.clone())
+        }
+        None => {
+            if prop_value(d, &src.kind, prop).is_none() {
+                return Err(bad("field", format!("the object has no {}", prop.name())));
+            }
+            None
+        }
+    };
+    // Where the value goes in the host's text; without one the text is the value alone.
+    let template = match str_param(p, "template") {
+        None => None,
+        Some(t) => {
+            if !matches!(host, Host::Text(_)) {
+                return Err(bad("field", "`template` goes with `text`"));
+            }
+            if t.matches(&format!("{}0>%", cadcraft_doc::FIELD_INDEX)).count() != 1 || t.chars().count() > 65_536 {
+                return Err(bad("field", "`template` must hold the field's place %<\\_FldIdx 0>% once"));
+            }
+            Some(t.to_string())
+        }
+    };
     let precision = match p.get("precision") {
         None | Some(Value::Null) => None,
         Some(v) => Some(
@@ -366,9 +445,16 @@ fn run_field(s: &mut Session, p: &Value) -> Result<Value> {
         prefix: str_param(p, "prefix").unwrap_or_default().to_string(),
         suffix: str_param(p, "suffix").unwrap_or_default().to_string(),
         coords,
+        text_case: case,
         ..NumFormat::default()
     };
-    let mut field = Field::simple(object, prop, format);
+    let mut field = match attribute {
+        Some(tag) => Field::single(FieldNode::Attrib { insert: object, tag, format }),
+        None => Field::simple(object, prop, format),
+    };
+    if let Some(t) = template {
+        field.template = t;
+    }
     let lp = luprec(d);
     let (handle, value) = match host {
         Host::Attrib(ins, k) => {
@@ -432,7 +518,12 @@ fn run_updatefield(s: &mut Session, p: &Value) -> Result<Value> {
 struct FieldM {
     object: Option<Handle>,
     props: Vec<FieldProp>,
+    /// The picked block reference's attribute tags: each is a keyword too (góp ý 16/11 mục 8).
+    attrs: Vec<String>,
     prop: Option<(FieldProp, u8)>,
+    attr: Option<String>,
+    /// Letter case of a text value (keywords at the point prompt).
+    case: u8,
 }
 
 /// The keyword offered for a property.
@@ -451,13 +542,21 @@ fn keyword(p: FieldProp) -> &'static str {
     }
 }
 
+/// The letter-case keywords of a text value.
+const CASE_KEYWORDS: [&str; 5] = ["None", "Uppercase", "Lowercase", "Firstcapital", "Titlecase"];
+
 impl FieldM {
-    fn keywords(&self) -> Vec<&'static str> {
+    fn keywords(&self) -> Vec<&str> {
         let mut kws: Vec<&str> = self.props.iter().map(|p| keyword(*p)).collect();
         if self.props.contains(&FieldProp::Position) {
             kws.extend(["X", "Y"]);
         }
+        kws.extend(self.attrs.iter().map(String::as_str));
         kws
+    }
+    /// Whether the value is a text, which can be shown in another letter case.
+    fn text_value(&self) -> bool {
+        self.attr.is_some() || matches!(self.prop, Some((FieldProp::TextString, _)))
     }
 }
 
@@ -477,7 +576,8 @@ impl Interactive for FieldM {
             }
             return pr;
         }
-        Prompt::new("Specify insertion point", Accept::POINT)
+        let pr = Prompt::new("Specify insertion point", Accept::POINT);
+        if self.text_value() { pr.kw(&CASE_KEYWORDS) } else { pr }
     }
     fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
         let Some(object) = self.object else {
@@ -486,11 +586,16 @@ impl Interactive for FieldM {
                     let Some(h) = hs.first().copied() else { return Ok(Step::Continue) };
                     let d = s.doc()?;
                     let props = d.entity(h).map(|e| props_of(d, &e.kind)).unwrap_or_default();
-                    if props.is_empty() {
-                        s.echo("The object has no area, length or position.");
+                    let attrs: Vec<String> = match d.entity(h).map(|e| &e.kind) {
+                        Some(EntityKind::Insert(ins)) => ins.attribs.iter().map(|a| a.tag.clone()).filter(|t| !t.trim().is_empty()).collect(),
+                        _ => Vec::new(),
+                    };
+                    if props.is_empty() && attrs.is_empty() {
+                        s.echo("The object has no area, length, position or attributes.");
                     } else {
                         self.object = Some(h);
                         self.props = props;
+                        self.attrs = attrs;
                     }
                 }
                 Input::Enter => return Ok(Step::Done),
@@ -499,14 +604,22 @@ impl Interactive for FieldM {
             return Ok(Step::Continue);
         };
         let Some((prop, coords)) = self.prop else {
-            let chosen = match i {
-                Input::Enter => self.props.first().map(|p| (*p, 3)),
+            let chosen = match &i {
+                Input::Enter => self.props.first().map(|p| (*p, 3)).or_else(|| {
+                    self.attr = self.attrs.first().cloned();
+                    self.attr.as_ref().map(|_| (FieldProp::TextString, 3))
+                }),
                 Input::Text(t) | Input::Keyword(t) => match t.trim().to_ascii_lowercase().as_str() {
                     "x" => Some((FieldProp::Position, 1)),
                     "y" => Some((FieldProp::Position, 2)),
-                    _ => FieldProp::parse(&t).map(|p| (p, 3)),
+                    _ => FieldProp::parse(t).map(|p| (p, 3)),
                 }
-                .filter(|(p, _)| self.props.contains(p)),
+                .filter(|(p, _)| self.props.contains(p))
+                .or_else(|| {
+                    // An attribute's tag.
+                    self.attr = self.attrs.iter().find(|a| a.eq_ignore_ascii_case(t.trim())).cloned();
+                    self.attr.as_ref().map(|_| (FieldProp::TextString, 3))
+                }),
                 _ => return Ok(Step::Continue),
             };
             match chosen {
@@ -522,11 +635,24 @@ impl Interactive for FieldM {
                     2 => "y",
                     _ => prop.name(),
                 };
-                let r = run_field(s, &json!({ "object": object.hex(), "property": property, "at": [at.x, at.y] }))?;
+                let mut p = json!({ "object": object.hex(), "at": [at.x, at.y], "textCase": self.case });
+                match &self.attr {
+                    Some(tag) => p["attribute"] = json!(tag),
+                    None => p["property"] = json!(property),
+                }
+                let r = run_field(s, &p)?;
                 if let Some(v) = r["value"].as_str() {
                     s.echo(format!("Field: {v}"));
                 }
                 Ok(Step::Done)
+            }
+            Input::Text(t) | Input::Keyword(t) if self.text_value() => {
+                let word = if t.trim().eq_ignore_ascii_case("none") { Some(0) } else { case_keyword(&t) };
+                match word {
+                    Some(c) => self.case = c,
+                    None => s.echo("Invalid option keyword."),
+                }
+                Ok(Step::Continue)
             }
             Input::Enter => Ok(Step::Done),
             _ => Ok(Step::Continue),

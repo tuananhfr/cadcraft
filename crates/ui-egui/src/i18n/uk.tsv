@@ -4576,3 +4576,51 @@ echo	A save to UbotCAD Cloud is still in progress; try again when it finishes.	�
 	Maximize	Розгорнути
 	Restore Down	Відновити
 	More status bar items	Інші елементи рядка стану
+	Top center	Вгорі по центру
+	Middle left	Посередині ліворуч
+	Middle center	Посередині по центру
+	Middle right	Посередині праворуч
+	Bottom center	Внизу по центру
+	Current vertex	Поточна вершина
+	Previous vertex	Попередня вершина
+	Next vertex	Наступна вершина
+	Vertex X	Вершина X
+	Vertex Y	Вершина Y
+	Start segment width	Початкова ширина сегмента
+	End segment width	Кінцева ширина сегмента
+echo	Spreadsheet cells: table of {rows} rows × {cols} columns.	Клітинки електронної таблиці: таблиця {rows} рядків × {cols} стовпців.
+echo	Only the first {max_rows} rows and {max_cols} columns are pasted.	Вставлено лише перші {max_rows} рядків і {max_cols} стовпців.
+	{path} is already open; switched to it.	{path} уже відкрито; перемкнуто на нього.
+	Remove from the Plot Styles folder: no drawing can use it any more	Видалити з теки Plot Styles: жодне креслення більше не зможе її використати
+	Install .ctb or .stb files once for every drawing; hold Shift or Ctrl to pick several	Встановити файли .ctb або .stb один раз для всіх креслень; утримуйте Shift або Ctrl, щоб вибрати кілька
+	Plot Styles folder: {path}	Тека стилів друку (Plot Styles): {path}
+	Read the folder again after copying files into it	Перечитати теку після копіювання файлів до неї
+	Installed for every drawing (Plot Styles folder): editing it keeps an edited copy in this drawing.	Встановлено для всіх креслень (тека Plot Styles): редагування зберігає змінену копію в цьому кресленні.
+	Installed {loaded} of {count} plot style tables for every drawing	Встановлено {loaded} з {count} таблиць стилів друку для всіх креслень
+	Fonts you added ({count})	Додані шрифти ({count})
+	Fonts folder: {path}	Тека шрифтів: {path}
+	Copy .ttf, .otf, .ttc or .shx files here, then Reload	Скопіюйте сюди файли .ttf, .otf, .ttc або .shx, потім натисніть «Перезавантажити»
+	Fonts folder read: {count} new fonts	Теку шрифтів прочитано: нових шрифтів {count}
+	Find a font	Знайти шрифт
+	{size} KB	{size} КБ
+	Size	Розмір
+	Select the object the field shows; Esc returns to the dialog	Виберіть об'єкт, який показує поле; Esc повертає до діалогу
+	Find a block	Знайти блок
+	Selected objects	Вибрані об'єкти
+	Blocks with attributes	Блоки з атрибутами
+	None in this space.	У цьому просторі немає.
+	Hide the dialog and click the object in the drawing	Сховати діалог і клацнути об'єкт на кресленні
+	Property	Властивість
+	Choose an object first.	Спершу виберіть об'єкт.
+	Block attribute	Атрибут блока
+	The field goes in at the caret and follows its object.	Поле вставляється в позиції курсора й оновлюється разом з об'єктом.
+	After OK, click where the field text goes.	Після OK клацніть, де розмістити текст поля.
+	(none)	(немає)
+	Uppercase	ВЕЛИКІ ЛІТЕРИ
+	Lowercase	малі літери
+	First capital	Перша велика
+	Title case	Кожне Слово З Великої
+	Position	Положення
+	Start point	Початкова точка
+	End point	Кінцева точка
+	Insert Field...	Вставити поле...

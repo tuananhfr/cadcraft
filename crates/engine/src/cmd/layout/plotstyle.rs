@@ -20,7 +20,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("stylesmanager", "Plot Style Manager...", run_stylesmanager)
             .menu(&["File", "Plot Styles..."])
             .params(
-                "{action?: list (default)|get|new|set|delete|load|save, name?: table (\"x.ctb\"/\"x.stb\"), kind?: colorDependent|named (new), from?: table to copy (new), description?, style?: {name, color?: \"#rrggbb\"|null, grayscale?, screening?: 0-100, linetype?: name|null, lineweight?: mm|null, end?, join?, fill?, description?} (set), styles?: {names: [style names]|\"*\", color?, grayscale?, screening?, linetype?, lineweight?, end?, join?, fill?} (set: the same change to several styles or all, one undo step), removeStyle?: name (set, named tables), path? (load/save; save without one returns `text`), text? (load), data?: base64 file (load: AutoCAD .ctb/.stb or ours, `name` its file name)}",
+                "{action?: list (default)|get|new|set|delete|load|save|library, install?: true (load: into the Plot Styles folder, for every drawing), reload?: true (library: read the folder again),name?: table (\"x.ctb\"/\"x.stb\"), kind?: colorDependent|named (new), from?: table to copy (new), description?, style?: {name, color?: \"#rrggbb\"|null, grayscale?, screening?: 0-100, linetype?: name|null, lineweight?: mm|null, end?, join?, fill?, description?} (set), styles?: {names: [style names]|\"*\", color?, grayscale?, screening?, linetype?, lineweight?, end?, join?, fill?} (set: the same change to several styles or all, one undo step), removeStyle?: name (set, named tables), path? (load/save; save without one returns `text`), text? (load), data?: base64 file (load: AutoCAD .ctb/.stb or ours, `name` its file name)}",
             ),
     ]
 }
@@ -94,13 +94,15 @@ fn run_plotstyle(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn table_summary(d: &Drawing, t: &PlotStyleTable) -> Value {
     let in_drawing = d.plot_style_tables.iter().any(|x| x.name.eq_ignore_ascii_case(&t.name));
+    let installed = !in_drawing && cadcraft_doc::library_plot_style_table(&t.name).is_some();
     json!({
         "name": t.name,
         "description": t.description,
         "kind": if t.is_color_dependent() { "colorDependent" } else { "named" },
         "styles": t.styles.len(),
         "inDrawing": in_drawing,
-        "builtin": PlotStyleTable::builtin(&t.name).is_some() && !in_drawing,
+        "installed": installed,
+        "builtin": PlotStyleTable::builtin(&t.name).is_some() && !in_drawing && !installed,
     })
 }
 
@@ -310,9 +312,27 @@ fn run_stylesmanager(s: &mut Session, p: &Value) -> Result<Value> {
             let before = d.plot_style_tables.len();
             d.plot_style_tables.retain(|t| !t.name.eq_ignore_ascii_case(&name));
             if d.plot_style_tables.len() == before {
+                // Not in the drawing: an installed table is removed from the Plot Styles folder.
+                #[cfg(not(target_arch = "wasm32"))]
+                if crate::plot_style_library::uninstall(&name).map_err(|e| bad(cmd, e))? {
+                    return Ok(json!({ "deleted": name, "installed": true }));
+                }
                 return Err(bad(cmd, format!("the drawing keeps no plot style table `{name}` (built-in tables can't be deleted)")));
             }
             Ok(json!({ "deleted": name }))
+        }
+        "library" => {
+            // The installed tables, read again from their folder when `reload` is true.
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                if p.get("reload").and_then(Value::as_bool) == Some(true) {
+                    crate::plot_style_library::reload();
+                }
+                let folder = crate::plot_style_library::dir().map(|d| d.to_string_lossy().into_owned());
+                Ok(json!({ "folder": folder, "tables": cadcraft_doc::library_plot_style_names() }))
+            }
+            #[cfg(target_arch = "wasm32")]
+            Ok(json!({ "folder": Value::Null, "tables": cadcraft_doc::library_plot_style_names() }))
         }
         "load" => {
             // AutoCAD's .ctb/.stb are binary: read as bytes, named after the file.
@@ -342,6 +362,21 @@ fn run_stylesmanager(s: &mut Session, p: &Value) -> Result<Value> {
                 }
                 (None, None, None) => return Err(bad(cmd, "`path`, `data` or `text` is required")),
             };
+            // Installed for every drawing (the Plot Styles folder) instead of kept in this one.
+            if p.get("install").and_then(Value::as_bool) == Some(true) {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let fname = if file.is_empty() { str_param(p, "name").map(file_name).unwrap_or_default() } else { file.clone() };
+                    let t = crate::plot_style_library::install(&fname, &bytes).map_err(|e| bad(cmd, e))?;
+                    let mut out = table_summary(s.doc()?, &t);
+                    if let Some(o) = out.as_object_mut() {
+                        o.insert("installed".into(), Value::Bool(true));
+                    }
+                    return Ok(out);
+                }
+                #[cfg(target_arch = "wasm32")]
+                return Err(bad(cmd, "tables can't be installed here; leave out `install` to keep the table in the drawing"));
+            }
             let mut t = PlotStyleTable::from_file_bytes(&file, &bytes).map_err(|e| bad(cmd, e))?;
             if let Some(n) = str_param(p, "name").map(str::trim).filter(|n| !n.is_empty()) {
                 t.name = n.chars().take(255).collect();
@@ -371,6 +406,6 @@ fn run_stylesmanager(s: &mut Session, p: &Value) -> Result<Value> {
                 }
             }
         }
-        other => Err(bad(cmd, format!("unknown action `{other}` (list, get, new, set, delete, load, save)"))),
+        other => Err(bad(cmd, format!("unknown action `{other}` (list, get, new, set, delete, load, save, library)"))),
     }
 }

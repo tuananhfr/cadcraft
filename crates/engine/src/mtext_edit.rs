@@ -211,6 +211,26 @@ impl Formatted {
         &self.text
     }
 
+    /// Every character of the text (atoms and paragraph breaks aside) through `f`, one for one so
+    /// the formats stay on their characters: the legacy-encoding round trip of the editor. False,
+    /// and nothing changed, when `f` has no character for one of them.
+    pub fn map_chars(&mut self, f: impl Fn(char) -> Option<char>) -> bool {
+        let atoms = ATOM_BASE..ATOM_BASE + self.atoms.len() as u32;
+        let mut out = String::with_capacity(self.text.len());
+        for c in self.text.chars() {
+            if c == '\n' || atoms.contains(&u32::from(c)) {
+                out.push(c);
+                continue;
+            }
+            match f(c) {
+                Some(m) => out.push(m),
+                None => return false,
+            }
+        }
+        self.text = out;
+        true
+    }
+
     /// Number of characters.
     pub fn len(&self) -> usize {
         self.fmt.len()

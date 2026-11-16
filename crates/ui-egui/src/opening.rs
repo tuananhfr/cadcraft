@@ -12,6 +12,20 @@ use crate::theme::Tokens;
 
 type Outcome = Result<ReadFile, String>;
 
+/// Whether `a` and `b` name the same file: the same resolved path when both exist, else the same
+/// spelling (separators and, on Windows, letter case aside).
+pub fn same_file(a: &str, b: &str) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let (Ok(x), Ok(y)) = (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        return x == y;
+    }
+    let norm = |s: &str| {
+        let s = s.trim().replace('\\', "/");
+        if cfg!(windows) { s.to_lowercase() } else { s }
+    };
+    !a.trim().is_empty() && norm(a) == norm(b)
+}
+
 struct Job {
     path: String,
     started: Instant,
@@ -40,6 +54,11 @@ impl Opening {
             return;
         }
         self.jobs.push(Job { path: path.to_string(), started: Instant::now(), rx });
+    }
+
+    /// Whether `path` is being read now.
+    pub fn reading(&self, path: &str) -> bool {
+        self.jobs.iter().any(|j| same_file(&j.path, path))
     }
 
     /// Whether any file is still being read.
@@ -127,6 +146,35 @@ mod tests {
         let (msg, _) = app.status.clone().unwrap_or_default();
         assert!(msg.contains(&p), "status reports the file: {msg}");
         assert!(app.session.log.iter().any(|l| l.contains(&p)));
+    }
+
+    /// Góp ý 16/11 mục 11: opening a drawing that is open already brings its tab forward instead
+    /// of a second, independent copy.
+    #[test]
+    fn opening_an_open_drawing_switches_to_it() {
+        let mut app = CadApp::new(Session::new(), Services { pick_open: None, pick_save: None, ..Services::default() });
+        let p = std::env::temp_dir().join(format!("cadcraft-open-twice-{}.dxf", std::process::id())).to_string_lossy().to_string();
+        app.session.new_drawing(false);
+        let n = app.session.docs.len();
+        assert!(n >= 2);
+        if let Some(d) = app.session.docs.first_mut() {
+            d.path = Some(p.clone());
+        }
+        app.session.active = n - 1;
+        app.open_path(&p.replace('/', "\\"));
+        assert_eq!(app.session.active, 0);
+        assert_eq!(app.session.docs.len(), n, "no second copy");
+        assert!(!app.opening.busy(), "nothing is read again");
+    }
+
+    #[test]
+    fn same_file_ignores_separators_and_windows_case() {
+        assert!(super::same_file("C:/a/B.dwg", "C:\\a\\B.dwg"));
+        assert!(!super::same_file("C:/a/B.dwg", "C:/a/C.dwg"));
+        assert!(!super::same_file("", ""));
+        if cfg!(windows) {
+            assert!(super::same_file("c:/A/b.DWG", "C:\\a\\B.dwg"));
+        }
     }
 
     #[test]

@@ -47,6 +47,8 @@ pub mod xrefs;
 
 pub mod dyngrips;
 pub mod dyninput;
+pub mod fielddlg;
+pub mod folder;
 pub mod gpu;
 pub mod grip_dyn;
 pub mod i18n;
@@ -749,8 +751,20 @@ impl CadApp {
             }
             return;
         }
+        // Already open (góp ý 16/11 mục 11): its tab comes to the front, as AutoCAD does, instead of
+        // a second copy whose edits would overwrite the first's.
+        if let Some(i) = self.session.docs.iter().position(|d| d.path.as_deref().is_some_and(|p| opening::same_file(p, path))) {
+            let _ = self.run("document.switch", json!({ "index": i }));
+            self.ui.start_tab = false;
+            self.set_status(crate::tf!("{path} is already open; switched to it.", path = path));
+            return;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
+            // Being read already (opened twice quickly): one copy only.
+            if self.opening.reading(path) {
+                return;
+            }
             self.opening.start(path);
         }
         #[cfg(target_arch = "wasm32")]
@@ -956,6 +970,7 @@ impl CadApp {
         ubplot::resume(self, ctx);
         ubplot::worker::tick(self, ctx);
         hatchdlg::resume(self);
+        fielddlg::resume(self, ctx);
         self.autosave_tick(ctx);
         save_to_file::tick(self, ctx);
         appload::startup_tick(self);

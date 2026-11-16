@@ -391,21 +391,74 @@ pub fn no_plot_style_table(name: &str) -> bool {
     n.is_empty() || n.eq_ignore_ascii_case("none")
 }
 
+/// The most tables the installed library holds.
+pub const MAX_LIBRARY_TABLES: usize = 500;
+
+/// The plot style tables installed on this computer (góp ý 16/11 mục 3): AutoCAD's "Plot Styles"
+/// folder. Installed once, every drawing can use them, as it can the built-in ones; the app fills
+/// it from its settings folder.
+static LIBRARY: std::sync::RwLock<Vec<PlotStyleTable>> = std::sync::RwLock::new(Vec::new());
+
+/// Replace the installed tables (later ones of the same name are dropped).
+pub fn set_plot_style_library(tables: Vec<PlotStyleTable>) {
+    let mut v: Vec<PlotStyleTable> = Vec::new();
+    for t in tables {
+        if v.len() >= MAX_LIBRARY_TABLES {
+            break;
+        }
+        if !t.name.trim().is_empty() && !v.iter().any(|x| x.name.eq_ignore_ascii_case(&t.name)) {
+            v.push(t);
+        }
+    }
+    match LIBRARY.write() {
+        Ok(mut g) => *g = v,
+        Err(poisoned) => *poisoned.into_inner() = v,
+    }
+}
+
+fn with_library<T>(f: impl FnOnce(&[PlotStyleTable]) -> T) -> T {
+    match LIBRARY.read() {
+        Ok(g) => f(&g),
+        Err(poisoned) => f(&poisoned.into_inner()),
+    }
+}
+
+/// The installed table `name`, if there is one.
+pub fn library_plot_style_table(name: &str) -> Option<PlotStyleTable> {
+    let n = name.trim();
+    with_library(|l| l.iter().find(|t| t.name.eq_ignore_ascii_case(n)).cloned())
+}
+
+/// The names of the installed tables.
+pub fn library_plot_style_names() -> Vec<String> {
+    with_library(|l| l.iter().map(|t| t.name.clone()).collect())
+}
+
 /// The plot style table a page setup names, if it is one we know: the drawing's own tables
-/// first, then the built-in ones. `None` for no table (empty or "None") and for tables we don't
-/// have.
+/// first, then the installed ones, then the built-in ones. `None` for no table (empty or "None")
+/// and for tables we don't have.
 pub fn plot_style_table(d: &crate::Drawing, name: &str) -> Option<PlotStyleTable> {
     if no_plot_style_table(name) {
         return None;
     }
     let n = name.trim();
-    d.plot_style_tables.iter().find(|t| t.name.eq_ignore_ascii_case(n)).cloned().or_else(|| PlotStyleTable::builtin(n))
+    d.plot_style_tables
+        .iter()
+        .find(|t| t.name.eq_ignore_ascii_case(n))
+        .cloned()
+        .or_else(|| library_plot_style_table(n))
+        .or_else(|| PlotStyleTable::builtin(n))
 }
 
-/// The names of every table a drawing can use: its own, then the built-in ones it doesn't
-/// shadow.
+/// The names of every table a drawing can use: its own, then the installed and built-in ones it
+/// doesn't shadow.
 pub fn plot_style_table_names(d: &crate::Drawing) -> Vec<String> {
     let mut v: Vec<String> = d.plot_style_tables.iter().map(|t| t.name.clone()).collect();
+    for b in library_plot_style_names() {
+        if !v.iter().any(|n| n.eq_ignore_ascii_case(&b)) {
+            v.push(b);
+        }
+    }
     for b in BUILTIN_PLOT_STYLE_TABLES {
         if !v.iter().any(|n| n.eq_ignore_ascii_case(b)) {
             v.push((*b).to_string());
