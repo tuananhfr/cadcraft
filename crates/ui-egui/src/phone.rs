@@ -85,6 +85,10 @@ pub fn after_dock_command(app: &mut CadApp, operation: Option<&str>, panel: Opti
 pub fn canvas(app: &mut CadApp, ui: &mut egui::Ui) {
     let area = ui.available_rect_before_wrap();
     crate::docking::body(app, ui, Panel::Canvas);
+    // The open sheet has its own × button; the launcher would sit on top of it.
+    if app.phone.sheet.is_some() {
+        return;
+    }
     let t = crate::theme::Tokens::get();
     egui::Area::new(egui::Id::new("cc_phone_panels"))
         .order(egui::Order::Foreground)
@@ -109,12 +113,16 @@ pub fn canvas(app: &mut CadApp, ui: &mut egui::Ui) {
         });
 }
 
-/// The open palette as a sheet across the lower part of the screen, closed with its × button.
+/// Room left under the sheet for the command line and the status bar.
+const SHEET_BOTTOM_GAP: f32 = 84.0;
+
+/// The open palette as a sheet across the lower part of the screen, above the command line,
+/// closed with its × button.
 pub fn sheet(app: &mut CadApp, ctx: &egui::Context) {
     let Some(panel) = app.phone.sheet else { return };
     let screen = ctx.content_rect();
-    let top = screen.top() + (screen.height() * 0.38).max(96.0);
-    let rect = egui::Rect::from_min_max(egui::pos2(screen.left() + 6.0, top), egui::pos2(screen.right() - 6.0, screen.bottom() - 30.0));
+    let top = screen.top() + (screen.height() * 0.32).max(96.0);
+    let rect = egui::Rect::from_min_max(egui::pos2(screen.left() + 6.0, top), egui::pos2(screen.right() - 6.0, screen.bottom() - SHEET_BOTTOM_GAP));
     if rect.height() < 120.0 || rect.width() < 160.0 {
         return;
     }
