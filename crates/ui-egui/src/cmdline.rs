@@ -1084,6 +1084,21 @@ mod history_translation_tests {
     }
 
     #[test]
+    fn a_phone_docks_only_the_input_row() {
+        let mut app = CadApp::new(cadcraft_engine::Session::empty(), crate::Services::default());
+        app.ui.history_lines = 3;
+        let wide = docked_height(&app, 844.0);
+        assert!(wide > INPUT_ROW_HEIGHT, "{wide}");
+        assert_eq!(history_lines(&app), 3);
+        app.phone.active = true;
+        assert_eq!(docked_height(&app, 844.0), INPUT_ROW_HEIGHT);
+        assert_eq!(history_lines(&app), 0);
+        // Dragging the history edge still previews the rows being chosen.
+        app.cmd.resize_preview = Some(2);
+        assert_eq!(history_lines(&app), 2);
+    }
+
+    #[test]
     fn expanded_history_in_a_short_docked_row_stays_above_the_input() {
         fn visible_log_text(shape: &egui::Shape, clip: Rect, out: &mut Vec<Rect>) {
             match shape {

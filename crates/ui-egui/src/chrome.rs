@@ -353,7 +353,9 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
         }
         let layouts_visible = status_item_visible(app, "layouts");
         let mut list_button = None;
-        for (icon, tip) in [(Icon::Plus, "New layout"), (Icon::Menu, "Layout list")].into_iter().filter(|_| layouts_visible) {
+        // A phone has no room for these; the Model tab, its "+" and the overflow list stay.
+        let narrow = app.phone.active;
+        for (icon, tip) in [(Icon::Plus, "New layout"), (Icon::Menu, "Layout list")].into_iter().filter(|_| layouts_visible && !narrow) {
             let br = Rect::from_min_size(pos2(x, r.top() + 4.0), vec2(18.0, 18.0));
             let resp = ui.interact(br, ui.id().with(("sb", tip)), Sense::click());
             icons::paint(&p, br.shrink(2.0), icon, false);
@@ -368,7 +370,7 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
             }
             x += 22.0;
         }
-        if layouts_visible {
+        if layouts_visible && !narrow {
             x = x.max(r.left() + if app.ui.show_toolsets { 232.0 } else { 60.0 });
         }
         // Right side: toggles, right-aligned.
@@ -450,7 +452,8 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
                 tabs.extend(ls.iter().map(|l| l.name.clone()));
             }
             let shown_name = |i: usize, name: &str| if i == 0 { crate::tl!("Model").to_string() } else { name.to_string() };
-            let limit = (coord_right - STATUS_READOUT_MIN).max(x);
+            // A phone gives the readout's room to the layout tabs (the cursor is under a finger anyway).
+            let limit = if narrow { coord_right.max(x) } else { (coord_right - STATUS_READOUT_MIN).max(x) };
             let labels: Vec<_> =
                 tabs.iter().enumerate().map(|(i, n)| elided(&p, &shown_name(i, n), crate::theme::body(), t.text, LAYOUT_TAB_TEXT)).collect();
             let widths: Vec<f32> = labels.iter().map(|(g, _)| g.size().x + 26.0 + 2.0).collect();
