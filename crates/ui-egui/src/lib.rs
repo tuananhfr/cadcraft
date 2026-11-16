@@ -61,6 +61,7 @@ pub mod options;
 pub mod palette;
 pub mod palettes;
 pub mod parametric;
+pub mod phone;
 pub mod picore;
 pub mod plotstyles;
 pub mod quick;
@@ -337,6 +338,8 @@ pub struct CadApp {
     /// Fonts the user added and the replacement dialog ([`fontmgr`]).
     pub fontmgr: fontmgr::State,
     pub autohide: autohide::State,
+    /// The narrow-screen layout ([`phone`]).
+    pub phone: phone::State,
     pub spacemouse: spacemouse::State,
     pub account: account::State,
     pub updates: updates::State,
@@ -432,6 +435,7 @@ impl CadApp {
             canvas: canvas::CanvasState::default(),
             fontmgr: fontmgr::State::default(),
             autohide: autohide::State::default(),
+            phone: phone::State::default(),
             spacemouse: spacemouse::State::default(),
             account: account::State::default(),
             updates: updates::State::default(),
@@ -1008,6 +1012,8 @@ impl CadApp {
         self.command_context = ui.ctx().clone();
         let t0 = now_ms();
         control::begin_frame(ui.ctx());
+        phone::begin_frame(self, ui.ctx());
+        let phone = self.phone.active;
         let t = theme::Tokens::get();
         if !focus::hides(self, focus::Chrome::Toolbars) {
             chrome::title_and_toolbar(self, ui);
@@ -1032,7 +1038,7 @@ impl CadApp {
         if !focus::hides(self, focus::Chrome::Toolbars) {
             toolbars::show_docked(ui, self, wsprofile::schema::Dock::Bottom);
         }
-        if !focus::hides(self, focus::Chrome::Toolbars) {
+        if !phone && !focus::hides(self, focus::Chrome::Toolbars) {
             toolbars::show_docked(ui, self, wsprofile::schema::Dock::Left);
             toolbars::show_docked(ui, self, wsprofile::schema::Dock::Right);
         }
@@ -1040,22 +1046,24 @@ impl CadApp {
         if !has_doc && (self.focus.active() || self.fullscreen.phase != fullscreen::Phase::Off) {
             cmdline::keyboard(self, ui.ctx());
         }
-        if has_doc && self.ui.show_tool_rail && !focus::hides(self, focus::Chrome::Panels) {
+        if has_doc && !phone && self.ui.show_tool_rail && !focus::hides(self, focus::Chrome::Panels) {
             tool_rail::show(self, ui);
         }
         if has_doc && self.ui.show_command_line && !self.focus.active() {
             cmdline::show_docked(self, ui);
         }
-        if has_doc && !focus::hides(self, focus::Chrome::Panels) {
+        if has_doc && !phone && !focus::hides(self, focus::Chrome::Panels) {
             autohide::edges(self, ui);
         }
-        if has_doc && !self.ui.show_toolsets && !focus::hides(self, focus::Chrome::Panels) {
+        if has_doc && !phone && !self.ui.show_toolsets && !focus::hides(self, focus::Chrome::Panels) {
             palettes::toolsets_strip(self, ui);
         }
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.canvas)).show(ui, |ui| {
             if has_doc {
                 if focus::hides(self, focus::Chrome::Panels) {
                     canvas::show(self, ui);
+                } else if phone {
+                    phone::canvas(self, ui);
                 } else {
                     docking::show(self, ui);
                 }
@@ -1066,8 +1074,11 @@ impl CadApp {
                 chrome::start_page(self, ui);
             }
         });
-        if has_doc && !focus::hides(self, focus::Chrome::Panels) {
+        if has_doc && !phone && !focus::hides(self, focus::Chrome::Panels) {
             autohide::overlay(self, ui.ctx());
+        }
+        if has_doc && phone && !focus::hides(self, focus::Chrome::Panels) {
+            phone::sheet(self, ui.ctx());
         }
         if !focus::hides(self, focus::Chrome::Toolbars) {
             toolbars::show_floating(ui.ctx(), self);

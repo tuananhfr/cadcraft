@@ -40,6 +40,10 @@ pub fn rendered_mode(app: &CadApp, available_height: f32) -> RibbonMode {
     if matches!(preferred, RibbonMode::Hidden | RibbonMode::TabsOnly) {
         return preferred;
     }
+    // A phone keeps the screen for the drawing: tabs only, unless expanded for this session.
+    if app.phone.active && !app.phone.ribbon_full {
+        return RibbonMode::TabsOnly;
+    }
     if !available_height.is_finite() || available_height <= 0.0 {
         return RibbonMode::TabsOnly;
     }
@@ -132,7 +136,11 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         ui.painter().line_segment([c + vec2(-5.0, -d), c + vec2(0.0, d)], stroke);
         ui.painter().line_segment([c + vec2(0.0, d), c + vec2(5.0, -d)], stroke);
         if response.clicked() {
-            run(app, "ui.ribbon.collapse", json!({"collapsed": !minimized}));
+            if app.phone.active && app.ws.effective.layout.ribbon.effective_mode() != RibbonMode::TabsOnly {
+                app.phone.ribbon_full = minimized;
+            } else {
+                run(app, "ui.ribbon.collapse", json!({"collapsed": !minimized}));
+            }
         }
         ui.allocate_ui_with_layout(
             vec2((ui.available_width() - TOGGLE_WIDTH).max(0.0), metrics.tab_height),

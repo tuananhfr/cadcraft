@@ -370,7 +370,20 @@ pub fn command(app: &mut crate::CadApp, reset: bool, params: &Value) -> Result<V
     workspace.validate()?;
     publish_visibility(app, &workspace);
     app.ui.docking = workspace;
+    let operation = params.get("operation").and_then(Value::as_str);
+    let panel = params.get("panel").and_then(Value::as_str).and_then(|id| Panel::parse(id).ok());
+    crate::phone::after_dock_command(app, operation, panel);
     Ok(json!({"docking": app.ui.docking}))
+}
+
+/// Applies the menu switches (Tool Sets, palettes) to the layout without drawing it: the
+/// narrow-screen layout ([`crate::phone`]) skips [`show`], which does this every frame.
+pub(crate) fn sync_visibility(app: &mut crate::CadApp) {
+    let mut workspace = app.ui.docking.clone();
+    if workspace.validate().and_then(|()| sync(&mut workspace, app)).and_then(|()| workspace.validate()).is_ok() {
+        publish_visibility(app, &workspace);
+        app.ui.docking = workspace;
+    }
 }
 
 pub(crate) fn reclamp(app: &mut crate::CadApp, content: egui::Rect) {
