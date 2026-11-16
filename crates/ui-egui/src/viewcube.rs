@@ -31,19 +31,29 @@ pub struct Layout {
     pub pill: Rect,
     /// Everything that belongs to the cube (the area kept away from the canvas).
     pub bounds: Rect,
+    /// 1.0 on a wide screen; smaller on a phone so the cube doesn't cover the drawing.
+    pub scale: f32,
 }
 
 impl Layout {
     pub fn new(canvas: Rect) -> Self {
-        let center = pos2(canvas.right() - 92.0, canvas.top() + 82.0);
-        let ring = 58.0;
+        Self::scaled(canvas, 1.0)
+    }
+
+    /// The cube at `scale` (the pill keeps its size so its label stays readable).
+    pub fn scaled(canvas: Rect, scale: f32) -> Self {
+        let s = scale;
+        let center = pos2(canvas.right() - 92.0 * s, canvas.top() + 82.0 * s);
+        let ring = 58.0 * s;
+        let home = (20.0 * s).max(16.0);
         Layout {
             center,
             ring,
-            face: Rect::from_center_size(center, vec2(44.0, 44.0)),
-            home: Rect::from_center_size(center + vec2(-ring + 2.0, -ring + 2.0), vec2(20.0, 20.0)),
-            pill: Rect::from_center_size(center + vec2(0.0, ring + 26.0), vec2(56.0, 16.0)),
-            bounds: Rect::from_center_size(center, vec2(2.0 * (ring + 10.0), 2.0 * (ring + 10.0))),
+            face: Rect::from_center_size(center, vec2(44.0 * s, 44.0 * s)),
+            home: Rect::from_center_size(center + vec2(-ring + 2.0 * s, -ring + 2.0 * s), vec2(home, home)),
+            pill: Rect::from_center_size(center + vec2(0.0, ring + 26.0 * s), vec2(56.0, 16.0)),
+            bounds: Rect::from_center_size(center, vec2(2.0 * (ring + 10.0 * s), 2.0 * (ring + 10.0 * s))),
+            scale,
         }
     }
 
@@ -56,7 +66,8 @@ impl Layout {
             return Some(Part::Face);
         }
         let d = p.distance(self.center);
-        ((self.ring - 10.0..=self.ring + 10.0).contains(&d)).then_some(Part::Ring)
+        let band = 10.0 * self.scale;
+        ((self.ring - band..=self.ring + band).contains(&d)).then_some(Part::Ring)
     }
 }
 
@@ -84,9 +95,10 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, l: &Layout) {
     let part = resp.hover_pos().and_then(|p| l.part_at(p));
     let p = ui.painter_at(l.bounds.union(l.pill));
     let ring_col = if part == Some(Part::Ring) { Color32::from_rgb(0x5c, 0x67, 0x7c) } else { Color32::from_rgb(0x48, 0x50, 0x5c) };
-    p.circle_stroke(l.center, l.ring, Stroke::new(9.0, ring_col));
-    p.circle_stroke(l.center, l.ring + 4.5, Stroke::new(1.0, Color32::from_rgb(0x5c, 0x65, 0x72)));
-    let f = egui::FontId::proportional(17.0);
+    let s = l.scale;
+    p.circle_stroke(l.center, l.ring, Stroke::new(9.0 * s, ring_col));
+    p.circle_stroke(l.center, l.ring + 4.5 * s, Stroke::new(1.0, Color32::from_rgb(0x5c, 0x65, 0x72)));
+    let f = egui::FontId::proportional((17.0 * s).max(11.0));
     let lc = Color32::from_rgb(0xc8, 0xcc, 0xd2);
     let c = l.center;
     let ring = l.ring;
@@ -97,7 +109,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, l: &Layout) {
     let face_col = if part == Some(Part::Face) { Color32::from_rgb(0xb8, 0xbc, 0xc2) } else { Color32::from_rgb(0x9a, 0x9e, 0xa4) };
     p.rect_filled(l.face, 2.0, face_col);
     p.rect_stroke(l.face, 2.0, Stroke::new(1.0, Color32::from_rgb(0x6c, 0x70, 0x76)), egui::StrokeKind::Inside);
-    p.text(c, egui::Align2::CENTER_CENTER, crate::tl!("TOP"), egui::FontId::proportional(13.0), Color32::from_rgb(0x50, 0x54, 0x5a));
+    p.text(c, egui::Align2::CENTER_CENTER, crate::tl!("TOP"), egui::FontId::proportional((13.0 * s).max(9.0)), Color32::from_rgb(0x50, 0x54, 0x5a));
     paint_home(&p, l.home, part == Some(Part::Home));
 
     let resp = match part {
@@ -317,6 +329,19 @@ mod tests {
         assert_eq!(l.part_at(l.center + vec2(l.ring + 3.0, 0.0)), Some(Part::Ring), "E");
         assert_eq!(l.part_at(l.center + vec2(30.0, 30.0)), None, "between the face and the ring");
         assert!(l.bounds.contains_rect(l.home) && l.bounds.contains_rect(l.face));
+    }
+
+    #[test]
+    fn phone_cube_is_smaller_and_still_found_where_drawn() {
+        let canvas = Rect::from_min_size(pos2(0.0, 80.0), vec2(360.0, 600.0));
+        let wide = Layout::new(canvas);
+        let phone = Layout::scaled(canvas, crate::phone::VIEWCUBE_SCALE);
+        assert!(phone.bounds.width() < wide.bounds.width() * 0.7);
+        assert!(canvas.contains_rect(phone.bounds));
+        assert_eq!(phone.part_at(phone.face.center()), Some(Part::Face));
+        assert_eq!(phone.part_at(phone.home.center()), Some(Part::Home));
+        assert_eq!(phone.part_at(phone.center + vec2(phone.ring, 0.0)), Some(Part::Ring));
+        assert!(phone.home.width() >= 16.0);
     }
 
     #[test]

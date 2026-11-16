@@ -16,6 +16,9 @@ pub const LEAVE_ABOVE: f32 = 760.0;
 /// Palettes offered by the "Panels" button, in menu order.
 pub const LAUNCHER: &[Panel] = &[Panel::Layers, Panel::Properties, Panel::ToolSets, Panel::History, Panel::Blocks];
 
+/// The ViewCube's size on a phone (about 80 pt across instead of 136).
+pub const VIEWCUBE_SCALE: f32 = 0.6;
+
 /// Status-bar toggles a phone keeps on the bar; the others go behind its "…" button.
 pub const STATUS_PRIMARY: &[&str] = &["grid", "snap", "ortho", "polar", "otrack", "osnap", "dynmode"];
 
@@ -179,7 +182,8 @@ mod tests {
         for command in ["grid", "snap", "ortho", "polar", "osnap"] {
             assert!(status_primary(command), "{command}");
         }
-        for command in ["isodraft", "lwdisplay", "transparencydisplay", "qpmode", "annovisible.toggle", "ui.workspace.select", "ui.dialog.dsettings"] {
+        for command in ["isodraft", "lwdisplay", "transparencydisplay", "qpmode", "annovisible.toggle", "ui.workspace.select", "ui.dialog.dsettings"]
+        {
             assert!(!status_primary(command), "{command}");
         }
         // The kept toggles, "…" and the AI button leave a 360-point screen room for the Model tab and "+".

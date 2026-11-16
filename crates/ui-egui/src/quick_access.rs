@@ -237,6 +237,18 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
                 }
             });
         }
+        if app.phone.active {
+            // A phone has no room for the field (it showed as "Sea…"): the magnifier opens the same palette.
+            let size = if app.ws.effective.layout.density == Density::Comfortable { 32.0 } else { 18.0 };
+            let search = crate::icons::button(ui, crate::icons::Icon::Search, size, crate::tl!("Search commands..."), false);
+            if search.clicked()
+                && let Err(error) = app.run("ui.palette", json!({"query": ""}))
+            {
+                app.set_status(error);
+            }
+            ui.separator();
+            return;
+        }
         let mut query = String::new();
         let response =
             ui.add(egui::TextEdit::singleline(&mut query).hint_text(crate::tl!("Search commands...")).desired_width(160.0).char_limit(1024));

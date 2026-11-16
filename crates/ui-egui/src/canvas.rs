@@ -2711,13 +2711,12 @@ fn viewport_label(p: &egui::Painter, rect: Rect) {
 }
 
 fn draw_viewcube(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
-    let l = crate::viewcube::Layout::new(rect);
-    let (c, ring) = (l.center, l.ring);
+    let l = crate::viewcube::Layout::scaled(rect, if app.phone.active { crate::phone::VIEWCUBE_SCALE } else { 1.0 });
     let p = ui.painter_at(rect);
     crate::viewcube::show(app, ui, &l);
     // WCS pill: the label and a down chevron, drawn as lines rather than a "⌄" glyph that a UI
     // font may lack (it showed as a box, #1541).
-    let pill = Rect::from_center_size(c + vec2(0.0, ring + 26.0), vec2(56.0, 16.0));
+    let pill = l.pill;
     p.rect_filled(pill, 8.0, Color32::from_rgb(0x48, 0x50, 0x5c));
     let space = app.session.space();
     let name = app.session.doc().map(|d| cadcraft_engine::ucs::current_name(d, &space)).unwrap_or_default();
