@@ -3,6 +3,7 @@
 
 pub(crate) mod annoscale;
 mod annotate;
+mod arch;
 mod array;
 pub mod audit;
 pub(crate) mod blocks;
@@ -201,6 +202,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(draw::specs());
         v.extend(draw2::specs());
         v.extend(annotate::specs());
+        v.extend(arch::specs());
         v.extend(mleader_edit::specs());
         v.extend(annoscale::specs());
         v.extend(hatch::specs());

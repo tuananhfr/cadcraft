@@ -1,0 +1,189 @@
+//! The operations of `arch.apply` as callers send them (contract C1). Unknown fields are refused
+//! so a misspelt option fails loudly instead of being drawn with its default.
+
+use serde::Deserialize;
+use serde_json::Value;
+
+/// A point `[x, y]` in drawing units.
+pub(crate) type Pt = [f64; 2];
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "op", rename_all = "lowercase")]
+pub(crate) enum Op {
+    Grid(Grid),
+    Wall(Wall),
+    Opening(Opening),
+    Room(Room),
+    Dims(Dims),
+    Text(Text),
+    Raw(Raw),
+}
+
+impl Op {
+    pub(crate) fn name(&self) -> &'static str {
+        match self {
+            Op::Grid(_) => "grid",
+            Op::Wall(_) => "wall",
+            Op::Opening(_) => "opening",
+            Op::Room(_) => "room",
+            Op::Dims(_) => "dims",
+            Op::Text(_) => "text",
+            Op::Raw(_) => "raw",
+        }
+    }
+
+    /// The caller's id for the op, echoed in the result.
+    pub(crate) fn id(&self) -> Option<&str> {
+        match self {
+            Op::Grid(g) => g.id.as_deref(),
+            Op::Wall(w) => w.id.as_deref(),
+            Op::Opening(o) => o.id.as_deref(),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Grid {
+    pub xs: Vec<f64>,
+    pub ys: Vec<f64>,
+    #[serde(default)]
+    pub labels_x: Option<Vec<String>>,
+    #[serde(default)]
+    pub labels_y: Option<Vec<String>>,
+    #[serde(default = "grid_extend")]
+    pub extend: f64,
+    /// Bubble diameter.
+    #[serde(default = "grid_bubble")]
+    pub bubble: f64,
+    #[serde(default = "yes")]
+    pub dims: bool,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[expect(dead_code, reason = "walls are drawn by the walls and openings task; only their shape is read here")]
+pub(crate) struct Wall {
+    pub path: Vec<Pt>,
+    pub thickness: f64,
+    #[serde(default)]
+    pub closed: bool,
+    #[serde(default)]
+    pub justify: Justify,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// Where the wall lies relative to its path; `left` and `right` follow the path direction,
+/// `inside` and `outside` apply to closed walls only.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Justify {
+    #[default]
+    Center,
+    Left,
+    Right,
+    Inside,
+    Outside,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[expect(dead_code, reason = "openings are drawn by the walls and openings task; only their shape is read here")]
+pub(crate) struct Opening {
+    #[serde(rename = "type")]
+    pub kind: OpeningKind,
+    pub at: Pt,
+    pub width: f64,
+    #[serde(default)]
+    pub wall: Option<String>,
+    #[serde(default)]
+    pub hinge: Option<Hinge>,
+    #[serde(default)]
+    pub side: Option<Side>,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum OpeningKind {
+    Door,
+    Window,
+}
+
+/// The wall end, along the wall direction, a door hinges at.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Hinge {
+    Start,
+    End,
+}
+
+/// The side of the wall a door swings to.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Side {
+    Left,
+    Right,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[expect(dead_code, reason = "rooms are drawn by the walls and openings task; only their shape is read here")]
+pub(crate) struct Room {
+    pub name: String,
+    #[serde(default)]
+    pub boundary: Option<Vec<Pt>>,
+    #[serde(default)]
+    pub pick: Option<Pt>,
+    #[serde(default = "room_text_height")]
+    pub text_height: f64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Dims {
+    pub points: Vec<Pt>,
+    /// Signed distance of the dimension line from the points, perpendicular to first → last
+    /// (positive to the left of that direction).
+    pub offset: f64,
+    #[serde(default)]
+    pub overall: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Text {
+    pub at: Pt,
+    pub text: String,
+    #[serde(default = "text_height")]
+    pub height: f64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Raw {
+    pub command: String,
+    #[serde(default)]
+    pub params: Option<Value>,
+}
+
+fn grid_extend() -> f64 {
+    1500.0
+}
+fn grid_bubble() -> f64 {
+    800.0
+}
+fn yes() -> bool {
+    true
+}
+fn room_text_height() -> f64 {
+    300.0
+}
+fn text_height() -> f64 {
+    250.0
+}

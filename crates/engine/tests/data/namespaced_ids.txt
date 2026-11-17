@@ -30,6 +30,7 @@ arc.scl	cad.draw.arc.scl
 arc.sea	cad.draw.arc.sea
 arc.sed	cad.draw.arc.sed
 arc.ser	cad.draw.arc.ser
+arch.apply	cad.other.arch.apply
 area	cad.tools.area
 array	cad.other.array
 arrayclose	cad.other.arrayclose

@@ -1,0 +1,103 @@
+//! The layer each kind of drawn object goes on: a default per role, renamed by the caller's
+//! `layers` parameter, and created with the role's colour only when something is drawn on it.
+
+use cadcraft_doc::color::Color;
+use cadcraft_doc::{Common, Drawing, Layer};
+use serde::Deserialize;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Role {
+    Grid,
+    Wall,
+    Door,
+    Window,
+    Room,
+    Dims,
+    Text,
+}
+
+impl Role {
+    const ALL: [Role; 7] = [Role::Grid, Role::Wall, Role::Door, Role::Window, Role::Room, Role::Dims, Role::Text];
+
+    fn default_layer(self) -> (&'static str, u8) {
+        match self {
+            Role::Grid => ("A-GRID", 1),
+            Role::Wall => ("A-WALL", 7),
+            Role::Door => ("A-DOOR", 2),
+            Role::Window => ("A-WIND", 4),
+            Role::Room => ("A-ROOM", 6),
+            Role::Dims => ("A-DIMS", 3),
+            Role::Text => ("A-ANNO", 3),
+        }
+    }
+}
+
+/// The `layers` parameter: role → layer name.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LayerNames {
+    grid: Option<String>,
+    wall: Option<String>,
+    door: Option<String>,
+    window: Option<String>,
+    room: Option<String>,
+    dims: Option<String>,
+    text: Option<String>,
+}
+
+impl LayerNames {
+    fn get(&self, role: Role) -> Option<&String> {
+        match role {
+            Role::Grid => self.grid.as_ref(),
+            Role::Wall => self.wall.as_ref(),
+            Role::Door => self.door.as_ref(),
+            Role::Window => self.window.as_ref(),
+            Role::Room => self.room.as_ref(),
+            Role::Dims => self.dims.as_ref(),
+            Role::Text => self.text.as_ref(),
+        }
+    }
+}
+
+pub(crate) struct Layers {
+    names: Vec<(Role, String)>,
+}
+
+impl Layers {
+    pub(crate) fn new(given: &LayerNames) -> std::result::Result<Self, String> {
+        let mut names = Vec::with_capacity(Role::ALL.len());
+        for role in Role::ALL {
+            let name = match given.get(role) {
+                Some(n) if valid_name(n) => n.trim().to_string(),
+                Some(n) => return Err(format!("`layers`: {n:?} is not a valid layer name")),
+                None => role.default_layer().0.to_string(),
+            };
+            names.push((role, name));
+        }
+        Ok(Layers { names })
+    }
+
+    pub(crate) fn name(&self, role: Role) -> &str {
+        self.names.iter().find(|(r, _)| *r == role).map_or_else(|| role.default_layer().0, |(_, n)| n.as_str())
+    }
+
+    /// Properties for a new object of `role`: its layer (created when missing, with the role's
+    /// colour) and everything else ByLayer, so the layer decides how it looks.
+    pub(crate) fn common(&self, doc: &mut Drawing, role: Role) -> Common {
+        let name = self.name(role);
+        let layer = match doc.layer(name) {
+            // The table's spelling: layer names compare without case.
+            Some(l) => l.name.clone(),
+            None => {
+                doc.layers.push(Layer { name: name.to_string(), color: Color::Index(role.default_layer().1), ..Layer::default() });
+                name.to_string()
+            }
+        };
+        Common { layer, ..Common::default() }
+    }
+}
+
+/// The rule LAYER applies to new names.
+fn valid_name(n: &str) -> bool {
+    !n.trim().is_empty() && n.len() <= 255 && !n.chars().any(|c| c.is_control() || "<>/\\\":;?*|,=`".contains(c))
+}
