@@ -329,7 +329,8 @@ fn run_stylesmanager(s: &mut Session, p: &Value) -> Result<Value> {
                     crate::plot_style_library::reload();
                 }
                 let folder = crate::plot_style_library::dir().map(|d| d.to_string_lossy().into_owned());
-                Ok(json!({ "folder": folder, "tables": cadcraft_doc::library_plot_style_names() }))
+                let folders: Vec<String> = crate::plot_style_library::dirs().iter().map(|d| d.to_string_lossy().into_owned()).collect();
+                Ok(json!({ "folder": folder, "folders": folders, "tables": cadcraft_doc::library_plot_style_names() }))
             }
             #[cfg(target_arch = "wasm32")]
             Ok(json!({ "folder": Value::Null, "tables": cadcraft_doc::library_plot_style_names() }))

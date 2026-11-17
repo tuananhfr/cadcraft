@@ -48,7 +48,12 @@
     <Property Id="ARPSYSTEMCOMPONENT" Value="1" />
 
     <StandardDirectory Id="ProgramFiles6432Folder">
-      <Directory Id="INSTALLFOLDER" Name="UbotCAD" />
+      <Directory Id="INSTALLFOLDER" Name="UbotCAD">
+        <!-- As AutoCAD's Fonts and Plot Styles folders: files copied in are read at every start, for
+             every drawing (UbotCAD góp ý 16/11 mục 3 và 13). Not "FontsFolder", the Windows one. -->
+        <Directory Id="UbFontsDir" Name="Fonts" />
+        <Directory Id="UbPlotStylesDir" Name="Plot Styles" />
+      </Directory>
     </StandardDirectory>
     <!-- Where the previous install put UbotCAD (the app component writes it), so an upgrade stays in
          the folder that was chosen. None, or a folder that's gone: the default above. Secure, so the
@@ -121,6 +126,20 @@
           <RegistryValue Name="UninstallString" Value="&quot;[#CadcraftExe]&quot; --uninstall [ProductCode]" Type="string" />
           <RegistryValue Name="QuietUninstallString" Value="MsiExec.exe /X[ProductCode] /qn" Type="string" />
         </RegistryKey>
+      </Component>
+
+      <!-- Fonts and Plot Styles next to UbotCAD.exe. Users may copy files in without elevation
+           (modify for BUILTIN\Users; full control for SYSTEM and Administrators). Uninstall leaves
+           them when the user put files in. -->
+      <Component Id="UserFontsFolder" Directory="UbFontsDir" Guid="644BE659-8621-473F-B335-732A0991B256">
+        <CreateFolder>
+          <PermissionEx Sddl="D:AI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;BU)" />
+        </CreateFolder>
+      </Component>
+      <Component Id="UserPlotStylesFolder" Directory="UbPlotStylesDir" Guid="3201E55B-6842-4962-AF5A-F05A917875A4">
+        <CreateFolder>
+          <PermissionEx Sddl="D:AI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;BU)" />
+        </CreateFolder>
       </Component>
 
       <!-- Optional desktop shortcut, removed on uninstall. A non-advertised shortcut needs a registry

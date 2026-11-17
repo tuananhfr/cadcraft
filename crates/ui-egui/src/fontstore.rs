@@ -46,6 +46,14 @@ impl FontStore {
         FontStore { dir, retry_at: Cell::new(None) }
     }
 
+    /// Remove the temporary copies a run that stopped mid-write left behind.
+    pub fn clean_temporary(&self) {
+        let Ok(entries) = std::fs::read_dir(&self.dir) else { return };
+        for path in entries.flatten().map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(TEMPORARY_PREFIX))) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
     /// Add the fonts kept from earlier runs. A file that can't be read or isn't a font is skipped.
     pub fn load(&self, app: &mut CadApp) {
         let Ok(entries) = std::fs::read_dir(&self.dir) else { return };

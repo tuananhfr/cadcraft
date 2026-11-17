@@ -4624,3 +4624,18 @@ echo	Only the first {max_rows} rows and {max_cols} columns are pasted.	Вста�
 	Start point	Початкова точка
 	End point	Кінцева точка
 	Insert Field...	Вставити поле...
+	Also read: {path}	Також читається: {path}
+	Font folders (read at every start; files copied into them are read when UbotCAD comes back to the front):	Теки шрифтів (читаються під час кожного запуску; файли, скопійовані до них, читаються, коли UbotCAD знову активне):
+	Copy .ttf, .otf, .ttc or .shx files here	Скопіюйте сюди файли .ttf, .otf, .ttc або .shx
+	Stop reading	Не читати
+	Use the fonts of {path}	Використовувати шрифти з {path}
+	Read this folder at every start, for every drawing	Читати цю теку під час кожного запуску, для всіх креслень
+	Read the folders again after copying files into them	Перечитати теки після копіювання файлів до них
+	Read the fonts of a folder at every start, for every drawing	Читати шрифти теки під час кожного запуску, для всіх креслень
+	Add the fonts of a folder	Додати шрифти з теки
+	At most {count} font folders	Не більше {count} тек шрифтів
+	The font folder could not be kept for the next run: {e}	Не вдалося зберегти теку шрифтів для наступного запуску: {e}
+	{path}: {count} fonts read; read again at every start	{path}: прочитано шрифтів: {count}; читатиметься під час кожного запуску
+	{path} is no longer read at start	{path} більше не читається під час запуску
+echo	{path} is in a folder UbotCAD only reads; delete the file there	{path} у теці, яку UbotCAD лише читає; видаліть файл там
+echo	there is no plot styles folder that can be written here	тут немає теки стилів друку, до якої можна записувати

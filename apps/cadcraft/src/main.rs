@@ -63,6 +63,8 @@ struct App {
     fonts: Option<cadcraft_ui_egui::fontstore::FontStore>,
     /// Drawings double-clicked in the file manager while this window runs (single_instance.rs).
     instance: Option<single_instance::Inbox>,
+    /// The window had the focus last frame (fonts and plot styles are read again when it comes back).
+    focused: bool,
     #[cfg(target_os = "macos")]
     native_menu: Option<native_menu::NativeMenu>,
     /// The connection to the user's pi-core assistant, which draws in this app.
@@ -125,6 +127,16 @@ impl eframe::App for App {
             picore.poll();
             picore.drain(&mut self.cad, ctx);
         }
+        // Back to the front: plot style tables and fonts copied into their folders meanwhile are
+        // read, with no Reload (góp ý 16/11 mục 3 và 13).
+        let focused = ctx.input(|i| i.focused);
+        if focused && !self.focused {
+            if cadcraft_engine::plot_style_library::reload_if_changed().is_some() {
+                self.cad.session.touch();
+            }
+            self.cad.scan_font_folders();
+        }
+        self.focused = focused;
         self.cad.logic(ctx);
         self.spacemouse.poll(&mut self.cad, ctx);
         if std::mem::take(&mut self.cad.quit_requested) {
@@ -393,6 +405,12 @@ fn filters_for_save(name: &str) -> [(&'static str, &'static str); 6] {
 /// The per-user settings directory (it holds `logs/` and `autosave/`): `CADCRAFT_CONFIG_DIR` if set, else
 /// `$XDG_CONFIG_HOME/ubotcad` or `~/.config/ubotcad` on Linux and the BSDs,
 /// `~/Library/Application Support/UbotCAD` on macOS, `%APPDATA%\UbotCAD` on Windows.
+/// The folder UbotCAD.exe is in (`Program Files/UbotCAD`): its `Fonts` and `Plot Styles` are read
+/// as AutoCAD's are.
+fn program_dir() -> Option<std::path::PathBuf> {
+    std::env::current_exe().ok().and_then(|p| p.parent().map(std::path::Path::to_path_buf))
+}
+
 fn config_dir() -> Option<std::path::PathBuf> {
     config_dir_from(|k| std::env::var_os(k))
 }
@@ -677,18 +695,36 @@ fn main() -> eframe::Result {
                     log::warn!("no LISP output folder {}: {e}", lisp_out.display());
                 }
                 cadcraft_engine::lisp::sandbox::set_write_roots(vec![support.clone(), lisp_out]);
-                // Plot style tables installed once for every drawing (AutoCAD's Plot Styles folder).
-                cadcraft_engine::plot_style_library::set_dir(Some(dir.join(cadcraft_engine::plot_style_library::FOLDER)));
+                // Plot style tables installed once for every drawing (AutoCAD's Plot Styles folder):
+                // next to the program (made by the installer), in the settings folder, and the ones
+                // the user already keeps for AutoCAD (góp ý 16/11 mục 3).
+                let folder = cadcraft_engine::plot_style_library::FOLDER;
+                let install: Vec<std::path::PathBuf> = program_dir().map(|p| p.join(folder)).into_iter().chain([dir.join(folder)]).collect();
+                let autocad = std::env::var_os("APPDATA")
+                    .filter(|a| !a.is_empty())
+                    .map(|a| cadcraft_engine::plot_style_library::autocad_folders(std::path::Path::new(&a)))
+                    .unwrap_or_default();
+                cadcraft_engine::plot_style_library::set_dirs(install, autocad);
                 app.session.set_lisp_support_dir(Some(support));
             }
             app.fontmgr.pick_file = Some(Box::new(pick_font));
             app.fontmgr.pick_folder = Some(Box::new(pick_font_folder));
+            app.fontmgr.pick_search_folder = Some(Box::new(|| rfd::FileDialog::new().pick_folder()));
             let fonts = config_dir().map(|d| cadcraft_ui_egui::fontstore::FontStore::new(d.join("fonts")));
             // Shown in Tools > Fonts: font files copied into it are added at start-up or with Reload.
             app.fontmgr.folder = config_dir().map(|d| d.join("fonts"));
+            // Every folder fonts are read from at start, as AutoCAD's Fonts folder (góp ý 16/11 mục
+            // 13): `Fonts` next to the program, the fonts added in Tools > Fonts, and the folders the
+            // user chose to read.
+            app.fontmgr.folders.program = program_dir().map(|p| p.join("Fonts")).filter(|d| d.is_dir());
+            app.fontmgr.folders.settings = app.fontmgr.folder.clone();
+            app.fontmgr.folders.list_file = config_dir().map(|d| d.join("font-folders.txt"));
+            app.fontmgr.folders.load_list();
+            app.fontmgr.folders.autocad = cadcraft_ui_egui::fontfolders::autocad_font_folders();
             if let Some(store) = &fonts {
-                store.load(&mut app);
+                store.clean_temporary();
             }
+            app.scan_font_folders();
             app.integrated_titlebar = cfg!(target_os = "macos");
             app.window_frame.enabled = window_frame;
             if surface.present_mode == eframe::wgpu::PresentMode::AutoNoVsync {
@@ -739,6 +775,7 @@ fn main() -> eframe::Result {
                 spacemouse: spacemouse::SpaceMouse::start(cc.egui_ctx.clone()),
                 fonts,
                 instance,
+                focused: false,
                 #[cfg(target_os = "macos")]
                 native_menu: None,
                 #[cfg(all(feature = "picore", not(target_arch = "wasm32")))]

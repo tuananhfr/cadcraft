@@ -53,6 +53,41 @@ fn installed_tables_reach_every_drawing() {
     assert!(!names(&mut s).iter().any(|(n, _)| n == "KC-A1.ctb"));
     assert!(s.execute("stylesmanager", &json!({"action": "delete", "name": "monochrome.ctb"})).is_err(), "built-in");
 
+    // Several folders: the program's (not writable here, so not the install folder), the settings
+    // one, and the user's AutoCAD Plot Styles folder found under %APPDATA%.
+    let root = std::env::temp_dir().join(format!("cadcraft-plot-styles-many-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let appdata = root.join("AppData");
+    let acad = appdata.join("Autodesk").join("AutoCAD 2025").join("R25.0").join("enu").join("Plotters").join("Plot Styles");
+    std::fs::create_dir_all(&acad).unwrap();
+    std::fs::create_dir_all(appdata.join("Autodesk").join("Revit 2025").join("R1").join("enu").join("Plotters").join("Plot Styles")).unwrap();
+    std::fs::write(acad.join("iso IN A3.ctb"), &text).unwrap();
+    std::fs::write(acad.join("LPC-A3.ctb"), &text).unwrap();
+    let found = plot_style_library::autocad_folders(&appdata);
+    assert_eq!(found, [acad.clone()], "AutoCAD's folder only, not Revit's");
+    let settings = root.join("settings").join("Plot Styles");
+    let n = plot_style_library::set_dirs(vec![settings.clone()], found);
+    assert_eq!(n, 2);
+    assert_eq!(plot_style_library::dir(), Some(settings.clone()));
+    assert_eq!(plot_style_library::dirs(), [settings.clone(), acad.clone()]);
+    // AutoCAD's tables reach a drawing with no step at all.
+    assert!(names(&mut s).contains(&("iso IN A3.ctb".to_string(), true)));
+    // Nothing changed: not read again. A file copied in: read again.
+    assert_eq!(plot_style_library::reload_if_changed(), None);
+    std::fs::write(acad.join("KC-A1.ctb"), &text).unwrap();
+    assert_eq!(plot_style_library::reload_if_changed(), Some(3));
+    assert!(names(&mut s).contains(&("KC-A1.ctb".to_string(), true)));
+    // A table of AutoCAD's folder is the user's to delete there.
+    assert!(s.execute("stylesmanager", &json!({"action": "delete", "name": "KC-A1.ctb"})).is_err());
+    assert!(acad.join("KC-A1.ctb").is_file());
+    // Import installs into the settings folder; its table wins the name over AutoCAD's.
+    s.execute("stylesmanager", &json!({"action": "load", "text": text, "name": "LPC-A3.ctb", "install": true})).unwrap();
+    assert!(settings.join("LPC-A3.ctb").is_file());
+    assert_eq!(plot_style_library::file_of("lpc-a3.ctb"), Some(settings.join("LPC-A3.ctb")));
+    let lib = s.execute("stylesmanager", &json!({"action": "library"})).unwrap();
+    assert_eq!(lib["folders"].as_array().unwrap().len(), 2);
+
     plot_style_library::set_dir(None);
     let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&root);
 }

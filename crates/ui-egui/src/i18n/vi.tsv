@@ -5356,3 +5356,18 @@ echo	The object has no area, length, position or attributes.	Đối tượng kh�
 echo	tables can't be installed here; leave out `install` to keep the table in the drawing	không cài được bảng nét in ở đây; bỏ `install` để giữ bảng trong bản vẽ
 echo	unknown action `{other}` (list, get, new, set, delete, load, save, library)	không nhận diện được thao tác `{other}` (list, get, new, set, delete, load, save, library)
 echo	`{file_name}` is not a .ctb or .stb file	`{file_name}` không phải tệp .ctb hoặc .stb
+	Also read: {path}	Đọc thêm: {path}
+	Font folders (read at every start; files copied into them are read when UbotCAD comes back to the front):	Thư mục font (đọc mỗi lần mở; tệp vừa chép vào được đọc khi quay lại UbotCAD):
+	Copy .ttf, .otf, .ttc or .shx files here	Chép tệp .ttf, .otf, .ttc hoặc .shx vào đây
+	Stop reading	Thôi đọc
+	Use the fonts of {path}	Dùng font trong {path}
+	Read this folder at every start, for every drawing	Đọc thư mục này mỗi lần mở, cho mọi bản vẽ
+	Read the folders again after copying files into them	Đọc lại các thư mục sau khi chép tệp vào
+	Read the fonts of a folder at every start, for every drawing	Đọc font trong một thư mục mỗi lần mở, cho mọi bản vẽ
+	Add the fonts of a folder	Thêm các font trong một thư mục
+	At most {count} font folders	Tối đa {count} thư mục font
+	The font folder could not be kept for the next run: {e}	Không lưu được thư mục font cho lần mở sau: {e}
+	{path}: {count} fonts read; read again at every start	{path}: đã đọc {count} font; sẽ đọc lại mỗi lần mở
+	{path} is no longer read at start	{path} không còn được đọc khi mở nữa
+echo	{path} is in a folder UbotCAD only reads; delete the file there	{path} nằm trong thư mục UbotCAD chỉ đọc; hãy xoá tệp ở đó
+echo	there is no plot styles folder that can be written here	không có thư mục nét in (Plot Styles) nào ghi được ở đây

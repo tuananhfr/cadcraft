@@ -15,6 +15,9 @@ pub fn route(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value,
     if !params.is_null() || id != "stylesmanager" {
         return None;
     }
+    // Tables copied into a Plot Styles folder since it was last read are listed.
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = cadcraft_engine::plot_style_library::reload_if_changed();
     app.ui.dialog = Some("stylesmanager".into());
     Some(Ok(Value::Null))
 }
@@ -33,6 +36,14 @@ fn library_folder() -> Option<std::path::PathBuf> {
     return cadcraft_engine::plot_style_library::dir();
     #[cfg(target_arch = "wasm32")]
     None
+}
+
+/// Every folder plot style tables are read from (not on the web).
+fn library_folders() -> Vec<std::path::PathBuf> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return cadcraft_engine::plot_style_library::dirs();
+    #[cfg(target_arch = "wasm32")]
+    Vec::new()
 }
 
 /// Lineweights offered for a style, in millimetres.
@@ -152,6 +163,18 @@ fn window(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
                 }
                 if ui.button(crate::tl!("Reload")).on_hover_text(crate::tl!("Read the folder again after copying files into it")).clicked() {
                     action = Some(("stylesmanager", json!({ "action": "library", "reload": true })));
+                }
+            });
+        }
+        // Also read, with no step: AutoCAD's Plot Styles folders on this computer.
+        let others: Vec<std::path::PathBuf> = library_folders().into_iter().filter(|d| folder.as_ref() != Some(d)).collect();
+        for dir in &others {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(crate::tf!("Also read: {path}", path = dir.display().to_string())).color(t.text_faint));
+                if ui.small_button(crate::tl!("Open folder")).clicked()
+                    && let Err(e) = crate::folder::open(dir)
+                {
+                    app.set_status(e);
                 }
             });
         }

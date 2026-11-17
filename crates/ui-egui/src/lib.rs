@@ -31,6 +31,8 @@ pub mod dock_clamp;
 pub mod dock_stack;
 pub mod docking;
 pub mod focus;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod fontfolders;
 pub mod fontmgr;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fontstore;

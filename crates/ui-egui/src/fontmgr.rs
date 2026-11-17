@@ -88,8 +88,13 @@ pub struct State {
     /// The folder the desktop keeps added fonts in (`<settings>/fonts`): font files copied into it
     /// are read at start-up or with Reload, as AutoCAD's Fonts folder (góp ý 16/11 mục 13).
     pub folder: Option<std::path::PathBuf>,
+    /// Every folder the desktop reads fonts from, at start and when the window comes to the front.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub folders: crate::fontfolders::FontFolders,
+    /// The desktop's folder picker: a folder to read fonts from at every start.
+    pub pick_search_folder: Option<Box<dyn Fn() -> Option<std::path::PathBuf>>>,
     /// The report the dialog shows, and the revision and table it was made for.
-    report: Option<(u64, u64, usize, Value)>,
+    pub(crate) report: Option<(u64, u64, usize, Value)>,
 }
 
 impl CadApp {
@@ -215,20 +220,17 @@ impl CadApp {
         }
     }
 
-    /// Read the fonts folder again: font files copied into it since start-up are added.
+    /// Read the fonts folders again: font files copied into them since they were read are added.
     #[cfg(not(target_arch = "wasm32"))]
     fn reload_font_folder(&mut self) {
-        let Some(dir) = self.fontmgr.folder.clone() else { return };
-        let before = ttf::user_fonts().len();
-        crate::fontstore::FontStore::new(dir).load(self);
-        let added = ttf::user_fonts().len().saturating_sub(before);
+        let added = self.scan_font_folders();
         self.after_font_change(crate::tf!("Fonts folder read: {count} new fonts", count = added));
     }
 
     #[cfg(target_arch = "wasm32")]
     fn reload_font_folder(&mut self) {}
 
-    fn after_font_change(&mut self, note: String) {
+    pub(crate) fn after_font_change(&mut self, note: String) {
         self.set_status(note.clone());
         self.fontmgr.note = Some(note);
         self.fontmgr.report = None;
@@ -333,6 +335,7 @@ fn rows(report: &Value) -> Vec<Row> {
 }
 
 /// What a click in the dialog asks for.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 enum Act {
     Map(String, String),
     Alt(String),
@@ -341,8 +344,13 @@ enum Act {
     Remove(String),
     ListLocal,
     AddLocal(String),
-    OpenFolder,
     ReloadFolder,
+    /// Show this folder in the file manager.
+    Show(std::path::PathBuf),
+    /// Read this folder at every start (AutoCAD's Fonts folder).
+    Search(std::path::PathBuf),
+    /// Stop reading this folder at start.
+    Unsearch(std::path::PathBuf),
 }
 
 pub fn report(app: &mut CadApp) -> Value {
@@ -427,18 +435,9 @@ pub fn body(ui: &mut egui::Ui, app: &mut CadApp) {
     });
     ui.add_space(8.0);
     ui.heading(crate::tf!("Fonts you added ({count})", count = added.len()));
-    // Installed once for every drawing: the folder they are kept in, to copy more font files into.
-    if let Some(dir) = &app.fontmgr.folder {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(crate::tf!("Fonts folder: {path}", path = dir.display().to_string())).color(t.text_dim));
-            if ui.button(crate::tl!("Open folder")).on_hover_text(crate::tl!("Copy .ttf, .otf, .ttc or .shx files here, then Reload")).clicked() {
-                act = Some(Act::OpenFolder);
-            }
-            if ui.button(crate::tl!("Reload")).on_hover_text(crate::tl!("Read the folder again after copying files into it")).clicked() {
-                act = Some(Act::ReloadFolder);
-            }
-        });
-    }
+    // Installed once for every drawing: the folders read at every start, to copy more font files
+    // into (góp ý 16/11 mục 13).
+    folders_section(ui, app, &mut act);
     if added.is_empty() {
         ui.label(RichText::new(crate::tl!("None yet. Add the font files a drawing needs (.ttf, .otf, .ttc, .shx).")).color(t.text_dim));
     } else {
@@ -457,7 +456,17 @@ pub fn body(ui: &mut egui::Ui, app: &mut CadApp) {
         if local_supported && ui.button(crate::tl!("Add installed font...")).clicked() {
             act = Some(Act::ListLocal);
         }
-        if (app.fontmgr.pick_folder.is_some() || cfg!(target_arch = "wasm32")) && ui.button(crate::tl!("Add font folder...")).clicked() {
+        // The desktop reads a chosen folder at every start; the web copies its fonts.
+        if (app.fontmgr.pick_search_folder.is_some() || app.fontmgr.pick_folder.is_some() || cfg!(target_arch = "wasm32"))
+            && ui
+                .button(crate::tl!("Add font folder..."))
+                .on_hover_text(if app.fontmgr.pick_search_folder.is_some() {
+                    crate::tl!("Read the fonts of a folder at every start, for every drawing")
+                } else {
+                    crate::tl!("Add the fonts of a folder")
+                })
+                .clicked()
+        {
             act = Some(Act::AddFolder);
         }
         if let Some(n) = &note {
@@ -469,21 +478,80 @@ pub fn body(ui: &mut egui::Ui, app: &mut CadApp) {
         Some(Act::Map(font, to)) => apply(app, json!({ "map": { font: to } })),
         Some(Act::Alt(name)) => apply(app, json!({ "alt": name })),
         Some(Act::Add) => app.request_font_file(),
-        Some(Act::AddFolder) => app.request_font_folder(),
-        Some(Act::Remove(stem)) => app.remove_font(&stem),
-        Some(Act::ListLocal) => app.fontmgr.local_wanted = true,
-        Some(Act::AddLocal(name)) => app.fontmgr.local_chosen.push(name),
-        Some(Act::OpenFolder) => {
-            if let Some(dir) = app.fontmgr.folder.clone()
-                && let Err(e) = crate::folder::open(&dir)
-            {
+        Some(Act::AddFolder) => {
+            let picked = app.fontmgr.pick_search_folder.as_ref().map(|pick| pick());
+            match picked {
+                #[cfg(not(target_arch = "wasm32"))]
+                Some(Some(dir)) => app.add_font_search_folder(dir),
+                Some(_) => {}
+                None => app.request_font_folder(),
+            }
+        }
+        Some(Act::Show(dir)) => {
+            if let Err(e) = crate::folder::open(&dir) {
                 app.font_add_failed(e);
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(Act::Search(dir)) => app.add_font_search_folder(dir),
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(Act::Unsearch(dir)) => app.remove_font_search_folder(&dir),
+        #[cfg(target_arch = "wasm32")]
+        Some(Act::Search(_) | Act::Unsearch(_)) => {}
+        Some(Act::Remove(stem)) => app.remove_font(&stem),
+        Some(Act::ListLocal) => app.fontmgr.local_wanted = true,
+        Some(Act::AddLocal(name)) => app.fontmgr.local_chosen.push(name),
         Some(Act::ReloadFolder) => app.reload_font_folder(),
         None => {}
     }
 }
+
+/// The folders fonts are read from at every start: open one to copy font files into, add or drop a
+/// folder, and AutoCAD's Fonts folders offered with one click.
+#[cfg(not(target_arch = "wasm32"))]
+fn folders_section(ui: &mut egui::Ui, app: &CadApp, act: &mut Option<Act>) {
+    let t = Tokens::get();
+    let f = &app.fontmgr.folders;
+    let mut rows: Vec<(std::path::PathBuf, bool)> = Vec::new();
+    for d in f.program.iter().chain(f.settings.iter()) {
+        rows.push((d.clone(), false));
+    }
+    for d in &f.extra {
+        rows.push((d.clone(), true));
+    }
+    if rows.is_empty() {
+        return;
+    }
+    ui.label(
+        RichText::new(crate::tl!("Font folders (read at every start; files copied into them are read when UbotCAD comes back to the front):"))
+            .color(t.text_dim),
+    );
+    for (dir, removable) in rows {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(dir.display().to_string()).color(t.text_dim));
+            if ui.small_button(crate::tl!("Open folder")).on_hover_text(crate::tl!("Copy .ttf, .otf, .ttc or .shx files here")).clicked() {
+                *act = Some(Act::Show(dir.clone()));
+            }
+            if removable && ui.small_button(crate::tl!("Stop reading")).clicked() {
+                *act = Some(Act::Unsearch(dir.clone()));
+            }
+        });
+    }
+    ui.horizontal_wrapped(|ui| {
+        for dir in f.autocad.iter().filter(|d| !f.contains(d)).take(4).cloned() {
+            let label = crate::tf!("Use the fonts of {path}", path = dir.display().to_string());
+            if ui.button(label).on_hover_text(crate::tl!("Read this folder at every start, for every drawing")).clicked() {
+                *act = Some(Act::Search(dir));
+            }
+        }
+        if ui.button(crate::tl!("Reload")).on_hover_text(crate::tl!("Read the folders again after copying files into them")).clicked() {
+            *act = Some(Act::ReloadFolder);
+        }
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+fn folders_section(_ui: &mut egui::Ui, _app: &CadApp, _act: &mut Option<Act>) {}
 
 fn apply(app: &mut CadApp, params: Value) {
     if let Err(e) = app.run("fonts", params) {
