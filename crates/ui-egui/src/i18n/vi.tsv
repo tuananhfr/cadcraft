@@ -5371,3 +5371,5 @@ echo	`{file_name}` is not a .ctb or .stb file	`{file_name}` không phải tệp 
 	{path} is no longer read at start	{path} không còn được đọc khi mở nữa
 echo	{path} is in a folder UbotCAD only reads; delete the file there	{path} nằm trong thư mục UbotCAD chỉ đọc; hãy xoá tệp ở đó
 echo	there is no plot styles folder that can be written here	không có thư mục nét in (Plot Styles) nào ghi được ở đây
+	Architectural Batch	Lô vẽ kiến trúc
+	`layers`: {n:?} is not a valid layer name	`layers`: {n:?} không phải tên lớp hợp lệ

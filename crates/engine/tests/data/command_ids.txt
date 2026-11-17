@@ -30,6 +30,7 @@ arc.scl
 arc.sea
 arc.sed
 arc.ser
+arch.apply
 area
 array
 arrayclose

@@ -4639,3 +4639,4 @@ echo	Only the first {max_rows} rows and {max_cols} columns are pasted.	Вста�
 	{path} is no longer read at start	{path} більше не читається під час запуску
 echo	{path} is in a folder UbotCAD only reads; delete the file there	{path} у теці, яку UbotCAD лише читає; видаліть файл там
 echo	there is no plot styles folder that can be written here	тут немає теки стилів друку, до якої можна записувати
+	Architectural Batch	Пакет архітектурних операцій
