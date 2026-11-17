@@ -159,6 +159,8 @@ document.bytes
 document.switch
 donut
 drawing.inspect
+drawing.profile
+drawing.query
 drawingrecovery
 draworder
 draworder.above

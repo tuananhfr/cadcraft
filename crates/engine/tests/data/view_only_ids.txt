@@ -43,6 +43,8 @@ dist
 document.bytes
 document.switch
 drawing.inspect
+drawing.profile
+drawing.query
 drawingrecovery
 dsettings
 dynmode

@@ -159,6 +159,8 @@ document.bytes	cad.other.document.bytes
 document.switch	cad.other.document.switch
 donut	cad.draw.donut
 drawing.inspect	cad.other.drawing.inspect
+drawing.profile	cad.other.drawing.profile
+drawing.query	cad.other.drawing.query
 drawingrecovery	cad.file.drawingrecovery
 draworder	cad.other.draworder
 draworder.above	cad.tools.draworder.above
