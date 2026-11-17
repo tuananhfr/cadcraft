@@ -1,8 +1,9 @@
 //! The pi-core WebSocket, on its own thread: connects with the device token, says hello, hands
 //! each `req` to the egui thread and sends back its reply, or `timeout` once the reply limit has
 //! passed (the request runs on the egui thread, so it cannot be interrupted; its late result is
-//! dropped). Reconnects with backoff until stopped, revoked or replaced. Speaks protocol 2 until a
-//! server that predates it refuses the hello, then protocol 1 for the life of the [`Config::protocol`].
+//! dropped). Reconnects with backoff until stopped, revoked or replaced. Speaks protocol 3 until a
+//! server that predates it refuses the hello, then one protocol lower each time, for the life of
+//! the [`Config::protocol`].
 
 use std::collections::HashMap;
 use std::convert::Infallible;
@@ -20,15 +21,15 @@ use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Error, HandshakeError, Message, Utf8Bytes, WebSocket};
 
 use super::PicoreStatus;
-use super::protocol::{self, ErrorCode, PROTOCOL_1, PROTOCOL_LATEST, Reply, Request, ServerFrame, View};
+use super::protocol::{self, ErrorCode, PROTOCOL_1, PROTOCOL_2, PROTOCOL_LATEST, Reply, Request, ServerFrame, View};
 
 /// Largest WebSocket message either way: a 50 MiB file in base64 plus the frame around it.
 pub const MAX_MESSAGE_BYTES: usize = 72 * 1024 * 1024;
 /// pi-core closes a revoked or replaced device's socket with this code, after `bye`.
 const CLOSE_REVOKED: u16 = 4401;
-/// A pi-core that predates protocol 2 closes a hello it does not know with this code.
+/// A pi-core that predates the hello's protocol closes it with this code.
 const CLOSE_POLICY: u16 = 1008;
-/// Only a refusal this soon after a protocol-2 hello means the server speaks protocol 1.
+/// Only a refusal this soon after a hello means the server speaks an older protocol.
 const DOWNGRADE_WINDOW: Duration = Duration::from_secs(2);
 /// How long a read waits before the thread looks at replies, state changes and timeouts.
 const POLL: Duration = Duration::from_millis(20);
@@ -84,6 +85,11 @@ impl Job {
 pub enum ToApp {
     Job(Job),
     Revoked,
+    /// A connection said hello: any agent turn of an earlier connection will never see its `turn_end`.
+    Connected,
+    TurnEnd {
+        session: String,
+    },
 }
 
 pub enum ToSocket {
@@ -132,7 +138,7 @@ pub struct Config {
     pub token: String,
     pub name: String,
     pub timing: Timing,
-    /// The protocol to say hello with; lowered to 1 once a server refuses protocol 2.
+    /// The protocol to say hello with; lowered by one each time a server refuses it.
     pub protocol: Arc<AtomicU32>,
 }
 
@@ -169,8 +175,10 @@ enum End {
     Revoked,
     /// Another window connected with the same token: it stays valid, so it is kept.
     Replaced,
-    /// The server refused the protocol-2 hello: it predates protocol 2.
-    Downgrade,
+    /// The server refused the hello: it predates that protocol, so the next hello says `to`.
+    Downgrade {
+        to: u32,
+    },
     Lost {
         reason: String,
         greeted: bool,
@@ -199,9 +207,9 @@ fn run(config: &Config, shared: &Shared, to_app: &Sender<ToApp>, from_app: &Rece
                 wake();
                 return;
             }
-            End::Downgrade => {
-                log::info!("pi-core: the server speaks protocol 1");
-                config.protocol.store(PROTOCOL_1, Ordering::Release);
+            End::Downgrade { to } => {
+                log::info!("pi-core: the server does not speak this protocol; trying protocol {to}");
+                config.protocol.store(to, Ordering::Release);
                 continue;
             }
             End::Lost { reason, greeted } => {
@@ -292,12 +300,15 @@ fn connection(config: &Config, shared: &Shared, to_app: &Sender<ToApp>, from_app
     }
     let greeting = Greeting { protocol: version, at: Instant::now() };
     // pi-core learns the tab in view from `state` alone, also after a reconnect.
-    if version >= PROTOCOL_LATEST
+    if version >= PROTOCOL_2
         && let Err(error) = socket.send(Message::text(protocol::state(version, can_edit, shared.view().as_ref())))
     {
         return lost(error, false);
     }
     shared.set_status(PicoreStatus::Connected { email_or_name: config.name.clone() });
+    if to_app.send(ToApp::Connected).is_err() {
+        return End::Stop;
+    }
     wake();
     let mut pending = Pending::new();
     let end = match serve(&mut socket, &mut pending, &config.timing, greeting, to_app, from_app, wake) {
@@ -352,7 +363,7 @@ fn serve(
                 // A reply after its timeout was already answered.
                 Ok(ToSocket::Reply { id, reply, drawing }) => {
                     if pending.remove(&id).is_some() {
-                        let drawing = drawing.as_deref().filter(|_| greeting.protocol >= PROTOCOL_LATEST);
+                        let drawing = drawing.as_deref().filter(|_| greeting.protocol >= PROTOCOL_2);
                         send(socket, &mut sent, Message::text(protocol::res(&id, &reply, drawing)))?;
                     }
                 }
@@ -404,13 +415,21 @@ fn serve(
                     send(socket, &mut sent, Message::text(protocol::res(&id, &Reply::refused(ErrorCode::BadRequest, message), None)))?;
                 }
                 ServerFrame::Bye { replaced } => return Err(if replaced { End::Replaced } else { End::Revoked }),
+                ServerFrame::TurnEnd { session } => {
+                    if to_app.send(ToApp::TurnEnd { session }).is_err() {
+                        return Err(End::Stop);
+                    }
+                    wake();
+                }
                 ServerFrame::Request(_) | ServerFrame::Ignored => {}
             },
             Message::Close(frame) => {
                 let downgrade = greeting.protocol > PROTOCOL_1 && greeting.at.elapsed() < DOWNGRADE_WINDOW;
                 return Err(match frame {
                     Some(frame) if u16::from(frame.code) == CLOSE_REVOKED => End::Revoked,
-                    Some(frame) if u16::from(frame.code) == CLOSE_POLICY && downgrade => End::Downgrade,
+                    Some(frame) if u16::from(frame.code) == CLOSE_POLICY && downgrade => {
+                        End::Downgrade { to: greeting.protocol.saturating_sub(1).max(PROTOCOL_1) }
+                    }
                     Some(frame) => lost(format!("pi-core closed the connection ({})", u16::from(frame.code)), true),
                     None => lost("pi-core closed the connection", true),
                 });

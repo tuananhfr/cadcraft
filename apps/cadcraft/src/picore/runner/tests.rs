@@ -1,6 +1,9 @@
+use std::collections::BTreeSet;
+
 use super::*;
 use cadcraft_engine::Session;
 use cadcraft_engine::cmd::file::base64_decode;
+use cadcraft_engine::doc::Handle;
 use cadcraft_engine::remote::REFUSAL;
 use cadcraft_ui_egui::Services;
 
@@ -11,10 +14,10 @@ fn app() -> CadApp {
     app
 }
 
-use crate::picore::protocol::{PROTOCOL_1, PROTOCOL_LATEST};
+use crate::picore::protocol::{PROTOCOL_1, PROTOCOL_2, PROTOCOL_3};
 
 fn request(session: &str, tool: &str, args: Value, drawing: Option<String>) -> Request {
-    Request { id: "r".into(), session: session.into(), tool: tool.into(), arguments: args, drawing }
+    Request { id: "r".into(), session: session.into(), tool: tool.into(), arguments: args, drawing, background: false }
 }
 
 /// A protocol-1 request, with the chat's binding.
@@ -24,7 +27,7 @@ fn run(runner: &mut Runner, app: &mut CadApp, session: &str, tool: &str, args: V
 
 /// A protocol-2 request for the tab `drawing`, or the active tab.
 fn run2(runner: &mut Runner, app: &mut CadApp, tool: &str, args: Value, drawing: Option<u64>) -> Answer {
-    runner.run(app, &egui::Context::default(), PROTOCOL_LATEST, &request("s1", tool, args, drawing.map(|uid| uid.to_string())))
+    runner.run(app, &egui::Context::default(), PROTOCOL_2, &request("s1", tool, args, drawing.map(|uid| uid.to_string())))
 }
 
 /// The text of a successful reply.
@@ -494,7 +497,7 @@ fn a_request_names_a_closed_tab_gets_no_drawing() {
     assert_eq!(refused(&answer.reply), (ErrorCode::NoDrawing, NO_DRAWING_MESSAGE.to_owned()));
     assert_eq!(answer.drawing, None);
     let named = request("s1", "inspect_drawing", json!({}), Some("x1".into()));
-    let answer = runner.run(&mut app, &egui::Context::default(), PROTOCOL_LATEST, &named);
+    let answer = runner.run(&mut app, &egui::Context::default(), PROTOCOL_2, &named);
     assert_eq!(refused(&answer.reply).0, ErrorCode::NoDrawing);
     assert_eq!(entities(&app, 0), 0);
 }
@@ -639,4 +642,177 @@ fn protocol_1_keeps_binding_and_other_tab() {
     assert_eq!(entities(&app, index), 1);
     assert!(matches!(run(&mut runner, &mut app, "s1", "release", json!({})), Reply::Done { .. }));
     assert_eq!(refused(&run(&mut runner, &mut app, "s1", "inspect_drawing", json!({}))).0, ErrorCode::NoDrawing);
+}
+
+/// A protocol-3 request of `session` for the tab `drawing`, or the active tab.
+fn run3(runner: &mut Runner, app: &mut CadApp, session: &str, tool: &str, args: Value, drawing: Option<u64>) -> Answer {
+    runner.run(app, &egui::Context::default(), PROTOCOL_3, &request(session, tool, args, drawing.map(|uid| uid.to_string())))
+}
+
+fn circle_at(x: f64) -> Value {
+    json!({"command": "circle", "params": {"center": [x, 0], "radius": 5}})
+}
+
+fn model(app: &CadApp, index: usize) -> BTreeSet<Handle> {
+    app.session.docs[index].doc.model.iter().map(|entity| entity.handle).collect()
+}
+
+/// The world rectangle the tab shows.
+fn shown(app: &CadApp, index: usize) -> ((f64, f64), (f64, f64)) {
+    let view = app.session.docs[index].view();
+    let (width, height) = app.session.viewport_px;
+    let half = (view.height * width / height / 2.0, view.height / 2.0);
+    ((view.center.x - half.0, view.center.y - half.1), (view.center.x + half.0, view.center.y + half.1))
+}
+
+#[test]
+fn protocol_3_execute_opens_a_group_and_turn_end_closes_it() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    for x in [0.0, 20.0] {
+        done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(x), None).reply);
+        assert_eq!(app.session.docs[index].ai_group.as_deref(), Some("s1"));
+    }
+    runner.turn_end(&mut app, "s2");
+    assert_eq!(app.session.docs[index].ai_group.as_deref(), Some("s1"), "another session's turn_end");
+    runner.turn_end(&mut app, "s1");
+    assert_eq!(app.session.docs[index].ai_group, None);
+    assert_eq!(entities(&app, index), 2);
+    assert_eq!(app.session.docs[index].undo.len(), 1);
+    app.session.undo().unwrap();
+    assert_eq!(entities(&app, index), 0, "one undo removes the turn");
+}
+
+#[test]
+fn protocol_2_does_not_group() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    for x in [0.0, 20.0] {
+        done(&run2(&mut runner, &mut app, "execute", circle_at(x), None).reply);
+    }
+    runner.turn_end(&mut app, "s1");
+    assert_eq!(app.session.docs[index].ai_group, None);
+    assert_eq!(app.session.docs[index].undo.len(), 2);
+    assert!(app.ai_highlight.is_none(), "protocol 2 highlights nothing");
+}
+
+#[test]
+fn apply_zooms_to_its_bbox_on_protocol_3() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    assert!(app.cmdline("zoom w 0,0 100,100").is_none());
+    let grid = json!({"command": "arch.apply", "params": {"ops": [{"op": "grid", "xs": [50000, 56000], "ys": [50000, 54000]}]}});
+    let result: Value = serde_json::from_str(&done(&run3(&mut runner, &mut app, "s1", "execute", grid, None).reply)).unwrap();
+    let corner = |i: usize| (result["bbox"][i][0].as_f64().unwrap(), result["bbox"][i][1].as_f64().unwrap());
+    let ((x0, y0), (x1, y1)) = (corner(0), corner(1));
+    let (mx, my) = ((x1 - x0) * 0.1, (y1 - y0) * 0.1);
+    let ((left, bottom), (right, top)) = shown(&app, index);
+    let eps = 1e-6 * (x1 - x0).max(y1 - y0);
+    assert!(
+        left <= x0 - mx + eps && bottom <= y0 - my + eps && right >= x1 + mx - eps && top >= y1 + my - eps,
+        "{} not in {:?}",
+        result["bbox"],
+        shown(&app, index)
+    );
+    let view = app.session.docs[index].view();
+    let inside = json!({"command": "arch.apply", "params": {"ops": [{"op": "text", "at": [view.center.x, view.center.y], "text": "A"}]}});
+    done(&run3(&mut runner, &mut app, "s1", "execute", inside, None).reply);
+    assert_eq!(app.session.docs[index].view(), view, "a batch already in view keeps the view");
+}
+
+#[test]
+fn protocol_2_keeps_zoom_extents() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    assert!(app.cmdline("zoom w 0,0 1,1").is_none());
+    done(&run2(&mut runner, &mut app, "command_line", json!({"text": "circle 1000,1000 50"}), None).reply);
+    let (x, y) = view_center(&app, index);
+    assert!((x - 1000.0).abs() < 1.0 && (y - 1000.0).abs() < 1.0, "protocol 2 zooms to extents: {x},{y}");
+    assert!(app.cmdline("zoom w 0,0 1,1").is_none());
+    let circle = json!({"command": "circle", "params": {"center": [2000, 2000], "radius": 50}});
+    done(&run3(&mut runner, &mut app, "s1", "execute", circle, None).reply);
+    let (x, y) = view_center(&app, index);
+    assert!((x - 0.5).abs() < 0.01 && (y - 0.5).abs() < 0.01, "protocol 3 zooms only to a batch: {x},{y}");
+}
+
+#[test]
+fn background_new_drawing_keeps_active_tab() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (a, _) = two_tabs(&mut app);
+    assert!(app.cmdline("line").is_none());
+    assert!(app.cmdline("10,10").is_none());
+    for (tool, args) in [("new_drawing", json!({"metric": true})), ("open", json!({"name": "plan.dxf", "data": dxf_with_circle()}))] {
+        let docs = app.session.docs.len();
+        let background = Request { background: true, ..request("s1", tool, args, None) };
+        let answer = runner.run(&mut app, &egui::Context::default(), PROTOCOL_3, &background);
+        done(&answer.reply);
+        assert_eq!(app.session.docs.len(), docs + 1, "{tool}");
+        assert_eq!(app.session.state().unwrap().uid, a, "{tool}: the user still looks at their tab");
+        assert_eq!(answer.drawing, Some(app.session.docs[docs].uid), "{tool}: res.drawing names the new tab");
+        assert_eq!(running_id(&app), Some("line"), "{tool}: the user's LINE goes on");
+    }
+    app.session.cancel();
+    let answer = run2(&mut runner, &mut app, "new_drawing", json!({}), None);
+    done(&answer.reply);
+    assert_eq!(app.session.state().unwrap().uid, answer.drawing.unwrap(), "protocol 2 switches to the new tab");
+}
+
+#[test]
+fn highlight_holds_this_turns_new_and_changed_handles() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    let uid = app.session.docs[index].uid;
+    app.session.execute("line", &json!({"points": [[0, 0], [100, 0]]})).unwrap();
+    let line = *model(&app, index).iter().next().unwrap();
+    done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(500.0), None).reply);
+    let circle = *model(&app, index).iter().find(|handle| **handle != line).unwrap();
+    let moved = json!({"command": "move", "params": {"handles": [line.hex()], "delta": [0, 50]}});
+    done(&run3(&mut runner, &mut app, "s1", "execute", moved, None).reply);
+    done(&run3(&mut runner, &mut app, "s1", "inspect_drawing", json!({}), None).reply);
+    let highlighted = |app: &CadApp| {
+        let highlight = app.ai_highlight.as_ref().expect("a highlight");
+        assert_eq!((highlight.uid, highlight.session.as_str()), (uid, "s1"));
+        assert_eq!(highlight.handles.iter().collect::<BTreeSet<_>>().len(), highlight.handles.len(), "each handle once");
+        highlight.handles.iter().copied().collect::<BTreeSet<_>>()
+    };
+    assert_eq!(highlighted(&app), BTreeSet::from([circle, line]));
+    runner.turn_end(&mut app, "s1");
+    runner.observe(&mut app);
+    assert_eq!(highlighted(&app), BTreeSet::from([circle, line]), "the highlight stays after the turn");
+    done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(900.0), None).reply);
+    let second = *model(&app, index).iter().find(|handle| ![line, circle].contains(handle)).unwrap();
+    assert_eq!(highlighted(&app), BTreeSet::from([second]), "the next turn's first edit replaces it");
+    runner.observe(&mut app);
+    assert!(app.ai_highlight.is_some(), "nothing of the user's yet");
+    app.start("line");
+    runner.observe(&mut app);
+    assert!(app.ai_highlight.is_none(), "the user started a command on the tab");
+    app.session.cancel();
+}
+
+#[test]
+fn reconnect_and_tab_close_end_the_group() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (a, b) = two_tabs(&mut app);
+    done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(0.0), Some(a)).reply);
+    done(&run3(&mut runner, &mut app, "s2", "execute", circle_at(0.0), Some(b)).reply);
+    assert_eq!(app.session.active, 0, "the request on B ran in the background");
+    assert_eq!(app.session.docs[0].ai_group.as_deref(), Some("s1"));
+    assert_eq!(app.session.docs[1].ai_group.as_deref(), Some("s2"));
+    runner.reconnected(&mut app);
+    assert_eq!((app.session.docs[0].ai_group.as_deref(), app.session.docs[1].ai_group.as_deref()), (None, None));
+    assert_eq!((app.session.docs[0].undo.len(), app.session.docs[1].undo.len()), (1, 1));
+    done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(20.0), Some(b)).reply);
+    assert_eq!(app.session.docs[1].ai_group.as_deref(), Some("s1"));
+    assert_eq!(app.ai_highlight.as_ref().map(|highlight| highlight.uid), Some(b));
+    app.session.execute("document.switch", &json!({"index": 1})).unwrap();
+    app.session.execute("close", &json!({})).unwrap();
+    assert!(app.session.docs.iter().all(|doc| doc.uid != b));
+    assert!(!app.session.ai_group_end(b, "s1"), "the group went with its tab");
+    runner.turn_end(&mut app, "s1");
+    runner.observe(&mut app);
+    assert!(app.ai_highlight.is_none(), "the highlighted tab is gone");
+    done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(40.0), None).reply);
+    assert_eq!(app.session.state().unwrap().uid, a);
+    assert_eq!(app.session.state().unwrap().ai_group.as_deref(), Some("s1"));
 }

@@ -51,7 +51,7 @@ pub struct Picore {
     runner: runner::Runner,
     /// The `canEdit` and tab in view last sent on this connection.
     sent_state: Option<(bool, Option<protocol::View>)>,
-    /// Kept across connections: a server that refused protocol 2 is not asked again.
+    /// Kept across connections: a protocol a server refused is not asked for again.
     protocol: Arc<AtomicU32>,
     on_revoked: Option<Box<dyn FnMut()>>,
 }
@@ -133,7 +133,7 @@ impl Picore {
         self.shared.set_view(state.1.clone());
         let changed = self.sent_state.as_ref().is_none_or(|(sent_edit, sent_view)| {
             // Protocol 1 has no view to report.
-            *sent_edit != state.0 || (self.protocol.load(Ordering::Acquire) >= protocol::PROTOCOL_LATEST && *sent_view != state.1)
+            *sent_edit != state.0 || (self.protocol.load(Ordering::Acquire) >= protocol::PROTOCOL_2 && *sent_view != state.1)
         });
         if changed {
             let _ = link.to_socket.send(socket::ToSocket::State { can_edit: state.0, view: state.1.clone() });
@@ -142,9 +142,10 @@ impl Picore {
     }
 
     /// Each frame, on the egui thread: reports the state, then runs the requests that arrived,
-    /// one at a time.
+    /// one at a time, and ends the agent turns pi-core says ended.
     pub fn drain(&mut self, app: &mut CadApp, ctx: &egui::Context) {
         self.send_state(app);
+        self.runner.observe(app);
         let Some(link) = &self.link else { return };
         let mut ran = false;
         let mut revoked = false;
@@ -164,6 +165,8 @@ impl Picore {
                     ran = true;
                 }
                 socket::ToApp::Revoked => revoked = true,
+                socket::ToApp::Connected => self.runner.reconnected(app),
+                socket::ToApp::TurnEnd { session } => self.runner.turn_end(app, &session),
             }
         }
         // `new_drawing` and `open` change the tab in view.
