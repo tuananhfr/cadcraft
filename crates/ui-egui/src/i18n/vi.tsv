@@ -5383,3 +5383,5 @@ echo	there is no plot styles folder that can be written here	không có thư m�
 	`{key}` must be a name or a list of names	`{key}` phải là một tên hoặc danh sách tên
 	`mode` must be "count" or "list", not `{other}`	`mode` phải là "count" hoặc "list", không phải `{other}`
 	`group_by` must be layer, type or block, not `{g}`	`group_by` phải là layer, type hoặc block, không phải `{g}`
+	AI đang vẽ ở {tab}	AI đang vẽ ở {tab}
+	Xem	Xem

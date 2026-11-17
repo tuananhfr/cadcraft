@@ -444,3 +444,59 @@ fn narrow_panel_has_no_horizontal_scroll() {
         .collect();
     assert!(wide.is_empty(), "wider than the panel:\n{}", wide.join("\n"));
 }
+
+/// Two drawings; `Drawing1` is in view and the agent's line is on `Drawing2`.
+fn app_with_agent_drawing() -> (Rc<Fake>, CadApp, u64) {
+    let fake = online();
+    let mut app = app_with(&fake);
+    app.session.new_drawing(true);
+    app.session.new_drawing(true);
+    app.session.execute("line", &json!({"points": [[100.0, 100.0], [120.0, 100.0]]})).unwrap();
+    let line = app.session.state().unwrap().doc.model.iter().next().unwrap().handle;
+    let uid = app.session.state().unwrap().uid;
+    app.session.active = 0;
+    app.ai_highlight = Some(crate::AiHighlight { uid, session: "s1".into(), handles: vec![line] });
+    (fake, app, uid)
+}
+
+fn active_title(app: &CadApp) -> String {
+    app.session.state().unwrap().title.clone()
+}
+
+#[test]
+fn drawing_row_shows_the_tab_and_xem_switches_to_it() {
+    let (_fake, app, _) = app_with_agent_drawing();
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("AI đang vẽ ở Drawing2").is_some());
+    assert_eq!(active_title(h.state()), "Drawing1", "the row alone never switches");
+    h.get_by_label("Xem").click();
+    h.run_steps(3);
+    assert_eq!(active_title(h.state()), "Drawing2");
+    let view = h.state().session.state().unwrap().view();
+    assert!((view.center.x - 110.0).abs() < 1e-6 && (view.center.y - 100.0).abs() < 1e-6, "zoomed to the line: {:?}", view.center);
+}
+
+#[test]
+fn no_row_without_a_group_or_highlight() {
+    let (_fake, mut app, _) = app_with_agent_drawing();
+    app.ai_highlight = None;
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label_contains("AI đang vẽ ở").is_none());
+    assert!(h.query_by_label("Xem").is_none());
+    h.state_mut().session.docs[1].ai_group = Some("s1".into());
+    h.run_steps(2);
+    assert!(h.query_by_label("AI đang vẽ ở Drawing2").is_some(), "an open group shows it before any highlight");
+}
+
+#[test]
+fn status_bar_names_the_ai_tab_while_the_user_views_another() {
+    let (_fake, mut app, _) = app_with_agent_drawing();
+    app.session.docs[1].ai_group = Some("s1".into());
+    let mut h = Harness::builder().with_size(vec2(1366.0, 200.0)).build_ui_state(|ui, app: &mut CadApp| crate::chrome::status_bar(app, ui), app);
+    h.run_steps(3);
+    assert!(h.query_by_label("AI đang vẽ ở Drawing2").is_some());
+    assert_eq!(active_title(h.state()), "Drawing1", "the app never switches tab by itself");
+    h.state_mut().session.docs[1].ai_group = None;
+    h.run_steps(3);
+    assert!(h.query_by_label("AI đang vẽ ở Drawing2").is_none());
+}

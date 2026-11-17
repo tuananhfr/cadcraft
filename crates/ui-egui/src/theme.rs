@@ -183,6 +183,8 @@ pub struct Tokens {
     pub compare_this: Color32,
     pub compare_other: Color32,
     pub compare_area: Color32,
+    /// What a pi-core agent's turn created or changed; unlike the selection and COMPARE colours.
+    pub ai_highlight: Color32,
     pub window_stroke: Color32,
     pub crossing_stroke: Color32,
     pub cmd_bg: Color32,
@@ -244,6 +246,7 @@ impl Tokens {
         compare_this: Color32::from_rgb(0x4c, 0xd9, 0x7b),
         compare_other: Color32::from_rgb(0xff, 0x5c, 0x5c),
         compare_area: Color32::from_rgb(0xff, 0xb4, 0x3c),
+        ai_highlight: Color32::from_rgb(0xff, 0x4f, 0xd8),
         window_stroke: Color32::from_rgb(0x6f, 0xa8, 0xff),
         crossing_stroke: Color32::from_rgb(0x7f, 0xe0, 0x7f),
         cmd_bg: Color32::from_rgba_premultiplied(0x1a, 0x28, 0x38, 0xf0),
@@ -320,6 +323,7 @@ impl Tokens {
             grid_major: mix(bg, ink, 0.11),
             axis_x: mix(bg, Color32::from_rgb(0xd0, 0x30, 0x30), 0.55),
             axis_y: mix(bg, Color32::from_rgb(0x30, 0xb0, 0x40), 0.55),
+            ai_highlight: if light { Color32::from_rgb(0xb8, 0x10, 0x96) } else { Tokens::DARK.ai_highlight },
             canvas_ink: if light { Color32::from_rgb(0x47, 0x50, 0x5c) } else { Tokens::DARK.canvas_ink },
             crosshair: if light { Color32::from_rgb(0x20, 0x20, 0x20) } else { Tokens::DARK.crosshair },
             ..self
@@ -859,6 +863,9 @@ pub fn apply(ctx: &egui::Context, theme: Theme, follow_system: bool) {
 #[cfg(test)]
 mod tests {
     use cadcraft_fonts::CraftFont;
+    use egui::Color32;
+
+    use super::{Theme, Tokens};
 
     /// A face shaped like `build.rs` writes them, with no font file (as in `cadcraft-fonts`).
     fn face(family: &'static str, scripts: &'static [&'static str]) -> CraftFont {
@@ -867,6 +874,20 @@ mod tests {
 
     fn families<'a>(faces: &[&'a CraftFont]) -> Vec<&'a str> {
         faces.iter().map(|f| f.family).collect()
+    }
+
+    /// The agent's highlight stays readable on every theme's canvas and on a light model background.
+    #[test]
+    fn ai_highlight_token_contrasts_in_every_theme() {
+        for theme in [Theme::Dark, Theme::Light] {
+            let t = Tokens::of(theme);
+            assert!(super::contrast_ratio(t.ai_highlight, t.canvas) >= 3.0, "{theme:?}");
+            for other in [t.selection, t.compare_this, t.compare_other, t.compare_area] {
+                assert_ne!(t.ai_highlight, other);
+            }
+        }
+        let white = Tokens::DARK.with_model_background(Color32::WHITE);
+        assert!(super::contrast_ratio(white.ai_highlight, white.canvas) >= 3.0);
     }
 
     #[test]
