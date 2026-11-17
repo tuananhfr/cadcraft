@@ -65,7 +65,6 @@ pub(crate) struct Grid {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[expect(dead_code, reason = "walls are drawn by the walls and openings task; only their shape is read here")]
 pub(crate) struct Wall {
     pub path: Vec<Pt>,
     pub thickness: f64,
@@ -92,7 +91,6 @@ pub(crate) enum Justify {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[expect(dead_code, reason = "openings are drawn by the walls and openings task; only their shape is read here")]
 pub(crate) struct Opening {
     #[serde(rename = "type")]
     pub kind: OpeningKind,
@@ -133,7 +131,6 @@ pub(crate) enum Side {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[expect(dead_code, reason = "rooms are drawn by the walls and openings task; only their shape is read here")]
 pub(crate) struct Room {
     pub name: String,
     #[serde(default)]

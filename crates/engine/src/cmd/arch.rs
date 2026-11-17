@@ -4,13 +4,19 @@
 
 mod dims;
 mod grid;
+mod joins;
 mod layers;
+mod loops;
+mod opening;
 mod ops;
 mod place;
 mod raw;
+mod room;
 mod tag;
 mod text;
+mod wall;
 
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use cadcraft_doc::{DimKind, Drawing, Entity, EntityKind, Handle, Space, entity_bounds};
@@ -20,7 +26,7 @@ use serde_json::{Value, json};
 
 use layers::LayerNames;
 pub(crate) use layers::{Layers, Role};
-use ops::{Op, Opening, Pt, Raw, Room, Wall};
+use ops::{Op, Pt, Raw};
 
 use super::{CommandSpec, bad};
 use crate::undoctl::UndoCtl;
@@ -50,18 +56,27 @@ pub(crate) struct Warning {
 }
 
 /// What a non-raw op builds on: the batch's copy of the drawing, the layers by role, the
-/// batch's warnings and the op's index in the batch.
+/// batch's warnings and the op's index in the batch. The op sets `id` to the id of the wall,
+/// opening or room it made, given or generated.
 pub(crate) struct Ctx<'a> {
     pub doc: &'a mut Drawing,
     pub layers: &'a Layers,
     pub warnings: &'a mut Vec<Warning>,
     pub op: usize,
+    pub id: Option<String>,
 }
 
 impl Ctx<'_> {
     /// Add `kind` to model space on the layer of `role`.
     pub(crate) fn add(&mut self, role: Role, kind: EntityKind) -> Result<Handle> {
         let common = self.layers.common(self.doc, role);
+        Ok(self.doc.add(&Space::Model, common, kind)?)
+    }
+
+    /// Add `kind` like [`Ctx::add`], tagged as an arch object of `tag_kind` with `data`.
+    pub(crate) fn add_tagged(&mut self, role: Role, kind: EntityKind, tag_kind: &str, data: &Value) -> Result<Handle> {
+        let mut common = self.layers.common(self.doc, role);
+        tag::tag(&mut common, tag_kind, data);
         Ok(self.doc.add(&Space::Model, common, kind)?)
     }
 
@@ -73,28 +88,6 @@ impl Ctx<'_> {
 /// An op that draws into the batch's copy of the drawing; returns the objects it made.
 pub(crate) trait Build {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>>;
-}
-
-impl Build for Wall {
-    fn build(&self, _: &mut Ctx) -> Result<Vec<Handle>> {
-        Err(not_yet("wall"))
-    }
-}
-
-impl Build for Opening {
-    fn build(&self, _: &mut Ctx) -> Result<Vec<Handle>> {
-        Err(not_yet("opening"))
-    }
-}
-
-impl Build for Room {
-    fn build(&self, _: &mut Ctx) -> Result<Vec<Handle>> {
-        Err(not_yet("room"))
-    }
-}
-
-fn not_yet(op: &str) -> EngineError {
-    invalid(format!("the `{op}` op is not yet supported"))
 }
 
 #[derive(Deserialize)]
@@ -186,16 +179,18 @@ fn apply(s: &mut Session, entry: &Entry, ops: &[Op], layers: &Layers) -> Result<
     // command sees them, and at the end.
     let mut work: Option<Drawing> = None;
     let mut results = Vec::with_capacity(ops.len());
-    let mut created = Vec::new();
     for (i, op) in ops.iter().enumerate() {
+        let mut made_id = None;
         let handles = match step(op) {
             Step::Build(b) => {
                 if work.is_none() {
                     work = Some(tab(s, entry.uid)?.doc.as_ref().clone());
                 }
                 let Some(doc) = work.as_mut() else { return Err(EngineError::NoDocument) };
-                let mut cx = Ctx { doc, layers, warnings: &mut warnings, op: i };
-                b.build(&mut cx).map_err(|e| failed(i, op, e))?
+                let mut cx = Ctx { doc, layers, warnings: &mut warnings, op: i, id: None };
+                let handles = b.build(&mut cx).map_err(|e| failed(i, op, e))?;
+                made_id = cx.id;
+                handles
             }
             Step::Raw(raw) => {
                 if let Some(d) = work.take() {
@@ -208,12 +203,12 @@ fn apply(s: &mut Session, entry: &Entry, ops: &[Op], layers: &Layers) -> Result<
                 handles
             }
         };
-        let mut result = json!({"op": op.name(), "handles": handles.iter().map(|h| h.hex()).collect::<Vec<_>>()});
-        if let Some(id) = op.id() {
+        let mut result = json!({"op": op.name()});
+        if let Some(id) = made_id.as_deref().or(op.id()) {
             result["id"] = json!(id);
         }
-        results.push(result);
-        created.extend(handles);
+        let wall = if matches!(op, Op::Wall(_)) { made_id } else { None };
+        results.push(Made { result, handles, wall });
     }
     let st = tab_mut(s, entry.uid)?;
     if let Some(d) = work.take() {
@@ -224,7 +219,15 @@ fn apply(s: &mut Session, entry: &Entry, ops: &[Op], layers: &Layers) -> Result<
     if st.doc.header.str("CLAYER", "0") != clayer {
         Arc::make_mut(&mut st.doc).header.set_str("CLAYER", &clayer);
     }
-    let bbox = created.iter().filter_map(|h| st.doc.entity(*h)).fold(Bounds2::EMPTY, |b, e| b.union(&covers(&st.doc, e)));
+    let results = settle(&st.doc, results);
+    let bbox = results.iter().flat_map(|m| &m.handles).filter_map(|h| st.doc.entity(*h)).fold(Bounds2::EMPTY, |b, e| b.union(&covers(&st.doc, e)));
+    let results: Vec<Value> = results
+        .into_iter()
+        .map(|mut m| {
+            m.result["handles"] = json!(m.handles.iter().map(|h| h.hex()).collect::<Vec<_>>());
+            m.result
+        })
+        .collect();
     Ok(json!({
         "ops": results,
         "bbox": if bbox.is_empty() { Value::Null } else { json!([[bbox.min.x, bbox.min.y], [bbox.max.x, bbox.max.y]]) },
@@ -232,6 +235,37 @@ fn apply(s: &mut Session, entry: &Entry, ops: &[Op], layers: &Layers) -> Result<
         // `drawing.check` over `bbox` fills this in once that command exists.
         "check": {"findings": [], "checked": 0},
     }))
+}
+
+/// An op's result before the batch is settled; `wall` is the id of the wall a wall op drew.
+struct Made {
+    result: Value,
+    handles: Vec<Handle>,
+    wall: Option<String>,
+}
+
+/// The handles each op reports once the batch is done. A later op may cut or split a wall drawn
+/// earlier in the batch, so a wall op reports its wall's lines as they end up; every op also
+/// reports what else it made or changed that is still there and is not a line of those walls.
+fn settle(doc: &Drawing, results: Vec<Made>) -> Vec<Made> {
+    let walls: BTreeSet<String> = results.iter().filter_map(|m| m.wall.clone()).collect();
+    let mut lines: BTreeMap<String, Vec<Handle>> = BTreeMap::new();
+    if !walls.is_empty() {
+        for f in wall::wall_faces(doc).into_iter().filter(|f| walls.contains(&f.wall)) {
+            lines.entry(f.wall).or_default().push(f.handle);
+        }
+    }
+    let owned: HashSet<Handle> = lines.values().flatten().copied().collect();
+    results
+        .into_iter()
+        .map(|mut m| {
+            let mut seen = HashSet::new();
+            let own = m.wall.as_ref().and_then(|id| lines.get(id)).cloned().unwrap_or_default();
+            let others = m.handles.into_iter().filter(|h| doc.entity(*h).is_some() && !owned.contains(h));
+            m.handles = own.into_iter().chain(others).filter(|h| seen.insert(*h)).collect();
+            m
+        })
+        .collect()
 }
 
 fn tab(s: &Session, uid: u64) -> Result<&crate::DocState> {

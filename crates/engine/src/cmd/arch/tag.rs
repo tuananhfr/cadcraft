@@ -1,20 +1,27 @@
 //! The `PICORE_ARCH` xdata that marks walls, openings and rooms drawn by `arch.apply`, so joins,
 //! cuts, room picks and checks only ever touch objects the batch commands made.
 
-use cadcraft_doc::{Common, RawTag};
+use std::collections::BTreeSet;
+
+use cadcraft_doc::{Common, Drawing, RawTag};
 use serde_json::{Map, Value};
+
+use super::invalid;
+use crate::Result;
 
 pub(crate) const APP: &str = "PICORE_ARCH";
 
 /// A DXF string holds 255 bytes; pieces stay under that on a character boundary.
 const PIECE: usize = 250;
 
+/// Longest id a caller may give an object.
+const MAX_ID: usize = 100;
+
 const APP_NAME: i32 = 1001;
 const STRING: i32 = 1000;
 
 /// Tag `common` as an arch object of `kind`, replacing any earlier tag and keeping other
 /// applications' xdata. The fields of `data` (an object) are stored next to `kind`.
-#[cfg_attr(not(test), expect(dead_code, reason = "walls, openings and rooms (the next task) are the tagged kinds"))]
 pub(crate) fn tag(common: &mut Common, kind: &str, data: &Value) {
     let mut fields = Map::new();
     fields.insert("kind".into(), Value::String(kind.into()));
@@ -28,7 +35,6 @@ pub(crate) fn tag(common: &mut Common, kind: &str, data: &Value) {
 }
 
 /// The kind and other fields of an arch tag; `None` without one or when it does not parse.
-#[cfg_attr(not(test), expect(dead_code, reason = "walls, openings and rooms (the next task) are the tagged kinds"))]
 pub(crate) fn read_tag(common: &Common) -> Option<(String, Value)> {
     let start = common.xdata.iter().position(|t| t.code == APP_NAME && t.value.eq_ignore_ascii_case(APP))?;
     let text: String =
@@ -36,6 +42,31 @@ pub(crate) fn read_tag(common: &Common) -> Option<(String, Value)> {
     let Value::Object(mut fields) = serde_json::from_str::<Value>(&text).ok()? else { return None };
     let Some(Value::String(kind)) = fields.remove("kind") else { return None };
     Some((kind, Value::Object(fields)))
+}
+
+/// The ids of the model-space objects tagged as `kind`.
+pub(crate) fn ids(doc: &Drawing, kind: &str) -> BTreeSet<String> {
+    doc.model
+        .iter()
+        .filter_map(|e| read_tag(&e.common))
+        .filter(|(k, _)| k == kind)
+        .filter_map(|(_, data)| data.get("id")?.as_str().map(str::to_string))
+        .collect()
+}
+
+/// The caller's id for a new object of `kind`, refused when another one has it; without one,
+/// the first free `<prefix><n>`.
+pub(crate) fn new_id(given: Option<&str>, prefix: &str, taken: &BTreeSet<String>, kind: &str) -> Result<String> {
+    let Some(id) = given else {
+        return (1..=taken.len() + 1).map(|n| format!("{prefix}{n}")).find(|id| !taken.contains(id)).ok_or_else(|| invalid("no free id"));
+    };
+    if id.trim().is_empty() || id.chars().count() > MAX_ID || id.chars().any(char::is_control) {
+        return Err(invalid(format!("`id` must be 1 to {MAX_ID} characters on one line")));
+    }
+    if taken.contains(id) {
+        return Err(invalid(format!("a {kind} with id `{id}` is already in the drawing")));
+    }
+    Ok(id.to_string())
 }
 
 fn untag(xdata: &mut Vec<RawTag>) {
