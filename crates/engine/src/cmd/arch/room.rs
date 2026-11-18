@@ -76,6 +76,13 @@ fn boundary(points: &[Pt]) -> Result<Vec<Vec2>> {
     if pts.len() > 3 && pts.first() == pts.last() {
         pts.pop();
     }
+    if let [a, b] = pts[..] {
+        if a.x == b.x || a.y == b.y {
+            return Err(invalid("the two corners of `boundary` must differ in x and y"));
+        }
+        let (lo, hi) = (Vec2::new(a.x.min(b.x), a.y.min(b.y)), Vec2::new(a.x.max(b.x), a.y.max(b.y)));
+        return Ok(vec![lo, Vec2::new(hi.x, lo.y), hi, Vec2::new(lo.x, hi.y)]);
+    }
     if pts.len() < 3 {
         return Err(invalid("`boundary` needs at least 3 points"));
     }

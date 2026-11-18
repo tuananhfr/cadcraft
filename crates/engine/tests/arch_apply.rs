@@ -9,7 +9,7 @@ use cadcraft_engine::doc::{DimKind, Entity, EntityKind, Handle, entity_bounds};
 use cadcraft_engine::geom::{Bounds2, Vec2};
 use cadcraft_engine::remote::{REFUSAL, with_remote_input};
 use cadcraft_engine::{EngineError, Session};
-use common::arch::{apply, tagged};
+use common::arch::{apply, tag_of, tagged};
 use serde_json::{Value, json};
 
 fn metric() -> Session {
@@ -345,4 +345,23 @@ fn blank_unitless_drawing_warns_units_assumed() {
     s.doc_mut().unwrap().header.set_i64("INSUNITS", 0);
     let r = apply(&mut s, json!([{"op": "text", "at": [0, 0], "text": "A"}]));
     assert!(has_warning(&r, "UNITS_ASSUMED"), "{r}");
+}
+
+#[test]
+fn room_from_two_corners_is_a_rectangle() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "room", "name": "P", "boundary": [[200, 200], [6200, 4200]]}]));
+    let area = on_layer(&s, "A-ROOM").iter().any(|e| matches!(&e.kind, EntityKind::Text(t) if t.value == "S = 24,0 m²"));
+    assert!(area);
+    let rooms = tagged(&s, "room");
+    assert_eq!(tag_of(&s, rooms[0]).unwrap()["boundary"], json!([[200.0, 200.0], [6200.0, 200.0], [6200.0, 4200.0], [200.0, 4200.0]]));
+}
+
+#[test]
+fn room_two_corners_on_a_line_is_refused() {
+    let mut s = metric();
+    let before = count(&s);
+    let e = s.execute("arch.apply", &json!({"ops": [{"op": "room", "name": "P", "boundary": [[0, 0], [5000, 0]]}]})).unwrap_err().to_string();
+    assert!(e.contains("the two corners of `boundary` must differ in x and y"), "{e}");
+    assert_eq!(count(&s), before);
 }
