@@ -56,7 +56,7 @@ pub use licence::{EditPolicy, is_view_only};
 pub use prompt::{Accept, Drag, Input, Interactive, Picker, Prompt, Step};
 
 /// Commands that record no undo step of their own but move along the undo stack.
-const UNDO_HISTORY_IDS: &[&str] = &["u", "undo", "redo", "mredo"];
+pub const UNDO_HISTORY_IDS: &[&str] = &["u", "undo", "redo", "mredo"];
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
@@ -1011,7 +1011,7 @@ impl Session {
             (_, r) => r,
         };
         // Opening or closing the Block Editor swaps the whole drawing: nothing in it changed.
-        if self.state().is_ok_and(|s| s.block_edit.is_some()) == editing {
+        if self.state().is_ok_and(|s| s.block_edit.is_some()) == editing && !spec.runs_post_passes {
             self.after_command(before.as_ref().map(|b| &b.0), before.as_ref().map(|b| b.2), spec.undoable && result.is_ok());
         }
         let result = match (result, &before) {

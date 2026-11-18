@@ -477,6 +477,20 @@ fn drawing_row_shows_the_tab_and_xem_switches_to_it() {
 }
 
 #[test]
+fn xem_on_a_sheet_switches_tab_but_keeps_the_sheet_view() {
+    let (_fake, mut app, _) = app_with_agent_drawing();
+    app.session.active = 1;
+    app.session.execute("layout.set", &json!({"name": "Layout1"})).unwrap();
+    let sheet = app.session.state().unwrap().view();
+    app.session.active = 0;
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Xem").click();
+    h.run_steps(3);
+    assert_eq!(active_title(h.state()), "Drawing2");
+    assert_eq!(h.state().session.state().unwrap().view(), sheet, "the line is in model space, not on the sheet in view");
+}
+
+#[test]
 fn no_row_without_a_group_or_highlight() {
     let (_fake, mut app, _) = app_with_agent_drawing();
     app.ai_highlight = None;

@@ -3,9 +3,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use cadcraft_engine::View;
-use cadcraft_engine::doc::{Drawing, Entity, Handle};
+use cadcraft_engine::doc::{Drawing, Entity, Handle, Space};
 use cadcraft_engine::geom::{Bounds2, Vec2};
 use cadcraft_ui_egui::{AiHighlight, CadApp};
 use serde_json::Value;
@@ -14,6 +15,12 @@ use crate::picore::protocol::Reply;
 
 /// Room left around a batch the view zooms to, as a share of its size on each side.
 const ZOOM_MARGIN: f64 = 0.1;
+
+/// A request of the highlight's session this long after its last one starts a new turn, even
+/// without the `turn_end` between them (pi-core does not resend a lost one). One step of a turn
+/// (a model answer, a tool run) stays well under it; the user reading a reply and writing the
+/// next message usually does not.
+pub const TURN_GAP: Duration = Duration::from_secs(300);
 
 /// The handles of `after`'s model space that `before` lacks or holds as a different entity.
 pub fn touched(before: &Arc<Drawing>, after: &Arc<Drawing>) -> Vec<Handle> {
@@ -45,10 +52,14 @@ pub fn batch_bounds(reply: &Reply) -> Option<Bounds2> {
 }
 
 /// Zooms the active tab so `batch` and a margin around it fill the view, unless the view already
-/// shows all of it.
+/// shows all of it. `batch` is in model space: a sheet in view, or the viewport the user works
+/// in on it, keeps its view.
 pub fn zoom_to_batch(app: &mut CadApp, batch: &Bounds2) {
     let (width, height) = app.session.viewport_px;
     let Ok(tab) = app.session.state_mut() else { return };
+    if tab.space != Space::Model || tab.mspace.is_some() {
+        return;
+    }
     let aspect = tab.zoom_aspect(width / height.max(1.0)).max(1e-6);
     let frame = tab.zoom_frame();
     let half = Vec2::new(frame.height * aspect / 2.0, frame.height / 2.0);
@@ -65,24 +76,29 @@ pub fn zoom_to_batch(app: &mut CadApp, batch: &Bounds2) {
 pub struct Highlighting {
     /// No `turn_end` yet for the highlight's session: its next edit adds to the highlight.
     open: bool,
+    /// When the highlight's session last edited.
+    last: Option<Instant>,
     /// The highlighted tab's revision after the last request; a later one is the user's doing.
     revision: Option<u64>,
 }
 
 impl Highlighting {
-    /// After an edit request of `session` on tab `uid`, whose drawing was `before`.
-    pub fn record(&mut self, app: &mut CadApp, session: &str, uid: u64, before: &Arc<Drawing>) {
+    /// After an edit request of `session` on tab `uid` at `now`, whose drawing was `before`.
+    pub fn record(&mut self, app: &mut CadApp, session: &str, uid: u64, before: &Arc<Drawing>, now: Instant) {
         let Some(after) = app.session.docs.iter().find(|doc| doc.uid == uid).map(|doc| doc.doc.clone()) else { return };
         let touched = touched(before, &after);
-        let continues = self.open && app.ai_highlight.as_ref().is_some_and(|highlight| highlight.uid == uid && highlight.session == session);
-        if continues {
+        let ours = app.ai_highlight.as_ref().is_some_and(|highlight| highlight.uid == uid && highlight.session == session);
+        let late = self.last.is_some_and(|last| now.saturating_duration_since(last) > TURN_GAP);
+        if self.open && ours && !late {
             if let Some(highlight) = app.ai_highlight.as_mut() {
                 let mut seen: HashSet<Handle> = highlight.handles.iter().copied().collect();
                 highlight.handles.extend(touched.into_iter().filter(|handle| seen.insert(*handle)));
             }
+            self.last = Some(now);
         } else if !touched.is_empty() {
             app.ai_highlight = Some(AiHighlight { uid, session: session.to_owned(), handles: touched });
             self.open = true;
+            self.last = Some(now);
         }
         // A later request may erase what an earlier one drew.
         if let Some(highlight) = app.ai_highlight.as_mut().filter(|highlight| highlight.uid == uid) {

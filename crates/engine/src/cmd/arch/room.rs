@@ -111,7 +111,7 @@ fn labels(cx: &mut Ctx, outline: &[Vec2], name: &str, area: &str, height: f64) -
         single_line(cx.doc, Vec2::new(c.x, c.y - height), area, height, HAlign::Center, VAlign::Baseline),
     ];
     let want = texts.iter().fold(Bounds2::EMPTY, |b, t| b.union(&place::text_box(cx.doc, t)));
-    let taken = place::text_boxes(cx.doc, want.expand(place::search_margin(height)));
+    let taken = cx.texts.near(cx.doc, want.expand(place::search_margin(height)));
     let fits = |b: &Bounds2| within(outline, b);
     if let Some(off) = place::free_offset(want, &taken, height, &fits).filter(|o| *o != Vec2::ZERO) {
         for t in &mut texts {

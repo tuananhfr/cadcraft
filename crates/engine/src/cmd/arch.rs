@@ -12,6 +12,7 @@ mod opening;
 mod ops;
 mod place;
 mod raw;
+mod report;
 mod room;
 mod tag;
 mod text;
@@ -46,7 +47,7 @@ const MAX_OPS: usize = 500;
 pub(crate) const LIMIT: f64 = 1e9;
 
 pub fn specs() -> Vec<CommandSpec> {
-    vec![CommandSpec::new(ID, "Architectural Batch", run).params(PARAMS), check::spec()]
+    vec![CommandSpec::new(ID, "Architectural Batch", run).params(PARAMS).runs_post_passes(), check::spec()]
 }
 
 /// Something the batch did that the caller should know about; it never stops the batch.
@@ -57,12 +58,13 @@ pub(crate) struct Warning {
 }
 
 /// What a non-raw op builds on: the batch's copy of the drawing, the layers by role, the
-/// batch's warnings and the op's index in the batch. The op sets `id` to the id of the wall,
-/// opening or room it made, given or generated.
+/// batch's warnings, the text boxes measured so far and the op's index in the batch. The op sets
+/// `id` to the id of the wall, opening or room it made, given or generated.
 pub(crate) struct Ctx<'a> {
     pub doc: &'a mut Drawing,
     pub layers: &'a Layers,
     pub warnings: &'a mut Vec<Warning>,
+    pub texts: &'a mut place::TextBoxes,
     pub op: usize,
     pub id: Option<String>,
 }
@@ -111,14 +113,22 @@ fn parse(p: &Value) -> Result<(Vec<Op>, Layers)> {
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let (ops, layers) = parse(p)?;
     let entry = Entry::take(s)?;
-    let result = apply(s, &entry, &ops, &layers);
-    entry.restore(s, result.is_err());
-    result
+    let (before, uid, editing) = (entry.doc.clone(), entry.uid, entry.editing);
+    let applied = apply(s, &entry, &ops, &layers);
+    entry.restore(s, applied.is_err());
+    let applied = applied?;
+    // The passes `execute` runs after other commands, run before the check: it then describes
+    // the dimensions, hatches and constraints as the user will see them.
+    if s.state().is_ok_and(|st| st.block_edit.is_some()) == editing {
+        s.after_command(Some(&before), Some(uid), true);
+    }
+    Ok(outcome(&tab(s, uid)?.doc, applied))
 }
 
 /// The tab as the batch found it (Decision 3).
 struct Entry {
     uid: u64,
+    editing: bool,
     doc: Arc<Drawing>,
     selection: Vec<Handle>,
     undo: Vec<Snapshot>,
@@ -131,6 +141,7 @@ impl Entry {
         let st = s.state()?;
         Ok(Entry {
             uid: st.uid,
+            editing: st.block_edit.is_some(),
             doc: st.doc.clone(),
             selection: st.selection.clone(),
             undo: st.undo.clone(),
@@ -174,11 +185,18 @@ fn step(op: &Op) -> Step<'_> {
     }
 }
 
-fn apply(s: &mut Session, entry: &Entry, ops: &[Op], layers: &Layers) -> Result<Value> {
+/// What the ops of a batch made, and what the caller should hear about.
+struct Applied {
+    results: Vec<Made>,
+    warnings: Vec<Warning>,
+}
+
+fn apply(s: &mut Session, entry: &Entry, ops: &[Op], layers: &Layers) -> Result<Applied> {
     let mut warnings: Vec<Warning> = units_warning(&entry.doc).into_iter().collect();
     // Built ops go into one copy of the drawing; it is put in place before a raw op so the raw
     // command sees them, and at the end.
     let mut work: Option<Drawing> = None;
+    let mut texts = place::TextBoxes::default();
     let mut results = Vec::with_capacity(ops.len());
     for (i, op) in ops.iter().enumerate() {
         let mut made_id = None;
@@ -188,7 +206,7 @@ fn apply(s: &mut Session, entry: &Entry, ops: &[Op], layers: &Layers) -> Result<
                     work = Some(tab(s, entry.uid)?.doc.as_ref().clone());
                 }
                 let Some(doc) = work.as_mut() else { return Err(EngineError::NoDocument) };
-                let mut cx = Ctx { doc, layers, warnings: &mut warnings, op: i, id: None };
+                let mut cx = Ctx { doc, layers, warnings: &mut warnings, texts: &mut texts, op: i, id: None };
                 let handles = b.build(&mut cx).map_err(|e| failed(i, op, e))?;
                 made_id = cx.id;
                 handles
@@ -198,6 +216,8 @@ fn apply(s: &mut Session, entry: &Entry, ops: &[Op], layers: &Layers) -> Result<
                     tab_mut(s, entry.uid)?.doc = Arc::new(d);
                 }
                 let handles = raw::run(s, raw).map_err(|e| failed(i, op, e))?;
+                // A raw command may restyle or edit texts in place.
+                texts = place::TextBoxes::default();
                 if s.state()?.uid != entry.uid {
                     return Err(failed(i, op, invalid("the command switched to another drawing")));
                 }
@@ -220,26 +240,21 @@ fn apply(s: &mut Session, entry: &Entry, ops: &[Op], layers: &Layers) -> Result<
     if st.doc.header.str("CLAYER", "0") != clayer {
         Arc::make_mut(&mut st.doc).header.set_str("CLAYER", &clayer);
     }
-    let results = settle(&st.doc, results);
-    let bbox = results.iter().flat_map(|m| &m.handles).filter_map(|h| st.doc.entity(*h)).fold(Bounds2::EMPTY, |b, e| b.union(&covers(&st.doc, e)));
+    Ok(Applied { results, warnings })
+}
+
+/// The result of a finished batch on the drawing `doc` it left. Its check looks only at the
+/// batch's own objects in its bbox: the user's earlier work there is not the agent's to fix.
+fn outcome(doc: &Drawing, applied: Applied) -> Value {
+    let results = settle(doc, applied.results);
+    let batch: HashSet<Handle> = results.iter().flat_map(|m| m.handles.iter().copied()).collect();
+    let bbox = batch.iter().filter_map(|h| doc.entity(*h)).fold(Bounds2::EMPTY, |b, e| b.union(&covers(doc, e)));
     let check = if bbox.is_empty() {
         json!({"findings": [], "checked": 0})
     } else {
-        check::check(&st.doc, &check::Scope::window(bbox), &check::Rule::ALL, check::ROOM_MIN_M2)
+        check::check(doc, &check::Scope::batch(bbox, batch), &check::Rule::ALL, check::ROOM_MIN_M2, report::CHECK_LIMIT)
     };
-    let results: Vec<Value> = results
-        .into_iter()
-        .map(|mut m| {
-            m.result["handles"] = json!(m.handles.iter().map(|h| h.hex()).collect::<Vec<_>>());
-            m.result
-        })
-        .collect();
-    Ok(json!({
-        "ops": results,
-        "bbox": if bbox.is_empty() { Value::Null } else { json!([[bbox.min.x, bbox.min.y], [bbox.max.x, bbox.max.y]]) },
-        "warnings": warnings.iter().map(|w| json!({"code": w.code, "op": w.op, "message": w.message})).collect::<Vec<_>>(),
-        "check": check,
-    }))
+    report::result(results, bbox, &applied.warnings, check)
 }
 
 /// An op's result before the batch is settled; `wall` is the id of the wall a wall op drew.

@@ -12,8 +12,8 @@ use crate::{Result, Session};
 
 const LABELS: usize = 50;
 const LABEL_TEXT_CAP: usize = 120;
-/// Room for the keys of the three lists and the `dropped` object.
-const FRAME: usize = 200;
+/// Room for the keys of the six lists and the `dropped` object.
+const FRAME: usize = 400;
 /// A unitless drawing whose larger side reaches this is taken to be in millimetres.
 const MM_EXTENT: f64 = 1000.0;
 
@@ -154,7 +154,7 @@ pub(super) fn run(s: &mut Session, _p: &Value) -> Result<Value> {
     let mut ranked: Vec<Label> = labels.into_values().collect();
     ranked.sort_by(|a, b| b.height.total_cmp(&a.height).then_with(|| a.text.cmp(&b.text)));
     ranked.truncate(LABELS);
-    let mut labels: Vec<LabelRow> =
+    let labels: Vec<LabelRow> =
         ranked.into_iter().map(|l| LabelRow { text: l.text, at: point_json(l.at), height: num(l.height), count: l.count }).collect();
 
     let layouts: Vec<Value> = std::iter::once(json!({ "name": "Model", "entityCount": d.model.len() }))
@@ -166,22 +166,45 @@ pub(super) fn run(s: &mut Session, _p: &Value) -> Result<Value> {
         "extents": if ext.is_empty() { Value::Null } else { json!([point_json(ext.min), point_json(ext.max)]) },
         "entityCount": d.entity_count(),
         "counts": counts,
-        "layouts": layouts,
-        "textStyles": d.text_styles.iter().map(|t| t.name.clone()).collect::<Vec<_>>(),
-        "dimStyles": d.dim_styles.iter().map(|t| t.name.clone()).collect::<Vec<_>>(),
     });
     let fixed = serde_json::to_string(&out).map_or(0, |t| t.len()).saturating_add(FRAME);
-
-    // Labels shrink first, then blocks, then layers.
-    let budget = Budget::new(READ_LIMIT);
-    let dropped_labels = budget.fit(&mut labels, fixed + Budget::size_of(&blocks) + Budget::size_of(&layers));
-    let dropped_blocks = budget.fit(&mut blocks, fixed + Budget::size_of(&labels) + Budget::size_of(&layers));
-    let dropped_layers = budget.fit(&mut layers, fixed + Budget::size_of(&labels) + Budget::size_of(&blocks));
+    let mut lists = [
+        ("labels", labels.iter().map(|r| json!(r)).collect::<Vec<_>>()),
+        ("blocks", blocks.iter().map(|r| json!(r)).collect()),
+        ("layouts", layouts),
+        ("textStyles", d.text_styles.iter().map(|t| json!(t.name)).collect()),
+        ("dimStyles", d.dim_styles.iter().map(|t| json!(t.name)).collect()),
+        ("layers", layers.iter().map(|r| json!(r)).collect()),
+    ];
+    let mut dropped = [0usize; 6];
+    for (k, cap) in SHRINK {
+        let total = fixed.saturating_add(lists.iter().map(|(_, l)| Budget::size_of(l)).fold(0, usize::saturating_add));
+        let (Some((_, list)), Some(n)) = (lists.get_mut(k), dropped.get_mut(k)) else { continue };
+        let others = total.saturating_sub(Budget::size_of(list.as_slice()));
+        if total > READ_LIMIT {
+            *n += match cap {
+                Some(share) => Budget::new(share).fit(list, 0),
+                None => Budget::new(READ_LIMIT).fit(list, others),
+            };
+        }
+    }
     if let Some(o) = out.as_object_mut() {
-        o.insert("layers".into(), json!(layers));
-        o.insert("blocks".into(), json!(blocks));
-        o.insert("labels".into(), json!(labels));
-        o.insert("dropped".into(), json!({ "layers": dropped_layers, "blocks": dropped_blocks, "labels": dropped_labels }));
+        let mut counts = serde_json::Map::new();
+        for ((key, list), n) in lists.into_iter().zip(dropped) {
+            o.insert(key.into(), Value::Array(list));
+            counts.insert(key.into(), json!(n));
+        }
+        o.insert("dropped".into(), Value::Object(counts));
     }
     Ok(out)
 }
+
+/// The most of [`READ_LIMIT`] a layout or style list keeps before the layers shrink: a drawing
+/// with hundreds of xref-bound styles still lists its layers.
+const NAMES_SHARE: usize = READ_LIMIT / 10;
+
+/// The order lists shrink in while the output is too long, by index into the output lists, each
+/// to a share of the limit or (`None`) as far as needed: labels, then blocks, then the layout
+/// and style lists to a share, then layers, then the layout and style lists again.
+const SHRINK: [(usize, Option<usize>); 9] =
+    [(0, None), (1, None), (2, Some(NAMES_SHARE)), (3, Some(NAMES_SHARE)), (4, Some(NAMES_SHARE)), (5, None), (2, None), (3, None), (4, None)];

@@ -799,7 +799,7 @@ fn reconnect_and_tab_close_end_the_group() {
     assert_eq!(app.session.active, 0, "the request on B ran in the background");
     assert_eq!(app.session.docs[0].ai_group.as_deref(), Some("s1"));
     assert_eq!(app.session.docs[1].ai_group.as_deref(), Some("s2"));
-    runner.reconnected(&mut app);
+    runner.turns_cut(&mut app);
     assert_eq!((app.session.docs[0].ai_group.as_deref(), app.session.docs[1].ai_group.as_deref()), (None, None));
     assert_eq!((app.session.docs[0].undo.len(), app.session.docs[1].undo.len()), (1, 1));
     done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(20.0), Some(b)).reply);
@@ -815,4 +815,54 @@ fn reconnect_and_tab_close_end_the_group() {
     done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(40.0), None).reply);
     assert_eq!(app.session.state().unwrap().uid, a);
     assert_eq!(app.session.state().unwrap().ai_group.as_deref(), Some("s1"));
+}
+
+#[test]
+fn apply_in_a_layout_keeps_the_sheet_view() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    app.session.execute("layout.set", &json!({"name": "Layout1"})).unwrap();
+    let sheet = app.session.docs[index].view();
+    let grid = json!({"command": "arch.apply", "params": {"ops": [{"op": "grid", "xs": [50000, 56000], "ys": [50000, 54000]}]}});
+    done(&run3(&mut runner, &mut app, "s1", "execute", grid, None).reply);
+    assert_eq!(app.session.docs[index].view(), sheet, "the batch is in model space: the sheet stays where the user left it");
+}
+
+#[test]
+fn a_read_only_execute_opens_no_group() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    let read = |command: &str| json!({"command": command, "params": {}});
+    for command in ["drawing.profile", "drawing.query", "drawing.check"] {
+        done(&run3(&mut runner, &mut app, "s1", "execute", read(command), None).reply);
+        assert_eq!(app.session.docs[index].ai_group, None, "{command}");
+    }
+    assert!(app.ai_highlight.is_none());
+    done(&run3(&mut runner, &mut app, "s2", "execute", circle_at(0.0), None).reply);
+    done(&run3(&mut runner, &mut app, "s1", "execute", read("drawing.profile"), None).reply);
+    assert_eq!(app.session.docs[index].ai_group.as_deref(), Some("s2"), "a read leaves another session's group open");
+    assert_eq!(app.ai_highlight.as_ref().map(|highlight| highlight.session.as_str()), Some("s2"));
+}
+
+#[test]
+fn a_request_long_after_the_last_one_starts_a_new_highlight() {
+    use std::time::{Duration, Instant};
+
+    let mut app = app();
+    let index = app.session.active;
+    let uid = app.session.docs[index].uid;
+    let mut highlighting = turn::Highlighting::default();
+    let mut draw = |app: &mut CadApp, x: f64, at: Instant| {
+        let before = app.session.docs[index].doc.clone();
+        app.session.execute("circle", &json!({"center": [x, 0], "radius": 5})).unwrap();
+        highlighting.record(app, "s1", uid, &before, at);
+        highlighting.seen(app);
+        app.ai_highlight.as_ref().map_or(0, |highlight| highlight.handles.len())
+    };
+    let start = Instant::now();
+    assert_eq!(draw(&mut app, 0.0, start), 1);
+    // pi-core lost this turn's `turn_end`.
+    let later = start + Duration::from_secs(30);
+    assert_eq!(draw(&mut app, 20.0, later), 2, "the same turn adds to the highlight");
+    assert_eq!(draw(&mut app, 40.0, later + turn::TURN_GAP + Duration::from_secs(1)), 1, "a request that late is the next turn's first edit");
 }

@@ -402,24 +402,23 @@ pub(crate) fn line(a: Vec2, b: Vec2) -> EntityKind {
     EntityKind::Line(Line { a: a.to3(0.0), b: b.to3(0.0) })
 }
 
-/// Replace wall line `h` with the pieces `rest` (none removes it), keeping its properties.
+/// Replace wall line `h` with the pieces `rest` (none removes it), keeping its properties. A line
+/// that only takes a new tag keeps its handle. One that moves or splits becomes new lines, so
+/// associative dimensions and hatches let go of it and stay where they were drawn instead of
+/// following an end to a mitre or a jamb.
 pub(crate) fn edit(doc: &mut Drawing, h: Handle, rest: Vec<(Vec2, Vec2)>, retag: Option<&Value>, made: &mut Vec<Handle>) -> Result<()> {
     let Some(e) = doc.entity(h) else { return Ok(()) };
     let mut common = e.common.clone();
     if let Some(data) = retag {
         tag(&mut common, KIND, data);
     }
-    let mut rest = rest.into_iter();
-    let Some((a, b)) = rest.next() else {
-        doc.remove_entity(h);
+    let unmoved = matches!((&e.kind, rest.as_slice()), (EntityKind::Line(l), [(a, b)]) if l.a.xy() == *a && l.b.xy() == *b);
+    if unmoved {
+        doc.modify_entity(h, |e| e.common = common)?;
+        made.push(h);
         return Ok(());
-    };
-    let kept = common.clone();
-    doc.modify_entity(h, |e| {
-        e.common = kept;
-        e.kind = line(a, b);
-    })?;
-    made.push(h);
+    }
+    doc.remove_entity(h);
     for (a, b) in rest {
         made.push(doc.add(&Space::Model, common.clone(), line(a, b))?);
     }

@@ -30,8 +30,20 @@ const OPEN_NAME_MAX_CHARS: usize = 255;
 /// The headless service's tools, run through the same mapping as `cadcraft-cli mcp`.
 const MCP_TOOLS: &[&str] =
     &["new_drawing", "command_line", "script", "execute", "list_commands", "inspect_drawing", "query_entities", "find_text", "render", "cancel"];
-/// The tools that can change a drawing; on protocol 3 each runs inside its session's undo group.
+/// The tools that can change a drawing; on protocol 3 each that may ([`may_edit`]) runs inside its
+/// session's undo group.
 const EDIT_TOOLS: &[&str] = &["command_line", "script", "execute"];
+
+/// Whether a request of `tool` may record an undo step, and so belongs in its turn's undo group.
+/// An `execute` of a command that records none (a read such as `drawing.profile`) does not: it
+/// would show "AI đang vẽ" and close the groups of the user and of other sessions on the tab.
+fn may_edit(tool: &str, args: &Value) -> bool {
+    if tool != "execute" {
+        return EDIT_TOOLS.contains(&tool);
+    }
+    let id = args.get("command").and_then(Value::as_str).unwrap_or_default();
+    cadcraft_engine::cmd::find_command(id).is_some_and(|spec| spec.undoable || cadcraft_engine::UNDO_HISTORY_IDS.contains(&spec.id))
+}
 
 fn other_tab_message(title: &str) -> String {
     format!("The user is on another drawing in UbotCAD; ask them to switch back to the tab \"{title}\".")
@@ -176,8 +188,9 @@ impl Runner {
         self.highlighting.turn_ended(app, Some(session));
     }
 
-    /// A new connection: no `turn_end` comes any more for the turns the old one left open.
-    pub fn reconnected(&mut self, app: &mut CadApp) {
+    /// The connection ended or was replaced by a new one: no `turn_end` comes any more for the
+    /// turns it left open.
+    pub fn turns_cut(&mut self, app: &mut CadApp) {
         let open: Vec<(u64, String)> = app.session.docs.iter().filter_map(|doc| doc.ai_group.clone().map(|session| (doc.uid, session))).collect();
         for (uid, session) in open {
             app.session.ai_group_end(uid, &session);
@@ -249,12 +262,13 @@ impl Runner {
             return Answer::untargeted(Reply::refused(ErrorCode::NoDrawing, NO_DRAWING_MESSAGE));
         };
         let turn = (protocol >= PROTOCOL_3 && EDIT_TOOLS.contains(&tool)).then_some(request.session.as_str());
+        let group = turn.filter(|_| may_edit(tool, args));
         let before = turn.and_then(|_| app.session.docs.get(index)).map(|doc| doc.doc.clone());
         let reply = if index == app.session.active {
             if self.users_work(app) {
                 return Answer::untargeted(Reply::refused(ErrorCode::Busy, BUSY_MESSAGE));
             }
-            if let Some(session) = turn {
+            if let Some(session) = group {
                 let _ = app.session.ai_group_touch(session);
             }
             self.on_active_tab(app, ctx, protocol, tool, args).0
@@ -264,10 +278,10 @@ impl Runner {
             if app.session.lisp_running() {
                 return Answer::untargeted(Reply::refused(ErrorCode::Busy, BUSY_MESSAGE));
             }
-            on_background_tab(app, ctx, index, turn, tool, args)
+            on_background_tab(app, ctx, index, group, tool, args)
         };
         if let (Some(session), Some(before)) = (turn, &before) {
-            self.highlighting.record(app, session, uid, before);
+            self.highlighting.record(app, session, uid, before, std::time::Instant::now());
         }
         Answer { reply: hide_reply_paths(app, reply), drawing: Some(uid) }
     }

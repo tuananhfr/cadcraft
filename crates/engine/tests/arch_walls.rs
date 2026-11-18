@@ -7,7 +7,7 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 use std::sync::Arc;
 
 use cadcraft_engine::Session;
-use cadcraft_engine::doc::{Common, Entity, EntityKind, Handle, Line, Space, entity_bounds};
+use cadcraft_engine::doc::{Common, DimKind, Entity, EntityKind, Handle, Line, Space, entity_bounds};
 use cadcraft_engine::geom::{Bounds2, Vec2};
 use common::arch::{apply, tag_of, tagged};
 use serde_json::{Value, json};
@@ -441,6 +441,53 @@ fn room_pick_outside_any_loop_errors() {
     let e = error(&mut s, json!([{"op": "room", "name": "P1", "pick": [20000, 20000]}]));
     assert!(e.contains("op 0 (room)") && e.contains("not inside"), "{e}");
     assert!(tagged(&s, "room").is_empty());
+}
+
+/// What a linear dimension measures, along its direction.
+fn measures(s: &Session, h: Handle) -> f64 {
+    match &s.doc().unwrap().entity(h).unwrap().kind {
+        EntityKind::Dimension(d) => match d.kind {
+            DimKind::Linear { rotation } => (d.p14.xy() - d.p13.xy()).dot(Vec2::from_angle(rotation)).abs(),
+            _ => panic!("not a linear dimension"),
+        },
+        _ => panic!("not a dimension"),
+    }
+}
+
+fn is_associative(s: &Session, h: Handle) -> bool {
+    matches!(&s.doc().unwrap().entity(h).unwrap().kind, EntityKind::Dimension(d) if !d.assoc.is_empty())
+}
+
+/// The face line of wall `id` lying along y = `y`.
+fn face_along_y(s: &Session, id: &str, y: f64) -> Handle {
+    *wall_handles(s, id).iter().find(|h| segment(s, **h).is_some_and(|(a, b)| (a.y - y).abs() < TOL && (b.y - y).abs() < TOL)).unwrap()
+}
+
+#[test]
+fn dims_keep_their_measurement_when_a_later_batch_joins_or_cuts_their_wall() {
+    let wall = json!({"op": "wall", "id": "w1", "path": [[0, 0], [5000, 0]], "thickness": 200, "justify": "left"});
+    let dims = json!({"op": "dims", "points": [[0, 0], [5000, 0]], "offset": -800});
+    let later = [
+        ("an L mitre", json!({"op": "wall", "path": [[0, 0], [0, 4000]], "thickness": 200, "justify": "left"})),
+        ("a T join", json!({"op": "wall", "path": [[2500, -3000], [2500, 0]], "thickness": 100})),
+        ("a door", json!({"op": "opening", "type": "door", "at": [4000, 100], "width": 900, "wall": "w1"})),
+    ];
+    for (what, op) in later {
+        let mut s = metric();
+        let r = apply(&mut s, json!([wall, dims]));
+        let ours = handles(&r, 1)[0];
+        let face = face_along_y(&s, "w1", 0.0);
+        let user = s.execute("dimlinear", &json!({"object": face.hex(), "at": [2500, -1600]})).unwrap();
+        let user = Handle::parse_hex(user["handle"].as_str().unwrap()).unwrap();
+        assert!(is_associative(&s, ours) && is_associative(&s, user), "{what}: both dimensions follow the wall face");
+        let r = apply(&mut s, json!([op]));
+        for (whose, h) in [("arch.apply's", ours), ("the user's", user)] {
+            assert!((measures(&s, h) - 5000.0).abs() < TOL, "{what}: {whose} dimension now measures {}", measures(&s, h));
+        }
+        assert!(r["check"]["findings"].as_array().unwrap().iter().all(|f| f["code"] != "DIM_MISMATCH"), "{what}: {r}");
+        let faces = wall_handles(&s, "w1").into_iter().filter_map(|h| segment(&s, h)).collect::<Vec<_>>();
+        assert!(faces.len() >= 3, "{what}: the edited wall is still found by its tag: {faces:?}");
+    }
 }
 
 #[test]

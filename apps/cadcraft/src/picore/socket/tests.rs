@@ -575,3 +575,39 @@ fn turn_end_and_a_reconnect_end_the_agents_group() {
     assert_eq!(app.session.state().unwrap().undo.len(), 2, "one step per turn");
     picore.disconnect();
 }
+
+#[test]
+fn disconnect_revoke_and_replaced_end_the_agents_group() {
+    for how in ["disconnect", "revoked", "replaced"] {
+        let (listener, server) = listen();
+        let mut picore = Picore::with_timing(egui::Context::default(), Timing { reply: Duration::from_secs(30), ..fast() });
+        picore.connect(&server, "t", "PC");
+        let (mut socket, _) = accept(&listener);
+        assert_eq!(read_hello(&mut socket)["protocol"], 3);
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let group = |app: &cadcraft_ui_egui::CadApp| app.session.state().unwrap().ai_group.clone();
+        let drain_until = |picore: &mut Picore, app: &mut cadcraft_ui_egui::CadApp, done: &dyn Fn(&cadcraft_ui_egui::CadApp) -> bool| {
+            let until = Instant::now() + Duration::from_secs(5);
+            while !done(app) && Instant::now() < until {
+                picore.drain(app, &ctx);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let circle = json!({"t": "req", "id": "r1", "session": "s", "tool": "execute", "arguments": {"command": "circle", "params": {"center": [0, 0], "radius": 5}}});
+        socket.send(Message::text(circle.to_string())).unwrap();
+        drain_until(&mut picore, &mut app, &|app| group(app).is_some());
+        assert_eq!(group(&app).as_deref(), Some("s"), "{how}");
+        if how == "disconnect" {
+            picore.disconnect();
+        } else {
+            socket.send(Message::text(json!({"t": "bye", "reason": how}).to_string())).unwrap();
+            let _ = socket.close(Some(CloseFrame { code: CloseCode::from(CLOSE_REVOKED), reason: Utf8Bytes::from_static(how) }));
+            let _ = socket.flush();
+        }
+        drain_until(&mut picore, &mut app, &|app| group(app).is_none());
+        assert_eq!(group(&app), None, "{how}: no turn_end comes any more");
+        assert_eq!(app.session.state().unwrap().undo.len(), 1, "{how}");
+        picore.disconnect();
+    }
+}

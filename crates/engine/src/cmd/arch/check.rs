@@ -85,8 +85,9 @@ pub(crate) struct Scope {
 }
 
 impl Scope {
-    pub(crate) fn window(window: Bounds2) -> Scope {
-        Scope { window: Some(window), handles: None }
+    /// What a batch drew: findings in its bbox that are about one of its own objects.
+    pub(crate) fn batch(window: Bounds2, handles: HashSet<Handle>) -> Scope {
+        Scope { window: Some(window), handles: Some(handles) }
     }
 
     /// Whether an object with these bounds is looked at.
@@ -167,13 +168,14 @@ impl<'a> Report<'a> {
         }
     }
 
-    fn finish(self) -> Value {
+    /// The findings as JSON of at most `limit` bytes.
+    fn finish(self, limit: usize) -> Value {
         let mut kept = self.kept;
         kept.sort_by_key(|f| (!f.rule.is_error(), f.rule));
         let mut items: Vec<Value> = kept.iter().map(Finding::json).collect();
         let checked = self.examined.len();
         let frame = json!({"findings": [], "checked": checked, "dropped": self.found}).to_string().len();
-        Budget::new(READ_LIMIT).fit(&mut items, frame);
+        Budget::new(limit).fit(&mut items, frame);
         let dropped = self.found.saturating_sub(items.len());
         let mut out = json!({"findings": items, "checked": checked});
         if dropped > 0 {
@@ -183,8 +185,9 @@ impl<'a> Report<'a> {
     }
 }
 
-/// Run `rules` over the drawing's model space within `scope`; `room_min` is in m².
-pub(crate) fn check(doc: &Drawing, scope: &Scope, rules: &[Rule], room_min: f64) -> Value {
+/// Run `rules` over the drawing's model space within `scope`, reported in at most `limit` bytes;
+/// `room_min` is in m².
+pub(crate) fn check(doc: &Drawing, scope: &Scope, rules: &[Rule], room_min: f64, limit: usize) -> Value {
     let mut report = Report::new(scope);
     let on = |r: Rule| rules.contains(&r);
     let shapes = wall::shapes(doc);
@@ -217,7 +220,7 @@ pub(crate) fn check(doc: &Drawing, scope: &Scope, rules: &[Rule], room_min: f64)
     if on(Rule::DimMismatch) {
         dims::mismatches(doc, &mut report);
     }
-    report.finish()
+    report.finish(limit)
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
@@ -233,7 +236,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         None => ROOM_MIN_M2,
         Some(v) => v.as_f64().filter(|m| m.is_finite() && *m >= 0.0).ok_or_else(|| bad(ID, "`room_min` must be zero or a positive number of m²"))?,
     };
-    Ok(check(s.doc()?, &scope, &rules, room_min))
+    Ok(check(s.doc()?, &scope, &rules, room_min, READ_LIMIT))
 }
 
 fn window(p: &Value) -> Result<Option<Bounds2>> {

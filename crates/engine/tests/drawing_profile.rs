@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use cadcraft_engine::Session;
 use cadcraft_engine::doc::geom::Vec3;
-use cadcraft_engine::doc::{Block, Circle, Common, EntityKind, HAlign, Insert, Line, Space, Text, VAlign};
+use cadcraft_engine::doc::{Block, Circle, Common, DimStyle, EntityKind, HAlign, Insert, Line, Space, Text, TextStyle, VAlign};
 use serde_json::{Value, json};
 
 fn metric() -> Session {
@@ -131,4 +131,24 @@ fn profile_of_a_huge_drawing_fits_the_limit() {
     let total: u64 = ["layers", "blocks", "labels"].iter().map(|k| dropped[*k].as_u64().unwrap()).sum();
     assert!(total > 0, "{dropped}");
     assert_eq!(out["entityCount"], 52_400);
+}
+
+#[test]
+fn profile_with_hundreds_of_styles_fits_the_limit() {
+    let mut s = metric();
+    let d = s.doc_mut().unwrap();
+    for i in 0..1_500 {
+        d.text_styles.push(TextStyle { name: format!("SITE_PLAN_XREF_DRAWING|TEXT_STYLE_{i:04}"), ..TextStyle::default() });
+        d.dim_styles.push(DimStyle { name: format!("SITE_PLAN_XREF_DRAWING|DIM_STYLE_{i:04}"), ..DimStyle::default() });
+    }
+    for i in 0..20 {
+        put(&mut s, &format!("LAYER_{i}"), line(f64::from(i), 1.0));
+    }
+    let out = profile(&mut s);
+    let size = serde_json::to_string(&out).unwrap().len();
+    assert!(size <= 20_000, "{size} bytes");
+    let dropped = &out["dropped"];
+    assert!(dropped["textStyles"].as_u64().unwrap() > 0 && dropped["dimStyles"].as_u64().unwrap() > 0, "{dropped}");
+    assert_eq!(dropped["layers"], 0, "the layers still fit: {dropped}");
+    assert!(out["layers"].as_array().unwrap().len() > 20, "{}", out["layers"]);
 }

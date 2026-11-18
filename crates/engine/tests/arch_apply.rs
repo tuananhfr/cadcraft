@@ -248,6 +248,34 @@ fn results_list_handles_bbox_and_check() {
 }
 
 #[test]
+fn a_huge_batch_result_fits_the_read_limit() {
+    let mut s = metric();
+    let axes: Vec<f64> = (0..200).map(|i| f64::from(i) * 6000.0).collect();
+    let ops: Vec<Value> =
+        (0..4).map(|k| json!({"op": "grid", "xs": axes, "ys": axes.iter().map(|y| y + f64::from(k) * 2_000_000.0).collect::<Vec<_>>()})).collect();
+    let r = apply(&mut s, json!(ops));
+    let size = serde_json::to_string(&r).unwrap().len();
+    assert!(size <= 20_000, "{size} bytes");
+    let ops = r["ops"].as_array().unwrap();
+    assert_eq!(ops.len(), 4, "every op is listed");
+    let listed: usize = ops.iter().map(|o| o["handles"].as_array().unwrap().len()).sum();
+    let cut: u64 = ops.iter().map(|o| o["dropped"].as_u64().unwrap_or(0)).sum();
+    assert!(ops.iter().all(|o| !o["handles"].as_array().unwrap().is_empty()), "each op keeps some of its handles: {}", r["dropped"]);
+    assert_eq!(r["dropped"]["handles"].as_u64(), Some(cut), "{}", r["dropped"]);
+    assert_eq!(listed as u64 + cut, count(&s) as u64, "the listed and the dropped handles are all the batch drew");
+}
+
+#[test]
+fn the_batch_check_leaves_the_users_own_dimensions_alone() {
+    let mut s = metric();
+    s.execute("dimlinear", &json!({"p1": [1000, 1000], "p2": [3000, 1000], "at": [2000, 1500], "text": "2500"})).unwrap();
+    let r = apply(&mut s, json!([grid()]));
+    assert!(r["check"]["findings"].as_array().unwrap().iter().all(|f| f["code"] != "DIM_MISMATCH"), "{r}");
+    let whole = s.execute("drawing.check", &json!({})).unwrap();
+    assert!(whole["findings"].as_array().unwrap().iter().any(|f| f["code"] == "DIM_MISMATCH"), "drawing.check still reports it: {whole}");
+}
+
+#[test]
 fn blank_unitless_drawing_warns_units_assumed() {
     let mut s = metric();
     s.doc_mut().unwrap().header.set_i64("INSUNITS", 0);

@@ -17,7 +17,7 @@ impl Build for Text {
         let value = line("text", &self.text)?;
         let mut t = single_line(cx.doc, at, value, height, HAlign::Left, VAlign::Baseline);
         let want = place::text_box(cx.doc, &t);
-        let taken = place::text_boxes(cx.doc, want.expand(place::search_margin(height)));
+        let taken = cx.texts.near(cx.doc, want.expand(place::search_margin(height)));
         if let Some(off) = place::free_offset(want, &taken, height, &|_| true).filter(|o| *o != Vec2::ZERO) {
             t.insert = (t.insert.xy() + off).to3(0.0);
             cx.warn("LABEL_MOVED", format!("text {value:?} was moved by [{}, {}] off a text already there", off.x, off.y));

@@ -87,6 +87,8 @@ pub enum ToApp {
     Revoked,
     /// A connection said hello: any agent turn of an earlier connection will never see its `turn_end`.
     Connected,
+    /// Another window took over this computer's token: no `turn_end` comes any more.
+    Replaced,
     TurnEnd {
         session: String,
     },
@@ -203,6 +205,7 @@ fn run(config: &Config, shared: &Shared, to_app: &Sender<ToApp>, from_app: &Rece
                 return;
             }
             End::Replaced => {
+                let _ = to_app.send(ToApp::Replaced);
                 shared.set_status(PicoreStatus::Replaced);
                 wake();
                 return;

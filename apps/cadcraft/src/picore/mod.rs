@@ -54,6 +54,9 @@ pub struct Picore {
     /// Kept across connections: a protocol a server refused is not asked for again.
     protocol: Arc<AtomicU32>,
     on_revoked: Option<Box<dyn FnMut()>>,
+    /// The connection was dropped here: no `turn_end` comes for the turns it left open, and the
+    /// next frame ends them.
+    dropped: bool,
 }
 
 /// Whether pi-core may edit drawings in this app: as the licence allows, or always without one.
@@ -83,6 +86,7 @@ impl Picore {
             sent_state: None,
             protocol: Arc::new(AtomicU32::new(protocol::PROTOCOL_LATEST)),
             on_revoked: None,
+            dropped: false,
         }
     }
 
@@ -112,6 +116,7 @@ impl Picore {
     pub fn disconnect(&mut self) {
         if let Some(link) = self.link.take() {
             let _ = link.to_socket.send(socket::ToSocket::Stop);
+            self.dropped = true;
         }
         self.shared = Arc::new(socket::Shared::new(PicoreStatus::Off));
     }
@@ -145,6 +150,9 @@ impl Picore {
     /// one at a time, and ends the agent turns pi-core says ended.
     pub fn drain(&mut self, app: &mut CadApp, ctx: &egui::Context) {
         self.send_state(app);
+        if std::mem::take(&mut self.dropped) {
+            self.runner.turns_cut(app);
+        }
         self.runner.observe(app);
         let Some(link) = &self.link else { return };
         let mut ran = false;
@@ -164,8 +172,11 @@ impl Picore {
                     ctx.request_repaint();
                     ran = true;
                 }
-                socket::ToApp::Revoked => revoked = true,
-                socket::ToApp::Connected => self.runner.reconnected(app),
+                socket::ToApp::Revoked => {
+                    self.runner.turns_cut(app);
+                    revoked = true;
+                }
+                socket::ToApp::Connected | socket::ToApp::Replaced => self.runner.turns_cut(app),
                 socket::ToApp::TurnEnd { session } => self.runner.turn_end(app, &session),
             }
         }
