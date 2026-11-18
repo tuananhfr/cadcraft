@@ -72,7 +72,7 @@ impl cadcraft_mcp::Backend for AppBackend<'_> {
             Outcome::Done(reply) => reply,
             Outcome::Screenshot { .. } => return Err(REFUSAL.to_owned()),
             Outcome::Render(job) => {
-                self.render = Some(job);
+                self.render = Some(*job);
                 return Ok(Value::Null);
             }
         };

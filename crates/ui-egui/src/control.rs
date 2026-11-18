@@ -94,7 +94,7 @@ pub enum Outcome {
         path: Option<String>,
     },
     /// `ui.render`: rasterizing a large drawing takes seconds, so it runs off the UI thread.
-    Render(RenderJob),
+    Render(Box<RenderJob>),
 }
 
 /// A `ui.render` request with the drawing as it was when the request came: the tab's shared
@@ -644,7 +644,7 @@ fn handle_inner(app: &mut CadApp, ctx: &egui::Context, req: &ControlRequest) -> 
             let Ok(st) = app.session.state() else { return err("no drawing") };
             // `window`: just that area, at the size given or matching its shape.
             let window = render_window(p);
-            Outcome::Render(RenderJob {
+            Outcome::Render(Box::new(RenderJob {
                 doc: st.doc.clone(),
                 space: st.space.clone(),
                 view: st.view(),
@@ -654,7 +654,7 @@ fn handle_inner(app: &mut CadApp, ctx: &egui::Context, req: &ControlRequest) -> 
                 window,
                 fit: p.get("fit").and_then(Value::as_bool).unwrap_or(true),
                 path: s("path").map(str::to_string),
-            })
+            }))
         }
         "app.open" => {
             let Some(path) = s("path") else { return validation_error("missing path") };
@@ -820,7 +820,7 @@ mod tests {
     fn render_job(app: &mut CadApp) -> RenderJob {
         let (request, _) = ControlRequest::new("ui.render", json!({"width": 64, "height": 64}));
         let Outcome::Render(job) = handle(app, &egui::Context::default(), &request) else { panic!("ui.render answered at once") };
-        job
+        *job
     }
 
     #[test]
