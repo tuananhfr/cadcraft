@@ -1,7 +1,8 @@
-//! WALL_GAP and WALL_OVERLAP over the tagged walls.
+//! WALL_GAP, WALL_OVERLAP, WALL_END_FREE and WALL_ANGLE over the tagged walls.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
+use cadcraft_doc::{Drawing, EntityKind, Handle};
 use cadcraft_geom::{Bounds2, Vec2};
 
 use super::super::joins::clip;
@@ -28,27 +29,12 @@ pub(super) fn gaps(shapes: &BTreeMap<String, Shape>, faces: &[Face], per_mm: f64
     for shape in shapes.values().filter(|s| !s.closed) {
         let tol = (shape.thickness * 0.05).min(VALID_TOL);
         for (p, q, out) in free_ends(shape) {
-            let caps: Vec<&Face> =
-                faces.iter().filter(|f| f.wall == shape.id && near_segment(f.a, p, q, tol) && near_segment(f.b, p, q, tol)).collect();
+            let caps = end_caps(shape, faces, p, q, tol);
             if caps.is_empty() {
                 continue;
             }
             let mid = p.mid(q);
-            // What lies ahead of the end, as wide as the wall.
-            let ahead = [p, q, q + out * max_gap, p + out * max_gap];
-            let nearest = faces
-                .iter()
-                .filter(|f| f.wall != shape.id)
-                .filter_map(|f| {
-                    let (t0, t1) = clip(f.a, f.b, &ahead, tol)?;
-                    let d = [t0, t1].map(|t| (f.a.lerp(f.b, t) - mid).dot(out)).into_iter().fold(f64::INFINITY, f64::min);
-                    Some((d, f))
-                })
-                .min_by(|x, y| x.0.total_cmp(&y.0));
-            let Some((d, other)) = nearest else { continue };
-            if d < min_gap || d > max_gap {
-                continue;
-            }
+            let Some((d, other)) = gap_ahead(shape, faces, (p, q, out), (min_gap, max_gap), tol) else { continue };
             let handles: Vec<_> = caps.iter().map(|f| f.handle).chain([other.handle]).collect();
             report.add(Rule::WallGap, mid, &handles, || {
                 format!(
@@ -63,6 +49,30 @@ pub(super) fn gaps(shapes: &BTreeMap<String, Shape>, faces: &[Face], per_mm: f64
             });
         }
     }
+}
+
+/// The lines of `shape` that cap its free end `p`-`q`.
+fn end_caps<'a>(shape: &Shape, faces: &'a [Face], p: Vec2, q: Vec2, tol: f64) -> Vec<&'a Face> {
+    faces.iter().filter(|f| f.wall == shape.id && near_segment(f.a, p, q, tol) && near_segment(f.b, p, q, tol)).collect()
+}
+
+/// The nearest line of another wall ahead of the end `p`-`q`, with its distance, when that
+/// distance is a gap worth reporting.
+fn gap_ahead<'a>(shape: &Shape, faces: &'a [Face], end: (Vec2, Vec2, Vec2), (min_gap, max_gap): (f64, f64), tol: f64) -> Option<(f64, &'a Face)> {
+    let (p, q, out) = end;
+    let mid = p.mid(q);
+    // What lies ahead of the end, as wide as the wall.
+    let ahead = [p, q, q + out * max_gap, p + out * max_gap];
+    let (d, other) = faces
+        .iter()
+        .filter(|f| f.wall != shape.id)
+        .filter_map(|f| {
+            let (t0, t1) = clip(f.a, f.b, &ahead, tol)?;
+            let d = [t0, t1].map(|t| (f.a.lerp(f.b, t) - mid).dot(out)).into_iter().fold(f64::INFINITY, f64::min);
+            Some((d, f))
+        })
+        .min_by(|x, y| x.0.total_cmp(&y.0))?;
+    (d >= min_gap && d <= max_gap).then_some((d, other))
 }
 
 /// The two face points across each end of an open wall, and the direction out of the wall there.
@@ -140,4 +150,114 @@ fn near_segment(p: Vec2, a: Vec2, b: Vec2, tol: f64) -> bool {
     let d = b - a;
     let t = if d.len2() > 0.0 { ((p - a).dot(d) / d.len2()).clamp(0.0, 1.0) } else { 0.0 };
     p.dist(a + d * t) <= tol
+}
+
+/// Walls this long or longer are checked for an odd angle; a short stub is often a detail.
+const ANGLE_MIN_MM: f64 = 1000.0;
+/// A wall within this many degrees of the dominant angle is square with the others.
+const ANGLE_TOL_DEG: i64 = 2;
+/// Fewer wall segments than this have no dominant direction worth comparing to.
+const ANGLE_MIN_SEGMENTS: usize = 3;
+
+/// A free end of an open wall that touches no other wall, line or polyline, and has no wall
+/// ahead of it for [`gaps`] to report.
+pub(super) fn free_ends_alone(doc: &Drawing, shapes: &BTreeMap<String, Shape>, faces: &[Face], per_mm: f64, report: &mut Report) {
+    let (min_gap, max_gap) = (GAP_MIN_MM * per_mm, GAP_MAX_MM * per_mm);
+    let reach = shapes.values().map(|s| s.thickness).fold(per_mm, f64::max);
+    let strokes = strokes(doc, faces, reach, report);
+    for shape in shapes.values().filter(|s| !s.closed) {
+        let tol = (shape.thickness * 0.05).min(VALID_TOL);
+        for (p, q, out) in free_ends(shape) {
+            let caps = end_caps(shape, faces, p, q, tol);
+            if caps.is_empty() || gap_ahead(shape, faces, (p, q, out), (min_gap, max_gap), tol).is_some() {
+                continue;
+            }
+            let mid = p.mid(q);
+            let near = |a: Vec2, b: Vec2| near_segment(mid, a, b, shape.thickness.max(per_mm));
+            let touches_wall = faces.iter().any(|f| f.wall != shape.id && near(f.a, f.b));
+            if touches_wall || strokes.iter().any(|(a, b)| near(*a, *b)) {
+                continue;
+            }
+            let handles: Vec<_> = caps.iter().map(|f| f.handle).collect();
+            report.add(Rule::WallEndFree, mid, &handles, || {
+                format!(
+                    "the end of wall `{}` at [{}, {}] touches no other wall; extend it to the wall it should meet, or leave it if the wall stands free",
+                    shape.id,
+                    num(mid.x),
+                    num(mid.y)
+                )
+            });
+        }
+    }
+}
+
+/// The straight pieces of the model-space lines and polylines on any layer, other than wall lines, that come within
+/// `reach` of the checked scope.
+fn strokes(doc: &Drawing, faces: &[Face], reach: f64, report: &Report) -> Vec<(Vec2, Vec2)> {
+    let walls: HashSet<Handle> = faces.iter().map(|f| f.handle).collect();
+    let mut out = Vec::new();
+    // A wall's own lines are counted through its faces.
+    for e in doc.model.iter().filter(|e| !walls.contains(&e.handle)) {
+        let points: Vec<Vec2> = match &e.kind {
+            EntityKind::Line(l) => vec![l.a.xy(), l.b.xy()],
+            EntityKind::LwPolyline(p) => closed_ring(p.vertices.iter().map(|v| v.p).collect(), p.closed),
+            EntityKind::Polyline3d(p) => closed_ring(p.points.iter().map(|q| q.xy()).collect(), p.closed),
+            _ => continue,
+        };
+        if !report.meets(&Bounds2::from_points(points.iter().copied()).expand(reach)) {
+            continue;
+        }
+        out.extend(points.iter().zip(points.iter().skip(1)).map(|(a, b)| (*a, *b)));
+    }
+    out
+}
+
+fn closed_ring(mut points: Vec<Vec2>, closed: bool) -> Vec<Vec2> {
+    if closed && let Some(first) = points.first().copied() {
+        points.push(first);
+    }
+    points
+}
+
+/// A wall segment of at least [`ANGLE_MIN_MM`] whose angle, modulo 90 degrees, differs by more
+/// than [`ANGLE_TOL_DEG`] from the one most wall length runs at: a wall drawn a little off square.
+pub(super) fn odd_angles(shapes: &BTreeMap<String, Shape>, faces: &[Face], per_mm: f64, report: &mut Report) {
+    let mut segments = Vec::new();
+    for shape in shapes.values() {
+        for (a, b) in shape.segments() {
+            let len = a.dist(b);
+            if len > 0.0 && report.meets(&Bounds2::new(a, b).expand(shape.thickness)) {
+                segments.push((shape, a, b, len, quarter_turn_degrees(b - a)));
+            }
+        }
+    }
+    if segments.len() < ANGLE_MIN_SEGMENTS {
+        return;
+    }
+    let mut length_at: BTreeMap<i64, f64> = BTreeMap::new();
+    for (_, _, _, len, angle) in &segments {
+        *length_at.entry(*angle).or_insert(0.0) += len;
+    }
+    let Some((&dominant, _)) = length_at.iter().max_by(|x, y| x.1.total_cmp(y.1)) else { return };
+    for (shape, a, b, len, angle) in &segments {
+        let off = (angle - dominant).rem_euclid(90);
+        let off = off.min(90 - off);
+        if off <= ANGLE_TOL_DEG || *len < ANGLE_MIN_MM * per_mm {
+            continue;
+        }
+        let reach = shape.thickness * 1.01;
+        let handles: Vec<_> = faces
+            .iter()
+            .filter(|f| f.wall == shape.id && near_segment(f.a, *a, *b, reach) && near_segment(f.b, *a, *b, reach))
+            .map(|f| f.handle)
+            .collect();
+        report.add(Rule::WallAngle, a.mid(*b), &handles, || {
+            format!("wall `{}` runs at {off}\u{b0} to the other walls; check that it is meant to", shape.id)
+        });
+    }
+}
+
+/// The direction's angle modulo 90 degrees, in whole degrees.
+fn quarter_turn_degrees(d: Vec2) -> i64 {
+    (d.y.atan2(d.x).to_degrees().rem_euclid(90.0).round() as i64) % 90
 }
