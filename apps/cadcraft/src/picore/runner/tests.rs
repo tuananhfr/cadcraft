@@ -893,3 +893,12 @@ fn a_request_long_after_the_last_one_starts_a_new_highlight() {
     assert_eq!(draw(&mut app, 20.0, later), 2, "the same turn adds to the highlight");
     assert_eq!(draw(&mut app, 40.0, later + turn::TURN_GAP + Duration::from_secs(1)), 1, "a request that late is the next turn's first edit");
 }
+
+#[test]
+fn reads_do_not_change_the_drawing() {
+    assert!(!changes_drawing("query_entities", &json!({})));
+    assert!(!changes_drawing("render", &json!({"width": 64})));
+    assert!(!changes_drawing("execute", &json!({"command": "drawing.profile"})));
+    assert!(changes_drawing("execute", &json!({"command": "arch.apply", "params": {}})));
+    assert!(changes_drawing("command_line", &json!({"text": "LINE"})));
+}

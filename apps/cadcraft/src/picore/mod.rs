@@ -180,7 +180,9 @@ impl Picore {
                             let _ = link.to_socket.send(socket::ToSocket::Reply { id, reply: answer.reply, drawing });
                         }
                     }
-                    cadcraft_ui_egui::picore::drawing(app, tab);
+                    if runner::changes_drawing(&request.tool, &request.arguments) {
+                        cadcraft_ui_egui::picore::drawing(app, tab);
+                    }
                     ctx.request_repaint();
                     ran = true;
                 }
