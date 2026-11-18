@@ -4643,5 +4643,6 @@ echo	there is no plot styles folder that can be written here	тут немає �
 	Profile Drawing	Профіль креслення
 	Query Drawing	Запит до креслення
 	AI đang vẽ ở {tab}	ШІ креслить у {tab}
+	AI vừa vẽ ở {tab}	ШІ щойно креслив у {tab}
 	Xem	Переглянути
 	Check Drawing	Перевірка креслення

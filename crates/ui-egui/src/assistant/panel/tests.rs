@@ -467,13 +467,22 @@ fn active_title(app: &CadApp) -> String {
 fn drawing_row_shows_the_tab_and_xem_switches_to_it() {
     let (_fake, app, _) = app_with_agent_drawing();
     let mut h = harness(app, 400.0);
-    assert!(h.query_by_label("AI đang vẽ ở Drawing2").is_some());
+    assert!(h.query_by_label("AI vừa vẽ ở Drawing2").is_some());
     assert_eq!(active_title(h.state()), "Drawing1", "the row alone never switches");
     h.get_by_label("Xem").click();
     h.run_steps(3);
     assert_eq!(active_title(h.state()), "Drawing2");
     let view = h.state().session.state().unwrap().view();
     assert!((view.center.x - 110.0).abs() < 1e-6 && (view.center.y - 100.0).abs() < 1e-6, "zoomed to the line: {:?}", view.center);
+}
+
+#[test]
+fn drawing_row_says_dang_ve_while_a_group_is_open() {
+    let (_fake, mut app, _) = app_with_agent_drawing();
+    app.session.docs[1].ai_group = Some("s1".into());
+    let h = harness(app, 400.0);
+    assert!(h.query_by_label("AI đang vẽ ở Drawing2").is_some());
+    assert!(h.query_by_label_contains("AI vừa vẽ ở").is_none());
 }
 
 #[test]

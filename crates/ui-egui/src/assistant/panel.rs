@@ -229,8 +229,13 @@ fn banners(ui: &mut egui::Ui, host: &dyn AssistantHost, link: ChatLink, agents: 
 /// Where the agent is drawing, with a button to go there; true when it was pressed.
 fn ai_drawing_row(ui: &mut egui::Ui, app: &CadApp) -> bool {
     let Some((_, _, title)) = crate::canvas::ai_highlight::drawing_tab(app) else { return false };
+    let open = crate::canvas::ai_highlight::group_tab_title(app).is_some();
     ui.horizontal(|ui| {
-        ui.label(crate::tf!("AI đang vẽ ở {tab}", tab = title));
+        if open {
+            ui.label(crate::tf!("AI đang vẽ ở {tab}", tab = title));
+        } else {
+            ui.label(crate::tf!("AI vừa vẽ ở {tab}", tab = title));
+        }
         ui.button(crate::tl!("Xem")).clicked()
     })
     .inner
