@@ -2,6 +2,7 @@
 //! dimensions, text and raw engine commands) applied as one command for agents. The batch is all
 //! or nothing, and it is one undo step.
 
+mod check;
 mod dims;
 mod grid;
 mod joins;
@@ -45,7 +46,7 @@ const MAX_OPS: usize = 500;
 pub(crate) const LIMIT: f64 = 1e9;
 
 pub fn specs() -> Vec<CommandSpec> {
-    vec![CommandSpec::new(ID, "Architectural Batch", run).params(PARAMS)]
+    vec![CommandSpec::new(ID, "Architectural Batch", run).params(PARAMS), check::spec()]
 }
 
 /// Something the batch did that the caller should know about; it never stops the batch.
@@ -221,6 +222,11 @@ fn apply(s: &mut Session, entry: &Entry, ops: &[Op], layers: &Layers) -> Result<
     }
     let results = settle(&st.doc, results);
     let bbox = results.iter().flat_map(|m| &m.handles).filter_map(|h| st.doc.entity(*h)).fold(Bounds2::EMPTY, |b, e| b.union(&covers(&st.doc, e)));
+    let check = if bbox.is_empty() {
+        json!({"findings": [], "checked": 0})
+    } else {
+        check::check(&st.doc, &check::Scope::window(bbox), &check::Rule::ALL, check::ROOM_MIN_M2)
+    };
     let results: Vec<Value> = results
         .into_iter()
         .map(|mut m| {
@@ -232,8 +238,7 @@ fn apply(s: &mut Session, entry: &Entry, ops: &[Op], layers: &Layers) -> Result<
         "ops": results,
         "bbox": if bbox.is_empty() { Value::Null } else { json!([[bbox.min.x, bbox.min.y], [bbox.max.x, bbox.max.y]]) },
         "warnings": warnings.iter().map(|w| json!({"code": w.code, "op": w.op, "message": w.message})).collect::<Vec<_>>(),
-        // `drawing.check` over `bbox` fills this in once that command exists.
-        "check": {"findings": [], "checked": 0},
+        "check": check,
     }))
 }
 

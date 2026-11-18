@@ -159,6 +159,7 @@ divide	cad.draw.divide
 document.bytes	cad.other.document.bytes
 document.switch	cad.other.document.switch
 donut	cad.draw.donut
+drawing.check	cad.other.drawing.check
 drawing.inspect	cad.other.drawing.inspect
 drawing.profile	cad.other.drawing.profile
 drawing.query	cad.other.drawing.query

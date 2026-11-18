@@ -242,7 +242,8 @@ fn results_list_handles_bbox_and_check() {
         }
     }
     assert!(r["check"].is_object());
-    assert_eq!(r["check"], json!({"findings": [], "checked": 0}));
+    assert_eq!(r["check"]["findings"], json!([]), "{r}");
+    assert!(r["check"]["checked"].as_u64().unwrap() > 0, "the grid's texts and dimensions are checked: {r}");
     assert!(tagged(&s, "wall").is_empty(), "grids, dimensions and text carry no wall tag");
 }
 
