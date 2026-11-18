@@ -234,3 +234,67 @@ fn findings_fit_the_limit() {
     assert!(!findings(&r).is_empty());
     assert!(r["dropped"].as_u64().unwrap() > 0, "{}", r["dropped"]);
 }
+
+#[test]
+fn wall_end_free_is_a_warning() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), partition_to(2200.0)]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "WALL_END_FREE", "warning");
+    assert!(with_code(&r, "WALL_GAP").is_empty(), "{r}");
+    assert!(with_code(&r, "WALL_END_FREE")[0]["message"].as_str().unwrap().contains("touches no other wall"), "{r}");
+}
+
+#[test]
+fn a_wall_gap_is_not_also_a_free_end() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), partition_to(400.0)]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "WALL_GAP", "error");
+    assert!(with_code(&r, "WALL_END_FREE").is_empty(), "{r}");
+}
+
+#[test]
+fn a_wall_ending_on_a_plain_line_is_not_free() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), partition_to(2200.0), raw("line", json!({"points": [[3000, 2200], [5000, 2200]]}))]));
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "WALL_END_FREE").is_empty(), "{r}");
+}
+
+#[test]
+fn wall_angle_is_a_warning() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), {"op": "wall", "path": [[1000, 1000], [3598, 2500]], "thickness": 100}]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "WALL_ANGLE", "warning");
+    assert!(with_code(&r, "WALL_ANGLE")[0]["message"].as_str().unwrap().contains("runs at 30\u{b0}"), "{r}");
+}
+
+#[test]
+fn a_short_odd_wall_is_not_reported() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), {"op": "wall", "path": [[1000, 1000], [1693, 1400]], "thickness": 100}]));
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "WALL_ANGLE").is_empty(), "{r}");
+}
+
+#[test]
+fn a_rotated_plan_has_no_wall_angle() {
+    let (c, sn) = (30f64.to_radians().cos(), 30f64.to_radians().sin());
+    let path: Vec<[f64; 2]> =
+        [[0.0, 0.0], [8000.0, 0.0], [8000.0, 12000.0], [0.0, 12000.0]].iter().map(|p| [p[0] * c - p[1] * sn, p[0] * sn + p[1] * c]).collect();
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "wall", "path": path, "closed": true, "thickness": 200, "justify": "inside"}]));
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "WALL_ANGLE").is_empty(), "{r}");
+}
+
+#[test]
+fn rules_accept_the_new_codes() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), partition_to(2200.0), {"op": "wall", "path": [[1000, 1000], [3598, 2500]], "thickness": 100}]));
+    let r = check(&mut s, json!({"rules": ["WALL_END_FREE", "WALL_ANGLE"]}));
+    assert!(!findings(&r).is_empty(), "{r}");
+    assert!(findings(&r).iter().all(|f| f["code"] == "WALL_END_FREE" || f["code"] == "WALL_ANGLE"), "{r}");
+}

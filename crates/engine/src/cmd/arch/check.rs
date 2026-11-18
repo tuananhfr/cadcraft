@@ -1,6 +1,7 @@
 //! DRAWING.CHECK: the self-test an agent runs on what it drew. It finds wall gaps and overlaps,
-//! openings off their wall, door swings that clash, texts that collide, rooms that are too small
-//! and dimension texts that do not match what they measure. `arch.apply` runs it over its bbox.
+//! openings off their wall, door swings that clash, texts that collide, rooms that are too small,
+//! dimension texts that do not match what they measure, wall ends that touch nothing and walls
+//! that run at an odd angle. `arch.apply` runs it over its bbox.
 
 mod dims;
 mod grid;
@@ -24,7 +25,7 @@ use crate::{Result, Session};
 const ID: &str = "drawing.check";
 
 const PARAMS: &str = "{window?: [[x,y],[x,y]] (crossing), handles?: [hex], rules?: [WALL_GAP | WALL_OVERLAP | OPENING_OFF_WALL | \
-                      DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH] (default all), room_min? (m², default 2)} \
+                      DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH | WALL_END_FREE | WALL_ANGLE] (default all), room_min? (m², default 2)} \
                       → {findings: [{code, severity: error|warning, at, handles, message}], checked, dropped?}: errors first, \
                       under 20,000 bytes";
 
@@ -55,11 +56,22 @@ pub(crate) enum Rule {
     TextOverlap,
     RoomTooSmall,
     DimMismatch,
+    WallEndFree,
+    WallAngle,
 }
 
 impl Rule {
-    pub(crate) const ALL: [Rule; 7] =
-        [Rule::WallGap, Rule::WallOverlap, Rule::OpeningOffWall, Rule::DoorSwingClash, Rule::TextOverlap, Rule::RoomTooSmall, Rule::DimMismatch];
+    pub(crate) const ALL: [Rule; 9] = [
+        Rule::WallGap,
+        Rule::WallOverlap,
+        Rule::OpeningOffWall,
+        Rule::DoorSwingClash,
+        Rule::TextOverlap,
+        Rule::RoomTooSmall,
+        Rule::DimMismatch,
+        Rule::WallEndFree,
+        Rule::WallAngle,
+    ];
 
     fn code(self) -> &'static str {
         match self {
@@ -70,11 +82,13 @@ impl Rule {
             Rule::TextOverlap => "TEXT_OVERLAP",
             Rule::RoomTooSmall => "ROOM_TOO_SMALL",
             Rule::DimMismatch => "DIM_MISMATCH",
+            Rule::WallEndFree => "WALL_END_FREE",
+            Rule::WallAngle => "WALL_ANGLE",
         }
     }
 
     fn is_error(self) -> bool {
-        !matches!(self, Rule::TextOverlap | Rule::RoomTooSmall)
+        !matches!(self, Rule::TextOverlap | Rule::RoomTooSmall | Rule::WallEndFree | Rule::WallAngle)
     }
 }
 
@@ -201,6 +215,12 @@ pub(crate) fn check(doc: &Drawing, scope: &Scope, rules: &[Rule], room_min: f64,
     }
     if on(Rule::WallOverlap) {
         walls::overlaps(&shapes, &faces, per_mm, &mut report);
+    }
+    if on(Rule::WallEndFree) {
+        walls::free_ends_alone(doc, &shapes, &faces, per_mm, &mut report);
+    }
+    if on(Rule::WallAngle) {
+        walls::odd_angles(&shapes, &faces, per_mm, &mut report);
     }
     if on(Rule::OpeningOffWall) || on(Rule::DoorSwingClash) {
         let members = opening::members(doc, &shapes);
