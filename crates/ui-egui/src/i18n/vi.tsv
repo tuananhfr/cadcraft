@@ -5383,3 +5383,11 @@ echo	there is no plot styles folder that can be written here	không có thư m�
 	`{key}` must be a name or a list of names	`{key}` phải là một tên hoặc danh sách tên
 	`mode` must be "count" or "list", not `{other}`	`mode` phải là "count" hoặc "list", không phải `{other}`
 	`group_by` must be layer, type or block, not `{g}`	`group_by` phải là layer, type hoặc block, không phải `{g}`
+	Check Drawing	Soát lỗi bản vẽ
+	the parameters must be an object	các tham số phải là một đối tượng
+	unknown parameter `{k}`	tham số không xác định `{k}`
+	`room_min` must be zero or a positive number of m²	`room_min` phải là 0 hoặc một số m² dương
+	`handles` must be a list of handles	`handles` phải là danh sách mã đối tượng
+	`handles` holds {h}, which is not a handle	`handles` có {h}, không phải mã đối tượng
+	`rules` must be a list of rule codes	`rules` phải là danh sách mã luật kiểm tra
+	`rules` holds {r}, which is not a rule; the rules are {codes}	`rules` có {r}, không phải luật kiểm tra; các luật là {codes}

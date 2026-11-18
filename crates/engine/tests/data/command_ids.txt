@@ -159,6 +159,7 @@ divide
 document.bytes
 document.switch
 donut
+drawing.check
 drawing.inspect
 drawing.profile
 drawing.query
