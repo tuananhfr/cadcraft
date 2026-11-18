@@ -167,7 +167,19 @@ impl Picore {
                     let answer = self.runner.run(app, ctx, job.protocol, request);
                     let tab = answer.drawing;
                     let drawing = tab.map(|uid| uid.to_string());
-                    let _ = link.to_socket.send(socket::ToSocket::Reply { id: request.id.clone(), reply: answer.reply, drawing });
+                    let id = request.id.clone();
+                    match answer.render {
+                        Some(job) => {
+                            let to_socket = link.to_socket.clone();
+                            job.spawn(move |result| {
+                                let reply = protocol::Reply::Done { result: cadcraft_mcp::render_content(result), file: None };
+                                let _ = to_socket.send(socket::ToSocket::Reply { id, reply, drawing });
+                            });
+                        }
+                        None => {
+                            let _ = link.to_socket.send(socket::ToSocket::Reply { id, reply: answer.reply, drawing });
+                        }
+                    }
                     cadcraft_ui_egui::picore::drawing(app, tab);
                     ctx.request_repaint();
                     ran = true;
