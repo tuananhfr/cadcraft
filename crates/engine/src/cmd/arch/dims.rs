@@ -3,9 +3,10 @@
 
 use cadcraft_doc::{Dimension, Drawing, EntityKind, Handle, Space};
 use cadcraft_geom::{EPS, Vec2, Vec3};
+use serde_json::json;
 
 use super::ops::Dims;
-use super::{Build, Ctx, Role, invalid, point};
+use super::{Build, Ctx, Role, invalid, point, positive};
 use crate::Result;
 use crate::assoc::SnapIndex;
 use crate::cmd::annotate::linear_kind;
@@ -25,14 +26,15 @@ impl Build for Dims {
         if !(self.offset.is_finite() && self.offset.abs() <= super::LIMIT) {
             return Err(invalid("`offset` must be a finite number"));
         }
-        chain(cx, &pts, self.offset, self.overall)
+        let text_height = positive("text_height", self.text_height)?;
+        chain(cx, &pts, self.offset, self.overall, text_height)
     }
 }
 
 /// Linear dimensions between consecutive `pts` along first → last, their line `offset` from the
 /// points (positive to the left of that direction), plus one first-to-last dimension further out
-/// when `overall`.
-pub(crate) fn chain(cx: &mut Ctx, pts: &[Vec2], offset: f64, overall: bool) -> Result<Vec<Handle>> {
+/// when `overall`. Their text is `text_height` tall in drawing units.
+pub(crate) fn chain(cx: &mut Ctx, pts: &[Vec2], offset: f64, overall: bool, text_height: f64) -> Result<Vec<Handle>> {
     let (Some(&first), Some(&last)) = (pts.first(), pts.last()) else { return Err(invalid("`points` needs at least two points")) };
     let length = first.dist(last);
     if length <= EPS {
@@ -49,6 +51,7 @@ pub(crate) fn chain(cx: &mut Ctx, pts: &[Vec2], offset: f64, overall: bool) -> R
         previous = t;
     }
     let rotation = along.angle();
+    let scale = dim_scale(cx.doc, text_height);
     // Dimensions add no snap candidates, so one index serves the whole chain.
     let snaps = assoc(cx.doc).then(|| SnapIndex::new(cx.doc, &Space::Model));
     let mut pairs: Vec<(Vec2, Vec2, f64)> = pts.windows(2).filter_map(|w| Some((*w.first()?, *w.get(1)?, offset))).collect();
@@ -62,12 +65,22 @@ pub(crate) fn chain(cx: &mut Ctx, pts: &[Vec2], offset: f64, overall: bool) -> R
         // The dimension line passes through `at`, `off` from the first point.
         let at = b + normal * (off - (b - first).dot(normal));
         let mut dm = linear(cx.doc, a, b, at, rotation);
+        dm.overrides.insert("scale".into(), json!(scale));
         if let Some(snaps) = &snaps {
             dm.assoc = snaps.auto_assoc(&[("p13", a), ("p14", b)]);
         }
         out.push(cx.add(Role::Dims, EntityKind::Dimension(dm))?);
     }
     Ok(out)
+}
+
+/// DIMSCALE that makes the style's text `text_height` tall, so the text keeps its size on
+/// paper whatever the units of the drawing.
+fn dim_scale(d: &Drawing, text_height: f64) -> f64 {
+    let style_base = d.dim_style(&d.header.str("DIMSTYLE", "Standard")).map_or(0.0, |s| s.text_height);
+    let base = d.dim_overrides().get("textHeight").and_then(|v| v.as_f64()).unwrap_or(style_base);
+    let base = if base.is_finite() && base > 0.0 { base } else { 2.5 };
+    text_height / base
 }
 
 fn assoc(d: &Drawing) -> bool {

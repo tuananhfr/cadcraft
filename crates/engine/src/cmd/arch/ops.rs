@@ -150,6 +150,9 @@ pub(crate) struct Dims {
     pub offset: f64,
     #[serde(default)]
     pub overall: bool,
+    /// Dimension text height in drawing units.
+    #[serde(default = "text_height")]
+    pub text_height: f64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -181,6 +184,6 @@ fn yes() -> bool {
 fn room_text_height() -> f64 {
     300.0
 }
-fn text_height() -> f64 {
+pub(super) fn text_height() -> f64 {
     250.0
 }
