@@ -697,7 +697,7 @@ pub fn start_page(app: &mut CadApp, ui: &mut egui::Ui) {
     for (index, (label, cmd)) in [
         (crate::tl!("New Drawing"), "new"),
         ("Open...", "open"),
-        (crate::tl!("New (metric)"), "new.metric"),
+        (crate::tl!("New (inch)"), "new.imperial"),
         (crate::tl!("Open sample drawing"), "sample"),
     ]
     .into_iter()
@@ -773,8 +773,8 @@ pub fn start_page(app: &mut CadApp, ui: &mut egui::Ui) {
             app.start("new");
             app.ui.start_tab = false;
         }
-        Some("new.metric") => {
-            let _ = app.run("new", json!({ "metric": true }));
+        Some("new.imperial") => {
+            let _ = app.run("new", json!({ "metric": false }));
             app.ui.start_tab = false;
         }
         Some("sample") => {

@@ -81,3 +81,16 @@ fn read_bytes(path: &str) -> Result<Vec<u8>> {
 fn read_bytes(path: &str) -> Result<Vec<u8>> {
     Err(bad("new", format!("template {path}: paths are not available on the web")))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_with_a_template_uses_the_template() {
+        set_qnew_template("x.dwt");
+        let got = template_for(&json!({})).unwrap();
+        set_qnew_template("");
+        assert_eq!(got.as_deref(), Some("x.dwt"));
+    }
+}
