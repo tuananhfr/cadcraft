@@ -4,7 +4,7 @@
 use cadcraft_doc::{Circle, EntityKind, HAlign, Handle, Line, VAlign};
 use cadcraft_geom::Vec2;
 
-use super::ops::Grid;
+use super::ops::{Grid, text_height};
 use super::text::{line, single_line};
 use super::{Build, Ctx, LIMIT, Role, dims, invalid, non_negative, positive};
 use crate::Result;
@@ -50,14 +50,14 @@ impl Build for Grid {
             sorted_x.sort_by(f64::total_cmp);
             if sorted_x.len() > 1 {
                 let pts: Vec<Vec2> = sorted_x.iter().map(|x| Vec2::new(*x, y0 - extend)).collect();
-                out.extend(dims::chain(cx, &pts, extend / 2.0, false)?);
+                out.extend(dims::chain(cx, &pts, extend / 2.0, false, text_height())?);
             }
             let mut sorted_y = ys.clone();
             sorted_y.sort_by(f64::total_cmp);
             if sorted_y.len() > 1 {
                 let pts: Vec<Vec2> = sorted_y.iter().map(|y| Vec2::new(x0 - extend, *y)).collect();
                 // Going up the chain, its left is -x, away from the grid.
-                out.extend(dims::chain(cx, &pts, -extend / 2.0, false)?);
+                out.extend(dims::chain(cx, &pts, -extend / 2.0, false, text_height())?);
             }
         }
         Ok(out)

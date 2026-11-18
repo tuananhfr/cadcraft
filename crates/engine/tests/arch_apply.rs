@@ -151,6 +151,70 @@ fn dims_chain_and_overall() {
     assert!(line_y(7000.0) < line_y(3000.0) && line_y(7000.0) < line_y(4000.0));
 }
 
+/// The `scale` override of every Dimension among `es`.
+fn dim_scales(es: &[Arc<Entity>]) -> Vec<f64> {
+    es.iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Dimension(d) => Some(d.overrides.get("scale").and_then(Value::as_f64).expect("dimension has a scale override")),
+            _ => None,
+        })
+        .collect()
+}
+
+fn assert_scales(es: &[Arc<Entity>], want: f64, tol: f64) {
+    let got = dim_scales(es);
+    assert!(!got.is_empty());
+    assert!(got.iter().all(|g| (g - want).abs() < tol), "scales {got:?}, want {want}");
+}
+
+#[test]
+fn dims_text_is_250_by_default() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "dims", "points": [[0, 0], [6000, 0]], "offset": -800}]));
+    assert_scales(&on_layer(&s, "A-DIMS"), 100.0, 1e-9);
+}
+
+#[test]
+fn dims_text_height_sets_the_scale() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "dims", "points": [[0, 0], [6000, 0]], "offset": -800, "text_height": 350}]));
+    assert_scales(&on_layer(&s, "A-DIMS"), 140.0, 1e-9);
+}
+
+#[test]
+fn grid_dims_use_the_same_text_height() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "grid", "xs": [0, 6000], "ys": [0, 6000]}]));
+    assert_scales(&on_layer(&s, "A-DIMS"), 100.0, 1e-9);
+}
+
+#[test]
+fn dims_on_an_imperial_drawing_scale_from_its_style() {
+    let mut s = Session::new();
+    s.new_drawing(false);
+    apply(&mut s, json!([{"op": "dims", "points": [[0, 0], [6000, 0]], "offset": -800, "text_height": 250}]));
+    assert_scales(&on_layer(&s, "A-DIMS"), 250.0 / 0.18, 1e-6);
+}
+
+#[test]
+fn dims_with_a_zero_text_height_style_use_2_5() {
+    let mut s = metric();
+    let d = s.doc_mut().unwrap();
+    let name = d.header.str("DIMSTYLE", "Standard");
+    d.dim_styles.iter_mut().find(|st| st.name.eq_ignore_ascii_case(&name)).unwrap().text_height = 0.0;
+    apply(&mut s, json!([{"op": "dims", "points": [[0, 0], [6000, 0]], "offset": -800}]));
+    assert_scales(&on_layer(&s, "A-DIMS"), 100.0, 1e-9);
+}
+
+#[test]
+fn dims_text_height_must_be_positive() {
+    let mut s = metric();
+    let before = count(&s);
+    let e = s.execute("arch.apply", &json!({"ops": [{"op": "dims", "points": [[0, 0], [6000, 0]], "offset": -800, "text_height": 0}]})).unwrap_err();
+    assert!(e.to_string().contains("text_height"), "{e}");
+    assert_eq!(count(&s), before);
+}
+
 #[test]
 fn text_moves_off_an_existing_text() {
     let mut s = metric();
