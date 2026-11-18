@@ -46,6 +46,11 @@ fn may_edit(tool: &str, args: &Value) -> bool {
     cadcraft_engine::cmd::find_command(id).is_some_and(|spec| spec.undoable || cadcraft_engine::UNDO_HISTORY_IDS.contains(&spec.id))
 }
 
+/// Whether the request edits the drawing; the status bar says the AI is drawing only for these.
+pub fn changes_drawing(tool: &str, args: &Value) -> bool {
+    EDIT_TOOLS.contains(&tool) && may_edit(tool, args)
+}
+
 fn other_tab_message(title: &str) -> String {
     format!("The user is on another drawing in UbotCAD; ask them to switch back to the tab \"{title}\".")
 }
