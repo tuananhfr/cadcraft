@@ -1141,6 +1141,9 @@ impl CadApp {
                     self.queued_shots.push((token, now_ms() + 120.0, 0));
                     self.pending_shots.push((token, path, reply, now_ms() + 8000.0));
                 }
+                control::Outcome::Render(job) => job.spawn(move |result| {
+                    let _ = reply.send(control::render_response(result));
+                }),
             }
             ctx.request_repaint();
         }

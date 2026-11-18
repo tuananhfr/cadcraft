@@ -142,15 +142,7 @@ fn call_tool_inner(b: &mut dyn Backend, name: &str, args: &Value) -> Result<Valu
         "screenshot" => b.call("ui.screenshot", a),
         "ui_inspect" => b.call("ui.inspect", json!({})),
         "ui_click" => b.call("ui.pointer", a),
-        "render" => {
-            return Ok(match b.call("ui.render", a) {
-                Ok(v) => match v.get("pngBase64").and_then(Value::as_str) {
-                    Some(data) => json!({"content": [{"type": "image", "data": data, "mimeType": "image/png"}]}),
-                    None => text(&v),
-                },
-                Err(e) => err_text(&e),
-            });
-        }
+        "render" => return Ok(render_content(b.call("ui.render", a))),
         other => return Err(format!("unknown tool `{other}`")),
     };
     Ok(match r {
@@ -160,4 +152,15 @@ fn call_tool_inner(b: &mut dyn Backend, name: &str, args: &Value) -> Result<Valu
         Ok(v) => text(&v),
         Err(e) => err_text(&e),
     })
+}
+
+/// The `render` tool's result for a `ui.render` reply: the PNG as an image item.
+pub fn render_content(result: Result<Value, String>) -> Value {
+    match result {
+        Ok(v) => match v.get("pngBase64").and_then(Value::as_str) {
+            Some(data) => json!({"content": [{"type": "image", "data": data, "mimeType": "image/png"}]}),
+            None => text(&v),
+        },
+        Err(e) => err_text(&e),
+    }
 }

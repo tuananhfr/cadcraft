@@ -626,6 +626,33 @@ fn zoom_extents_only_for_the_tab_in_view() {
 }
 
 #[test]
+fn render_answers_with_a_job() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (a, _) = two_tabs(&mut app);
+    app.session.execute("circle", &json!({"center": [0, 0], "radius": 5})).unwrap();
+    let answer = run3(&mut runner, &mut app, "s1", "render", json!({"width": 64, "height": 64}), Some(a));
+    assert_eq!(answer.drawing, Some(a));
+    let job = answer.render.expect("a render job");
+    let content = cadcraft_mcp::render_content(job.run());
+    let items = content["content"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{content}");
+    assert_eq!(items[0]["type"], "image", "{content}");
+}
+
+#[test]
+fn render_on_another_tab_is_still_refused_at_once() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = bound(&mut runner, &mut app);
+    let title = app.session.docs[index].title.clone();
+    app.session.execute("document.switch", &json!({"index": 0})).unwrap();
+    let answer = runner.run(&mut app, &egui::Context::default(), PROTOCOL_1, &request("s1", "render", json!({"width": 64, "height": 64}), None));
+    assert!(answer.render.is_none());
+    let (error, message) = refused(&answer.reply);
+    assert_eq!(error, ErrorCode::OtherTab);
+    assert_eq!(message, format!("The user is on another drawing in UbotCAD; ask them to switch back to the tab \"{title}\"."));
+}
+
+#[test]
 fn protocol_1_keeps_binding_and_other_tab() {
     let (mut runner, mut app) = (Runner::default(), app());
     let index = bound(&mut runner, &mut app);

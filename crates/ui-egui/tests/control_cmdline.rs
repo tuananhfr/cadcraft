@@ -2,7 +2,7 @@
 //! the headless MCP backend (`cadcraft_mcp::Headless`, tested in `crates/mcp/tests/cmdline_parity.rs`).
 
 use cadcraft_engine::Session;
-use cadcraft_ui_egui::control::{ControlRequest, Outcome, handle};
+use cadcraft_ui_egui::control::{ControlRequest, Outcome, handle, render_response};
 use cadcraft_ui_egui::wsprofile::store::MemoryStore;
 use cadcraft_ui_egui::{CadApp, Services};
 use egui::{Event, Modifiers, PointerButton, Shape, vec2};
@@ -17,6 +17,7 @@ fn call(app: &mut CadApp, method: &str, params: Value) -> Value {
     match handle(app, &egui::Context::default(), &req) {
         Outcome::Done(v) => v,
         Outcome::Screenshot { .. } => Value::Null,
+        Outcome::Render(job) => render_response(job.run()),
     }
 }
 
