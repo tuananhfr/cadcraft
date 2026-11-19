@@ -1,7 +1,7 @@
 //! DRAWING.CHECK: the self-test an agent runs on what it drew. It finds wall gaps and overlaps,
 //! openings off their wall, door swings that clash, texts that collide, rooms that are too small,
-//! dimension texts that do not match what they measure, wall ends that touch nothing and walls
-//! that run at an odd angle. `arch.apply` runs it over its bbox.
+//! dimension texts that do not match what they measure, wall ends that touch nothing, walls
+//! that run at an odd angle and wall outlines left open. `arch.apply` runs it over its bbox.
 
 mod dims;
 mod grid;
@@ -25,7 +25,7 @@ use crate::{Result, Session};
 const ID: &str = "drawing.check";
 
 const PARAMS: &str = "{window?: [[x,y],[x,y]] (crossing), handles?: [hex], rules?: [WALL_GAP | WALL_OVERLAP | OPENING_OFF_WALL | \
-                      DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH | WALL_END_FREE | WALL_ANGLE] (default all), room_min? (m², default 2)} \
+                      DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH | WALL_END_FREE | WALL_ANGLE | WALL_OPEN_END] (default all), room_min? (m², default 2)} \
                       → {findings: [{code, severity: error|warning, at, handles, message}], checked, dropped?}: errors first, \
                       under 20,000 bytes";
 
@@ -58,10 +58,11 @@ pub(crate) enum Rule {
     DimMismatch,
     WallEndFree,
     WallAngle,
+    WallOpenEnd,
 }
 
 impl Rule {
-    pub(crate) const ALL: [Rule; 9] = [
+    pub(crate) const ALL: [Rule; 10] = [
         Rule::WallGap,
         Rule::WallOverlap,
         Rule::OpeningOffWall,
@@ -71,6 +72,7 @@ impl Rule {
         Rule::DimMismatch,
         Rule::WallEndFree,
         Rule::WallAngle,
+        Rule::WallOpenEnd,
     ];
 
     fn code(self) -> &'static str {
@@ -84,6 +86,7 @@ impl Rule {
             Rule::DimMismatch => "DIM_MISMATCH",
             Rule::WallEndFree => "WALL_END_FREE",
             Rule::WallAngle => "WALL_ANGLE",
+            Rule::WallOpenEnd => "WALL_OPEN_END",
         }
     }
 
@@ -221,6 +224,9 @@ pub(crate) fn check(doc: &Drawing, scope: &Scope, rules: &[Rule], room_min: f64,
     }
     if on(Rule::WallAngle) {
         walls::odd_angles(&shapes, &faces, per_mm, &mut report);
+    }
+    if on(Rule::WallOpenEnd) {
+        walls::open_ends(doc, &shapes, &faces, per_mm, &mut report);
     }
     if on(Rule::OpeningOffWall) || on(Rule::DoorSwingClash) {
         let members = opening::members(doc, &shapes);
