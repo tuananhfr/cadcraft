@@ -43,6 +43,8 @@ impl Build for Room {
             cx.add_tagged(Role::Room, EntityKind::Text(area_text), KIND, &data)?,
         ];
         cx.id = Some(id);
+        cx.facts.insert("name".into(), json!(name));
+        cx.facts.insert("area".into(), json!((area * 100.0).round() / 100.0));
         Ok(made)
     }
 }

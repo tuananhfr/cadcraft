@@ -383,3 +383,37 @@ fn room_two_corners_on_a_line_is_refused() {
     assert!(e.contains("the two corners of `boundary` must differ in x and y"), "{e}");
     assert_eq!(count(&s), before);
 }
+
+fn room_walls() -> Value {
+    json!({"op": "wall", "path": [[0, 0], [4000, 0], [4000, 6000], [0, 6000]], "closed": true, "thickness": 200, "justify": "outside"})
+}
+
+#[test]
+fn a_closed_wall_reports_its_faces() {
+    let mut s = metric();
+    let r = apply(&mut s, json!([room_walls()]));
+    assert_eq!(r["ops"][0]["faces"], json!({"outer": [[-200.0, -200.0], [4200.0, 6200.0]], "inner": [[0.0, 0.0], [4000.0, 6000.0]]}), "{r}");
+}
+
+#[test]
+fn a_clockwise_wall_reports_the_same_faces() {
+    let mut s = metric();
+    let wall = json!({"op": "wall", "path": [[0, 6000], [4000, 6000], [4000, 0], [0, 0]], "closed": true, "thickness": 200, "justify": "outside"});
+    let r = apply(&mut s, json!([wall]));
+    assert_eq!(r["ops"][0]["faces"], json!({"outer": [[-200.0, -200.0], [4200.0, 6200.0]], "inner": [[0.0, 0.0], [4000.0, 6000.0]]}), "{r}");
+}
+
+#[test]
+fn an_open_wall_reports_no_faces() {
+    let mut s = metric();
+    let r = apply(&mut s, json!([{"op": "wall", "path": [[0, 0], [4000, 0]], "thickness": 200}]));
+    assert_eq!(r["ops"][0].get("faces"), None, "{r}");
+}
+
+#[test]
+fn a_room_reports_its_area() {
+    let mut s = metric();
+    let r = apply(&mut s, json!([room_walls(), {"op": "room", "name": "P", "pick": [2000, 3000]}]));
+    assert_eq!(r["ops"][1]["area"], json!(24.0), "{r}");
+    assert_eq!(r["ops"][1]["name"], json!("P"), "{r}");
+}

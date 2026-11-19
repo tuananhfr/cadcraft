@@ -22,9 +22,9 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use cadcraft_doc::{DimKind, Drawing, Entity, EntityKind, Handle, Space, entity_bounds};
-use cadcraft_geom::{Bounds2, Vec2};
+use cadcraft_geom::{Bounds2, Vec2, shoelace};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use layers::LayerNames;
 pub(crate) use layers::{Layers, Role};
@@ -59,7 +59,8 @@ pub(crate) struct Warning {
 
 /// What a non-raw op builds on: the batch's copy of the drawing, the layers by role, the
 /// batch's warnings, the text boxes measured so far and the op's index in the batch. The op sets
-/// `id` to the id of the wall, opening or room it made, given or generated.
+/// `id` to the id of the wall, opening or room it made, given or generated, and puts in `facts`
+/// what else its result reports.
 pub(crate) struct Ctx<'a> {
     pub doc: &'a mut Drawing,
     pub layers: &'a Layers,
@@ -67,6 +68,7 @@ pub(crate) struct Ctx<'a> {
     pub texts: &'a mut place::TextBoxes,
     pub op: usize,
     pub id: Option<String>,
+    pub facts: Map<String, Value>,
 }
 
 impl Ctx<'_> {
@@ -200,15 +202,17 @@ fn apply(s: &mut Session, entry: &Entry, ops: &[Op], layers: &Layers) -> Result<
     let mut results = Vec::with_capacity(ops.len());
     for (i, op) in ops.iter().enumerate() {
         let mut made_id = None;
+        let mut facts = Map::new();
         let handles = match step(op) {
             Step::Build(b) => {
                 if work.is_none() {
                     work = Some(tab(s, entry.uid)?.doc.as_ref().clone());
                 }
                 let Some(doc) = work.as_mut() else { return Err(EngineError::NoDocument) };
-                let mut cx = Ctx { doc, layers, warnings: &mut warnings, texts: &mut texts, op: i, id: None };
+                let mut cx = Ctx { doc, layers, warnings: &mut warnings, texts: &mut texts, op: i, id: None, facts: Map::new() };
                 let handles = b.build(&mut cx).map_err(|e| failed(i, op, e))?;
                 made_id = cx.id;
+                facts = cx.facts;
                 handles
             }
             Step::Raw(raw) => {
@@ -227,6 +231,9 @@ fn apply(s: &mut Session, entry: &Entry, ops: &[Op], layers: &Layers) -> Result<
         let mut result = json!({"op": op.name()});
         if let Some(id) = made_id.as_deref().or(op.id()) {
             result["id"] = json!(id);
+        }
+        if let Some(o) = result.as_object_mut() {
+            o.extend(facts);
         }
         let wall = if matches!(op, Op::Wall(_)) { made_id } else { None };
         results.push(Made { result, handles, wall });
@@ -267,18 +274,24 @@ struct Made {
 /// The handles each op reports once the batch is done. A later op may cut or split a wall drawn
 /// earlier in the batch, so a wall op reports its wall's lines as they end up; every op also
 /// reports what else it made or changed that is still there and is not a line of those walls.
+/// A closed wall op also reports its faces, so the caller can compare them with the sizes asked.
 fn settle(doc: &Drawing, results: Vec<Made>) -> Vec<Made> {
     let walls: BTreeSet<String> = results.iter().filter_map(|m| m.wall.clone()).collect();
     let mut lines: BTreeMap<String, Vec<Handle>> = BTreeMap::new();
+    let mut shapes = BTreeMap::new();
     if !walls.is_empty() {
         for f in wall::wall_faces(doc).into_iter().filter(|f| walls.contains(&f.wall)) {
             lines.entry(f.wall).or_default().push(f.handle);
         }
+        shapes = wall::shapes(doc);
     }
     let owned: HashSet<Handle> = lines.values().flatten().copied().collect();
     results
         .into_iter()
         .map(|mut m| {
+            if let Some(faces) = m.wall.as_ref().and_then(|id| shapes.get(id)).and_then(face_boxes) {
+                m.result["faces"] = faces;
+            }
             let mut seen = HashSet::new();
             let own = m.wall.as_ref().and_then(|id| lines.get(id)).cloned().unwrap_or_default();
             let others = m.handles.into_iter().filter(|h| doc.entity(*h).is_some() && !owned.contains(h));
@@ -286,6 +299,30 @@ fn settle(doc: &Drawing, results: Vec<Made>) -> Vec<Made> {
             m
         })
         .collect()
+}
+
+/// The bounding boxes of a closed wall's two face loops; the inner face encloses the smaller area.
+fn face_boxes(shape: &wall::Shape) -> Option<Value> {
+    if !shape.closed {
+        return None;
+    }
+    let (l, r) = shape.offsets();
+    let mut loops = [l, r].map(|off| shape.face(off));
+    loops.sort_by(|a, b| ring_area(b).total_cmp(&ring_area(a)));
+    let [outer, inner] = loops.map(|face| {
+        let b = Bounds2::from_points(face.iter().flat_map(|(a, b)| [*a, *b]));
+        json!([[thousandth(b.min.x), thousandth(b.min.y)], [thousandth(b.max.x), thousandth(b.max.y)]])
+    });
+    Some(json!({"outer": outer, "inner": inner}))
+}
+
+fn ring_area(face: &[(Vec2, Vec2)]) -> f64 {
+    shoelace(&face.iter().map(|(a, _)| *a).collect::<Vec<_>>()).abs()
+}
+
+/// `v` rounded to 0.001, without a negative zero.
+fn thousandth(v: f64) -> f64 {
+    (v * 1000.0).round() / 1000.0 + 0.0
 }
 
 fn tab(s: &Session, uid: u64) -> Result<&crate::DocState> {
