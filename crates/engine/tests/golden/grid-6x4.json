@@ -310,7 +310,10 @@
         ]
       ],
       "layer": "A-GRID",
-      "tag": null,
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
       "type": "Line"
     },
     {
@@ -325,7 +328,10 @@
         ]
       ],
       "layer": "A-GRID",
-      "tag": null,
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
       "type": "Line"
     },
     {
@@ -340,7 +346,10 @@
         ]
       ],
       "layer": "A-GRID",
-      "tag": null,
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
       "type": "Line"
     },
     {
@@ -355,7 +364,10 @@
         ]
       ],
       "layer": "A-GRID",
-      "tag": null,
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
       "type": "Line"
     },
     {
@@ -370,7 +382,10 @@
         ]
       ],
       "layer": "A-GRID",
-      "tag": null,
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
       "type": "Line"
     },
     {
@@ -385,7 +400,10 @@
         ]
       ],
       "layer": "A-GRID",
-      "tag": null,
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
       "type": "Line"
     },
     {
@@ -400,7 +418,10 @@
         ]
       ],
       "layer": "A-GRID",
-      "tag": null,
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
       "type": "Line"
     },
     {
@@ -415,7 +436,10 @@
         ]
       ],
       "layer": "A-GRID",
-      "tag": null,
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
       "type": "Line"
     },
     {
@@ -430,7 +454,10 @@
         ]
       ],
       "layer": "A-GRID",
-      "tag": null,
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
       "type": "Line"
     },
     {
@@ -445,7 +472,10 @@
         ]
       ],
       "layer": "A-GRID",
-      "tag": null,
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
       "type": "Line"
     },
     {
