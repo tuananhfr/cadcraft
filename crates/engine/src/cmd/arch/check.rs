@@ -1,7 +1,8 @@
 //! DRAWING.CHECK: the self-test an agent runs on what it drew. It finds wall gaps and overlaps,
 //! openings off their wall, door swings that clash, texts that collide, rooms that are too small,
 //! dimension texts that do not match what they measure, wall ends that touch nothing, walls
-//! that run at an odd angle and wall outlines left open. `arch.apply` runs it over its bbox.
+//! that run at an odd angle, wall outlines left open and openings against a corner. `arch.apply`
+//! runs it over its bbox.
 
 mod dims;
 mod grid;
@@ -25,7 +26,7 @@ use crate::{Result, Session};
 const ID: &str = "drawing.check";
 
 const PARAMS: &str = "{window?: [[x,y],[x,y]] (crossing), handles?: [hex], rules?: [WALL_GAP | WALL_OVERLAP | OPENING_OFF_WALL | \
-                      DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH | WALL_END_FREE | WALL_ANGLE | WALL_OPEN_END] (default all), room_min? (m², default 2)} \
+                      DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH | WALL_END_FREE | WALL_ANGLE | WALL_OPEN_END | OPENING_AT_CORNER] (default all), room_min? (m², default 2)} \
                       → {findings: [{code, severity: error|warning, at, handles, message}], checked, dropped?}: errors first, \
                       under 20,000 bytes";
 
@@ -59,10 +60,11 @@ pub(crate) enum Rule {
     WallEndFree,
     WallAngle,
     WallOpenEnd,
+    OpeningAtCorner,
 }
 
 impl Rule {
-    pub(crate) const ALL: [Rule; 10] = [
+    pub(crate) const ALL: [Rule; 11] = [
         Rule::WallGap,
         Rule::WallOverlap,
         Rule::OpeningOffWall,
@@ -73,6 +75,7 @@ impl Rule {
         Rule::WallEndFree,
         Rule::WallAngle,
         Rule::WallOpenEnd,
+        Rule::OpeningAtCorner,
     ];
 
     fn code(self) -> &'static str {
@@ -87,11 +90,12 @@ impl Rule {
             Rule::WallEndFree => "WALL_END_FREE",
             Rule::WallAngle => "WALL_ANGLE",
             Rule::WallOpenEnd => "WALL_OPEN_END",
+            Rule::OpeningAtCorner => "OPENING_AT_CORNER",
         }
     }
 
     fn is_error(self) -> bool {
-        !matches!(self, Rule::TextOverlap | Rule::RoomTooSmall | Rule::WallEndFree | Rule::WallAngle)
+        !matches!(self, Rule::TextOverlap | Rule::RoomTooSmall | Rule::WallEndFree | Rule::WallAngle | Rule::OpeningAtCorner)
     }
 }
 
@@ -228,13 +232,16 @@ pub(crate) fn check(doc: &Drawing, scope: &Scope, rules: &[Rule], room_min: f64,
     if on(Rule::WallOpenEnd) {
         walls::open_ends(doc, &shapes, &faces, per_mm, &mut report);
     }
-    if on(Rule::OpeningOffWall) || on(Rule::DoorSwingClash) {
+    if on(Rule::OpeningOffWall) || on(Rule::DoorSwingClash) || on(Rule::OpeningAtCorner) {
         let members = opening::members(doc, &shapes);
         if on(Rule::OpeningOffWall) {
             openings::off_wall(doc, &shapes, &members, &mut report);
         }
         if on(Rule::DoorSwingClash) {
             openings::swing_clashes(doc, &members, &faces, &mut report);
+        }
+        if on(Rule::OpeningAtCorner) {
+            openings::at_corners(doc, &shapes, &members, &faces, per_mm, &mut report);
         }
     }
     if on(Rule::TextOverlap) {
