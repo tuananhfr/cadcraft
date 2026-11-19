@@ -454,6 +454,72 @@ fn opening_wider_than_the_wall_segment_errors() {
     assert!(tagged(&s, "wall").is_empty());
 }
 
+/// The one door leaf of the drawing, its ends ordered by y.
+fn door_leaf(s: &Session) -> (Vec2, Vec2) {
+    let leaves = lines_of(&on_layer(s, "A-DOOR"));
+    assert_eq!(leaves.len(), 1, "{leaves:?}");
+    let (a, b) = leaves[0];
+    if a.y <= b.y { (a, b) } else { (b, a) }
+}
+
+fn open_wall() -> Value {
+    json!({"op": "wall", "id": "w1", "path": [[0, 0], [6000, 0]], "thickness": 100})
+}
+
+#[test]
+fn a_door_in_a_clockwise_outer_wall_opens_inward_by_default() {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([
+            {"op": "wall", "path": [[0, 0], [0, 4000], [6000, 4000], [6000, 0]], "closed": true, "thickness": 200},
+            {"op": "opening", "type": "door", "at": [3000, 0], "width": 900},
+        ]),
+    );
+    let (lo, hi) = door_leaf(&s);
+    assert!((lo.y - 100.0).abs() < TOL && (hi.y - 1000.0).abs() < TOL, "the leaf opens into the loop: {lo:?} {hi:?}");
+}
+
+#[test]
+fn into_puts_the_leaf_on_that_side() {
+    let mut s = metric();
+    apply(&mut s, json!([open_wall(), {"op": "opening", "type": "door", "at": [3000, 0], "width": 800, "into": [3000, -2000]}]));
+    let (lo, hi) = door_leaf(&s);
+    assert!((hi.y + 50.0).abs() < TOL && (lo.y + 850.0).abs() < TOL, "the leaf runs from y = -50 to y = -850: {lo:?} {hi:?}");
+}
+
+#[test]
+fn hinge_toward_picks_the_jamb() {
+    let mut s = metric();
+    apply(&mut s, json!([open_wall(), {"op": "opening", "type": "door", "at": [3000, 0], "width": 800, "hinge_toward": [6000, 0]}]));
+    let arcs: Vec<_> = on_layer(&s, "A-DOOR")
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Arc(a) => Some(a.center.xy()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(arcs.len(), 1, "{arcs:?}");
+    assert!(arcs[0].near(Vec2::new(3400.0, 50.0), TOL), "{arcs:?}");
+}
+
+#[test]
+fn into_and_side_together_are_refused() {
+    let mut s = metric();
+    let e =
+        error(&mut s, json!([open_wall(), {"op": "opening", "type": "door", "at": [3000, 0], "width": 800, "into": [3000, -2000], "side": "left"}]));
+    assert!(e.contains("give `into` or `side`, not both"), "{e}");
+    assert!(tagged(&s, "wall").is_empty() && tagged(&s, "opening").is_empty());
+}
+
+#[test]
+fn into_on_a_window_is_refused() {
+    let mut s = metric();
+    let e = error(&mut s, json!([open_wall(), {"op": "opening", "type": "window", "at": [3000, 0], "width": 800, "into": [3000, -2000]}]));
+    assert!(e.contains("are for doors"), "{e}");
+    assert!(tagged(&s, "wall").is_empty() && tagged(&s, "opening").is_empty());
+}
+
 #[test]
 fn room_from_boundary() {
     let mut s = metric();
