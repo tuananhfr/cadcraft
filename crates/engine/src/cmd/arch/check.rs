@@ -1,8 +1,9 @@
 //! DRAWING.CHECK: the self-test an agent runs on what it drew. It finds wall gaps and overlaps,
 //! openings off their wall, door swings that clash, texts that collide, rooms that are too small,
 //! dimension texts that do not match what they measure, wall ends that touch nothing, walls
-//! that run at an odd angle, wall outlines left open, openings against a corner and rooms whose
-//! boundary is not the walls around them. `arch.apply` runs it over its bbox.
+//! that run at an odd angle, wall outlines left open, openings against a corner, rooms whose
+//! boundary is not the walls around them and dimensions that measure nothing. `arch.apply` runs
+//! it over its bbox.
 
 mod dims;
 mod grid;
@@ -26,7 +27,7 @@ use crate::{Result, Session};
 const ID: &str = "drawing.check";
 
 const PARAMS: &str = "{window?: [[x,y],[x,y]] (crossing), handles?: [hex], rules?: [WALL_GAP | WALL_OVERLAP | OPENING_OFF_WALL | \
-                      DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH | WALL_END_FREE | WALL_ANGLE | WALL_OPEN_END | OPENING_AT_CORNER | ROOM_BOUNDARY_MISMATCH] (default all), room_min? (m², default 2)} \
+                      DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH | WALL_END_FREE | WALL_ANGLE | WALL_OPEN_END | OPENING_AT_CORNER | ROOM_BOUNDARY_MISMATCH | DIM_OFF_GEOMETRY] (default all), room_min? (m², default 2)} \
                       → {findings: [{code, severity: error|warning, at, handles, message}], checked, dropped?}: errors first, \
                       under 20,000 bytes";
 
@@ -62,10 +63,11 @@ pub(crate) enum Rule {
     WallOpenEnd,
     OpeningAtCorner,
     RoomBoundaryMismatch,
+    DimOffGeometry,
 }
 
 impl Rule {
-    pub(crate) const ALL: [Rule; 12] = [
+    pub(crate) const ALL: [Rule; 13] = [
         Rule::WallGap,
         Rule::WallOverlap,
         Rule::OpeningOffWall,
@@ -78,6 +80,7 @@ impl Rule {
         Rule::WallOpenEnd,
         Rule::OpeningAtCorner,
         Rule::RoomBoundaryMismatch,
+        Rule::DimOffGeometry,
     ];
 
     fn code(self) -> &'static str {
@@ -94,13 +97,20 @@ impl Rule {
             Rule::WallOpenEnd => "WALL_OPEN_END",
             Rule::OpeningAtCorner => "OPENING_AT_CORNER",
             Rule::RoomBoundaryMismatch => "ROOM_BOUNDARY_MISMATCH",
+            Rule::DimOffGeometry => "DIM_OFF_GEOMETRY",
         }
     }
 
     fn is_error(self) -> bool {
         !matches!(
             self,
-            Rule::TextOverlap | Rule::RoomTooSmall | Rule::WallEndFree | Rule::WallAngle | Rule::OpeningAtCorner | Rule::RoomBoundaryMismatch
+            Rule::TextOverlap
+                | Rule::RoomTooSmall
+                | Rule::WallEndFree
+                | Rule::WallAngle
+                | Rule::OpeningAtCorner
+                | Rule::RoomBoundaryMismatch
+                | Rule::DimOffGeometry
         )
     }
 }
@@ -266,6 +276,9 @@ pub(crate) fn check(doc: &Drawing, scope: &Scope, rules: &[Rule], room_min: f64,
     }
     if on(Rule::DimMismatch) {
         dims::mismatches(doc, &mut report);
+    }
+    if on(Rule::DimOffGeometry) {
+        dims::off_geometry(doc, per_mm, &mut report);
     }
     report.finish(limit)
 }

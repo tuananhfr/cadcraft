@@ -12,7 +12,7 @@ use super::super::wall::{Face, Shape, VALID_TOL, end_caps, free_ends};
 use super::{Report, Rule, num};
 
 /// A wall end closer than this to another wall touches it.
-const GAP_MIN_MM: f64 = 1.0;
+pub(super) const GAP_MIN_MM: f64 = 1.0;
 /// A wall end further than this from any other wall is meant to stand free.
 const GAP_MAX_MM: f64 = 500.0;
 /// Two walls whose directions differ by less than this sine (5°) run along each other.
@@ -128,7 +128,7 @@ pub(super) fn overlaps(shapes: &BTreeMap<String, Shape>, faces: &[Face], per_mm:
     }
 }
 
-fn near_segment(p: Vec2, a: Vec2, b: Vec2, tol: f64) -> bool {
+pub(super) fn near_segment(p: Vec2, a: Vec2, b: Vec2, tol: f64) -> bool {
     let d = b - a;
     let t = if d.len2() > 0.0 { ((p - a).dot(d) / d.len2()).clamp(0.0, 1.0) } else { 0.0 };
     p.dist(a + d * t) <= tol
@@ -240,7 +240,7 @@ fn has_gaps(doc: &Drawing, common: &Common) -> bool {
     doc.linetype(name).is_some_and(|lt| lt.pattern.iter().any(|d| d.length < 0.0))
 }
 
-fn closed_ring(mut points: Vec<Vec2>, closed: bool) -> Vec<Vec2> {
+pub(super) fn closed_ring(mut points: Vec<Vec2>, closed: bool) -> Vec<Vec2> {
     if closed && let Some(first) = points.first().copied() {
         points.push(first);
     }

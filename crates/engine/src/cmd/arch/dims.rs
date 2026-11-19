@@ -1,5 +1,6 @@
 //! The `dims` op, and the dimension chains grids draw too: linear dimensions made the way
-//! DIMLINEAR makes them (current dimension style and overrides, associative under DIMASSOC).
+//! DIMLINEAR makes them (current dimension style and overrides, associative under DIMASSOC),
+//! tagged so `drawing.check` judges them and leaves the user's own dimensions alone.
 
 use cadcraft_doc::{Dimension, Drawing, EntityKind, Handle, Space};
 use cadcraft_geom::{EPS, Vec2, Vec3};
@@ -10,6 +11,8 @@ use super::{Build, Ctx, Role, invalid, point, positive};
 use crate::Result;
 use crate::assoc::SnapIndex;
 use crate::cmd::annotate::linear_kind;
+
+pub(crate) const KIND: &str = "dim";
 
 /// Most points one chain dimensions.
 const MAX_POINTS: usize = 500;
@@ -69,7 +72,7 @@ pub(crate) fn chain(cx: &mut Ctx, pts: &[Vec2], offset: f64, overall: bool, text
         if let Some(snaps) = &snaps {
             dm.assoc = snaps.auto_assoc(&[("p13", a), ("p14", b)]);
         }
-        out.push(cx.add(Role::Dims, EntityKind::Dimension(dm))?);
+        out.push(cx.add_tagged(Role::Dims, EntityKind::Dimension(dm), KIND, &json!({}))?);
     }
     Ok(out)
 }
