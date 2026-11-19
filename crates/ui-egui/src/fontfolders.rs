@@ -230,7 +230,7 @@ mod tests {
         // Kept for the next start.
         let mut next = FontFolders { list_file: app.fontmgr.folders.list_file.clone(), ..FontFolders::default() };
         next.load_list();
-        assert_eq!(next.extra, [extra.clone()]);
+        assert_eq!(next.extra, std::slice::from_ref(&extra));
         app.remove_font_search_folder(&extra);
         next.load_list();
         assert!(next.extra.is_empty());

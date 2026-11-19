@@ -64,7 +64,7 @@ fn installed_tables_reach_every_drawing() {
     std::fs::write(acad.join("iso IN A3.ctb"), &text).unwrap();
     std::fs::write(acad.join("LPC-A3.ctb"), &text).unwrap();
     let found = plot_style_library::autocad_folders(&appdata);
-    assert_eq!(found, [acad.clone()], "AutoCAD's folder only, not Revit's");
+    assert_eq!(found, std::slice::from_ref(&acad), "AutoCAD's folder only, not Revit's");
     let settings = root.join("settings").join("Plot Styles");
     let n = plot_style_library::set_dirs(vec![settings.clone()], found);
     assert_eq!(n, 2);
