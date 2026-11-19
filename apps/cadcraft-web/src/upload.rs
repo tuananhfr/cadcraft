@@ -159,9 +159,7 @@ impl Inbox {
             if let Some(data) = e.clipboard_data() {
                 let text = data.get_data("text/plain").unwrap_or_default();
                 let html = data.get_data("text/html").unwrap_or_default();
-                if !text.trim().is_empty()
-                    && (cadcraft_ui_egui::clipboard::looks_like_sheet(&text) || html.to_ascii_lowercase().contains("<td"))
-                {
+                if !text.trim().is_empty() && (cadcraft_ui_egui::clipboard::looks_like_sheet(&text) || html.to_ascii_lowercase().contains("<td")) {
                     if !html.is_empty() {
                         cadcraft_ui_egui::clipboard::offer_html(&inbox.ctx, html);
                     }
