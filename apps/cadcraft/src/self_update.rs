@@ -317,7 +317,8 @@ pub fn run_elevated(msi: &Path, log: &Path, on: &dyn Fn(Stage)) -> Result<i32, F
 pub fn run_msiexec_elevated(parameters: &str, log: &Path, mut progress: LogProgress, on: &dyn Fn(Stage)) -> Result<i32, Failure> {
     let _ = std::fs::remove_file(log);
     on(Stage::Permission);
-    let process = ubot_elevate::spawn(&system32("msiexec.exe"), parameters).map_err(|e| match e.raw_os_error() {
+    // Asked through UbotCAD's own program (a copy named UbotCAD.exe), so the prompt shows UbotCAD and its logo.
+    let process = ubot_elevate::spawn_installer(&system32("msiexec.exe"), "UbotCAD", parameters).map_err(|e| match e.raw_os_error() {
         Some(ubot_elevate::DECLINED) => Failure::Declined,
         _ => Failure::NotStarted(e.to_string()),
     })?;

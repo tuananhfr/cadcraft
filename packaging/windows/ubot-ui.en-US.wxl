@@ -42,15 +42,15 @@
   <String Id="UbAdminNote" Value="Installs for all users; needs administrator rights." />
 
   <String Id="UbProgressInstall" Value="Installing [ProductName]" />
-  <String Id="UbProgressRepair" Value="Repairing [ProductName]" />
+  <String Id="UbProgressRepair" Value="Updating [ProductName]" />
   <String Id="UbProgressRemove" Value="Removing [ProductName]" />
   <String Id="UbProgressText" Value="Please wait a moment. This finishes on its own." />
   <String Id="UbProgressBar" Value="Progress" />
 
   <String Id="UbExitInstallTitle" Value="Installed successfully!" />
   <String Id="UbExitInstallText" Value="[ProductName] is installed on your computer. You can start it right away." />
-  <String Id="UbExitRepairTitle" Value="Repair complete" />
-  <String Id="UbExitRepairText" Value="The program files, icons and shortcuts of [ProductName] are restored." />
+  <String Id="UbExitRepairTitle" Value="Update complete" />
+  <String Id="UbExitRepairText" Value="The program files, icons and shortcuts of [ProductName] are updated." />
   <String Id="UbExitRemoveTitle" Value="[ProductName] is removed" />
   <String Id="UbExitRemoveText" Value="[ProductName] is removed from this PC. Your drawings, projects and settings are kept." />
   <String Id="UbLaunch" Value="Start [ProductName]" />
@@ -63,8 +63,8 @@
 
   <String Id="UbMaintenanceTitle" Value="[ProductName] is installed" />
   <String Id="UbMaintenanceText" Value="Version [ProductVersion]. What would you like to do?" />
-  <String Id="UbRepair" Value="&amp;Repair" />
-  <String Id="UbRepairText" Value="Restores missing or damaged program files, icons and shortcuts. Your data and settings are not touched." />
+  <String Id="UbRepair" Value="&amp;Update" />
+  <String Id="UbRepairText" Value="Updates the program files, icons and shortcuts. Your data and settings are not touched." />
   <String Id="UbRemove" Value="Re&amp;move" />
   <String Id="UbRemoveText" Value="Removes [ProductName] from this PC. Your drawings, projects and settings are kept." />
   <String Id="UbRemoveTitle" Value="Remove [ProductName]?" />
