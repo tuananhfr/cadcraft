@@ -1,4 +1,4 @@
-//! The `text` op: one line of text, moved off texts already there.
+//! The `text` op: one line of text, moved a little off texts already there.
 
 use cadcraft_doc::{Drawing, EntityKind, HAlign, Handle, VAlign};
 use cadcraft_geom::Vec2;
@@ -17,10 +17,15 @@ impl Build for Text {
         let value = line("text", &self.text)?;
         let mut t = single_line(cx.doc, at, value, height, HAlign::Left, VAlign::Baseline);
         let want = place::text_box(cx.doc, &t);
-        let taken = cx.texts.near(cx.doc, want.expand(place::search_margin(height)));
-        if let Some(off) = place::free_offset(want, &taken, height, &|_| true).filter(|o| *o != Vec2::ZERO) {
-            t.insert = (t.insert.xy() + off).to3(0.0);
-            cx.warn("LABEL_MOVED", format!("text {value:?} was moved by [{}, {}] off a text already there", off.x, off.y));
+        let taken = cx.texts.near(cx.doc, want.expand(place::search_margin(height, place::TEXT_RINGS)));
+        match place::free_offset(want, &taken, height, &|_| true, place::TEXT_RINGS) {
+            Some(off) if off == Vec2::ZERO => {}
+            Some(off) => {
+                t.insert = (t.insert.xy() + off).to3(0.0);
+                cx.warn("LABEL_MOVED", format!("text {value:?} was moved by [{}, {}] off a text already there", off.x, off.y));
+            }
+            None if !want.is_empty() => cx.warn("LABEL_CROWDED", format!("text {value:?} overlaps other texts and was left where asked")),
+            None => {}
         }
         Ok(vec![cx.add(Role::Text, EntityKind::Text(t))?])
     }

@@ -417,3 +417,52 @@ fn a_room_reports_its_area() {
     assert_eq!(r["ops"][1]["area"], json!(24.0), "{r}");
     assert_eq!(r["ops"][1]["name"], json!("P"), "{r}");
 }
+
+/// The values of the texts tagged as rooms, sorted.
+fn room_texts(s: &Session) -> Vec<String> {
+    let d = s.doc().unwrap();
+    let mut v: Vec<String> = tagged(s, "room")
+        .into_iter()
+        .filter_map(|h| match &d.entity(h)?.kind {
+            EntityKind::Text(t) => Some(t.value.clone()),
+            _ => None,
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+fn warning<'a>(r: &'a Value, code: &str) -> Option<&'a str> {
+    r["warnings"].as_array().unwrap().iter().find(|w| w["code"] == code).and_then(|w| w["message"].as_str())
+}
+
+#[test]
+fn redrawing_a_room_replaces_its_labels() {
+    let mut s = metric();
+    apply(&mut s, json!([room_walls(), {"op": "room", "name": "P", "pick": [2000, 3000]}]));
+    let r = apply(&mut s, json!([{"op": "room", "name": "Q", "pick": [2500, 3000]}]));
+    assert_eq!(room_texts(&s), ["Q", "S = 24,0 m²"]);
+    assert_eq!(r["ops"][0]["id"], json!("r1"), "{r}");
+    let message = warning(&r, "ROOM_REPLACED").unwrap_or_else(|| panic!("no ROOM_REPLACED in {r}"));
+    assert!(message.contains("`r1`"), "{message}");
+}
+
+#[test]
+fn a_room_with_a_given_id_replaces_that_room() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "room", "id": "bed1", "name": "A", "boundary": [[0, 0], [3000, 3000]]}]));
+    apply(&mut s, json!([{"op": "room", "id": "bed1", "name": "B", "boundary": [[5000, 0], [8000, 3000]]}]));
+    assert_eq!(room_texts(&s), ["B", "S = 9,0 m²"]);
+}
+
+#[test]
+fn a_crowded_text_stays_near_its_spot() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "text", "at": [-3000, -1500], "text": "MMMMMMMMMM", "height": 3000}]));
+    let r = apply(&mut s, json!([{"op": "text", "at": [0, 0], "text": "X"}]));
+    let x = handles(&r, 0);
+    let d = s.doc().unwrap();
+    let EntityKind::Text(t) = &d.entity(x[0]).unwrap().kind else { panic!("not a text") };
+    assert_eq!(t.insert.xy(), Vec2::new(0.0, 0.0));
+    assert!(has_warning(&r, "LABEL_CROWDED"), "{r}");
+}

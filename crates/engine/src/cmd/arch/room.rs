@@ -1,6 +1,6 @@
 //! The `room` op: a room's name and area, from a boundary the caller gives or from the smallest
 //! loop of tagged wall faces around a picked point less the parts standing inside it, written
-//! inside the room.
+//! inside the room. Drawing a room again replaces it.
 
 use std::collections::BTreeMap;
 
@@ -59,7 +59,8 @@ impl Build for Room {
         }
         let area = (shoelace(&outline).abs() - holes.iter().map(|h| shoelace(h).abs()).sum::<f64>()) * square_metres(cx.doc);
         let label = format!("S = {area:.1} m²").replace('.', ",");
-        let id = tag::new_id(None, "r", &tag::ids(cx.doc, KIND), KIND)?;
+        let replaced = replace(cx, self.id.as_deref(), &outline);
+        let id = tag::new_id(self.id.as_deref().or(replaced.as_deref()), "r", &tag::ids(cx.doc, KIND), KIND)?;
         let ring = |r: &[Vec2]| r.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>();
         let data = json!({
             "id": id,
@@ -90,15 +91,45 @@ pub(crate) fn members(doc: &Drawing) -> Vec<(Handle, Value)> {
             if kind != KIND || !matches!(e.kind, EntityKind::Text(_)) {
                 return None;
             }
-            let outline = data
-                .get("boundary")?
-                .as_array()?
-                .iter()
-                .map(|p| Some(Vec2::new(p.get(0)?.as_f64()?, p.get(1)?.as_f64()?)))
-                .collect::<Option<Vec<_>>>()?;
+            let outline = tagged_boundary(&data)?;
             point_in_polygon(&outline, entity_bounds(doc, e, 0).center()).then_some((e.handle, data))
         })
         .collect()
+}
+
+fn tagged_boundary(data: &Value) -> Option<Vec<Vec2>> {
+    data.get("boundary")?.as_array()?.iter().map(|p| Some(Vec2::new(p.get(0)?.as_f64()?, p.get(1)?.as_f64()?))).collect()
+}
+
+/// Remove the room the new one redraws: the one with `given` id, or else the same space, whose
+/// tagged boundary holds the new label anchor while `outline` holds its own. Returns its id.
+fn replace(cx: &mut Ctx, given: Option<&str>, outline: &[Vec2]) -> Option<String> {
+    let mut rooms: Vec<(String, String, Option<Vec<Vec2>>)> = Vec::new();
+    for (kind, data) in cx.doc.model.iter().filter_map(|e| read_tag(&e.common)) {
+        let Some(id) = data.get("id").and_then(Value::as_str) else { continue };
+        if kind == KIND && !rooms.iter().any(|(seen, ..)| seen == id) {
+            let name = data.get("name").and_then(Value::as_str).unwrap_or_default();
+            rooms.push((id.to_string(), name.to_string(), tagged_boundary(&data)));
+        }
+    }
+    let new_anchor = anchor(outline);
+    let same_space = |b: &Vec<Vec2>| b.len() >= 3 && point_in_polygon(b, new_anchor) && point_in_polygon(outline, anchor(b));
+    let (id, name, _) = match given.and_then(|g| rooms.iter().find(|(id, ..)| id == g)) {
+        Some(room) => room,
+        None => rooms.iter().find(|(.., b)| b.as_ref().is_some_and(same_space))?,
+    };
+    let gone: Vec<Handle> = cx
+        .doc
+        .model
+        .iter()
+        .filter(|e| read_tag(&e.common).is_some_and(|(kind, data)| kind == KIND && data.get("id").and_then(Value::as_str) == Some(id.as_str())))
+        .map(|e| e.handle)
+        .collect();
+    for h in gone {
+        cx.doc.remove_entity(h);
+    }
+    cx.warn("ROOM_REPLACED", format!("room `{id}` {name:?} was replaced"));
+    Some(id.clone())
 }
 
 fn boundary(points: &[Pt]) -> Result<Vec<Vec2>> {
@@ -188,9 +219,9 @@ fn labels(cx: &mut Ctx, outline: &[Vec2], holes: &[Vec<Vec2>], name: &str, area:
         single_line(cx.doc, Vec2::new(c.x, c.y - height), area, height, HAlign::Center, VAlign::Baseline),
     ];
     let want = texts.iter().fold(Bounds2::EMPTY, |b, t| b.union(&place::text_box(cx.doc, t)));
-    let taken = cx.texts.near(cx.doc, want.expand(place::search_margin(height)));
+    let taken = cx.texts.near(cx.doc, want.expand(place::search_margin(height, place::LABEL_RINGS)));
     let fits = |b: &Bounds2| within(outline, b) && holes.iter().all(|h| clear_of(h, b));
-    if let Some(off) = place::free_offset(want, &taken, height, &fits).filter(|o| *o != Vec2::ZERO) {
+    if let Some(off) = place::free_offset(want, &taken, height, &fits, place::LABEL_RINGS).filter(|o| *o != Vec2::ZERO) {
         for t in &mut texts {
             t.insert = (t.insert.xy() + off).to3(0.0);
             t.align_pt = t.align_pt.map(|p| (p.xy() + off).to3(0.0));
