@@ -370,3 +370,31 @@ fn rules_accept_wall_open_end() {
     assert!(!findings(&r).is_empty(), "{r}");
     assert!(findings(&r).iter().all(|f| f["code"] == "WALL_OPEN_END"), "{r}");
 }
+
+/// A 6000 × 4000 room whose inner face is 200 inside the path, and a 900 door in its bottom wall.
+fn door_near_corner(s: &mut Session, x: f64) {
+    apply(
+        s,
+        json!([
+            {"op": "wall", "path": [[0, 0], [6000, 0], [6000, 4000], [0, 4000]], "closed": true, "thickness": 200, "justify": "inside"},
+            {"op": "opening", "type": "door", "at": [x, 100.0], "width": 900},
+        ]),
+    );
+}
+
+#[test]
+fn a_door_flush_with_a_corner_is_reported() {
+    let mut s = metric();
+    door_near_corner(&mut s, 650.0);
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "OPENING_AT_CORNER", "warning");
+    assert!(with_code(&r, "OPENING_AT_CORNER")[0]["message"].as_str().unwrap().contains("leaves 0 of wall"), "{r}");
+}
+
+#[test]
+fn a_door_with_a_pier_is_not_reported() {
+    let mut s = metric();
+    door_near_corner(&mut s, 800.0);
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "OPENING_AT_CORNER").is_empty(), "{r}");
+}

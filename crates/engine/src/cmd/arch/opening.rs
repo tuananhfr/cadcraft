@@ -18,27 +18,27 @@ use crate::Result;
 pub(crate) const KIND: &str = "opening";
 
 /// Geometric tolerance, as a part of the wall thickness.
-const TOL: f64 = 1e-4;
+pub(crate) const TOL: f64 = 1e-4;
 
 /// A place on a wall's centre line: a segment of the wall and how far along it.
-struct Spot<'a> {
+pub(crate) struct Spot<'a> {
     wall: &'a Shape,
     start: Vec2,
-    dir: Vec2,
-    along: f64,
+    pub(crate) dir: Vec2,
+    pub(crate) along: f64,
     /// How far the point looked for is from it.
     off: f64,
 }
 
 impl Spot<'_> {
     /// The point `t` along the segment and `off` to its left, from the path.
-    fn at(&self, t: f64, off: f64) -> Vec2 {
+    pub(crate) fn at(&self, t: f64, off: f64) -> Vec2 {
         self.start + self.dir * t + self.dir.perp() * off
     }
 }
 
 /// The place on the centre lines of `walls` nearest to `at`.
-fn nearest<'a>(walls: impl Iterator<Item = &'a Shape>, at: Vec2) -> Option<Spot<'a>> {
+pub(crate) fn nearest<'a>(walls: impl Iterator<Item = &'a Shape>, at: Vec2) -> Option<Spot<'a>> {
     let mut best: Option<Spot<'a>> = None;
     for wall in walls {
         let centre = wall.centre();
@@ -221,7 +221,7 @@ pub(crate) fn members(doc: &Drawing, walls: &BTreeMap<String, Shape>) -> Vec<(Ha
         .collect()
 }
 
-fn placed<'a>(data: &Value, walls: &'a BTreeMap<String, Shape>) -> Option<(&'a Shape, Vec2, f64)> {
+pub(crate) fn placed<'a>(data: &Value, walls: &'a BTreeMap<String, Shape>) -> Option<(&'a Shape, Vec2, f64)> {
     let wall = data.get("wall").and_then(Value::as_str).and_then(|w| walls.get(w))?;
     let at = data.get("at").and_then(|p| Some(Vec2::new(p.get(0)?.as_f64()?, p.get(1)?.as_f64()?)))?;
     let width = data.get("width").and_then(Value::as_f64).filter(|w| *w > 0.0 && *w <= LIMIT)?;

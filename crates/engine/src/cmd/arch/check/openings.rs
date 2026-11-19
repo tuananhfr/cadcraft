@@ -1,4 +1,4 @@
-//! OPENING_OFF_WALL and DOOR_SWING_CLASH over the tagged openings.
+//! OPENING_OFF_WALL, DOOR_SWING_CLASH and OPENING_AT_CORNER over the tagged openings.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -7,10 +7,10 @@ use cadcraft_geom::{Bounds2, Vec2, angle_in_sweep};
 use serde_json::Value;
 
 use super::super::joins::inside;
-use super::super::opening::KIND;
+use super::super::opening::{self, KIND};
 use super::super::tag::read_tag;
 use super::super::wall::{Face, Shape, VALID_TOL};
-use super::{Report, Rule};
+use super::{Report, Rule, num};
 
 fn text<'a>(data: &'a Value, key: &str) -> &'a str {
     data.get(key).and_then(Value::as_str).unwrap_or_default()
@@ -57,6 +57,71 @@ pub(super) fn off_wall(doc: &Drawing, shapes: &BTreeMap<String, Shape>, members:
             format!(
                 "{kind} `{id}` is not on a wall drawn by arch.apply: wall `{wall}` it was cut in is gone or has moved; erase the {kind} and add it again on a wall"
             )
+        });
+    }
+}
+
+/// The least wall beside an opening, in mm, that a door or window frame can be fixed to.
+const PIER_MIN_MM: f64 = 100.0;
+
+/// Openings with less than [`PIER_MIN_MM`] of face beside a jamb, on either face, before the
+/// face ends at a corner, a joint or another opening.
+pub(super) fn at_corners(
+    doc: &Drawing,
+    shapes: &BTreeMap<String, Shape>,
+    members: &[(Handle, Value)],
+    faces: &[Face],
+    per_mm: f64,
+    report: &mut Report,
+) {
+    let min = PIER_MIN_MM * per_mm;
+    let mut seen = HashSet::new();
+    for (_, data) in members {
+        let id = text(data, "id");
+        if !seen.insert(id) {
+            continue;
+        }
+        let Some((wall, at, width)) = opening::placed(data, shapes) else { continue };
+        let Some(spot) = opening::nearest(std::iter::once(wall), at) else { continue };
+        let eps = wall.thickness * opening::TOL;
+        let (l, r) = wall.offsets();
+        let jambs = [(spot.along - width / 2.0, -spot.dir), (spot.along + width / 2.0, spot.dir)];
+        let jamb_lines: Vec<(Handle, Bounds2)> = members
+            .iter()
+            .filter(|(_, d)| text(d, "id") == id)
+            .filter_map(|(h, _)| {
+                let e = doc.entity(*h)?;
+                let EntityKind::Line(line) = &e.kind else { return None };
+                let ends = [line.a.xy(), line.b.xy()];
+                let is_jamb = jambs.iter().any(|(t, _)| {
+                    let across = [spot.at(*t, l), spot.at(*t, r)];
+                    across.iter().all(|p| ends.iter().any(|q| q.dist(*p) <= eps))
+                });
+                is_jamb.then(|| (e.handle, entity_bounds(doc, e, 0)))
+            })
+            .collect();
+        for (h, b) in &jamb_lines {
+            report.examine(*h, b);
+        }
+        let pier = |t: f64, away: Vec2, off: f64| {
+            let p = spot.at(t, off);
+            faces
+                .iter()
+                .filter(|f| f.wall == wall.id)
+                .filter(|f| spot.dir.cross(f.a - p).abs() <= eps && spot.dir.cross(f.b - p).abs() <= eps)
+                .filter(|f| (f.a.dist(p) <= eps || f.b.dist(p) <= eps) && (f.a.mid(f.b) - p).dot(away) > 0.0)
+                .map(|f| f.a.dist(f.b))
+                .fold(0.0, f64::max)
+        };
+        let Some((d, t)) = jambs.iter().flat_map(|(t, away)| [l, r].map(|off| (pier(*t, *away, off), *t))).min_by(|a, b| a.0.total_cmp(&b.0)) else {
+            continue;
+        };
+        if d >= min {
+            continue;
+        }
+        let handles: Vec<Handle> = jamb_lines.iter().map(|(h, _)| *h).collect();
+        report.add(Rule::OpeningAtCorner, spot.at(t, (l + r) / 2.0), &handles, || {
+            format!("opening `{id}` leaves {} of wall `{}` beside it before a corner or joint; leave at least 100 so the frame fits", num(d), wall.id)
         });
     }
 }
