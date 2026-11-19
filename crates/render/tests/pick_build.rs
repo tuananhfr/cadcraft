@@ -116,3 +116,68 @@ fn without_the_pick_options_a_block_hatch_still_draws_as_triangles() {
     assert!(has_tris(&l), "screen builds keep triangles");
     assert!(l.hit_fills.is_empty());
 }
+
+/// Block "G": `n`×`n` short lines, line (i, j) from (10i, 10j) to (10i + 5, 10j). Large enough
+/// for picks to look its contents up in an index instead of measuring each of them.
+fn grid_block(name: &str, n: u32, first: u64) -> Block {
+    let mut blk = Block::new(name);
+    let mut h = first;
+    for i in 0..n {
+        for j in 0..n {
+            let (x, y) = (10.0 * f64::from(i), 10.0 * f64::from(j));
+            blk.entities.push(Entity::new(Handle(h), EntityKind::Line(Line { a: Vec3::new(x, y, 0.0), b: Vec3::new(x + 5.0, y, 0.0) })));
+            h += 1;
+        }
+    }
+    blk
+}
+
+fn polylines(l: &DisplayList) -> Vec<Vec<Vec2>> {
+    l.prims.iter().filter(|p| p.kind == Kind::Polyline).map(|p| l.points(p).to_vec()).collect()
+}
+
+/// Whether a built polyline runs from `a` to `b` (either way).
+fn built(lines: &[Vec<Vec2>], a: Vec2, b: Vec2) -> bool {
+    lines.iter().any(|pl| {
+        let (Some(p), Some(q)) = (pl.first(), pl.last()) else { return false };
+        (p.dist(a) < 1e-6 && q.dist(b) < 1e-6) || (p.dist(b) < 1e-6 && q.dist(a) < 1e-6)
+    })
+}
+
+#[test]
+fn a_large_block_builds_only_the_lines_near_the_box_through_nesting_turns_and_copies() {
+    let mut d = Drawing::new_imperial();
+    d.blocks.insert("G".into(), Arc::new(grid_block("G", 30, 10)));
+    let mut outer = Block::new("N");
+    // Turned a quarter turn about the origin: line (i, j) runs from (-10j, 10i) to (-10j, 10i + 5).
+    outer.entities.push(Entity::new(Handle(5), insert("G", Vec2::ZERO, std::f64::consts::FRAC_PI_2, 1, 0.0)));
+    d.blocks.insert("N".into(), Arc::new(outer));
+    // Two copies 1000 apart; the pick is on the second.
+    d.add(&Space::Model, Common::default(), insert("N", Vec2::ZERO, 0.0, 2, 1000.0)).unwrap();
+    for (i, j) in [(0, 0), (7, 3), (29, 29), (12, 20)] {
+        let (x, y) = (1000.0 - 10.0 * f64::from(j), 10.0 * f64::from(i));
+        let l = pick_build(&d, Vec2::new(x, y + 2.5));
+        let lines = polylines(&l);
+        assert!(built(&lines, Vec2::new(x, y), Vec2::new(x, y + 5.0)), "line ({i}, {j}) under the box: {lines:?}");
+        assert!(lines.len() <= 4, "only the lines near the box, not the 1 800 of both copies: {}", lines.len());
+    }
+}
+
+#[test]
+fn a_changed_block_is_looked_up_afresh() {
+    let mut d = Drawing::new_imperial();
+    d.blocks.insert("G".into(), Arc::new(grid_block("G", 10, 10)));
+    d.add(&Space::Model, Common::default(), insert("G", Vec2::ZERO, 0.0, 1, 0.0)).unwrap();
+    assert!(built(&polylines(&pick_build(&d, Vec2::new(32.5, 40.0))), Vec2::new(30.0, 40.0), Vec2::new(35.0, 40.0)));
+    // The definition replaced (as an edit does): its lines moved up by 3.
+    let mut moved = Block::new("G");
+    for e in grid_block("G", 10, 10).entities.iter() {
+        let EntityKind::Line(ln) = &e.kind else { continue };
+        let up = Vec3::new(0.0, 3.0, 0.0);
+        moved.entities.push(Entity::new(e.handle, EntityKind::Line(Line { a: ln.a + up, b: ln.b + up })));
+    }
+    d.blocks.insert("G".into(), Arc::new(moved));
+    let lines = polylines(&pick_build(&d, Vec2::new(32.5, 43.0)));
+    assert!(built(&lines, Vec2::new(30.0, 43.0), Vec2::new(35.0, 43.0)), "{lines:?}");
+    assert!(!built(&lines, Vec2::new(30.0, 40.0), Vec2::new(35.0, 40.0)), "{lines:?}");
+}
