@@ -143,6 +143,9 @@ pub(crate) struct Room {
     pub boundary: Option<Vec<Pt>>,
     #[serde(default)]
     pub pick: Option<Pt>,
+    /// Lines added to the pick's walls, not drawn: they close an open passage.
+    #[serde(default)]
+    pub close: Option<Vec<[Pt; 2]>>,
     #[serde(default = "room_text_height")]
     pub text_height: f64,
 }

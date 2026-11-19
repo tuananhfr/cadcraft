@@ -1,5 +1,6 @@
-//! The smallest closed loop of segments around a point: the segments are split where they meet
-//! into a planar graph, and its faces are traced with the face kept on the left.
+//! The smallest closed loop of segments around a point, with the separate parts standing inside
+//! it: the segments are split where they meet into a planar graph, and its faces are traced with
+//! the face kept on the left.
 
 use std::collections::{HashMap, HashSet};
 
@@ -11,9 +12,25 @@ pub(crate) const MAX_SEGMENTS: usize = 20_000;
 /// Points closer than this part of the segments' extent are one point.
 const TOL: f64 = 1e-7;
 
+/// The face of a planar graph around a point.
+pub(crate) struct RoomFace {
+    /// Its loop, counter-clockwise.
+    pub outer: Vec<Vec2>,
+    /// The outlines, clockwise, of the parts not joined to the loop that stand inside it.
+    pub holes: Vec<Vec<Vec2>>,
+}
+
 /// The loop, as its corner points counter-clockwise, of the smallest face of the segments'
 /// planar graph that holds `p`; `None` when `p` lies in no closed loop.
+#[allow(dead_code, reason = "for callers that need only the ring; rooms take the holes too")]
 pub(crate) fn smallest_loop(segments: &[(Vec2, Vec2)], p: Vec2) -> Option<Vec<Vec2>> {
+    face_around(segments, p).map(|f| f.outer)
+}
+
+/// The smallest face of the segments' planar graph that holds `p`, with the outlines of the
+/// other parts inside it that do not hold `p` and stand inside no other such part; `None` when
+/// `p` lies in no closed loop.
+pub(crate) fn face_around(segments: &[(Vec2, Vec2)], p: Vec2) -> Option<RoomFace> {
     let segments: Vec<(Vec2, Vec2)> = segments.iter().copied().filter(|(a, b)| a.is_finite() && b.is_finite()).collect();
     let extent = Bounds2::from_points(segments.iter().flat_map(|(a, b)| [*a, *b]));
     if extent.is_empty() || !extent.contains(p) {
@@ -52,7 +69,7 @@ pub(crate) fn smallest_loop(segments: &[(Vec2, Vec2)], p: Vec2) -> Option<Vec<Ve
     }
 
     let mut seen = HashSet::new();
-    let mut best: Option<(f64, Vec<Vec2>)> = None;
+    let mut faces: Vec<(f64, Vec<Vec2>)> = Vec::new();
     for (u, n) in around.iter().enumerate() {
         for &v in n {
             if seen.contains(&(u, v)) {
@@ -60,14 +77,24 @@ pub(crate) fn smallest_loop(segments: &[(Vec2, Vec2)], p: Vec2) -> Option<Vec<Ve
             }
             let ring = trace(&around, (u, v), &mut seen);
             let poly: Vec<Vec2> = ring.iter().filter_map(|i| pts.get(*i).copied()).collect();
-            let area = shoelace(&poly);
-            // Bounded faces trace counter-clockwise; the outside of each part clockwise.
-            if area > eps * eps && best.as_ref().is_none_or(|(a, _)| area < *a) && point_in_polygon(&poly, p) {
-                best = Some((area, poly));
-            }
+            faces.push((shoelace(&poly), poly));
         }
     }
-    best.map(|(_, poly)| poly)
+    // Bounded faces trace counter-clockwise; the outside of each part clockwise.
+    let min_area = eps * eps;
+    let (_, outer) = faces.iter().filter(|(area, poly)| *area > min_area && point_in_polygon(poly, p)).min_by(|x, y| x.0.total_cmp(&y.0))?;
+    let inside: Vec<&Vec<Vec2>> = faces
+        .iter()
+        .filter(|(area, poly)| *area < -min_area && !point_in_polygon(poly, p) && poly.iter().all(|q| point_in_polygon(outer, *q)))
+        .map(|(_, poly)| poly)
+        .collect();
+    let holes = inside
+        .iter()
+        .enumerate()
+        .filter(|(i, h)| !inside.iter().enumerate().any(|(j, g)| j != *i && h.iter().all(|q| point_in_polygon(g, *q))))
+        .map(|(_, h)| (*h).clone())
+        .collect();
+    Some(RoomFace { outer: outer.clone(), holes })
 }
 
 /// The face to the left of the half-edge `start`: at each node it leaves by the edge just
