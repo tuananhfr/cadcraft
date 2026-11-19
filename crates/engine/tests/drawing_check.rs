@@ -4,6 +4,8 @@
 mod common;
 
 use cadcraft_engine::Session;
+use cadcraft_engine::doc::{Common, EntityKind, Layer, Line, Space};
+use cadcraft_engine::geom::Vec3;
 use common::arch::{apply, tagged};
 use serde_json::{Value, json};
 
@@ -260,6 +262,30 @@ fn a_wall_ending_on_a_plain_line_is_not_free() {
     apply(&mut s, json!([closed_wall(), partition_to(2200.0), raw("line", json!({"points": [[3000, 2200], [5000, 2200]]}))]));
     let r = check(&mut s, json!({}));
     assert!(with_code(&r, "WALL_END_FREE").is_empty(), "{r}");
+}
+
+#[test]
+fn a_wall_ending_on_a_grid_axis_is_still_free() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "grid", "xs": [0, 6000], "ys": [0, 6000]}, {"op": "wall", "path": [[0, 3000], [2000, 3000]], "thickness": 200}]));
+    let r = check(&mut s, json!({"rules": ["WALL_END_FREE"]}));
+    let mut at: Vec<Value> = with_code(&r, "WALL_END_FREE").iter().map(|f| f["at"].clone()).collect();
+    at.sort_by(|p, q| p[0].as_f64().unwrap().total_cmp(&q[0].as_f64().unwrap()));
+    assert_eq!(at, [json!([0.0, 3000.0]), json!([2000.0, 3000.0])], "{r}");
+}
+
+#[test]
+fn a_wall_ending_on_a_dashed_line_is_still_free() {
+    let mut s = metric();
+    let d = s.doc_mut().unwrap();
+    let dashdot = cadcraft_engine::doc::library::standard_linetypes_for(d).into_iter().find(|l| l.name == "DASHDOT").unwrap();
+    d.linetypes.push(dashdot);
+    d.layers.push(Layer { linetype: "DASHDOT".into(), ..Layer::new("TRUC") });
+    let axis = Line { a: Vec3::new(0.0, -1000.0, 0.0), b: Vec3::new(0.0, 7000.0, 0.0) };
+    d.add(&Space::Model, Common { layer: "TRUC".into(), ..Common::default() }, EntityKind::Line(axis)).unwrap();
+    apply(&mut s, json!([{"op": "wall", "path": [[0, 3000], [2000, 3000]], "thickness": 200}]));
+    let r = check(&mut s, json!({"rules": ["WALL_END_FREE"]}));
+    assert!(with_code(&r, "WALL_END_FREE").iter().any(|f| f["at"] == json!([0.0, 3000.0])), "{r}");
 }
 
 #[test]

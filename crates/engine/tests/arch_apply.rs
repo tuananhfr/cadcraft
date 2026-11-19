@@ -124,6 +124,24 @@ fn grid_draws_axes_bubbles_and_dims() {
 }
 
 #[test]
+fn grid_axes_carry_their_label() {
+    let mut s = metric();
+    let r = apply(&mut s, json!([{"op": "grid", "xs": [0, 6000], "ys": [0, 4000]}]));
+    let axes = tagged(&s, "grid");
+    assert_eq!(axes.len(), 4);
+    let ends = |h: Handle| match &s.doc().unwrap().entity(h).unwrap().kind {
+        EntityKind::Line(l) => (l.a.xy(), l.b.xy()),
+        other => panic!("a grid tag on {other:?}"),
+    };
+    let at_x0 = axes.iter().copied().find(|h| ends(*h).0.x == 0.0 && ends(*h).1.x == 0.0).unwrap();
+    assert_eq!(tag_of(&s, at_x0), Some(json!({"kind": "grid", "id": "g1", "axis": "1", "dir": "x", "at": 0.0})));
+    let at_y4000 = axes.iter().copied().find(|h| ends(*h).0.y == 4000.0 && ends(*h).1.y == 4000.0).unwrap();
+    let tag = tag_of(&s, at_y4000).unwrap();
+    assert_eq!((&tag["axis"], &tag["dir"], &tag["at"]), (&json!("B"), &json!("y"), &json!(4000.0)), "{tag}");
+    assert_eq!(r["ops"][0]["id"], "g1", "{r}");
+}
+
+#[test]
 fn layers_param_renames_a_role() {
     let mut s = metric();
     apply(&mut s, json!({"ops": [grid()], "layers": {"grid": "TRUC"}}));

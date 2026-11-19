@@ -3,11 +3,15 @@
 
 use cadcraft_doc::{Circle, EntityKind, HAlign, Handle, Line, VAlign};
 use cadcraft_geom::Vec2;
+use serde_json::json;
 
 use super::ops::{Grid, text_height};
+use super::tag;
 use super::text::{line, single_line};
 use super::{Build, Ctx, LIMIT, Role, dims, invalid, non_negative, positive};
 use crate::Result;
+
+pub(crate) const GRID_KIND: &str = "grid";
 
 /// Most axes one direction takes.
 const MAX_AXES: usize = 200;
@@ -18,6 +22,7 @@ impl Build for Grid {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
         let xs = axes("xs", &self.xs)?;
         let ys = axes("ys", &self.ys)?;
+        let id = tag::new_id(self.id.as_deref(), "g", &tag::ids(cx.doc, GRID_KIND), GRID_KIND)?;
         let labels_x = labels("labels_x", self.labels_x.as_deref(), xs.len(), |i| (i + 1).to_string())?;
         let labels_y = labels("labels_y", self.labels_y.as_deref(), ys.len(), letters)?;
         let extend = non_negative("extend", self.extend)?;
@@ -28,16 +33,18 @@ impl Build for Grid {
         let mut axis_lines = Vec::with_capacity(xs.len() + ys.len());
         let mut marks = Vec::with_capacity(xs.len() + ys.len());
         for (x, label) in xs.iter().zip(&labels_x) {
-            axis_lines.push((Vec2::new(*x, y0 - extend), Vec2::new(*x, y1 + extend)));
+            axis_lines.push((Vec2::new(*x, y0 - extend), Vec2::new(*x, y1 + extend), label, "x", *x));
             marks.push((Vec2::new(*x, y0 - extend - r), label.as_str()));
         }
         for (y, label) in ys.iter().zip(&labels_y) {
-            axis_lines.push((Vec2::new(x0 - extend, *y), Vec2::new(x1 + extend, *y)));
+            axis_lines.push((Vec2::new(x0 - extend, *y), Vec2::new(x1 + extend, *y), label, "y", *y));
             marks.push((Vec2::new(x0 - extend - r, *y), label.as_str()));
         }
         let mut out = Vec::with_capacity(axis_lines.len() * 3 + xs.len() + ys.len());
-        for (a, b) in axis_lines {
-            out.push(cx.add(Role::Grid, EntityKind::Line(Line { a: a.to3(0.0), b: b.to3(0.0) }))?);
+        for (a, b, label, dir, at) in axis_lines {
+            let axis = EntityKind::Line(Line { a: a.to3(0.0), b: b.to3(0.0) });
+            let data = json!({"id": id, "axis": label, "dir": dir, "at": at});
+            out.push(cx.add_tagged(Role::Grid, axis, GRID_KIND, &data)?);
         }
         for (center, label) in marks {
             out.push(cx.add(Role::Grid, EntityKind::Circle(Circle { center: center.to3(0.0), radius: r }))?);
@@ -60,6 +67,7 @@ impl Build for Grid {
                 out.extend(dims::chain(cx, &pts, -extend / 2.0, false, text_height())?);
             }
         }
+        cx.id = Some(id);
         Ok(out)
     }
 }

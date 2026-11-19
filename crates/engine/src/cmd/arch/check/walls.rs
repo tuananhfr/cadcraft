@@ -1,11 +1,12 @@
 //! WALL_GAP, WALL_OVERLAP, WALL_END_FREE and WALL_ANGLE over the tagged walls.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
-use cadcraft_doc::{Drawing, EntityKind, Handle};
+use cadcraft_doc::{Common, Drawing, EntityKind};
 use cadcraft_geom::{Bounds2, Vec2};
 
 use super::super::joins::clip;
+use super::super::tag::read_tag;
 use super::super::wall::{Face, Shape, VALID_TOL};
 use super::{Report, Rule, num};
 
@@ -164,7 +165,7 @@ const ANGLE_MIN_SEGMENTS: usize = 3;
 pub(super) fn free_ends_alone(doc: &Drawing, shapes: &BTreeMap<String, Shape>, faces: &[Face], per_mm: f64, report: &mut Report) {
     let (min_gap, max_gap) = (GAP_MIN_MM * per_mm, GAP_MAX_MM * per_mm);
     let reach = shapes.values().map(|s| s.thickness).fold(per_mm, f64::max);
-    let strokes = strokes(doc, faces, reach, report);
+    let strokes = strokes(doc, reach, report);
     for shape in shapes.values().filter(|s| !s.closed) {
         let tol = (shape.thickness * 0.05).min(VALID_TOL);
         for (p, q, out) in free_ends(shape) {
@@ -191,13 +192,12 @@ pub(super) fn free_ends_alone(doc: &Drawing, shapes: &BTreeMap<String, Shape>, f
     }
 }
 
-/// The straight pieces of the model-space lines and polylines on any layer, other than wall lines, that come within
-/// `reach` of the checked scope.
-fn strokes(doc: &Drawing, faces: &[Face], reach: f64, report: &Report) -> Vec<(Vec2, Vec2)> {
-    let walls: HashSet<Handle> = faces.iter().map(|f| f.handle).collect();
+/// The straight pieces of the model-space lines and polylines on any layer that come within `reach` of the checked
+/// scope, other than arch objects and broken (axis-like) lines.
+fn strokes(doc: &Drawing, reach: f64, report: &Report) -> Vec<(Vec2, Vec2)> {
     let mut out = Vec::new();
-    // A wall's own lines are counted through its faces.
-    for e in doc.model.iter().filter(|e| !walls.contains(&e.handle)) {
+    // Walls count through their faces; grid axes and dashed lines (a customer's axes) are not something a wall ends on.
+    for e in doc.model.iter().filter(|e| read_tag(&e.common).is_none() && !has_gaps(doc, &e.common)) {
         let points: Vec<Vec2> = match &e.kind {
             EntityKind::Line(l) => vec![l.a.xy(), l.b.xy()],
             EntityKind::LwPolyline(p) => closed_ring(p.vertices.iter().map(|v| v.p).collect(), p.closed),
@@ -210,6 +210,19 @@ fn strokes(doc: &Drawing, faces: &[Face], reach: f64, report: &Report) -> Vec<(V
         out.extend(points.iter().zip(points.iter().skip(1)).map(|(a, b)| (*a, *b)));
     }
     out
+}
+
+/// Whether the entity's linetype, its own or its layer's when `ByLayer`, has a gap in its pattern.
+fn has_gaps(doc: &Drawing, common: &Common) -> bool {
+    let name = if common.linetype.eq_ignore_ascii_case("ByLayer") {
+        match doc.layer(&common.layer) {
+            Some(layer) => layer.linetype.as_str(),
+            None => return false,
+        }
+    } else {
+        common.linetype.as_str()
+    };
+    doc.linetype(name).is_some_and(|lt| lt.pattern.iter().any(|d| d.length < 0.0))
 }
 
 fn closed_ring(mut points: Vec<Vec2>, closed: bool) -> Vec<Vec2> {
