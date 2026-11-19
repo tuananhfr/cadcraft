@@ -137,12 +137,14 @@ pub(crate) fn join(cx: &mut Ctx, mut new: Shape) -> Result<Vec<Handle>> {
     // The new wall's ends: an L with a free end, else into a wall it reaches, else a free end.
     let mut corners = [None, None];
     let mut caps = [!new.closed, !new.closed];
+    let mut cap_keep = Vec::new();
     if !new.closed {
         for (k, side) in ENDS.into_iter().enumerate() {
             let Some(end) = end_at(&new, side) else { continue };
-            if let Some(c) = mitre(&end, new.thickness, &mut others, eps) {
-                corners[k] = Some(c);
+            if let Some(m) = mitre(&end, new.thickness, &mut others, eps) {
+                corners[k] = Some(m.faces);
                 caps[k] = false;
+                cap_keep.extend(m.cap_keep);
                 continue;
             }
             let other_bands: Vec<Band> = others.iter().flat_map(|o| bands(&o.shape, &o.corners)).collect();
@@ -191,6 +193,7 @@ pub(crate) fn join(cx: &mut Ctx, mut new: Shape) -> Result<Vec<Handle>> {
     if let (true, Some(a), Some(b)) = (caps[1], fa.last(), fb.last()) {
         lines.push(Piece::new(None, (a.1, b.1)));
     }
+    lines.extend(cap_keep.into_iter().map(|c| Piece::new(None, c)));
     for o in &mut others {
         for b in bands(&o.shape, &o.corners) {
             cut_inside(&mut lines, &b, eps);
@@ -222,9 +225,16 @@ pub(crate) fn join(cx: &mut Ctx, mut new: Shape) -> Result<Vec<Handle>> {
     Ok(made)
 }
 
+/// The new wall's side of a mitre: its face points at the corner, and the parts of its end cap
+/// to keep.
+struct Mitred {
+    faces: [Vec2; 2],
+    cap_keep: Vec<(Vec2, Vec2)>,
+}
+
 /// Mitre the new wall's `end` with a free end of another wall at the same point, as one path
-/// turning the corner. Returns the new wall's face points there.
-fn mitre(end: &EndAt, thickness: f64, others: &mut [Other], eps: f64) -> Option<[Vec2; 2]> {
+/// turning the corner.
+fn mitre(end: &EndAt, thickness: f64, others: &mut [Other], eps: f64) -> Option<Mitred> {
     for o in others.iter_mut().filter(|o| !o.shape.closed) {
         for (k, side) in ENDS.into_iter().enumerate() {
             if o.corners.get(k).is_some_and(Option::is_some) {
@@ -244,6 +254,7 @@ fn mitre(end: &EndAt, thickness: f64, others: &mut [Other], eps: f64) -> Option<
             let them = by_side(&theirs, away);
             let mut mine = end.faces;
             let mut their = theirs.faces;
+            let mut straight = true;
             for (i, j) in [(ours.0, them.0), (ours.1, them.1)] {
                 let (Some(p), Some(q)) = (end.faces.get(i).copied(), theirs.faces.get(j).copied()) else { return None };
                 // Parallel faces (a straight continuation) keep their own end points.
@@ -252,6 +263,7 @@ fn mitre(end: &EndAt, thickness: f64, others: &mut [Other], eps: f64) -> Option<
                 {
                     *m = c;
                     *t = c;
+                    straight = false;
                 }
             }
             let limit = MAX_MITRE * o.shape.thickness.max(thickness);
@@ -261,14 +273,47 @@ fn mitre(end: &EndAt, thickness: f64, others: &mut [Other], eps: f64) -> Option<
             for (f, c) in theirs.faces.iter().zip(their) {
                 move_end(&mut o.lines, *f, c, theirs.out, eps);
             }
-            remove(&mut o.lines, cap);
+            let cap_keep = if straight {
+                steps(end, &theirs, &mut o.lines, cap, eps)
+            } else {
+                remove(&mut o.lines, cap);
+                Vec::new()
+            };
             if let Some(slot) = o.corners.get_mut(k) {
                 *slot = Some(their);
             }
-            return Some(mine);
+            return Some(Mitred { faces: mine, cap_keep });
         }
     }
     None
+}
+
+/// A straight continuation between walls whose faces do not line up leaves a step across the
+/// joint, so each wall keeps the part of its end cap that the other's cap does not cover. Cuts the
+/// other wall's cap line `cap` down to its part and returns the new wall's part.
+fn steps(end: &EndAt, theirs: &EndAt, lines: &mut [Piece], cap: usize, eps: f64) -> Vec<(Vec2, Vec2)> {
+    let across = end.out.perp();
+    let at = |p: Vec2| across.dot(p - end.at);
+    let span = |[f, g]: [Vec2; 2]| (at(f).min(at(g)), at(f).max(at(g)));
+    let (ours, them) = (span(end.faces), span(theirs.faces));
+    if minus(them, ours, eps).is_empty() {
+        remove(lines, cap);
+    } else if let Some(p) = lines.get_mut(cap) {
+        let (lo, hi) = (them.0.max(ours.0), them.1.min(ours.1));
+        if hi - lo > eps {
+            let (pa, pb) = (at(p.a), at(p.b));
+            let t = |s: f64| ((s - pa) / (pb - pa)).clamp(0.0, 1.0);
+            let (t0, t1) = (t(lo), t(hi));
+            p.cuts.push((t0.min(t1), t0.max(t1)));
+            p.changed = true;
+        }
+    }
+    minus(ours, them, eps).into_iter().map(|(s0, s1)| (end.at + across * s0, end.at + across * s1)).collect()
+}
+
+/// The parts of interval `a` outside interval `b` that are longer than `eps`.
+fn minus(a: (f64, f64), b: (f64, f64), eps: f64) -> Vec<(f64, f64)> {
+    [(a.0, a.1.min(b.0)), (a.0.max(b.1), a.1)].into_iter().filter(|(s0, s1)| s1 - s0 > eps).collect()
 }
 
 /// The indices of the left and the right face of `end`, going along `dir`.
