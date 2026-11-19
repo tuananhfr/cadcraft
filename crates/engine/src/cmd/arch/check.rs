@@ -1,8 +1,8 @@
 //! DRAWING.CHECK: the self-test an agent runs on what it drew. It finds wall gaps and overlaps,
 //! openings off their wall, door swings that clash, texts that collide, rooms that are too small,
 //! dimension texts that do not match what they measure, wall ends that touch nothing, walls
-//! that run at an odd angle, wall outlines left open and openings against a corner. `arch.apply`
-//! runs it over its bbox.
+//! that run at an odd angle, wall outlines left open, openings against a corner and rooms whose
+//! boundary is not the walls around them. `arch.apply` runs it over its bbox.
 
 mod dims;
 mod grid;
@@ -26,7 +26,7 @@ use crate::{Result, Session};
 const ID: &str = "drawing.check";
 
 const PARAMS: &str = "{window?: [[x,y],[x,y]] (crossing), handles?: [hex], rules?: [WALL_GAP | WALL_OVERLAP | OPENING_OFF_WALL | \
-                      DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH | WALL_END_FREE | WALL_ANGLE | WALL_OPEN_END | OPENING_AT_CORNER] (default all), room_min? (m², default 2)} \
+                      DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH | WALL_END_FREE | WALL_ANGLE | WALL_OPEN_END | OPENING_AT_CORNER | ROOM_BOUNDARY_MISMATCH] (default all), room_min? (m², default 2)} \
                       → {findings: [{code, severity: error|warning, at, handles, message}], checked, dropped?}: errors first, \
                       under 20,000 bytes";
 
@@ -61,10 +61,11 @@ pub(crate) enum Rule {
     WallAngle,
     WallOpenEnd,
     OpeningAtCorner,
+    RoomBoundaryMismatch,
 }
 
 impl Rule {
-    pub(crate) const ALL: [Rule; 11] = [
+    pub(crate) const ALL: [Rule; 12] = [
         Rule::WallGap,
         Rule::WallOverlap,
         Rule::OpeningOffWall,
@@ -76,6 +77,7 @@ impl Rule {
         Rule::WallAngle,
         Rule::WallOpenEnd,
         Rule::OpeningAtCorner,
+        Rule::RoomBoundaryMismatch,
     ];
 
     fn code(self) -> &'static str {
@@ -91,11 +93,15 @@ impl Rule {
             Rule::WallAngle => "WALL_ANGLE",
             Rule::WallOpenEnd => "WALL_OPEN_END",
             Rule::OpeningAtCorner => "OPENING_AT_CORNER",
+            Rule::RoomBoundaryMismatch => "ROOM_BOUNDARY_MISMATCH",
         }
     }
 
     fn is_error(self) -> bool {
-        !matches!(self, Rule::TextOverlap | Rule::RoomTooSmall | Rule::WallEndFree | Rule::WallAngle | Rule::OpeningAtCorner)
+        !matches!(
+            self,
+            Rule::TextOverlap | Rule::RoomTooSmall | Rule::WallEndFree | Rule::WallAngle | Rule::OpeningAtCorner | Rule::RoomBoundaryMismatch
+        )
     }
 }
 
@@ -175,6 +181,11 @@ impl<'a> Report<'a> {
         self.scope.meets(b)
     }
 
+    /// Whether an object made of `handles` within `b` is looked at.
+    pub(super) fn covers(&self, handles: &[Handle], b: &Bounds2) -> bool {
+        self.scope.meets(b) && handles.iter().any(|h| self.scope.has(*h))
+    }
+
     /// Record a finding in scope. The message is only written for findings that are kept: a
     /// drawing of overlapping texts has millions.
     pub(super) fn add(&mut self, rule: Rule, at: Vec2, handles: &[Handle], message: impl FnOnce() -> String) {
@@ -249,6 +260,9 @@ pub(crate) fn check(doc: &Drawing, scope: &Scope, rules: &[Rule], room_min: f64,
     }
     if on(Rule::RoomTooSmall) {
         rooms::too_small(doc, room_min, &mut report);
+    }
+    if on(Rule::RoomBoundaryMismatch) {
+        rooms::boundary_mismatches(doc, &shapes, &faces, per_mm, &mut report);
     }
     if on(Rule::DimMismatch) {
         dims::mismatches(doc, &mut report);
