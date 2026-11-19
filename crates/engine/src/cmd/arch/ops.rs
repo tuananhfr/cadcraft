@@ -102,6 +102,12 @@ pub(crate) struct Opening {
     pub hinge: Option<Hinge>,
     #[serde(default)]
     pub side: Option<Side>,
+    /// A point on the side a door's leaf opens to; it picks `side` whatever way the wall was drawn.
+    #[serde(default)]
+    pub into: Option<Pt>,
+    /// A point the door's hinge jamb is nearer to; it picks `hinge`.
+    #[serde(default)]
+    pub hinge_toward: Option<Pt>,
     #[serde(default)]
     pub id: Option<String>,
 }

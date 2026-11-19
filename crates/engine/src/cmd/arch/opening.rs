@@ -65,6 +65,17 @@ impl Build for Opening {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
         let at = point("at", self.at)?;
         let width = positive("width", self.width)?;
+        if self.kind == OpeningKind::Window && (self.into.is_some() || self.hinge_toward.is_some()) {
+            return Err(invalid("`into` and `hinge_toward` are for doors"));
+        }
+        if self.into.is_some() && self.side.is_some() {
+            return Err(invalid("give `into` or `side`, not both"));
+        }
+        if self.hinge_toward.is_some() && self.hinge.is_some() {
+            return Err(invalid("give `hinge_toward` or `hinge`, not both"));
+        }
+        let into = self.into.map(|p| point("into", p)).transpose()?;
+        let hinge_toward = self.hinge_toward.map(|p| point("hinge_toward", p)).transpose()?;
         let id = tag::new_id(self.id.as_deref(), "o", &tag::ids(cx.doc, KIND), KIND)?;
         let shapes = wall::shapes(cx.doc);
         let found = match &self.wall {
@@ -148,11 +159,25 @@ impl Build for Opening {
         }
         match self.kind {
             OpeningKind::Door => {
-                let (hinge_at, shut) = match self.hinge.unwrap_or(Hinge::Start) {
+                let jamb = match (hinge_toward, self.hinge) {
+                    (Some(p), _) if (p - centre).dot(spot.dir) < 0.0 => Hinge::Start,
+                    (Some(_), _) => Hinge::End,
+                    (None, Some(h)) => h,
+                    (None, None) => Hinge::Start,
+                };
+                let side = match (into, self.side) {
+                    (Some(p), _) if spot.dir.cross(p - centre) > 0.0 => Side::Left,
+                    (Some(_), _) => Side::Right,
+                    (None, Some(side)) => side,
+                    // Inside the loop, so an outer door opens inward whichever way the loop was drawn.
+                    (None, None) if spot.wall.closed && !spot.wall.is_ccw() => Side::Right,
+                    (None, None) => Side::Left,
+                };
+                let (hinge_at, shut) = match jamb {
                     Hinge::Start => (t0, spot.dir),
                     Hinge::End => (t1, -spot.dir),
                 };
-                let (face, open) = match self.side.unwrap_or(Side::Left) {
+                let (face, open) = match side {
                     Side::Left => (l, spot.dir.perp()),
                     Side::Right => (r, -spot.dir.perp()),
                 };

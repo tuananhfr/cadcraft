@@ -155,7 +155,7 @@ impl Shape {
         v
     }
 
-    fn ccw(&self) -> bool {
+    pub(crate) fn is_ccw(&self) -> bool {
         shoelace(&self.path) > 0.0
     }
 
@@ -167,8 +167,8 @@ impl Shape {
             Justify::Center => return (t / 2.0, -t / 2.0),
             Justify::Left => true,
             Justify::Right => false,
-            Justify::Inside => self.ccw(),
-            Justify::Outside => !self.ccw(),
+            Justify::Inside => self.is_ccw(),
+            Justify::Outside => !self.is_ccw(),
         };
         if left { (t, 0.0) } else { (0.0, -t) }
     }
