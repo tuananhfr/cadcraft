@@ -28,7 +28,10 @@
         "value": "4000"
       },
       "layer": "A-DIMS",
-      "tag": null,
+      "tag": {
+        "id": null,
+        "kind": "dim"
+      },
       "type": "Dimension"
     },
     {

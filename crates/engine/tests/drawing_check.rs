@@ -4,7 +4,7 @@
 mod common;
 
 use cadcraft_engine::Session;
-use cadcraft_engine::doc::{Common, EntityKind, Layer, Line, Space};
+use cadcraft_engine::doc::{Arc, Common, EntityKind, Layer, Line, Space};
 use cadcraft_engine::geom::Vec3;
 use common::arch::{apply, tagged};
 use serde_json::{Value, json};
@@ -444,4 +444,57 @@ fn a_room_split_with_close_is_not_reported() {
     assert!(!tagged(&s, "room").is_empty());
     let r = check(&mut s, json!({}));
     assert!(with_code(&r, "ROOM_BOUNDARY_MISMATCH").is_empty(), "{r}");
+}
+
+fn dims(points: Value, offset: f64) -> Value {
+    json!({"op": "dims", "points": points, "offset": offset})
+}
+
+#[test]
+fn a_dimension_to_nothing_is_reported() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), dims(json!([[100, -300], [8100, -300]]), -800.0)]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "DIM_OFF_GEOMETRY", "warning");
+    let message = with_code(&r, "DIM_OFF_GEOMETRY")[0]["message"].as_str().unwrap().to_string();
+    assert!(message.contains("\"8000\"") && message.contains("[100, -300]"), "{message}");
+}
+
+#[test]
+fn dims_on_wall_faces_are_not_reported() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), dims(json!([[0, 0], [8000, 0]]), -800.0)]));
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "DIM_OFF_GEOMETRY").is_empty(), "{r}");
+}
+
+#[test]
+fn a_user_dimension_is_not_judged() {
+    let mut s = metric();
+    apply(&mut s, json!([raw("dimlinear", json!({"p1": [20000, 0], "p2": [24000, 0], "at": [22000, -1000]}))]));
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "DIM_OFF_GEOMETRY").is_empty(), "{r}");
+}
+
+#[test]
+fn a_dimension_to_an_arc_centre_is_not_reported() {
+    let mut s = metric();
+    let d = s.doc_mut().unwrap();
+    let curve = Arc { center: Vec3::new(0.0, 0.0, 0.0), radius: 3000.0, start: 0.0, end: std::f64::consts::FRAC_PI_2 };
+    d.add(&Space::Model, Common::default(), EntityKind::Arc(curve)).unwrap();
+    let wall = Line { a: Vec3::new(5000.0, 0.0, 0.0), b: Vec3::new(8000.0, 0.0, 0.0) };
+    d.add(&Space::Model, Common::default(), EntityKind::Line(wall)).unwrap();
+    apply(&mut s, json!([dims(json!([[0, 0], [5000, 0]]), -800.0)]));
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "DIM_OFF_GEOMETRY").is_empty(), "{r}");
+}
+
+#[test]
+fn overlapping_dimension_texts_are_reported() {
+    let mut s = metric();
+    apply(&mut s, json!([dims(json!([[0, 0], [3000, 0]]), -800.0), dims(json!([[0, 0], [3000, 0]]), -800.0)]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "TEXT_OVERLAP", "warning");
+    let message = with_code(&r, "TEXT_OVERLAP")[0]["message"].as_str().unwrap().to_string();
+    assert!(message.contains("\"3000\""), "{message}");
 }

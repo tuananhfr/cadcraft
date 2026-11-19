@@ -28,7 +28,10 @@
         "value": "6000"
       },
       "layer": "A-DIMS",
-      "tag": null,
+      "tag": {
+        "id": null,
+        "kind": "dim"
+      },
       "type": "Dimension"
     },
     {
@@ -49,7 +52,10 @@
         "value": "6000"
       },
       "layer": "A-DIMS",
-      "tag": null,
+      "tag": {
+        "id": null,
+        "kind": "dim"
+      },
       "type": "Dimension"
     },
     {
@@ -70,7 +76,10 @@
         "value": "6000"
       },
       "layer": "A-DIMS",
-      "tag": null,
+      "tag": {
+        "id": null,
+        "kind": "dim"
+      },
       "type": "Dimension"
     },
     {
@@ -91,7 +100,10 @@
         "value": "6000"
       },
       "layer": "A-DIMS",
-      "tag": null,
+      "tag": {
+        "id": null,
+        "kind": "dim"
+      },
       "type": "Dimension"
     },
     {
@@ -112,7 +124,10 @@
         "value": "6000"
       },
       "layer": "A-DIMS",
-      "tag": null,
+      "tag": {
+        "id": null,
+        "kind": "dim"
+      },
       "type": "Dimension"
     },
     {
@@ -133,7 +148,10 @@
         "value": "6000"
       },
       "layer": "A-DIMS",
-      "tag": null,
+      "tag": {
+        "id": null,
+        "kind": "dim"
+      },
       "type": "Dimension"
     },
     {
@@ -154,7 +172,10 @@
         "value": "6000"
       },
       "layer": "A-DIMS",
-      "tag": null,
+      "tag": {
+        "id": null,
+        "kind": "dim"
+      },
       "type": "Dimension"
     },
     {
@@ -175,7 +196,10 @@
         "value": "6000"
       },
       "layer": "A-DIMS",
-      "tag": null,
+      "tag": {
+        "id": null,
+        "kind": "dim"
+      },
       "type": "Dimension"
     },
     {
