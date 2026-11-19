@@ -1,0 +1,10 @@
+{
+  "ops": [
+    {"op": "wall", "path": [[0, 0], [8000, 0], [8000, 12000], [0, 12000]], "closed": true, "thickness": 200, "justify": "inside"},
+    {"op": "wall", "path": [[4000, 0], [4000, 12000]], "thickness": 100},
+    {"op": "opening", "type": "door", "at": [2000, 0], "width": 900},
+    {"op": "opening", "type": "door", "at": [4000, 9000], "width": 900},
+    {"op": "room", "name": "BEDROOM", "pick": [2000, 6000]},
+    {"op": "room", "name": "LIVING ROOM", "pick": [6000, 6000]}
+  ]
+}

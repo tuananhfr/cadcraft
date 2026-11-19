@@ -1,0 +1,9 @@
+{
+  "ops": [
+    {"op": "wall", "path": [[0, 0], [4000, 0], [4000, 6000], [0, 6000]], "closed": true, "thickness": 200, "justify": "outside"},
+    {"op": "opening", "type": "door", "at": [2000, -100], "width": 900},
+    {"op": "opening", "type": "window", "at": [4100, 3000], "width": 1500},
+    {"op": "room", "name": "PHÒNG", "pick": [2000, 3000]},
+    {"op": "dims", "points": [[0, 6000], [4000, 6000]], "offset": 800}
+  ]
+}
