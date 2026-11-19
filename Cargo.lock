@@ -743,6 +743,7 @@ dependencies = [
  "encoding_rs",
  "lyon_tessellation",
  "rayon",
+ "rstar",
  "serde_json",
  "tiny-skia",
 ]

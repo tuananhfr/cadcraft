@@ -15,6 +15,8 @@ mod hatch;
 mod linetype;
 mod linetype_text;
 mod mline;
+mod near;
+pub use near::clear_near_cache;
 mod outline;
 pub mod paper;
 pub mod pen;
@@ -1799,6 +1801,9 @@ fn insert(b: &mut Builder, ctx: &Ctx, e: &Entity, ins: &cadcraft_doc::Insert, rg
     if let Some(blk) = ctx.d.block(&ins.block) {
         let cols = ins.cols.clamp(1, 10_000);
         let rows = ins.rows.clamp(1, 10_000);
+        // A pick builds only the contents near the cursor: find them in the definition's index
+        // instead of measuring every entity (and every nested definition) on each cursor move.
+        let near_ix = b.opts.near.and_then(|_| near::block_index(ctx.d, blk));
         'copies: for r in 0..rows {
             for c in 0..cols {
                 if !b.expand() {
@@ -1807,6 +1812,22 @@ fn insert(b: &mut Builder, ctx: &Ctx, e: &Entity, ins: &cadcraft_doc::Insert, rg
                 let off = Vec2::new(ins.col_spacing * f64::from(c), ins.row_spacing * f64::from(r)).rotate(ins.rotation);
                 let m = Mat3::translate(off).then_before(ins.transform(blk.base.xy()));
                 let sub = Ctx { block_pstyle: b.named, block_transparency: b.transparency, ..sub_ctx(ctx, e, m) };
+                let hits = match (&near_ix, b.opts.near) {
+                    (Some(ix), Some(near)) => sub.xf.inverse().and_then(|inv| ix.query(&Bounds2::from_points(near.corners().map(|p| inv.apply(p))))),
+                    _ => None,
+                };
+                if let (Some(ix), Some(hits)) = (&near_ix, hits) {
+                    for be in hits.iter().filter_map(|&i| ix.ents.get(i as usize)) {
+                        if matches!(be.kind, EntityKind::AttDef(_)) {
+                            continue;
+                        }
+                        if !b.expand() {
+                            break 'copies;
+                        }
+                        entity(b, &sub, be);
+                    }
+                    continue;
+                }
                 for be in blk.entities.iter() {
                     // Constant/visible attribute definitions inside blocks are not drawn; attribs are.
                     if matches!(be.kind, EntityKind::AttDef(_)) || !near_enough(b.opts.near, &sub, be) {
