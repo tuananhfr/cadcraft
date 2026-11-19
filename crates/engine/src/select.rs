@@ -245,8 +245,21 @@ pub fn pick_all(d: &Drawing, space: &Space, p: Vec2, aperture: f64) -> Vec<Handl
     let probe = Bounds2::new(p, p).expand(aperture);
     let Some(cands) = candidates(d, space, &ix, &probe.expand(aperture), true, true) else { return Vec::new() };
     let mut hits: Vec<(f64, Handle)> = cands
-        .filter(|(e, known)| selectable(d, e) && (is_infinite(e) || bounds_of(d, e, *known).expand(aperture).intersects(&probe)))
-        .map(|(e, _)| (entity_distance(d, e, p, aperture / 4.0), e.handle))
+        .filter_map(|(e, known)| {
+            if !selectable(d, e) {
+                return None;
+            }
+            let b = if is_infinite(e) { Bounds2::EMPTY } else { bounds_of(d, e, known) };
+            (is_infinite(e) || b.expand(aperture).intersects(&probe)).then_some((e, b))
+        })
+        // A block reference builds only its contents near `p`, as [`pick`] does: this runs on
+        // every cursor move (the selection cycling badge), and building a whole site-plan block
+        // there took longer than the frame.
+        .map(|(e, b)| {
+            let dist =
+                if matches!(e.kind, EntityKind::Insert(_)) { pick_distance(d, e, b, p, aperture) } else { entity_distance(d, e, p, aperture / 4.0) };
+            (dist, e.handle)
+        })
         .filter(|(dist, _)| *dist <= aperture)
         .collect();
     hits.sort_by(|a, b| a.0.total_cmp(&b.0));

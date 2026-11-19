@@ -223,10 +223,12 @@ impl SpatialIndex {
 static CACHE: Mutex<Vec<Arc<SpatialIndex>>> = Mutex::new(Vec::new());
 
 /// The cached index for a space, building it when the space changed. `None` when the space
-/// doesn't exist or is small enough to scan directly.
+/// doesn't exist or is small enough to scan directly: fewer than [`MIN_INDEXED`] entities and no
+/// block references. A reference measures by walking its definition, so a scan of a few large
+/// blocks (a site plan) walked every one of them on every cursor move.
 pub fn index(d: &Drawing, space: &Space) -> Option<Arc<SpatialIndex>> {
     let store = d.space(space)?;
-    if store.len() < MIN_INDEXED {
+    if store.len() < MIN_INDEXED && !store.iter().any(|e| matches!(e.kind, EntityKind::Insert(_))) {
         return None;
     }
     Some(index_store(d, store))
@@ -258,6 +260,7 @@ pub fn index_store(d: &Drawing, store: &EntityStore) -> Arc<SpatialIndex> {
 /// Drop every cached index (frees memory held by closed drawings).
 pub fn clear_cache() {
     CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    cadcraft_render::clear_near_cache();
 }
 
 #[cfg(test)]
@@ -519,9 +522,22 @@ mod tests {
 
     #[test]
     fn small_spaces_are_scanned() {
-        let d = drawing(1, MIN_INDEXED - 1);
+        let mut d = drawing(1, 0);
+        for i in 0..MIN_INDEXED - 1 {
+            let x = i as f64;
+            d.add(&Space::Model, Common::default(), EntityKind::Line(cadcraft_doc::Line { a: v3(x, 0.0), b: v3(x, 1.0) })).unwrap();
+        }
         assert!(index(&d, &Space::Model).is_none());
         assert!(index(&d, &Space::Paper("nope".into())).is_none());
+    }
+
+    #[test]
+    fn small_spaces_with_block_references_are_indexed() {
+        // A reference measures by walking its definition: a site plan of a few large blocks
+        // walked all of them on every cursor move.
+        let d = drawing(1, 10);
+        assert!(d.model.iter().any(|e| matches!(e.kind, EntityKind::Insert(_))));
+        assert!(index(&d, &Space::Model).is_some());
     }
 
     #[test]
