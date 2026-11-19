@@ -300,6 +300,69 @@ fn untagged_wall_layer_line_is_left_alone() {
     assert_spans(along_y(&wall_lines(&s), 100.0), &[(0.0, 5000.0)]);
 }
 
+#[track_caller]
+fn assert_closed_step(s: &Session) {
+    let w = wall_lines(s);
+    assert_spans(along_x(&w, 3000.0), &[(-110.0, -55.0), (55.0, 110.0)]);
+    for y in [110.0, -110.0] {
+        assert_spans(along_y(&w, y), &[(0.0, 3000.0)]);
+    }
+    for y in [55.0, -55.0] {
+        assert_spans(along_y(&w, y), &[(3000.0, 6000.0)]);
+    }
+    let ends: Vec<Vec2> = w.iter().flat_map(|(a, b)| [*a, *b]).collect();
+    for p in &ends {
+        assert_eq!(ends.iter().filter(|q| q.near(*p, TOL)).count(), 2, "{p:?} in {w:?}");
+    }
+}
+
+#[test]
+fn a_thinner_wall_continuing_a_wall_closes_the_step() {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([
+            {"op": "wall", "path": [[0, 0], [3000, 0]], "thickness": 220},
+            {"op": "wall", "path": [[3000, 0], [6000, 0]], "thickness": 110},
+        ]),
+    );
+    assert_closed_step(&s);
+}
+
+#[test]
+fn a_flush_continuation_keeps_one_step() {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([
+            {"op": "wall", "path": [[0, 0], [3000, 0]], "thickness": 220, "justify": "left"},
+            {"op": "wall", "path": [[3000, 0], [6000, 0]], "thickness": 110, "justify": "left"},
+        ]),
+    );
+    assert_spans(along_x(&wall_lines(&s), 3000.0), &[(110.0, 220.0)]);
+}
+
+#[test]
+fn the_thick_wall_drawn_second_closes_the_step_too() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "wall", "path": [[3000, 0], [6000, 0]], "thickness": 110}]));
+    apply(&mut s, json!([{"op": "wall", "path": [[0, 0], [3000, 0]], "thickness": 220}]));
+    assert_closed_step(&s);
+}
+
+#[test]
+fn an_equal_continuation_leaves_no_line_across() {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([
+            {"op": "wall", "path": [[0, 0], [3000, 0]], "thickness": 200},
+            {"op": "wall", "path": [[3000, 0], [6000, 0]], "thickness": 200},
+        ]),
+    );
+    assert!(along_x(&wall_lines(&s), 3000.0).is_empty(), "{:?}", wall_lines(&s));
+}
+
 #[test]
 fn door_cuts_the_wall_and_swings() {
     let mut s = metric();
