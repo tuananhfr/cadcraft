@@ -521,6 +521,12 @@ fn parse_launch_args(mut args: impl Iterator<Item = String>, control_port: Optio
 }
 
 fn main() -> eframe::Result {
+    // An update or a removal asks Windows' permission through this program (so the prompt shows UbotCAD's logo): the copy
+    // started that way only runs Windows Installer and ends with its code.
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    if let Some(code) = ubot_elevate::serve_installer(std::env::args_os().skip(1)) {
+        std::process::exit(code);
+    }
     // Settings ▸ Apps ▸ Uninstall (`--uninstall {ProductCode}`, see uninstall.rs), and the copy that shows UbotCAD's uninstall
     // window (`--uninstall-run {ProductCode}`, uninstall_window.rs). Read losslessly enough: a product code is ASCII.
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]

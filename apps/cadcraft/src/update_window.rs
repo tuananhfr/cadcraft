@@ -446,7 +446,7 @@ impl eframe::App for Window {
                         if stage == Stage::Permission {
                             ui.add_space(6.0);
                             ui.label(
-                                RichText::new("Windows sẽ hỏi quyền cho “Windows Installer”. Chọn “Có” (Yes) để cài bản mới.")
+                                RichText::new("Windows sẽ hỏi quyền cho “UbotCAD”. Chọn “Có” (Yes) để cài bản mới.")
                                     .size(13.5)
                                     .color(p.muted),
                             );

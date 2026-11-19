@@ -48,15 +48,15 @@
   <String Id="UbAdminNote" Value="Cài cho mọi người dùng trên máy (cần quyền quản trị)." />
 
   <String Id="UbProgressInstall" Value="Đang cài đặt [ProductName]" />
-  <String Id="UbProgressRepair" Value="Đang sửa chữa [ProductName]" />
+  <String Id="UbProgressRepair" Value="Đang cập nhật [ProductName]" />
   <String Id="UbProgressRemove" Value="Đang gỡ cài đặt [ProductName]" />
   <String Id="UbProgressText" Value="Vui lòng đợi trong giây lát. Quá trình sẽ tự hoàn tất." />
   <String Id="UbProgressBar" Value="Tiến độ" />
 
   <String Id="UbExitInstallTitle" Value="Cài đặt thành công!" />
   <String Id="UbExitInstallText" Value="[ProductName] đã được cài trên máy tính của bạn. Bạn có thể khởi chạy ứng dụng ngay bây giờ." />
-  <String Id="UbExitRepairTitle" Value="Sửa chữa hoàn tất" />
-  <String Id="UbExitRepairText" Value="Đã khôi phục tệp chương trình, biểu tượng và lối tắt của [ProductName]." />
+  <String Id="UbExitRepairTitle" Value="Cập nhật hoàn tất" />
+  <String Id="UbExitRepairText" Value="Đã cập nhật tệp chương trình, biểu tượng và lối tắt của [ProductName]." />
   <String Id="UbExitRemoveTitle" Value="Đã gỡ cài đặt [ProductName]" />
   <String Id="UbExitRemoveText" Value="[ProductName] đã được gỡ khỏi máy. Bản vẽ, dự án và thiết lập của bạn vẫn được giữ nguyên." />
   <String Id="UbLaunch" Value="Khởi chạy [ProductName]" />
@@ -69,8 +69,8 @@
 
   <String Id="UbMaintenanceTitle" Value="[ProductName] đã được cài đặt" />
   <String Id="UbMaintenanceText" Value="Phiên bản [ProductVersion]. Bạn muốn làm gì?" />
-  <String Id="UbRepair" Value="&amp;Sửa chữa" />
-  <String Id="UbRepairText" Value="Khôi phục tệp chương trình, biểu tượng và lối tắt bị hỏng. Dữ liệu và thiết lập của bạn không bị ảnh hưởng." />
+  <String Id="UbRepair" Value="&amp;Cập nhật" />
+  <String Id="UbRepairText" Value="Cập nhật lại tệp chương trình, biểu tượng và lối tắt. Dữ liệu và thiết lập của bạn không bị ảnh hưởng." />
   <String Id="UbRemove" Value="&amp;Gỡ cài đặt" />
   <String Id="UbRemoveText" Value="Gỡ [ProductName] khỏi máy. Bản vẽ, dự án và thiết lập của bạn được giữ nguyên." />
   <String Id="UbRemoveTitle" Value="Gỡ cài đặt [ProductName]?" />

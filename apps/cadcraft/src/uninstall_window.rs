@@ -298,7 +298,7 @@ pub fn page(ui: &mut egui::Ui, brand: &Brand, logo: Option<&egui::TextureHandle>
                 if *stage == Stage::Permission {
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new(format!("Windows sẽ hỏi quyền cho “Windows Installer”. Chọn “Có” (Yes) để gỡ {name}."))
+                        RichText::new(format!("Windows sẽ hỏi quyền cho “{name}”. Chọn “Có” (Yes) để gỡ {name}."))
                             .size(13.5)
                             .color(p.muted),
                     );
