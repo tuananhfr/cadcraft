@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use cadcraft_engine::Session;
-use cadcraft_ui_egui::control::{ControlRequest, Outcome, handle};
+use cadcraft_ui_egui::control::{ControlRequest, Outcome, handle, render_response};
 use cadcraft_ui_egui::{CadApp, Services};
 use serde_json::{Value, json};
 
@@ -13,6 +13,7 @@ fn call(app: &mut CadApp, method: &str, params: Value) -> Value {
     match handle(app, &egui::Context::default(), &req) {
         Outcome::Done(v) => v,
         Outcome::Screenshot { .. } => Value::Null,
+        Outcome::Render(job) => render_response(job.run()),
     }
 }
 

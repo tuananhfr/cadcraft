@@ -1,0 +1,362 @@
+//! ARCH.APPLY: a batch of architectural drawing operations (grids, walls, openings, rooms,
+//! dimensions, text and raw engine commands) applied as one command for agents. The batch is all
+//! or nothing, and it is one undo step.
+
+mod check;
+mod dims;
+mod grid;
+mod joins;
+mod layers;
+mod loops;
+mod opening;
+mod ops;
+mod place;
+mod raw;
+mod report;
+mod room;
+mod tag;
+mod text;
+mod wall;
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::Arc;
+
+use cadcraft_doc::{DimKind, Drawing, Entity, EntityKind, Handle, Space, entity_bounds};
+use cadcraft_geom::{Bounds2, Vec2};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use layers::LayerNames;
+pub(crate) use layers::{Layers, Role};
+use ops::{Op, Pt, Raw};
+
+use super::{CommandSpec, bad};
+use crate::undoctl::UndoCtl;
+use crate::{EngineError, Result, Session, Snapshot};
+
+const ID: &str = "arch.apply";
+
+const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw, ...}] (1 to 500; all or nothing, one undo step), \
+                      layers?: {grid?, wall?, door?, window?, room?, dims?, text?: layer name}}";
+
+/// The most ops one batch takes.
+const MAX_OPS: usize = 500;
+
+/// The largest coordinate or size taken, in drawing units: anything bigger is a mistake, and it
+/// would overflow the arithmetic that follows.
+pub(crate) const LIMIT: f64 = 1e9;
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![CommandSpec::new(ID, "Architectural Batch", run).params(PARAMS).runs_post_passes(), check::spec()]
+}
+
+/// Something the batch did that the caller should know about; it never stops the batch.
+pub(crate) struct Warning {
+    pub code: &'static str,
+    pub op: usize,
+    pub message: String,
+}
+
+/// What a non-raw op builds on: the batch's copy of the drawing, the layers by role, the
+/// batch's warnings, the text boxes measured so far and the op's index in the batch. The op sets
+/// `id` to the id of the wall, opening or room it made, given or generated.
+pub(crate) struct Ctx<'a> {
+    pub doc: &'a mut Drawing,
+    pub layers: &'a Layers,
+    pub warnings: &'a mut Vec<Warning>,
+    pub texts: &'a mut place::TextBoxes,
+    pub op: usize,
+    pub id: Option<String>,
+}
+
+impl Ctx<'_> {
+    /// Add `kind` to model space on the layer of `role`.
+    pub(crate) fn add(&mut self, role: Role, kind: EntityKind) -> Result<Handle> {
+        let common = self.layers.common(self.doc, role);
+        Ok(self.doc.add(&Space::Model, common, kind)?)
+    }
+
+    /// Add `kind` like [`Ctx::add`], tagged as an arch object of `tag_kind` with `data`.
+    pub(crate) fn add_tagged(&mut self, role: Role, kind: EntityKind, tag_kind: &str, data: &Value) -> Result<Handle> {
+        let mut common = self.layers.common(self.doc, role);
+        tag::tag(&mut common, tag_kind, data);
+        Ok(self.doc.add(&Space::Model, common, kind)?)
+    }
+
+    pub(crate) fn warn(&mut self, code: &'static str, message: impl Into<String>) {
+        self.warnings.push(Warning { code, op: self.op, message: message.into() });
+    }
+}
+
+/// An op that draws into the batch's copy of the drawing; returns the objects it made.
+pub(crate) trait Build {
+    fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>>;
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Params {
+    ops: Vec<Value>,
+    #[serde(default)]
+    layers: LayerNames,
+}
+
+fn parse(p: &Value) -> Result<(Vec<Op>, Layers)> {
+    let params = Params::deserialize(p).map_err(|e| invalid(e.to_string()))?;
+    if params.ops.is_empty() || params.ops.len() > MAX_OPS {
+        return Err(invalid(format!("`ops` needs 1 to {MAX_OPS} operations")));
+    }
+    let ops = params.ops.iter().enumerate().map(|(i, v)| Op::deserialize(v).map_err(|e| invalid(format!("op {i}: {e}")))).collect::<Result<_>>()?;
+    Ok((ops, Layers::new(&params.layers).map_err(invalid)?))
+}
+
+fn run(s: &mut Session, p: &Value) -> Result<Value> {
+    let (ops, layers) = parse(p)?;
+    let entry = Entry::take(s)?;
+    let (before, uid, editing) = (entry.doc.clone(), entry.uid, entry.editing);
+    let applied = apply(s, &entry, &ops, &layers);
+    entry.restore(s, applied.is_err());
+    let applied = applied?;
+    // The passes `execute` runs after other commands, run before the check: it then describes
+    // the dimensions, hatches and constraints as the user will see them.
+    if s.state().is_ok_and(|st| st.block_edit.is_some()) == editing {
+        s.after_command(Some(&before), Some(uid), true);
+    }
+    Ok(outcome(&tab(s, uid)?.doc, applied))
+}
+
+/// The tab as the batch found it (Decision 3).
+struct Entry {
+    uid: u64,
+    editing: bool,
+    doc: Arc<Drawing>,
+    selection: Vec<Handle>,
+    undo: Vec<Snapshot>,
+    redo: Vec<Snapshot>,
+    undo_ctl: UndoCtl,
+}
+
+impl Entry {
+    fn take(s: &Session) -> Result<Self> {
+        let st = s.state()?;
+        Ok(Entry {
+            uid: st.uid,
+            editing: st.block_edit.is_some(),
+            doc: st.doc.clone(),
+            selection: st.selection.clone(),
+            undo: st.undo.clone(),
+            redo: st.redo.clone(),
+            undo_ctl: st.undo_ctl.clone(),
+        })
+    }
+
+    /// Raw ops record undo steps of their own, but the batch is one step, recorded by `execute`
+    /// for the whole command: the history goes back either way. A failed batch puts back the
+    /// drawing and selection too.
+    fn restore(self, s: &mut Session, failed: bool) {
+        if failed && let Some(i) = s.docs.iter().position(|d| d.uid == self.uid) {
+            s.active = i;
+        }
+        let Some(st) = s.docs.iter_mut().find(|d| d.uid == self.uid) else { return };
+        st.undo = self.undo;
+        st.redo = self.redo;
+        st.undo_ctl = self.undo_ctl;
+        if failed {
+            st.doc = self.doc;
+            st.selection = self.selection;
+        }
+    }
+}
+
+enum Step<'a> {
+    Build(&'a dyn Build),
+    Raw(&'a Raw),
+}
+
+fn step(op: &Op) -> Step<'_> {
+    match op {
+        Op::Grid(o) => Step::Build(o),
+        Op::Wall(o) => Step::Build(o),
+        Op::Opening(o) => Step::Build(o),
+        Op::Room(o) => Step::Build(o),
+        Op::Dims(o) => Step::Build(o),
+        Op::Text(o) => Step::Build(o),
+        Op::Raw(o) => Step::Raw(o),
+    }
+}
+
+/// What the ops of a batch made, and what the caller should hear about.
+struct Applied {
+    results: Vec<Made>,
+    warnings: Vec<Warning>,
+}
+
+fn apply(s: &mut Session, entry: &Entry, ops: &[Op], layers: &Layers) -> Result<Applied> {
+    let mut warnings: Vec<Warning> = units_warning(&entry.doc).into_iter().collect();
+    // Built ops go into one copy of the drawing; it is put in place before a raw op so the raw
+    // command sees them, and at the end.
+    let mut work: Option<Drawing> = None;
+    let mut texts = place::TextBoxes::default();
+    let mut results = Vec::with_capacity(ops.len());
+    for (i, op) in ops.iter().enumerate() {
+        let mut made_id = None;
+        let handles = match step(op) {
+            Step::Build(b) => {
+                if work.is_none() {
+                    work = Some(tab(s, entry.uid)?.doc.as_ref().clone());
+                }
+                let Some(doc) = work.as_mut() else { return Err(EngineError::NoDocument) };
+                let mut cx = Ctx { doc, layers, warnings: &mut warnings, texts: &mut texts, op: i, id: None };
+                let handles = b.build(&mut cx).map_err(|e| failed(i, op, e))?;
+                made_id = cx.id;
+                handles
+            }
+            Step::Raw(raw) => {
+                if let Some(d) = work.take() {
+                    tab_mut(s, entry.uid)?.doc = Arc::new(d);
+                }
+                let handles = raw::run(s, raw).map_err(|e| failed(i, op, e))?;
+                // A raw command may restyle or edit texts in place.
+                texts = place::TextBoxes::default();
+                if s.state()?.uid != entry.uid {
+                    return Err(failed(i, op, invalid("the command switched to another drawing")));
+                }
+                handles
+            }
+        };
+        let mut result = json!({"op": op.name()});
+        if let Some(id) = made_id.as_deref().or(op.id()) {
+            result["id"] = json!(id);
+        }
+        let wall = if matches!(op, Op::Wall(_)) { made_id } else { None };
+        results.push(Made { result, handles, wall });
+    }
+    let st = tab_mut(s, entry.uid)?;
+    if let Some(d) = work.take() {
+        st.doc = Arc::new(d);
+    }
+    // A raw command may have made another layer current; the batch leaves CLAYER as it was.
+    let clayer = entry.doc.header.str("CLAYER", "0");
+    if st.doc.header.str("CLAYER", "0") != clayer {
+        Arc::make_mut(&mut st.doc).header.set_str("CLAYER", &clayer);
+    }
+    Ok(Applied { results, warnings })
+}
+
+/// The result of a finished batch on the drawing `doc` it left. Its check looks only at the
+/// batch's own objects in its bbox: the user's earlier work there is not the agent's to fix.
+fn outcome(doc: &Drawing, applied: Applied) -> Value {
+    let results = settle(doc, applied.results);
+    let batch: HashSet<Handle> = results.iter().flat_map(|m| m.handles.iter().copied()).collect();
+    let bbox = batch.iter().filter_map(|h| doc.entity(*h)).fold(Bounds2::EMPTY, |b, e| b.union(&covers(doc, e)));
+    let check = if bbox.is_empty() {
+        json!({"findings": [], "checked": 0})
+    } else {
+        check::check(doc, &check::Scope::batch(bbox, batch), &check::Rule::ALL, check::ROOM_MIN_M2, report::CHECK_LIMIT)
+    };
+    report::result(results, bbox, &applied.warnings, check)
+}
+
+/// An op's result before the batch is settled; `wall` is the id of the wall a wall op drew.
+struct Made {
+    result: Value,
+    handles: Vec<Handle>,
+    wall: Option<String>,
+}
+
+/// The handles each op reports once the batch is done. A later op may cut or split a wall drawn
+/// earlier in the batch, so a wall op reports its wall's lines as they end up; every op also
+/// reports what else it made or changed that is still there and is not a line of those walls.
+fn settle(doc: &Drawing, results: Vec<Made>) -> Vec<Made> {
+    let walls: BTreeSet<String> = results.iter().filter_map(|m| m.wall.clone()).collect();
+    let mut lines: BTreeMap<String, Vec<Handle>> = BTreeMap::new();
+    if !walls.is_empty() {
+        for f in wall::wall_faces(doc).into_iter().filter(|f| walls.contains(&f.wall)) {
+            lines.entry(f.wall).or_default().push(f.handle);
+        }
+    }
+    let owned: HashSet<Handle> = lines.values().flatten().copied().collect();
+    results
+        .into_iter()
+        .map(|mut m| {
+            let mut seen = HashSet::new();
+            let own = m.wall.as_ref().and_then(|id| lines.get(id)).cloned().unwrap_or_default();
+            let others = m.handles.into_iter().filter(|h| doc.entity(*h).is_some() && !owned.contains(h));
+            m.handles = own.into_iter().chain(others).filter(|h| seen.insert(*h)).collect();
+            m
+        })
+        .collect()
+}
+
+fn tab(s: &Session, uid: u64) -> Result<&crate::DocState> {
+    s.docs.iter().find(|d| d.uid == uid).ok_or(EngineError::NoDocument)
+}
+
+fn tab_mut(s: &mut Session, uid: u64) -> Result<&mut crate::DocState> {
+    s.docs.iter_mut().find(|d| d.uid == uid).ok_or(EngineError::NoDocument)
+}
+
+/// What an entity covers. A dimension has no geometry of its own until it is drawn, so it
+/// covers its definition points and the ends of its dimension line.
+fn covers(d: &Drawing, e: &Entity) -> Bounds2 {
+    match &e.kind {
+        EntityKind::Dimension(dm) => {
+            let (p1, p2, at) = (dm.p13.xy(), dm.p14.xy(), dm.defpt.xy());
+            let mut b = Bounds2::from_points([p1, p2, at]);
+            if let DimKind::Linear { rotation } = dm.kind {
+                let along = Vec2::from_angle(rotation);
+                b.add(at + along * (p1 - at).dot(along));
+                b.add(at + along * (p2 - at).dot(along));
+            }
+            b
+        }
+        _ => entity_bounds(d, e, 0),
+    }
+}
+
+/// A unitless drawing (INSUNITS 0) is drawn on as millimetres; the caller hears how sure that is.
+fn units_warning(d: &Drawing) -> Option<Warning> {
+    if d.header.i64("INSUNITS", 0) != 0 {
+        return None;
+    }
+    let ext = d.extents(&Space::Model);
+    let message = if ext.is_empty() {
+        "The drawing has no units (INSUNITS 0) and is empty; values are taken as millimetres."
+    } else if ext.width().max(ext.height()) >= 1000.0 {
+        "The drawing has no units (INSUNITS 0); its size suggests millimetres, so values are taken as millimetres."
+    } else {
+        "The drawing has no units (INSUNITS 0) and is under 1000 units across, so its units are unknown; values are taken \
+         as millimetres. Ask the user which units the drawing uses."
+    };
+    Some(Warning { code: "UNITS_ASSUMED", op: 0, message: message.into() })
+}
+
+/// Name the failing op; the batch has been undone by the time the caller reads this.
+fn failed(i: usize, op: &Op, e: EngineError) -> EngineError {
+    let why = match e {
+        EngineError::BadParams { cmd, msg } if cmd == ID => msg,
+        other => other.to_string(),
+    };
+    invalid(format!("op {i} ({}) failed, nothing was drawn: {why}", op.name()))
+}
+
+pub(crate) fn invalid(msg: impl Into<String>) -> EngineError {
+    bad(ID, msg)
+}
+
+/// A point within [`LIMIT`].
+pub(crate) fn point(field: &str, [x, y]: Pt) -> Result<Vec2> {
+    if x.is_finite() && y.is_finite() && x.abs() <= LIMIT && y.abs() <= LIMIT {
+        Ok(Vec2::new(x, y))
+    } else {
+        Err(invalid(format!("`{field}` holds a point beyond ±{LIMIT:e}")))
+    }
+}
+
+pub(crate) fn positive(field: &str, v: f64) -> Result<f64> {
+    if v.is_finite() && v > 0.0 && v <= LIMIT { Ok(v) } else { Err(invalid(format!("`{field}` must be a positive number up to {LIMIT:e}"))) }
+}
+
+pub(crate) fn non_negative(field: &str, v: f64) -> Result<f64> {
+    if (0.0..=LIMIT).contains(&v) { Ok(v) } else { Err(invalid(format!("`{field}` must be zero or a positive number up to {LIMIT:e}"))) }
+}

@@ -30,6 +30,7 @@ arc.scl
 arc.sea
 arc.sed
 arc.ser
+arch.apply
 area
 array
 arrayclose
@@ -158,7 +159,10 @@ divide
 document.bytes
 document.switch
 donut
+drawing.check
 drawing.inspect
+drawing.profile
+drawing.query
 drawingrecovery
 draworder
 draworder.above

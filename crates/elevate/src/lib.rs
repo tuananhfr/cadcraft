@@ -109,8 +109,8 @@ fn product_code(text: &str) -> bool {
 /// the arguments ask for something else.
 pub fn serve_installer(args: impl IntoIterator<Item = OsString>) -> Option<i32> {
     let request = installer_request(args)?;
-    let installer = std::env::var_os("SystemRoot")
-        .map_or_else(|| PathBuf::from("msiexec"), |root| Path::new(&root).join("System32").join("msiexec.exe"));
+    let installer =
+        std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from("msiexec"), |root| Path::new(&root).join("System32").join("msiexec.exe"));
     Some(match request {
         Ok(rest) => Command::new(installer).args(rest).status().ok().and_then(|status| status.code()).unwrap_or(1603),
         Err(_) => INVALID_COMMAND_LINE,
@@ -220,7 +220,8 @@ mod tests {
 
     #[test]
     fn only_the_two_installer_shapes_are_served() {
-        let install = os(&["--windows-installer", "/i", r"C:\T\bimcraft-update-1\ubot3d-0.3.0.msi", "/qn", "/norestart", "/l*v!", r"C:\T\install.log"]);
+        let install =
+            os(&["--windows-installer", "/i", r"C:\T\bimcraft-update-1\ubot3d-0.3.0.msi", "/qn", "/norestart", "/l*v!", r"C:\T\install.log"]);
         assert_eq!(installer_request(install.clone()).unwrap().unwrap(), install[1..].to_vec());
         let remove = os(&["--windows-installer", "/x", "{AA23CB1D-A79C-40C8-BA2D-C4BAC9B73929}", "/qn", "/norestart", "/l*v!", "u.log"]);
         assert!(installer_request(remove).unwrap().is_ok());

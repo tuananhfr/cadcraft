@@ -51,9 +51,12 @@ pub struct Picore {
     runner: runner::Runner,
     /// The `canEdit` and tab in view last sent on this connection.
     sent_state: Option<(bool, Option<protocol::View>)>,
-    /// Kept across connections: a server that refused protocol 2 is not asked again.
+    /// Kept across connections: a protocol a server refused is not asked for again.
     protocol: Arc<AtomicU32>,
     on_revoked: Option<Box<dyn FnMut()>>,
+    /// The connection was dropped here: no `turn_end` comes for the turns it left open, and the
+    /// next frame ends them.
+    dropped: bool,
 }
 
 /// Whether pi-core may edit drawings in this app: as the licence allows, or always without one.
@@ -83,6 +86,7 @@ impl Picore {
             sent_state: None,
             protocol: Arc::new(AtomicU32::new(protocol::PROTOCOL_LATEST)),
             on_revoked: None,
+            dropped: false,
         }
     }
 
@@ -112,6 +116,7 @@ impl Picore {
     pub fn disconnect(&mut self) {
         if let Some(link) = self.link.take() {
             let _ = link.to_socket.send(socket::ToSocket::Stop);
+            self.dropped = true;
         }
         self.shared = Arc::new(socket::Shared::new(PicoreStatus::Off));
     }
@@ -133,7 +138,7 @@ impl Picore {
         self.shared.set_view(state.1.clone());
         let changed = self.sent_state.as_ref().is_none_or(|(sent_edit, sent_view)| {
             // Protocol 1 has no view to report.
-            *sent_edit != state.0 || (self.protocol.load(Ordering::Acquire) >= protocol::PROTOCOL_LATEST && *sent_view != state.1)
+            *sent_edit != state.0 || (self.protocol.load(Ordering::Acquire) >= protocol::PROTOCOL_2 && *sent_view != state.1)
         });
         if changed {
             let _ = link.to_socket.send(socket::ToSocket::State { can_edit: state.0, view: state.1.clone() });
@@ -142,9 +147,13 @@ impl Picore {
     }
 
     /// Each frame, on the egui thread: reports the state, then runs the requests that arrived,
-    /// one at a time.
+    /// one at a time, and ends the agent turns pi-core says ended.
     pub fn drain(&mut self, app: &mut CadApp, ctx: &egui::Context) {
         self.send_state(app);
+        if std::mem::take(&mut self.dropped) {
+            self.runner.turns_cut(app);
+        }
+        self.runner.observe(app);
         let Some(link) = &self.link else { return };
         let mut ran = false;
         let mut revoked = false;
@@ -158,12 +167,31 @@ impl Picore {
                     let answer = self.runner.run(app, ctx, job.protocol, request);
                     let tab = answer.drawing;
                     let drawing = tab.map(|uid| uid.to_string());
-                    let _ = link.to_socket.send(socket::ToSocket::Reply { id: request.id.clone(), reply: answer.reply, drawing });
-                    cadcraft_ui_egui::picore::drawing(app, tab);
+                    let id = request.id.clone();
+                    match answer.render {
+                        Some(job) => {
+                            let to_socket = link.to_socket.clone();
+                            job.spawn(move |result| {
+                                let reply = protocol::Reply::Done { result: cadcraft_mcp::render_content(result), file: None };
+                                let _ = to_socket.send(socket::ToSocket::Reply { id, reply, drawing });
+                            });
+                        }
+                        None => {
+                            let _ = link.to_socket.send(socket::ToSocket::Reply { id, reply: answer.reply, drawing });
+                        }
+                    }
+                    if runner::changes_drawing(&request.tool, &request.arguments) {
+                        cadcraft_ui_egui::picore::drawing(app, tab);
+                    }
                     ctx.request_repaint();
                     ran = true;
                 }
-                socket::ToApp::Revoked => revoked = true,
+                socket::ToApp::Revoked => {
+                    self.runner.turns_cut(app);
+                    revoked = true;
+                }
+                socket::ToApp::Connected | socket::ToApp::Replaced => self.runner.turns_cut(app),
+                socket::ToApp::TurnEnd { session } => self.runner.turn_end(app, &session),
             }
         }
         // `new_drawing` and `open` change the tab in view.

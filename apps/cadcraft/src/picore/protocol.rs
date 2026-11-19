@@ -1,12 +1,16 @@
-//! Frames of the pi-core device protocol (`picore: 1` and `picore: 2`): one JSON object per
+//! Frames of the pi-core device protocol (`picore: 1` to `picore: 3`): one JSON object per
 //! WebSocket text frame. Protocol 2 adds the tab in view (`state.view`), a target tab per request
 //! (`req.drawing`), the tab a request ran on (`res.drawing`) and the `list_drawings` tool.
+//! Protocol 3 adds `turn_end` (an agent turn ended) and tabs opened in the background
+//! (`req.background`).
 
 use serde::Serialize;
 use serde_json::Value;
 
 pub const PROTOCOL_1: u32 = 1;
-pub const PROTOCOL_LATEST: u32 = 2;
+pub const PROTOCOL_2: u32 = 2;
+pub const PROTOCOL_3: u32 = 3;
+pub const PROTOCOL_LATEST: u32 = PROTOCOL_3;
 
 /// Exact model-facing texts of the pi-core contract.
 pub const TIMEOUT_MESSAGE: &str = "The command took longer than 60 s; it may or may not have been applied. Inspect the drawing first.";
@@ -103,7 +107,7 @@ pub fn hello(protocol: u32, app: &str, can_edit: bool, name: &str) -> String {
 }
 
 pub fn state(protocol: u32, can_edit: bool, view: Option<&View>) -> String {
-    encode(&AppFrame::State { can_edit, view: (protocol >= PROTOCOL_LATEST).then_some(view) })
+    encode(&AppFrame::State { can_edit, view: (protocol >= PROTOCOL_2).then_some(view) })
 }
 
 /// `drawing` is the tab the request ran on; only an `ok` reply carries it.
@@ -127,6 +131,8 @@ pub struct Request {
     pub arguments: Value,
     /// Protocol 2: the target tab's id; absent means the active tab.
     pub drawing: Option<String>,
+    /// Protocol 3, `new_drawing` and `open`: the new tab does not become the active tab.
+    pub background: bool,
 }
 
 /// What a server frame asks for.
@@ -142,6 +148,10 @@ pub enum ServerFrame {
     Bye {
         replaced: bool,
     },
+    /// Protocol 3: a run of the chat session `session` ended, whatever its status.
+    TurnEnd {
+        session: String,
+    },
     /// Not JSON, an unknown `t`, or a `req` without an id: nothing to answer.
     Ignored,
 }
@@ -150,6 +160,10 @@ pub fn parse(text: &str) -> ServerFrame {
     let Ok(Value::Object(frame)) = serde_json::from_str::<Value>(text) else { return ServerFrame::Ignored };
     match frame.get("t").and_then(Value::as_str) {
         Some("bye") => ServerFrame::Bye { replaced: frame.get("reason").and_then(Value::as_str) == Some("replaced") },
+        Some("turn_end") => match frame.get("session").and_then(Value::as_str) {
+            Some(session) => ServerFrame::TurnEnd { session: session.to_owned() },
+            None => ServerFrame::Ignored,
+        },
         Some("req") => {
             let Some(id) = frame.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()).map(str::to_owned) else {
                 return ServerFrame::Ignored;
@@ -168,7 +182,12 @@ pub fn parse(text: &str) -> ServerFrame {
                 Some(Value::String(drawing)) => Some(drawing.clone()),
                 Some(_) => return ServerFrame::BadRequest { id, message: "`drawing` must be a string.".into() },
             };
-            ServerFrame::Request(Request { id, session, tool, arguments, drawing })
+            let background = match frame.get("background") {
+                None | Some(Value::Null) => false,
+                Some(Value::Bool(background)) => *background,
+                Some(_) => return ServerFrame::BadRequest { id, message: "`background` must be true or false.".into() },
+            };
+            ServerFrame::Request(Request { id, session, tool, arguments, drawing, background })
         }
         _ => ServerFrame::Ignored,
     }
@@ -198,10 +217,33 @@ mod tests {
     }
 
     #[test]
-    fn hello_says_protocol_2() {
-        assert_eq!(PROTOCOL_LATEST, 2);
+    fn hello_says_protocol_3() {
+        assert_eq!(PROTOCOL_LATEST, 3);
         let hello = value(&hello(PROTOCOL_LATEST, "0.10.21", false, "PC"));
-        assert_eq!(hello, json!({"t": "hello", "protocol": 2, "app": "0.10.21", "canEdit": false, "name": "PC"}));
+        assert_eq!(hello, json!({"t": "hello", "protocol": 3, "app": "0.10.21", "canEdit": false, "name": "PC"}));
+        let view = View { id: "7".into(), title: "A".into() };
+        assert_eq!(value(&state(3, true, Some(&view)))["view"], json!({"id": "7", "title": "A"}), "protocol 3 keeps the view");
+    }
+
+    #[test]
+    fn turn_end_names_its_session() {
+        assert_eq!(parse(r#"{"t":"turn_end","session":"s1"}"#), ServerFrame::TurnEnd { session: "s1".into() });
+        for junk in [r#"{"t":"turn_end"}"#, r#"{"t":"turn_end","session":1}"#] {
+            assert_eq!(parse(junk), ServerFrame::Ignored, "{junk}");
+        }
+    }
+
+    #[test]
+    fn requests_may_open_in_the_background() {
+        let background = |text: &str| match parse(text) {
+            ServerFrame::Request(request) => Some(request.background),
+            _ => None,
+        };
+        assert_eq!(background(r#"{"t":"req","id":"1","session":"s","tool":"new_drawing","background":true}"#), Some(true));
+        assert_eq!(background(r#"{"t":"req","id":"1","session":"s","tool":"new_drawing","background":false}"#), Some(false));
+        assert_eq!(background(r#"{"t":"req","id":"1","session":"s","tool":"new_drawing","background":null}"#), Some(false));
+        assert_eq!(background(r#"{"t":"req","id":"1","session":"s","tool":"new_drawing"}"#), Some(false));
+        assert!(matches!(parse(r#"{"t":"req","id":"1","session":"s","tool":"open","background":"yes"}"#), ServerFrame::BadRequest { .. }));
     }
 
     #[test]
@@ -243,7 +285,8 @@ mod tests {
                 session: "s".into(),
                 tool: "render".into(),
                 arguments: json!({"width": 64}),
-                drawing: None
+                drawing: None,
+                background: false
             })
         );
         assert!(matches!(parse(r#"{"t":"req","id":"1","session":"s","tool":"t"}"#), ServerFrame::Request(r) if r.arguments == json!({})));

@@ -30,6 +30,7 @@ arc.scl	cad.draw.arc.scl
 arc.sea	cad.draw.arc.sea
 arc.sed	cad.draw.arc.sed
 arc.ser	cad.draw.arc.ser
+arch.apply	cad.other.arch.apply
 area	cad.tools.area
 array	cad.other.array
 arrayclose	cad.other.arrayclose
@@ -158,7 +159,10 @@ divide	cad.draw.divide
 document.bytes	cad.other.document.bytes
 document.switch	cad.other.document.switch
 donut	cad.draw.donut
+drawing.check	cad.other.drawing.check
 drawing.inspect	cad.other.drawing.inspect
+drawing.profile	cad.other.drawing.profile
+drawing.query	cad.other.drawing.query
 drawingrecovery	cad.file.drawingrecovery
 draworder	cad.other.draworder
 draworder.above	cad.tools.draworder.above

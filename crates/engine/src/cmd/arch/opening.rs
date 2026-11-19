@@ -1,0 +1,228 @@
+//! The `opening` op: a door or a window in a tagged wall. It snaps onto the wall's centre line,
+//! cuts a gap in both faces with a jamb line at each side, and draws a door leaf with its 90°
+//! swing, or a window's three lines.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use cadcraft_doc::{Drawing, EntityKind, Handle, entity_bounds};
+use cadcraft_geom::Vec2;
+use serde_json::{Value, json};
+
+use super::joins::{edit, line};
+use super::ops::{Hinge, Opening, OpeningKind, Side};
+use super::tag::{self, read_tag};
+use super::wall::{self, Shape, VALID_TOL};
+use super::{Build, Ctx, LIMIT, Role, invalid, point, positive};
+use crate::Result;
+
+pub(crate) const KIND: &str = "opening";
+
+/// Geometric tolerance, as a part of the wall thickness.
+const TOL: f64 = 1e-4;
+
+/// A place on a wall's centre line: a segment of the wall and how far along it.
+struct Spot<'a> {
+    wall: &'a Shape,
+    start: Vec2,
+    dir: Vec2,
+    along: f64,
+    /// How far the point looked for is from it.
+    off: f64,
+}
+
+impl Spot<'_> {
+    /// The point `t` along the segment and `off` to its left, from the path.
+    fn at(&self, t: f64, off: f64) -> Vec2 {
+        self.start + self.dir * t + self.dir.perp() * off
+    }
+}
+
+/// The place on the centre lines of `walls` nearest to `at`.
+fn nearest<'a>(walls: impl Iterator<Item = &'a Shape>, at: Vec2) -> Option<Spot<'a>> {
+    let mut best: Option<Spot<'a>> = None;
+    for wall in walls {
+        let centre = wall.centre();
+        for (a, b) in wall.segments() {
+            let dir = (b - a).normalized();
+            let along = (at - a).dot(dir).clamp(0.0, a.dist(b));
+            let off = at.dist(a + dir * along + dir.perp() * centre);
+            if best.as_ref().is_none_or(|s| off < s.off) {
+                best = Some(Spot { wall, start: a, dir, along, off });
+            }
+        }
+    }
+    best
+}
+
+/// A face line of the wall that holds the whole gap, as its ends ordered along the segment.
+struct Held {
+    handle: Handle,
+    lo: (f64, Vec2),
+    hi: (f64, Vec2),
+}
+
+impl Build for Opening {
+    fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
+        let at = point("at", self.at)?;
+        let width = positive("width", self.width)?;
+        let id = tag::new_id(self.id.as_deref(), "o", &tag::ids(cx.doc, KIND), KIND)?;
+        let shapes = wall::shapes(cx.doc);
+        let found = match &self.wall {
+            Some(w) => {
+                let wall = shapes.get(w.as_str()).ok_or_else(|| invalid(format!("there is no wall `{w}` drawn by arch.apply in the drawing")))?;
+                nearest(std::iter::once(wall), at)
+            }
+            None => nearest(shapes.values(), at),
+        };
+        let where_ = format!("[{}, {}]", num(at.x), num(at.y));
+        let spot =
+            found.ok_or_else(|| invalid(format!("no wall within its thickness of `at` {where_}: the drawing has no walls drawn by arch.apply")))?;
+        let thickness = spot.wall.thickness;
+        if spot.off > thickness {
+            return Err(invalid(format!(
+                "no wall within its thickness of `at` {where_}: the centre line of the nearest, `{}`, is {} away",
+                spot.wall.id,
+                num(spot.off)
+            )));
+        }
+        let eps = thickness * TOL;
+        let (l, r) = spot.wall.offsets();
+        let centre = spot.at(spot.along, spot.wall.centre());
+        if spot.off > eps {
+            cx.warn(
+                "OPENING_SNAPPED",
+                format!(
+                    "`at` {where_} was moved {} onto the centre line of wall `{}`, to [{}, {}]",
+                    num(spot.off),
+                    spot.wall.id,
+                    num(centre.x),
+                    num(centre.y)
+                ),
+            );
+        }
+        let (t0, t1) = (spot.along - width / 2.0, spot.along + width / 2.0);
+        let faces = wall::wall_faces(cx.doc);
+        let mut held = Vec::with_capacity(2);
+        for off in [l, r] {
+            let base = spot.at(0.0, off);
+            let on = |p: Vec2| spot.dir.cross(p - base).abs() <= eps;
+            let pieces: Vec<Held> = faces
+                .iter()
+                .filter(|f| f.wall == spot.wall.id && on(f.a) && on(f.b))
+                .map(|f| {
+                    let (sa, sb) = ((f.a - base).dot(spot.dir), (f.b - base).dot(spot.dir));
+                    let (lo, hi) = if sa <= sb { ((sa, f.a), (sb, f.b)) } else { ((sb, f.b), (sa, f.a)) };
+                    Held { handle: f.handle, lo, hi }
+                })
+                .collect();
+            let room = pieces.iter().filter(|p| p.lo.0 <= spot.along && spot.along <= p.hi.0).map(|p| p.hi.0 - p.lo.0).fold(0.0, f64::max);
+            let Some(piece) = pieces.into_iter().find(|p| p.lo.0 <= t0 + eps && t1 <= p.hi.0 + eps) else {
+                return Err(invalid(format!(
+                    "a {} wide opening does not fit on wall `{}` at {where_}: the face there runs {} between corners, joins and other openings",
+                    num(width),
+                    spot.wall.id,
+                    num(room)
+                )));
+            };
+            held.push((piece, off));
+        }
+
+        let mut made = Vec::new();
+        for (piece, off) in held {
+            let mut rest = Vec::with_capacity(2);
+            if t0 - piece.lo.0 > eps {
+                rest.push((piece.lo.1, spot.at(t0, off)));
+            }
+            if piece.hi.0 - t1 > eps {
+                rest.push((spot.at(t1, off), piece.hi.1));
+            }
+            edit(cx.doc, piece.handle, rest, None, &mut made)?;
+        }
+        let kind = match self.kind {
+            OpeningKind::Door => "door",
+            OpeningKind::Window => "window",
+        };
+        let data = json!({"id": id, "type": kind, "wall": spot.wall.id, "at": [centre.x, centre.y], "width": width});
+        for t in [t0, t1] {
+            made.push(cx.add_tagged(Role::Wall, line(spot.at(t, l), spot.at(t, r)), KIND, &data)?);
+        }
+        match self.kind {
+            OpeningKind::Door => {
+                let (hinge_at, shut) = match self.hinge.unwrap_or(Hinge::Start) {
+                    Hinge::Start => (t0, spot.dir),
+                    Hinge::End => (t1, -spot.dir),
+                };
+                let (face, open) = match self.side.unwrap_or(Side::Left) {
+                    Side::Left => (l, spot.dir.perp()),
+                    Side::Right => (r, -spot.dir.perp()),
+                };
+                let hinge = spot.at(hinge_at, face);
+                made.push(cx.add_tagged(Role::Door, line(hinge, hinge + open * width), KIND, &data)?);
+                // Arcs run counter-clockwise from start to end.
+                let (start, end) = if shut.cross(open) > 0.0 { (shut.angle(), open.angle()) } else { (open.angle(), shut.angle()) };
+                let swing = cadcraft_doc::Arc { center: hinge.to3(0.0), radius: width, start, end };
+                made.push(cx.add_tagged(Role::Door, EntityKind::Arc(swing), KIND, &data)?);
+            }
+            OpeningKind::Window => {
+                for off in [l, (l + r) / 2.0, r] {
+                    made.push(cx.add_tagged(Role::Window, line(spot.at(t0, off), spot.at(t1, off)), KIND, &data)?);
+                }
+            }
+        }
+        cx.id = Some(id);
+        Ok(made)
+    }
+}
+
+/// The entities of the tagged openings, with their tags, that are still where the tag puts them:
+/// `at` on the centre line of a tagged wall, and the entity around `at`. A COPY or MOVE of one
+/// keeps the tag but not the place, and is treated as untagged.
+pub(crate) fn members(doc: &Drawing, walls: &BTreeMap<String, Shape>) -> Vec<(Handle, Value)> {
+    doc.model
+        .iter()
+        .filter_map(|e| {
+            let (kind, data) = read_tag(&e.common)?;
+            if kind != KIND {
+                return None;
+            }
+            let (wall, at, width) = placed(&data, walls)?;
+            let tol = (wall.thickness * 0.05).min(VALID_TOL);
+            let spot = nearest(std::iter::once(wall), at)?;
+            // A door leaf reaches a width from its hinge, half a width from `at`.
+            let reach = 1.5 * width + wall.thickness + tol;
+            let fits = entity_bounds(doc, e, 0).corners().iter().all(|c| c.dist(at) <= reach);
+            (spot.off <= tol && fits).then(|| (e.handle, data))
+        })
+        .collect()
+}
+
+fn placed<'a>(data: &Value, walls: &'a BTreeMap<String, Shape>) -> Option<(&'a Shape, Vec2, f64)> {
+    let wall = data.get("wall").and_then(Value::as_str).and_then(|w| walls.get(w))?;
+    let at = data.get("at").and_then(|p| Some(Vec2::new(p.get(0)?.as_f64()?, p.get(1)?.as_f64()?)))?;
+    let width = data.get("width").and_then(Value::as_f64).filter(|w| *w > 0.0 && *w <= LIMIT)?;
+    Some((wall, at, width))
+}
+
+/// The gaps the tagged openings cut in their walls' faces, so a room loop runs across a doorway.
+pub(crate) fn gaps(doc: &Drawing, walls: &BTreeMap<String, Shape>) -> Vec<(Vec2, Vec2)> {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for (_, data) in members(doc, walls) {
+        let Some(id) = data.get("id").and_then(Value::as_str) else { continue };
+        if !seen.insert(id.to_string()) {
+            continue;
+        }
+        let Some((wall, at, width)) = placed(&data, walls) else { continue };
+        let Some(spot) = nearest(std::iter::once(wall), at) else { continue };
+        let (l, r) = wall.offsets();
+        for off in [l, r] {
+            out.push((spot.at(spot.along - width / 2.0, off), spot.at(spot.along + width / 2.0, off)));
+        }
+    }
+    out
+}
+
+/// A length for a message, to a thousandth.
+fn num(v: f64) -> f64 {
+    (v * 1000.0).round() / 1000.0
+}

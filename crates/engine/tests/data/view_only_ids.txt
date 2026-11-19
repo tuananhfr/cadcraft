@@ -42,7 +42,10 @@ dimstyle.overrides
 dist
 document.bytes
 document.switch
+drawing.check
 drawing.inspect
+drawing.profile
+drawing.query
 drawingrecovery
 dsettings
 dynmode

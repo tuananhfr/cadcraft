@@ -750,7 +750,7 @@ fn main() -> eframe::Result {
                 app.open_path(f);
             }
             if app.session.docs.is_empty() {
-                app.session.new_drawing(false);
+                app.session.new_drawing(true);
             }
             // Opened again by the update installer: in the interface language, now that the preferences are read.
             if let Some(update) = &update {

@@ -297,11 +297,7 @@ pub fn page(ui: &mut egui::Ui, brand: &Brand, logo: Option<&egui::TextureHandle>
                 });
                 if *stage == Stage::Permission {
                     ui.add_space(6.0);
-                    ui.label(
-                        RichText::new(format!("Windows sẽ hỏi quyền cho “{name}”. Chọn “Có” (Yes) để gỡ {name}."))
-                            .size(13.5)
-                            .color(p.muted),
-                    );
+                    ui.label(RichText::new(format!("Windows sẽ hỏi quyền cho “{name}”. Chọn “Có” (Yes) để gỡ {name}.")).size(13.5).color(p.muted));
                 }
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                     ui.label(RichText::new("Không tắt máy trong lúc gỡ cài đặt. Các bản vẽ và tệp của bạn không bị xoá.").size(12.5).color(p.muted));

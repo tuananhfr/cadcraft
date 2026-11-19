@@ -1,5 +1,6 @@
 //! The user's work in progress that the engine keeps in the `Session` rather than in a tab, set
-//! aside while a pi-core request runs on another tab and put back before the next frame.
+//! aside while a pi-core request runs on another tab or opens one in the background, and put back
+//! before the next frame.
 
 use cadcraft_engine::doc::Handle;
 use cadcraft_engine::geom::{Bounds2, Vec2};

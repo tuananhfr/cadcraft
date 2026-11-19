@@ -2517,7 +2517,7 @@ ribbon	Fonts	Phông chữ
 	Object Snap Tracking (F11)	Dò theo truy bắt điểm (F11)
 	Polar Tracking (F10)	Dò theo góc cực (F10)
 	Snap Mode (F9)	Chế độ bắt lưới (F9)
-	New (metric)	Mới (hệ mét)
+	New (inch)	Mới (inch)
 	Open sample drawing	Mở bản vẽ mẫu
 	Dock command line at top	Neo dòng lệnh ở trên
 	Dock command line at bottom	Neo dòng lệnh ở dưới
@@ -5371,3 +5371,26 @@ echo	`{file_name}` is not a .ctb or .stb file	`{file_name}` không phải tệp 
 	{path} is no longer read at start	{path} không còn được đọc khi mở nữa
 echo	{path} is in a folder UbotCAD only reads; delete the file there	{path} nằm trong thư mục UbotCAD chỉ đọc; hãy xoá tệp ở đó
 echo	there is no plot styles folder that can be written here	không có thư mục nét in (Plot Styles) nào ghi được ở đây
+	Architectural Batch	Lô vẽ kiến trúc
+	`layers`: {n:?} is not a valid layer name	`layers`: {n:?} không phải tên lớp hợp lệ
+	`path` point {} is the same as the point before it	điểm {} của `path` trùng với điểm trước nó
+	`path` turns back on itself at point {}	`path` quay ngược lại chính nó tại điểm {}
+	the closed `path` encloses no area	`path` khép kín không bao diện tích nào
+	segment {i} of `path` is too short for the wall thickness at its corners	đoạn {i} của `path` quá ngắn so với chiều dày tường tại các góc của nó
+	Profile Drawing	Tóm tắt bản vẽ
+	Query Drawing	Truy vấn bản vẽ
+	`{key}` must hold names	`{key}` phải chứa các tên
+	`{key}` must be a name or a list of names	`{key}` phải là một tên hoặc danh sách tên
+	`mode` must be "count" or "list", not `{other}`	`mode` phải là "count" hoặc "list", không phải `{other}`
+	`group_by` must be layer, type or block, not `{g}`	`group_by` phải là layer, type hoặc block, không phải `{g}`
+	AI đang vẽ ở {tab}	AI đang vẽ ở {tab}
+	AI vừa vẽ ở {tab}	AI vừa vẽ ở {tab}
+	Xem	Xem
+	Check Drawing	Soát lỗi bản vẽ
+	the parameters must be an object	các tham số phải là một đối tượng
+	unknown parameter `{k}`	tham số không xác định `{k}`
+	`room_min` must be zero or a positive number of m²	`room_min` phải là 0 hoặc một số m² dương
+	`handles` must be a list of handles	`handles` phải là danh sách mã đối tượng
+	`handles` holds {h}, which is not a handle	`handles` có {h}, không phải mã đối tượng
+	`rules` must be a list of rule codes	`rules` phải là danh sách mã luật kiểm tra
+	`rules` holds {r}, which is not a rule; the rules are {codes}	`rules` có {r}, không phải luật kiểm tra; các luật là {codes}

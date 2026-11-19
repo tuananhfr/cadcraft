@@ -1,0 +1,501 @@
+//! `arch.apply` walls with L, T and X joins, door and window openings that cut their wall, and
+//! rooms with their area.
+
+mod common;
+
+use std::f64::consts::{FRAC_PI_2, TAU};
+use std::sync::Arc;
+
+use cadcraft_engine::Session;
+use cadcraft_engine::doc::{Common, DimKind, Entity, EntityKind, Handle, Line, Space, entity_bounds};
+use cadcraft_engine::geom::{Bounds2, Vec2};
+use common::arch::{apply, tag_of, tagged};
+use serde_json::{Value, json};
+
+const TOL: f64 = 1e-6;
+
+fn metric() -> Session {
+    let mut s = Session::new();
+    s.new_drawing(true);
+    s
+}
+
+fn closed_wall() -> Value {
+    json!({"op": "wall", "path": [[0, 0], [8000, 0], [8000, 12000], [0, 12000]], "closed": true, "thickness": 200, "justify": "inside"})
+}
+
+fn partition() -> Value {
+    json!({"op": "wall", "path": [[4000, 0], [4000, 12000]], "thickness": 100})
+}
+
+fn straight(id: &str) -> Value {
+    json!({"op": "wall", "id": id, "path": [[0, 0], [5000, 0]], "thickness": 200})
+}
+
+fn segment(s: &Session, h: Handle) -> Option<(Vec2, Vec2)> {
+    match &s.doc().unwrap().entity(h)?.kind {
+        EntityKind::Line(l) => Some((l.a.xy(), l.b.xy())),
+        _ => None,
+    }
+}
+
+fn wall_lines(s: &Session) -> Vec<(Vec2, Vec2)> {
+    tagged(s, "wall").into_iter().filter_map(|h| segment(s, h)).collect()
+}
+
+fn on_layer(s: &Session, layer: &str) -> Vec<Arc<Entity>> {
+    s.doc().unwrap().model.iter().filter(|e| e.common.layer == layer).cloned().collect()
+}
+
+fn lines_of(es: &[Arc<Entity>]) -> Vec<(Vec2, Vec2)> {
+    es.iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Line(l) => Some((l.a.xy(), l.b.xy())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The x spans, smallest first, of the `lines` lying along y = `y`.
+fn along_y(lines: &[(Vec2, Vec2)], y: f64) -> Vec<(f64, f64)> {
+    let mut v: Vec<(f64, f64)> = lines
+        .iter()
+        .filter(|(a, b)| (a.y - y).abs() < TOL && (b.y - y).abs() < TOL && (a.x - b.x).abs() > TOL)
+        .map(|(a, b)| (a.x.min(b.x), a.x.max(b.x)))
+        .collect();
+    v.sort_by(|p, q| p.0.total_cmp(&q.0));
+    v
+}
+
+/// The y spans, smallest first, of the `lines` lying along x = `x`.
+fn along_x(lines: &[(Vec2, Vec2)], x: f64) -> Vec<(f64, f64)> {
+    let swapped: Vec<(Vec2, Vec2)> = lines.iter().map(|(a, b)| (Vec2::new(a.y, a.x), Vec2::new(b.y, b.x))).collect();
+    along_y(&swapped, x)
+}
+
+#[track_caller]
+fn assert_spans(got: Vec<(f64, f64)>, want: &[(f64, f64)]) {
+    assert_eq!(got.len(), want.len(), "spans {got:?}, want {want:?}");
+    for (g, w) in got.iter().zip(want) {
+        assert!((g.0 - w.0).abs() < TOL && (g.1 - w.1).abs() < TOL, "spans {got:?}, want {want:?}");
+    }
+}
+
+fn handles(r: &Value, op: usize) -> Vec<Handle> {
+    let mut v: Vec<Handle> = r["ops"][op]["handles"].as_array().unwrap().iter().map(|h| Handle::parse_hex(h.as_str().unwrap()).unwrap()).collect();
+    v.sort();
+    v
+}
+
+fn has_warning(r: &Value, code: &str) -> bool {
+    r["warnings"].as_array().unwrap().iter().any(|w| w["code"] == code)
+}
+
+fn error(s: &mut Session, ops: Value) -> String {
+    s.execute("arch.apply", &json!({ "ops": ops })).unwrap_err().to_string()
+}
+
+/// Handles of the wall lines tagged with wall id `id`, sorted.
+fn wall_handles(s: &Session, id: &str) -> Vec<Handle> {
+    let mut v: Vec<Handle> = tagged(s, "wall").into_iter().filter(|h| tag_of(s, *h).unwrap()["id"] == id).collect();
+    v.sort();
+    v
+}
+
+/// Texts on `layer`: value, height and box.
+fn texts(s: &Session, layer: &str) -> Vec<(String, f64, Bounds2)> {
+    let d = s.doc().unwrap();
+    on_layer(s, layer)
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Text(t) => Some((t.value.clone(), t.height, entity_bounds(d, e, 0))),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn closed_wall_has_mitred_corners() {
+    let mut s = metric();
+    let r = apply(&mut s, json!([closed_wall()]));
+    let w = wall_lines(&s);
+    assert_eq!(w.len(), 8, "{w:?}");
+    for y in [0.0, 12000.0] {
+        assert_spans(along_y(&w, y), &[(0.0, 8000.0)]);
+    }
+    for x in [0.0, 8000.0] {
+        assert_spans(along_x(&w, x), &[(0.0, 12000.0)]);
+    }
+    for y in [200.0, 11800.0] {
+        assert_spans(along_y(&w, y), &[(200.0, 7800.0)]);
+    }
+    for x in [200.0, 7800.0] {
+        assert_spans(along_x(&w, x), &[(200.0, 11800.0)]);
+    }
+    // No gap: every line end meets exactly one other line end.
+    let ends: Vec<Vec2> = w.iter().flat_map(|(a, b)| [*a, *b]).collect();
+    for p in &ends {
+        assert_eq!(ends.iter().filter(|q| q.near(*p, TOL)).count(), 2, "{p:?} in {w:?}");
+    }
+    assert_eq!(r["ops"][0]["id"], "w1");
+    assert_eq!(handles(&r, 0), wall_handles(&s, "w1"));
+    let tag = tag_of(&s, handles(&r, 0)[0]).unwrap();
+    assert_eq!(
+        tag,
+        json!({"kind": "wall", "id": "w1", "thickness": 200.0, "path": [[0.0, 0.0], [8000.0, 0.0], [8000.0, 12000.0], [0.0, 12000.0]],
+               "justify": "inside", "closed": true})
+    );
+    assert!(r["warnings"].as_array().unwrap().is_empty(), "{r}");
+}
+
+#[test]
+fn center_justify_straddles_the_path() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "wall", "path": [[0, 0], [5000, 0]], "thickness": 200}]));
+    let w = wall_lines(&s);
+    assert_spans(along_y(&w, 100.0), &[(0.0, 5000.0)]);
+    assert_spans(along_y(&w, -100.0), &[(0.0, 5000.0)]);
+    assert_spans(along_x(&w, 0.0), &[(-100.0, 100.0)]);
+    assert_spans(along_x(&w, 5000.0), &[(-100.0, 100.0)]);
+    assert_eq!(w.len(), 4, "{w:?}");
+}
+
+#[test]
+fn t_join_opens_the_outer_wall() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall()]));
+    let r = apply(&mut s, json!([partition()]));
+    let w = wall_lines(&s);
+    for y in [200.0, 11800.0] {
+        assert_spans(along_y(&w, y), &[(200.0, 3950.0), (4050.0, 7800.0)]);
+    }
+    for x in [3950.0, 4050.0] {
+        assert_spans(along_x(&w, x), &[(200.0, 11800.0)]);
+    }
+    // The outer faces stay whole and the partition draws no end lines.
+    for y in [0.0, 12000.0] {
+        assert_spans(along_y(&w, y), &[(0.0, 8000.0)]);
+    }
+    assert_eq!(w.len(), 12, "{w:?}");
+    assert_eq!(r["ops"][0]["id"], "w2");
+    let reported = handles(&r, 0);
+    for h in wall_handles(&s, "w2") {
+        assert!(reported.contains(&h), "{h:?} not in {reported:?}");
+    }
+    assert!(r["warnings"].as_array().unwrap().is_empty(), "{r}");
+}
+
+#[test]
+fn a_wall_drawn_across_an_earlier_partition_end_joins_it() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "wall", "path": [[4000, 250], [4000, 11750]], "thickness": 100}]));
+    let r = apply(&mut s, json!([closed_wall()]));
+    let w = wall_lines(&s);
+    for y in [200.0, 11800.0] {
+        assert_spans(along_y(&w, y), &[(200.0, 3950.0), (4050.0, 7800.0)]);
+    }
+    for x in [3950.0, 4050.0] {
+        assert_spans(along_x(&w, x), &[(200.0, 11800.0)]);
+    }
+    assert_eq!(w.len(), 12, "the partition's end lines are gone: {w:?}");
+    let partition = wall_handles(&s, "w1");
+    // Each end is carried to the middle of the wall it reaches.
+    let path = tag_of(&s, partition[0]).unwrap()["path"].clone();
+    let ys: Vec<f64> = path.as_array().unwrap().iter().map(|p| p[1].as_f64().unwrap()).collect();
+    assert!((ys[0] - 100.0).abs() < TOL && (ys[1] - 11900.0).abs() < TOL, "{path}");
+    for h in partition {
+        assert!(handles(&r, 0).contains(&h), "the op reports the partition lines it changed: {h:?}");
+    }
+}
+
+fn hexes(hs: &[Handle]) -> Vec<String> {
+    hs.iter().map(|h| h.hex()).collect()
+}
+
+#[test]
+fn a_copied_wall_line_is_not_part_of_the_wall() {
+    let mut s = metric();
+    apply(&mut s, json!([straight("w1")]));
+    let before = wall_lines(&s);
+    let face = *wall_handles(&s, "w1").iter().find(|h| segment(&s, **h).is_some_and(|(a, b)| a.y == 100.0 && b.y == 100.0)).unwrap();
+    let copied = s.execute("copy", &json!({"handles": hexes(&[face]), "delta": [0, 3000]})).unwrap();
+    let copy = *s.doc().unwrap().model.handles().iter().max().unwrap();
+    assert_eq!(tag_of(&s, copy), tag_of(&s, face), "COPY carries the tag: {copied}");
+    let copy_line = segment(&s, copy).unwrap();
+
+    let r = apply(&mut s, json!([{"op": "wall", "path": [[2000, 2000], [2000, 4000]], "thickness": 100}]));
+    assert!(has_warning(&r, "WALL_JOIN_SKIPPED"), "{r}");
+    assert_eq!(segment(&s, copy), Some(copy_line), "the copy is left as it is");
+    let w1: Vec<(Vec2, Vec2)> = wall_handles(&s, "w1").into_iter().filter(|h| *h != copy).filter_map(|h| segment(&s, h)).collect();
+    assert_eq!(w1.len(), before.len(), "{w1:?}");
+    assert_spans(along_y(&w1, 100.0), &[(0.0, 5000.0)]);
+    assert_spans(along_y(&w1, -100.0), &[(0.0, 5000.0)]);
+    let new_wall: Vec<(Vec2, Vec2)> = wall_handles(&s, "w2").into_iter().filter_map(|h| segment(&s, h)).collect();
+    assert_spans(along_x(&new_wall, 1950.0), &[(2000.0, 4000.0)]);
+}
+
+#[test]
+fn a_moved_whole_wall_no_longer_joins() {
+    let mut s = metric();
+    apply(&mut s, json!([straight("w1")]));
+    let lines = wall_handles(&s, "w1");
+    s.execute("move", &json!({"handles": hexes(&lines), "delta": [0, 3000]})).unwrap();
+    let moved: Vec<(Vec2, Vec2)> = lines.iter().filter_map(|h| segment(&s, *h)).collect();
+
+    let r = apply(&mut s, json!([{"op": "wall", "path": [[2500, -2000], [2500, 2000]], "thickness": 200}]));
+    assert_eq!(r["ops"][0]["id"], "w2");
+    assert_eq!(lines.iter().filter_map(|h| segment(&s, *h)).collect::<Vec<_>>(), moved, "the moved lines are not cut");
+    let new_wall: Vec<(Vec2, Vec2)> = wall_handles(&s, "w2").into_iter().filter_map(|h| segment(&s, h)).collect();
+    for x in [2400.0, 2600.0] {
+        assert_spans(along_x(&new_wall, x), &[(-2000.0, 2000.0)]);
+    }
+    assert_eq!(new_wall.len(), 4, "{new_wall:?}");
+}
+
+#[test]
+fn l_and_x_joins() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "wall", "id": "a", "path": [[0, 0], [5000, 0]], "thickness": 200}]));
+    apply(&mut s, json!([{"op": "wall", "id": "b", "path": [[5000, 0], [5000, 4000]], "thickness": 200}]));
+    let w = wall_lines(&s);
+    assert_spans(along_y(&w, -100.0), &[(0.0, 5100.0)]);
+    assert_spans(along_y(&w, 100.0), &[(0.0, 4900.0)]);
+    assert_spans(along_x(&w, 5100.0), &[(-100.0, 4000.0)]);
+    assert_spans(along_x(&w, 4900.0), &[(100.0, 4000.0)]);
+    assert_spans(along_x(&w, 0.0), &[(-100.0, 100.0)]);
+    assert_spans(along_y(&w, 4000.0), &[(4900.0, 5100.0)]);
+    assert_eq!(w.len(), 6, "no end line at the corner: {w:?}");
+
+    let mut s = metric();
+    let r = apply(
+        &mut s,
+        json!([
+            {"op": "wall", "id": "a", "path": [[0, 0], [6000, 0]], "thickness": 200},
+            {"op": "wall", "id": "b", "path": [[3000, -3000], [3000, 3000]], "thickness": 200},
+        ]),
+    );
+    let w = wall_lines(&s);
+    for y in [100.0, -100.0] {
+        assert_spans(along_y(&w, y), &[(0.0, 2900.0), (3100.0, 6000.0)]);
+    }
+    for x in [2900.0, 3100.0] {
+        assert_spans(along_x(&w, x), &[(-3000.0, -100.0), (100.0, 3000.0)]);
+    }
+    assert_eq!(w.len(), 12, "{w:?}");
+    // Wall `a` was cut by the next op of the same batch; its op reports what is left of it.
+    assert_eq!(handles(&r, 0), wall_handles(&s, "a"));
+    assert_eq!(handles(&r, 1), wall_handles(&s, "b"));
+}
+
+#[test]
+fn untagged_wall_layer_line_is_left_alone() {
+    let mut s = metric();
+    let common = Common { layer: "A-WALL".into(), ..Common::default() };
+    let line = EntityKind::Line(Line { a: Vec2::new(2000.0, -1000.0).to3(0.0), b: Vec2::new(2000.0, 1000.0).to3(0.0) });
+    let h = s.doc_mut().unwrap().add(&Space::Model, common, line).unwrap();
+    let before = s.doc().unwrap().entity(h).unwrap().clone();
+    let r = apply(&mut s, json!([straight("w1")]));
+    assert_eq!(s.doc().unwrap().entity(h).unwrap(), &before);
+    assert!(has_warning(&r, "WALL_JOIN_SKIPPED"), "{r}");
+    assert_spans(along_y(&wall_lines(&s), 100.0), &[(0.0, 5000.0)]);
+}
+
+#[test]
+fn door_cuts_the_wall_and_swings() {
+    let mut s = metric();
+    let r = apply(
+        &mut s,
+        json!([straight("w1"), {"op": "opening", "type": "door", "at": [2000, 0], "width": 900, "wall": "w1", "hinge": "start", "side": "left"}]),
+    );
+    let w = wall_lines(&s);
+    for y in [100.0, -100.0] {
+        assert_spans(along_y(&w, y), &[(0.0, 1550.0), (2450.0, 5000.0)]);
+    }
+    let jambs = lines_of(&on_layer(&s, "A-WALL"));
+    for x in [1550.0, 2450.0] {
+        assert_spans(along_x(&jambs, x), &[(-100.0, 100.0)]);
+    }
+    let door = on_layer(&s, "A-DOOR");
+    let leaves = lines_of(&door);
+    assert_eq!(leaves.len(), 1, "{leaves:?}");
+    let (a, b) = leaves[0];
+    assert!((a.dist(b) - 900.0).abs() < TOL);
+    assert!(a.y >= 100.0 - TOL && b.y >= 100.0 - TOL, "the leaf is on the left: {leaves:?}");
+    let arcs: Vec<_> = door
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Arc(a) => Some(a.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(arcs.len(), 1);
+    let arc = &arcs[0];
+    assert!((arc.radius - 900.0).abs() < TOL);
+    let sweep = (arc.end - arc.start).rem_euclid(TAU);
+    assert!((sweep - FRAC_PI_2).abs() < 1e-9, "sweep {sweep}");
+    let mid = Vec2::polar(arc.center.xy(), arc.radius, arc.start + sweep / 2.0);
+    assert!(mid.y > 100.0, "the swing is on the left: {mid:?}");
+    let ends = [Vec2::polar(arc.center.xy(), arc.radius, arc.start), Vec2::polar(arc.center.xy(), arc.radius, arc.end)];
+    for p in [Vec2::new(2450.0, 100.0), Vec2::new(1550.0, 1000.0)] {
+        assert!(ends.iter().any(|e| e.near(p, TOL)), "{p:?} is not an end of the arc {ends:?}");
+    }
+    let opening = tagged(&s, "opening");
+    assert_eq!(opening.len(), 4, "two jambs, the leaf and the arc");
+    assert_eq!(
+        tag_of(&s, opening[0]).unwrap(),
+        json!({"kind": "opening", "id": "o1", "type": "door", "wall": "w1", "at": [2000.0, 0.0], "width": 900.0})
+    );
+    assert_eq!(r["ops"][1]["id"], "o1");
+    assert_eq!(handles(&r, 0), wall_handles(&s, "w1"));
+    for h in handles(&r, 1) {
+        assert!(opening.contains(&h), "the door op reports its own objects, the wall op the wall: {h:?}");
+    }
+}
+
+#[test]
+fn window_draws_three_lines_on_a_wind_layer() {
+    let mut s = metric();
+    apply(&mut s, json!([straight("w1"), {"op": "opening", "type": "window", "at": [2500, 0], "width": 1200}]));
+    let w = wall_lines(&s);
+    for y in [100.0, -100.0] {
+        assert_spans(along_y(&w, y), &[(0.0, 1900.0), (3100.0, 5000.0)]);
+    }
+    let glass = lines_of(&on_layer(&s, "A-WIND"));
+    assert_eq!(glass.len(), 3, "{glass:?}");
+    for y in [100.0, 0.0, -100.0] {
+        assert_spans(along_y(&glass, y), &[(1900.0, 3100.0)]);
+    }
+}
+
+#[test]
+fn opening_snaps_to_the_nearest_wall() {
+    let mut s = metric();
+    apply(&mut s, json!([straight("w1")]));
+    let r = apply(&mut s, json!([{"op": "opening", "type": "window", "at": [2000, 80], "width": 900}]));
+    assert!(has_warning(&r, "OPENING_SNAPPED"), "{r}");
+    assert_spans(along_y(&wall_lines(&s), 100.0), &[(0.0, 1550.0), (2450.0, 5000.0)]);
+    assert_eq!(tag_of(&s, tagged(&s, "opening")[0]).unwrap()["at"], json!([2000.0, 0.0]));
+
+    let e = error(&mut s, json!([{"op": "opening", "type": "door", "at": [2000, 2000], "width": 900}]));
+    assert!(e.contains("op 0 (opening)") && e.contains("no wall within"), "{e}");
+}
+
+#[test]
+fn opening_wider_than_the_wall_segment_errors() {
+    let mut s = metric();
+    let e = error(
+        &mut s,
+        json!([{"op": "wall", "id": "w1", "path": [[0, 0], [1000, 0]], "thickness": 200}, {"op": "opening", "type": "door", "at": [500, 0], "width": 1200}]),
+    );
+    assert!(e.contains("op 1 (opening)") && e.contains("does not fit"), "{e}");
+    assert!(tagged(&s, "wall").is_empty());
+}
+
+#[test]
+fn room_from_boundary() {
+    let mut s = metric();
+    let r = apply(&mut s, json!([{"op": "room", "name": "PHÒNG NGỦ", "boundary": [[0, 0], [4000, 0], [4000, 6000], [0, 6000]]}]));
+    let t = texts(&s, "A-ROOM");
+    let mut values: Vec<&str> = t.iter().map(|(v, _, _)| v.as_str()).collect();
+    values.sort();
+    assert_eq!(values, ["PHÒNG NGỦ", "S = 24,0 m²"]);
+    let room = Bounds2::new(Vec2::new(0.0, 0.0), Vec2::new(4000.0, 6000.0));
+    for (v, height, b) in &t {
+        assert_eq!(*height, 300.0);
+        assert!(room.contains_box(b), "{v} at {b:?}");
+    }
+    assert!(!t[0].2.intersects(&t[1].2), "{t:?}");
+    let rooms = tagged(&s, "room");
+    assert_eq!(rooms.len(), 2);
+    assert_eq!(
+        tag_of(&s, rooms[0]).unwrap(),
+        json!({"kind": "room", "id": "r1", "name": "PHÒNG NGỦ", "area": 24.0,
+               "boundary": [[0.0, 0.0], [4000.0, 0.0], [4000.0, 6000.0], [0.0, 6000.0]]})
+    );
+    assert_eq!(r["ops"][0]["id"], "r1");
+}
+
+#[test]
+fn room_from_pick() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), partition()]));
+    apply(&mut s, json!([{"op": "room", "name": "P1", "pick": [2000, 6000]}]));
+    let t = texts(&s, "A-ROOM");
+    let mut values: Vec<&str> = t.iter().map(|(v, _, _)| v.as_str()).collect();
+    values.sort();
+    assert_eq!(values, ["P1", "S = 43,5 m²"]);
+    let left = Bounds2::new(Vec2::new(200.0, 200.0), Vec2::new(3950.0, 11800.0));
+    for (v, _, b) in &t {
+        assert!(left.contains_box(b), "{v} at {b:?}");
+    }
+    let area = tag_of(&s, tagged(&s, "room")[0]).unwrap()["area"].as_f64().unwrap();
+    assert!((area - 43.5).abs() < 1e-6, "{area}");
+}
+
+#[test]
+fn room_pick_outside_any_loop_errors() {
+    let mut s = metric();
+    let e = error(&mut s, json!([{"op": "room", "name": "P1", "pick": [0, 0]}]));
+    assert!(e.contains("op 0 (room)") && e.contains("not inside"), "{e}");
+    apply(&mut s, json!([closed_wall()]));
+    let e = error(&mut s, json!([{"op": "room", "name": "P1", "pick": [20000, 20000]}]));
+    assert!(e.contains("op 0 (room)") && e.contains("not inside"), "{e}");
+    assert!(tagged(&s, "room").is_empty());
+}
+
+/// What a linear dimension measures, along its direction.
+fn measures(s: &Session, h: Handle) -> f64 {
+    match &s.doc().unwrap().entity(h).unwrap().kind {
+        EntityKind::Dimension(d) => match d.kind {
+            DimKind::Linear { rotation } => (d.p14.xy() - d.p13.xy()).dot(Vec2::from_angle(rotation)).abs(),
+            _ => panic!("not a linear dimension"),
+        },
+        _ => panic!("not a dimension"),
+    }
+}
+
+fn is_associative(s: &Session, h: Handle) -> bool {
+    matches!(&s.doc().unwrap().entity(h).unwrap().kind, EntityKind::Dimension(d) if !d.assoc.is_empty())
+}
+
+/// The face line of wall `id` lying along y = `y`.
+fn face_along_y(s: &Session, id: &str, y: f64) -> Handle {
+    *wall_handles(s, id).iter().find(|h| segment(s, **h).is_some_and(|(a, b)| (a.y - y).abs() < TOL && (b.y - y).abs() < TOL)).unwrap()
+}
+
+#[test]
+fn dims_keep_their_measurement_when_a_later_batch_joins_or_cuts_their_wall() {
+    let wall = json!({"op": "wall", "id": "w1", "path": [[0, 0], [5000, 0]], "thickness": 200, "justify": "left"});
+    let dims = json!({"op": "dims", "points": [[0, 0], [5000, 0]], "offset": -800});
+    let later = [
+        ("an L mitre", json!({"op": "wall", "path": [[0, 0], [0, 4000]], "thickness": 200, "justify": "left"})),
+        ("a T join", json!({"op": "wall", "path": [[2500, -3000], [2500, 0]], "thickness": 100})),
+        ("a door", json!({"op": "opening", "type": "door", "at": [4000, 100], "width": 900, "wall": "w1"})),
+    ];
+    for (what, op) in later {
+        let mut s = metric();
+        let r = apply(&mut s, json!([wall, dims]));
+        let ours = handles(&r, 1)[0];
+        let face = face_along_y(&s, "w1", 0.0);
+        let user = s.execute("dimlinear", &json!({"object": face.hex(), "at": [2500, -1600]})).unwrap();
+        let user = Handle::parse_hex(user["handle"].as_str().unwrap()).unwrap();
+        assert!(is_associative(&s, ours) && is_associative(&s, user), "{what}: both dimensions follow the wall face");
+        let r = apply(&mut s, json!([op]));
+        for (whose, h) in [("arch.apply's", ours), ("the user's", user)] {
+            assert!((measures(&s, h) - 5000.0).abs() < TOL, "{what}: {whose} dimension now measures {}", measures(&s, h));
+        }
+        assert!(r["check"]["findings"].as_array().unwrap().iter().all(|f| f["code"] != "DIM_MISMATCH"), "{what}: {r}");
+        let faces = wall_handles(&s, "w1").into_iter().filter_map(|h| segment(&s, h)).collect::<Vec<_>>();
+        assert!(faces.len() >= 3, "{what}: the edited wall is still found by its tag: {faces:?}");
+    }
+}
+
+#[test]
+fn wall_with_one_point_or_zero_thickness_errors() {
+    let mut s = metric();
+    let e = error(&mut s, json!([straight("w1"), {"op": "wall", "path": [[0, 0]], "thickness": 200}]));
+    assert!(e.contains("op 1 (wall)") && e.contains("path"), "{e}");
+    let e = error(&mut s, json!([{"op": "wall", "path": [[0, 0], [1000, 0]], "thickness": 0}]));
+    assert!(e.contains("op 0 (wall)") && e.contains("thickness"), "{e}");
+    assert!(tagged(&s, "wall").is_empty());
+}

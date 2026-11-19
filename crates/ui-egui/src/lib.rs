@@ -321,6 +321,15 @@ impl Services {
     }
 }
 
+/// What a pi-core agent's turn created or changed in one tab (`DocState::uid`), shown until the
+/// user starts a command there or the session's next turn edits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AiHighlight {
+    pub uid: u64,
+    pub session: String,
+    pub handles: Vec<cadcraft_engine::doc::Handle>,
+}
+
 pub struct CadApp {
     pub system_languages: Vec<String>,
     /// Debug locale is session-only so serializing preferences cannot persist it.
@@ -348,6 +357,7 @@ pub struct CadApp {
     pub account: account::State,
     pub updates: updates::State,
     pub picore: picore::State,
+    pub ai_highlight: Option<AiHighlight>,
     /// The "Trợ lý AI" panel's draft, chat list and other view state ([`assistant::panel`]).
     pub assistant: assistant::panel::State,
     pub cmd: cmdline::CmdLine,
@@ -444,6 +454,7 @@ impl CadApp {
             account: account::State::default(),
             updates: updates::State::default(),
             picore: picore::State::default(),
+            ai_highlight: None,
             assistant: assistant::panel::State::default(),
             cmd: cmdline::CmdLine::default(),
             status: None,
@@ -1130,6 +1141,9 @@ impl CadApp {
                     self.queued_shots.push((token, now_ms() + 120.0, 0));
                     self.pending_shots.push((token, path, reply, now_ms() + 8000.0));
                 }
+                control::Outcome::Render(job) => job.spawn(move |result| {
+                    let _ = reply.send(control::render_response(result));
+                }),
             }
             ctx.request_repaint();
         }

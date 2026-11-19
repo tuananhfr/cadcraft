@@ -552,21 +552,34 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
         // A transient message occupies the same bounded readout slot as coordinates.
         // Ellipsis and a tooltip keep either value readable without covering layout tabs.
         let message = app.status.as_ref().filter(|(_, at)| crate::now_ms() - at < 5000.0).map(|(message, _)| message);
-        let readout = message.map(|text| crate::i18n::echo(text).into_owned()).or(coord);
+        // While an agent draws, the readout says where: the user may be looking at another tab.
+        let ai_tab = crate::canvas::ai_highlight::group_tab_title(app).map(|title| crate::tf!("AI đang vẽ ở {tab}", tab = title));
+        let ai_drawing = ai_tab.is_some() && message.is_none();
+        let readout = message.map(|text| crate::i18n::echo(text).into_owned()).or(ai_tab).or(coord);
         if let Some(text) = readout {
             let left = x + 8.0;
             let width = (coord_right - left).max(0.0);
             if width > 4.0 {
-                let color = if message.is_some() { t.warn } else { t.text };
+                let color = if message.is_some() {
+                    t.warn
+                } else if ai_drawing {
+                    t.accent
+                } else {
+                    t.text
+                };
                 let mut job = egui::text::LayoutJob::simple_singleline(text.clone(), crate::theme::body(), color);
                 job.wrap.max_width = width;
                 job.wrap.max_rows = 1;
                 job.wrap.break_anywhere = true;
                 let galley = p.layout_job(job);
                 let rect = Rect::from_min_max(pos2(left, r.top()), pos2(coord_right, r.bottom()));
-                let text_x = if message.is_some() { left } else { coord_right - galley.size().x };
+                let text_x = if message.is_some() || ai_drawing { left } else { coord_right - galley.size().x };
                 p.with_clip_rect(rect).galley(pos2(text_x, r.center().y - galley.size().y / 2.0), galley, color);
-                ui.interact(rect, ui.id().with("status_readout"), Sense::hover()).on_hover_text(text);
+                let resp = ui.interact(rect, ui.id().with("status_readout"), Sense::hover());
+                if ai_drawing {
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &text));
+                }
+                resp.on_hover_text(text);
             }
         }
         let mut toggle_cmd = None;
@@ -684,7 +697,7 @@ pub fn start_page(app: &mut CadApp, ui: &mut egui::Ui) {
     for (index, (label, cmd)) in [
         (crate::tl!("New Drawing"), "new"),
         ("Open...", "open"),
-        (crate::tl!("New (metric)"), "new.metric"),
+        (crate::tl!("New (inch)"), "new.imperial"),
         (crate::tl!("Open sample drawing"), "sample"),
     ]
     .into_iter()
@@ -760,8 +773,8 @@ pub fn start_page(app: &mut CadApp, ui: &mut egui::Ui) {
             app.start("new");
             app.ui.start_tab = false;
         }
-        Some("new.metric") => {
-            let _ = app.run("new", json!({ "metric": true }));
+        Some("new.imperial") => {
+            let _ = app.run("new", json!({ "metric": false }));
             app.ui.start_tab = false;
         }
         Some("sample") => {

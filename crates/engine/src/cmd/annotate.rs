@@ -120,7 +120,7 @@ fn style(s: &Session) -> String {
     s.doc().map(|d| d.header.str("DIMSTYLE", "Standard")).unwrap_or_else(|_| "Standard".into())
 }
 
-fn dim(s: &Session, kind: DimKind, defpt: Vec2, p13: Vec2, p14: Vec2, p15: Vec2, p16: Vec2, text: &str) -> EntityKind {
+pub(crate) fn dim(s: &Session, kind: DimKind, defpt: Vec2, p13: Vec2, p14: Vec2, p15: Vec2, p16: Vec2, text: &str) -> EntityKind {
     EntityKind::Dimension(Dimension {
         kind,
         defpt: v3(defpt),
@@ -150,13 +150,13 @@ fn auto_rotation(p1: Vec2, p2: Vec2, at: Vec2) -> f64 {
     if outside_x && !outside_y { std::f64::consts::FRAC_PI_2 } else { 0.0 }
 }
 
-fn linear_kind(p1: Vec2, p2: Vec2, at: Vec2, rotation: Option<f64>, aligned: bool) -> DimKind {
+pub(crate) fn linear_kind(p1: Vec2, p2: Vec2, at: Vec2, rotation: Option<f64>, aligned: bool) -> DimKind {
     if aligned { DimKind::Aligned } else { DimKind::Linear { rotation: rotation.unwrap_or_else(|| auto_rotation(p1, p2, at)) } }
 }
 
 /// Add a dimension. With DIMASSOC on, definition points that sit on object endpoints,
 /// vertices or centres are attached to them (associative dimensions).
-fn add_dim(s: &mut Session, k: EntityKind) -> Result<Handle> {
+pub(crate) fn add_dim(s: &mut Session, k: EntityKind) -> Result<Handle> {
     let mut k = k;
     if let EntityKind::Dimension(dm) = &mut k
         && dm.assoc.is_empty()

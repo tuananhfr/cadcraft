@@ -3,7 +3,7 @@
 
 use cadcraft_engine::remote::{REFUSAL, refusal};
 use cadcraft_ui_egui::CadApp;
-use cadcraft_ui_egui::control::{ControlRequest, Outcome, handle};
+use cadcraft_ui_egui::control::{ControlRequest, Outcome, RenderJob, handle};
 use serde_json::{Value, json};
 
 /// Methods a pi-core request may reach (spec §5.1). Checked here as well as in `control`, so a
@@ -51,6 +51,9 @@ fn without_user_input(mut result: Value) -> Value {
 pub struct AppBackend<'a> {
     pub app: &'a mut CadApp,
     pub ctx: &'a egui::Context,
+    /// A `ui.render` left for a worker thread: its call answers `null`, and the reply is sent
+    /// once the job has run.
+    pub render: Option<RenderJob>,
 }
 
 impl cadcraft_mcp::Backend for AppBackend<'_> {
@@ -68,6 +71,10 @@ impl cadcraft_mcp::Backend for AppBackend<'_> {
         let reply = match handle(self.app, self.ctx, &request) {
             Outcome::Done(reply) => reply,
             Outcome::Screenshot { .. } => return Err(REFUSAL.to_owned()),
+            Outcome::Render(job) => {
+                self.render = Some(*job);
+                return Ok(Value::Null);
+            }
         };
         if reply.get("ok").and_then(Value::as_bool) != Some(true) {
             return Err(reply.get("error").and_then(Value::as_str).unwrap_or("error").to_owned());

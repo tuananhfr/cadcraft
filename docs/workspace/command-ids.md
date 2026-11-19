@@ -46,6 +46,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `arc.sea` | `cad.draw.arc.sea` | Draw | model, paper | available | edit |  |
 | `arc.sed` | `cad.draw.arc.sed` | Draw | model, paper | available | edit |  |
 | `arc.ser` | `cad.draw.arc.ser` | Draw | model, paper | available | edit |  |
+| `arch.apply` | `cad.other.arch.apply` | Other | model, paper | available | edit |  |
 | `area` | `cad.tools.area` | Tools | model, paper | available | read | aa |
 | `array` | `cad.other.array` | Other | model, paper | available | edit | ar |
 | `arrayclose` | `cad.other.arrayclose` | Other | model, paper | available | edit |  |
@@ -174,7 +175,10 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `document.bytes` | `cad.other.document.bytes` | Other | model, paper | available | read |  |
 | `document.switch` | `cad.other.document.switch` | Other | model, paper | available | read |  |
 | `donut` | `cad.draw.donut` | Draw | model, paper | available | edit | do, doughnut |
+| `drawing.check` | `cad.other.drawing.check` | Other | model, paper | available | read |  |
 | `drawing.inspect` | `cad.other.drawing.inspect` | Other | model, paper | available | read |  |
+| `drawing.profile` | `cad.other.drawing.profile` | Other | model, paper | available | read |  |
+| `drawing.query` | `cad.other.drawing.query` | Other | model, paper | available | read |  |
 | `drawingrecovery` | `cad.file.drawingrecovery` | File | model, paper | available | file |  |
 | `draworder` | `cad.other.draworder` | Other | model, paper | available | edit | dr |
 | `draworder.above` | `cad.tools.draworder.above` | Tools | model, paper | available | edit |  |

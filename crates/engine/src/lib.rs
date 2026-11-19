@@ -55,6 +55,9 @@ pub use cmd::{CommandInfo, CommandSpec, command_specs, find_command};
 pub use licence::{EditPolicy, is_view_only};
 pub use prompt::{Accept, Drag, Input, Interactive, Picker, Prompt, Step};
 
+/// Commands that record no undo step of their own but move along the undo stack.
+pub const UNDO_HISTORY_IDS: &[&str] = &["u", "undo", "redo", "mredo"];
+
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
     #[error("unknown command `{0}`")]
@@ -167,6 +170,9 @@ pub struct DocState {
     /// Opened from a drawing pi-core sent (`open {data}`): the xref paths in it are pi-core's, so
     /// they are never followed, even when the user asks for a reload.
     pub from_remote: bool,
+    /// The pi-core session whose agent turn holds an undo group open here
+    /// ([`Session::ai_group_touch`]).
+    pub ai_group: Option<String>,
 }
 
 static NEXT_UID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -197,6 +203,7 @@ impl DocState {
             block_edit: None,
             ucs_previous: Vec::new(),
             from_remote: false,
+            ai_group: None,
         }
     }
     /// The drawing has changes not saved to its file, or the Block Editor has changes not yet
@@ -970,6 +977,11 @@ impl Session {
         if let Some(why) = cmd::blocks::bedit::refused_in_editor(self, spec.id) {
             return Err(EngineError::Disabled(spec.id.into(), why));
         }
+        // The interface runs read-only commands on its own after edits (constraint glyphs, the
+        // Purge list); only a command that adds or takes back undo steps is the user's own work.
+        if spec.undoable || UNDO_HISTORY_IDS.contains(&spec.id) {
+            self.end_ai_group_for_user();
+        }
         let before = self.state().ok().map(|s| (s.doc.clone(), s.selection.clone(), s.uid));
         let editing = self.state().is_ok_and(|s| s.block_edit.is_some());
         self.lisp_audit_command(spec.id);
@@ -999,7 +1011,7 @@ impl Session {
             (_, r) => r,
         };
         // Opening or closing the Block Editor swaps the whole drawing: nothing in it changed.
-        if self.state().is_ok_and(|s| s.block_edit.is_some()) == editing {
+        if self.state().is_ok_and(|s| s.block_edit.is_some()) == editing && !spec.runs_post_passes {
             self.after_command(before.as_ref().map(|b| &b.0), before.as_ref().map(|b| b.2), spec.undoable && result.is_ok());
         }
         let result = match (result, &before) {
@@ -1019,6 +1031,45 @@ impl Session {
             st.revision += 1;
         }
         result
+    }
+
+    /// Opens the undo group of `session`'s agent turn on the active tab, or keeps it open, so one
+    /// undo takes back the whole turn. Another session's group there ends first.
+    pub fn ai_group_touch(&mut self, session: &str) -> Result<()> {
+        let st = self.state_mut()?;
+        // An UNDO End or a save inside the turn may have closed the engine's group under it.
+        if st.ai_group.as_deref() == Some(session) && st.undo_ctl.group.is_some() {
+            return Ok(());
+        }
+        if st.ai_group.take().is_some() {
+            st.end_undo_group();
+        }
+        st.begin_undo_group();
+        st.ai_group = Some(session.to_owned());
+        Ok(())
+    }
+
+    /// Ends `session`'s agent group on tab `uid`; false when that tab holds no group of it.
+    pub fn ai_group_end(&mut self, uid: u64, session: &str) -> bool {
+        let Some(st) = self.docs.iter_mut().find(|d| d.uid == uid) else { return false };
+        if st.ai_group.as_deref() != Some(session) {
+            return false;
+        }
+        st.ai_group = None;
+        st.end_undo_group();
+        true
+    }
+
+    /// A command of the user's lands outside the agent's group, as its own undo step.
+    fn end_ai_group_for_user(&mut self) {
+        if remote::remote_input() {
+            return;
+        }
+        if let Ok(st) = self.state_mut()
+            && st.ai_group.take().is_some()
+        {
+            st.end_undo_group();
+        }
     }
 
     /// Bump the revision without an undo step (view-only or settings changes that redraw).
@@ -1046,6 +1097,7 @@ impl Session {
     /// Start a command by name or alias as if typed at the command line.
     pub fn start(&mut self, name: &str) -> Result<()> {
         lisp::trust::check_input(self)?;
+        self.end_ai_group_for_user();
         self.last_polar = None;
         let name = name.trim();
         let (transparent, name) = match name.strip_prefix('\'') {

@@ -559,7 +559,7 @@
 	Named Views...	Іменовані види...
 	Nearest	Найближча точка
 	New	Створити
-	New (metric)	Створити (метричне)
+	New (inch)	Новий (дюйми)
 	New Drawing	Нове креслення
 	New Drawing (⌘N)	Нове креслення (⌘N)
 	New Drawing...	Нове креслення...
@@ -4639,3 +4639,10 @@ echo	Only the first {max_rows} rows and {max_cols} columns are pasted.	Вста�
 	{path} is no longer read at start	{path} більше не читається під час запуску
 echo	{path} is in a folder UbotCAD only reads; delete the file there	{path} у теці, яку UbotCAD лише читає; видаліть файл там
 echo	there is no plot styles folder that can be written here	тут немає теки стилів друку, до якої можна записувати
+	Architectural Batch	Пакет архітектурних операцій
+	Profile Drawing	Профіль креслення
+	Query Drawing	Запит до креслення
+	AI đang vẽ ở {tab}	ШІ креслить у {tab}
+	AI vừa vẽ ở {tab}	ШІ щойно креслив у {tab}
+	Xem	Переглянути
+	Check Drawing	Перевірка креслення

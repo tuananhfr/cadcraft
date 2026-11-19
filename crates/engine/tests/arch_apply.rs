@@ -1,0 +1,367 @@
+//! `arch.apply`: grids, dimension chains, text and raw commands drawn as one atomic batch.
+
+mod common;
+
+use std::sync::Arc;
+
+use cadcraft_engine::doc::color::Color;
+use cadcraft_engine::doc::{DimKind, Entity, EntityKind, Handle, entity_bounds};
+use cadcraft_engine::geom::{Bounds2, Vec2};
+use cadcraft_engine::remote::{REFUSAL, with_remote_input};
+use cadcraft_engine::{EngineError, Session};
+use common::arch::{apply, tag_of, tagged};
+use serde_json::{Value, json};
+
+fn metric() -> Session {
+    let mut s = Session::new();
+    s.new_drawing(true);
+    s
+}
+
+fn grid() -> Value {
+    json!({"op": "grid", "xs": [0, 6000, 12000], "ys": [0, 4000]})
+}
+
+fn clayer(s: &Session) -> String {
+    s.doc().unwrap().header.str("CLAYER", "0")
+}
+
+fn count(s: &Session) -> usize {
+    s.doc().unwrap().model.len()
+}
+
+fn undo_len(s: &Session) -> usize {
+    s.state().unwrap().undo.len()
+}
+
+fn on_layer(s: &Session, layer: &str) -> Vec<Arc<Entity>> {
+    s.doc().unwrap().model.iter().filter(|e| e.common.layer == layer).cloned().collect()
+}
+
+fn lines(es: &[Arc<Entity>]) -> Vec<(Vec2, Vec2)> {
+    es.iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Line(l) => Some((l.a.xy(), l.b.xy())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Lengths measured by the linear dimensions among `es`, smallest first.
+fn measured(es: &[Arc<Entity>]) -> Vec<f64> {
+    let mut v: Vec<f64> = es
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Dimension(d) => match d.kind {
+                DimKind::Linear { rotation } => Some((d.p14.xy() - d.p13.xy()).dot(Vec2::from_angle(rotation)).abs()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    v.sort_by(f64::total_cmp);
+    v
+}
+
+fn handles(r: &Value, op: usize) -> Vec<Handle> {
+    r["ops"][op]["handles"].as_array().unwrap().iter().map(|h| Handle::parse_hex(h.as_str().unwrap()).unwrap()).collect()
+}
+
+fn has_warning(r: &Value, code: &str) -> bool {
+    r["warnings"].as_array().unwrap().iter().any(|w| w["code"] == code)
+}
+
+/// What an entity covers, dimensions by their definition points.
+fn covers(s: &Session, h: Handle) -> Bounds2 {
+    let d = s.doc().unwrap();
+    let e = d.entity(h).unwrap();
+    match &e.kind {
+        EntityKind::Dimension(dm) => Bounds2::from_points([dm.p13.xy(), dm.p14.xy(), dm.defpt.xy()]),
+        _ => entity_bounds(d, e, 0),
+    }
+}
+
+#[test]
+fn grid_draws_axes_bubbles_and_dims() {
+    let mut s = metric();
+    let before = clayer(&s);
+    let r = apply(&mut s, json!([grid()]));
+    assert!(r["warnings"].as_array().unwrap().is_empty(), "{r}");
+    assert_eq!(s.doc().unwrap().layer("A-GRID").unwrap().color, Color::Index(1));
+    let g = on_layer(&s, "A-GRID");
+    let axes = lines(&g);
+    assert_eq!(axes.len(), 5);
+    let has = |a: Vec2, b: Vec2| axes.iter().any(|(p, q)| (p.near(a, 1e-9) && q.near(b, 1e-9)) || (p.near(b, 1e-9) && q.near(a, 1e-9)));
+    for x in [0.0, 6000.0, 12000.0] {
+        assert!(has(Vec2::new(x, -1500.0), Vec2::new(x, 5500.0)), "axis x={x}: {axes:?}");
+    }
+    for y in [0.0, 4000.0] {
+        assert!(has(Vec2::new(-1500.0, y), Vec2::new(13500.0, y)), "axis y={y}: {axes:?}");
+    }
+    let bubbles: Vec<Vec2> = g
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Circle(c) => Some((c.center.xy(), c.radius)),
+            _ => None,
+        })
+        .map(|(c, r)| {
+            assert!((r * 2.0 - 800.0).abs() < 1e-9);
+            c
+        })
+        .collect();
+    assert_eq!(bubbles.len(), 5);
+    let mut labels: Vec<String> = Vec::new();
+    for e in &g {
+        if let EntityKind::Text(t) = &e.kind {
+            assert!(bubbles.iter().any(|c| c.near(t.justify_point(), 1e-9)), "label {} is not in a bubble", t.value);
+            labels.push(t.value.clone());
+        }
+    }
+    labels.sort();
+    assert_eq!(labels, ["1", "2", "3", "A", "B"]);
+    assert_eq!(measured(&on_layer(&s, "A-DIMS")), [4000.0, 6000.0, 6000.0]);
+    assert_eq!(clayer(&s), before);
+}
+
+#[test]
+fn layers_param_renames_a_role() {
+    let mut s = metric();
+    apply(&mut s, json!({"ops": [grid()], "layers": {"grid": "TRUC"}}));
+    assert_eq!(lines(&on_layer(&s, "TRUC")).len(), 5);
+    assert!(s.doc().unwrap().layer("A-GRID").is_none());
+}
+
+#[test]
+fn dims_chain_and_overall() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "dims", "points": [[0, 0], [3000, 0], [7000, 0]], "offset": -800, "overall": true}]));
+    let dims = on_layer(&s, "A-DIMS");
+    assert_eq!(measured(&dims), [3000.0, 4000.0, 7000.0]);
+    let line_y = |len: f64| {
+        dims.iter()
+            .find_map(|e| match &e.kind {
+                EntityKind::Dimension(d) if ((d.p14.xy() - d.p13.xy()).len() - len).abs() < 1e-9 => Some(d.defpt.y),
+                _ => None,
+            })
+            .unwrap()
+    };
+    for len in [3000.0, 4000.0, 7000.0] {
+        assert!(line_y(len) < 0.0, "dimension {len} is at y {}", line_y(len));
+    }
+    assert!(line_y(7000.0) < line_y(3000.0) && line_y(7000.0) < line_y(4000.0));
+}
+
+/// The `scale` override of every Dimension among `es`.
+fn dim_scales(es: &[Arc<Entity>]) -> Vec<f64> {
+    es.iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Dimension(d) => Some(d.overrides.get("scale").and_then(Value::as_f64).expect("dimension has a scale override")),
+            _ => None,
+        })
+        .collect()
+}
+
+fn assert_scales(es: &[Arc<Entity>], want: f64, tol: f64) {
+    let got = dim_scales(es);
+    assert!(!got.is_empty());
+    assert!(got.iter().all(|g| (g - want).abs() < tol), "scales {got:?}, want {want}");
+}
+
+#[test]
+fn dims_text_is_250_by_default() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "dims", "points": [[0, 0], [6000, 0]], "offset": -800}]));
+    assert_scales(&on_layer(&s, "A-DIMS"), 100.0, 1e-9);
+}
+
+#[test]
+fn dims_text_height_sets_the_scale() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "dims", "points": [[0, 0], [6000, 0]], "offset": -800, "text_height": 350}]));
+    assert_scales(&on_layer(&s, "A-DIMS"), 140.0, 1e-9);
+}
+
+#[test]
+fn grid_dims_use_the_same_text_height() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "grid", "xs": [0, 6000], "ys": [0, 6000]}]));
+    assert_scales(&on_layer(&s, "A-DIMS"), 100.0, 1e-9);
+}
+
+#[test]
+fn dims_on_an_imperial_drawing_scale_from_its_style() {
+    let mut s = Session::new();
+    s.new_drawing(false);
+    apply(&mut s, json!([{"op": "dims", "points": [[0, 0], [6000, 0]], "offset": -800, "text_height": 250}]));
+    assert_scales(&on_layer(&s, "A-DIMS"), 250.0 / 0.18, 1e-6);
+}
+
+#[test]
+fn dims_with_a_zero_text_height_style_use_2_5() {
+    let mut s = metric();
+    let d = s.doc_mut().unwrap();
+    let name = d.header.str("DIMSTYLE", "Standard");
+    d.dim_styles.iter_mut().find(|st| st.name.eq_ignore_ascii_case(&name)).unwrap().text_height = 0.0;
+    apply(&mut s, json!([{"op": "dims", "points": [[0, 0], [6000, 0]], "offset": -800}]));
+    assert_scales(&on_layer(&s, "A-DIMS"), 100.0, 1e-9);
+}
+
+#[test]
+fn dims_text_height_must_be_positive() {
+    let mut s = metric();
+    let before = count(&s);
+    let e = s.execute("arch.apply", &json!({"ops": [{"op": "dims", "points": [[0, 0], [6000, 0]], "offset": -800, "text_height": 0}]})).unwrap_err();
+    assert!(e.to_string().contains("text_height"), "{e}");
+    assert_eq!(count(&s), before);
+}
+
+#[test]
+fn text_moves_off_an_existing_text() {
+    let mut s = metric();
+    let existing = s.execute("text", &json!({"at": [0, 0], "text": "EXISTING", "height": 250})).unwrap();
+    let existing = Handle::parse_hex(existing["handle"].as_str().unwrap()).unwrap();
+    let r = apply(&mut s, json!([{"op": "text", "at": [100, 50], "text": "NEW", "height": 250}]));
+    let new = handles(&r, 0);
+    assert_eq!(new.len(), 1);
+    assert!(!covers(&s, new[0]).intersects(&covers(&s, existing)), "{:?} overlaps {:?}", covers(&s, new[0]), covers(&s, existing));
+    assert!(has_warning(&r, "LABEL_MOVED"), "{r}");
+}
+
+#[test]
+fn raw_runs_one_engine_command() {
+    let mut s = metric();
+    let before = count(&s);
+    let r = apply(&mut s, json!([{"op": "raw", "command": "circle", "params": {"center": [0, 0], "radius": 50}}]));
+    let created = handles(&r, 0);
+    assert_eq!(created.len(), 1);
+    assert_eq!(count(&s), before + 1);
+    assert!(matches!(&s.doc().unwrap().entity(created[0]).unwrap().kind, EntityKind::Circle(c) if c.radius == 50.0));
+}
+
+#[test]
+fn raw_refuses_a_file_command_under_remote_input() {
+    let mut s = metric();
+    let before = s.state().unwrap().doc.clone();
+    let ops = json!({"ops": [grid(), {"op": "raw", "command": "save", "params": {}}]});
+    let e = with_remote_input(|| s.execute("arch.apply", &ops)).unwrap_err();
+    assert!(e.to_string().contains(REFUSAL), "{e}");
+    assert!(Arc::ptr_eq(&before, &s.state().unwrap().doc));
+}
+
+#[test]
+fn one_undo_step_per_batch() {
+    let mut s = metric();
+    s.execute("circle", &json!({"center": [0, 0], "radius": 1})).unwrap();
+    let (entities, steps) = (count(&s), undo_len(&s));
+    apply(&mut s, json!([grid(), {"op": "text", "at": [0, -3000], "text": "PLAN"}]));
+    assert_eq!(undo_len(&s), steps + 1);
+    s.undo().unwrap();
+    assert_eq!(count(&s), entities);
+}
+
+#[test]
+fn a_failed_batch_leaves_drawing_and_undo_untouched() {
+    let mut s = metric();
+    s.execute("circle", &json!({"center": [0, 0], "radius": 1})).unwrap();
+    let snapshot = |s: &Session| (count(s), s.doc().unwrap().model.handles(), undo_len(s), s.doc().unwrap().layers.clone(), clayer(s));
+    let before = snapshot(&s);
+    let ops = json!({"ops": [
+        grid(),
+        {"op": "raw", "command": "circle", "params": {"center": [100, 100], "radius": 50}},
+        {"op": "text", "at": [0, -3000], "text": "PLAN"},
+        {"op": "dims", "points": [[0, 0]], "offset": 100},
+    ]});
+    let e = s.execute("arch.apply", &ops).unwrap_err();
+    assert!(e.to_string().contains("op 3"), "{e}");
+    assert_eq!(snapshot(&s), before);
+}
+
+#[test]
+fn unknown_op_field_is_refused() {
+    let mut s = metric();
+    let e = s.execute("arch.apply", &json!({"ops": [{"op": "text", "at": [0, 0], "text": "x", "colour": 1}]})).unwrap_err();
+    assert!(matches!(e, EngineError::BadParams { .. }), "{e:?}");
+    assert!(e.to_string().contains("colour"), "{e}");
+}
+
+#[test]
+fn results_list_handles_bbox_and_check() {
+    let mut s = metric();
+    let r = apply(
+        &mut s,
+        json!([
+            grid(),
+            {"op": "text", "at": [20000, 9000], "text": "NOTE"},
+            {"op": "dims", "points": [[0, 0], [0, 4000]], "offset": 3000},
+        ]),
+    );
+    assert!(!handles(&r, 0).is_empty());
+    let bbox = Bounds2::new(
+        Vec2::new(r["bbox"][0][0].as_f64().unwrap(), r["bbox"][0][1].as_f64().unwrap()),
+        Vec2::new(r["bbox"][1][0].as_f64().unwrap(), r["bbox"][1][1].as_f64().unwrap()),
+    );
+    for op in 0..3 {
+        for h in handles(&r, op) {
+            assert!(bbox.expand(1e-6).contains_box(&covers(&s, h)), "op {op} {h:?}: {:?} is outside {bbox:?}", covers(&s, h));
+        }
+    }
+    assert!(r["check"].is_object());
+    assert_eq!(r["check"]["findings"], json!([]), "{r}");
+    assert!(r["check"]["checked"].as_u64().unwrap() > 0, "the grid's texts and dimensions are checked: {r}");
+    assert!(tagged(&s, "wall").is_empty(), "grids, dimensions and text carry no wall tag");
+}
+
+#[test]
+fn a_huge_batch_result_fits_the_read_limit() {
+    let mut s = metric();
+    let axes: Vec<f64> = (0..200).map(|i| f64::from(i) * 6000.0).collect();
+    let ops: Vec<Value> =
+        (0..4).map(|k| json!({"op": "grid", "xs": axes, "ys": axes.iter().map(|y| y + f64::from(k) * 2_000_000.0).collect::<Vec<_>>()})).collect();
+    let r = apply(&mut s, json!(ops));
+    let size = serde_json::to_string(&r).unwrap().len();
+    assert!(size <= 20_000, "{size} bytes");
+    let ops = r["ops"].as_array().unwrap();
+    assert_eq!(ops.len(), 4, "every op is listed");
+    let listed: usize = ops.iter().map(|o| o["handles"].as_array().unwrap().len()).sum();
+    let cut: u64 = ops.iter().map(|o| o["dropped"].as_u64().unwrap_or(0)).sum();
+    assert!(ops.iter().all(|o| !o["handles"].as_array().unwrap().is_empty()), "each op keeps some of its handles: {}", r["dropped"]);
+    assert_eq!(r["dropped"]["handles"].as_u64(), Some(cut), "{}", r["dropped"]);
+    assert_eq!(listed as u64 + cut, count(&s) as u64, "the listed and the dropped handles are all the batch drew");
+}
+
+#[test]
+fn the_batch_check_leaves_the_users_own_dimensions_alone() {
+    let mut s = metric();
+    s.execute("dimlinear", &json!({"p1": [1000, 1000], "p2": [3000, 1000], "at": [2000, 1500], "text": "2500"})).unwrap();
+    let r = apply(&mut s, json!([grid()]));
+    assert!(r["check"]["findings"].as_array().unwrap().iter().all(|f| f["code"] != "DIM_MISMATCH"), "{r}");
+    let whole = s.execute("drawing.check", &json!({})).unwrap();
+    assert!(whole["findings"].as_array().unwrap().iter().any(|f| f["code"] == "DIM_MISMATCH"), "drawing.check still reports it: {whole}");
+}
+
+#[test]
+fn blank_unitless_drawing_warns_units_assumed() {
+    let mut s = metric();
+    s.doc_mut().unwrap().header.set_i64("INSUNITS", 0);
+    let r = apply(&mut s, json!([{"op": "text", "at": [0, 0], "text": "A"}]));
+    assert!(has_warning(&r, "UNITS_ASSUMED"), "{r}");
+}
+
+#[test]
+fn room_from_two_corners_is_a_rectangle() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "room", "name": "P", "boundary": [[200, 200], [6200, 4200]]}]));
+    let area = on_layer(&s, "A-ROOM").iter().any(|e| matches!(&e.kind, EntityKind::Text(t) if t.value == "S = 24,0 m²"));
+    assert!(area);
+    let rooms = tagged(&s, "room");
+    assert_eq!(tag_of(&s, rooms[0]).unwrap()["boundary"], json!([[200.0, 200.0], [6200.0, 200.0], [6200.0, 4200.0], [200.0, 4200.0]]));
+}
+
+#[test]
+fn room_two_corners_on_a_line_is_refused() {
+    let mut s = metric();
+    let before = count(&s);
+    let e = s.execute("arch.apply", &json!({"ops": [{"op": "room", "name": "P", "boundary": [[0, 0], [5000, 0]]}]})).unwrap_err().to_string();
+    assert!(e.contains("the two corners of `boundary` must differ in x and y"), "{e}");
+    assert_eq!(count(&s), before);
+}

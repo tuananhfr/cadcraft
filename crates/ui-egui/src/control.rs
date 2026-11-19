@@ -90,7 +90,90 @@ impl PendingReply {
 
 pub enum Outcome {
     Done(Value),
-    Screenshot { path: Option<String> },
+    Screenshot {
+        path: Option<String>,
+    },
+    /// `ui.render`: rasterizing a large drawing takes seconds, so it runs off the UI thread.
+    Render(Box<RenderJob>),
+}
+
+/// A `ui.render` request with the drawing as it was when the request came: the tab's shared
+/// drawing, so taking it copies nothing and a later edit does not change it.
+pub struct RenderJob {
+    doc: Arc<cadcraft_doc::Drawing>,
+    space: cadcraft_doc::Space,
+    view: cadcraft_engine::View,
+    opts: cadcraft_render::Options,
+    width: Option<f64>,
+    height: Option<f64>,
+    window: Option<cadcraft_geom::Bounds2>,
+    fit: bool,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    path: Option<String>,
+}
+
+impl std::fmt::Debug for RenderJob {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RenderJob")
+            .field("space", &self.space)
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("window", &self.window)
+            .field("fit", &self.fit)
+            .finish_non_exhaustive()
+    }
+}
+
+impl RenderJob {
+    /// The `ui.render` result: `pngBase64`, `width`, `height`, `bytes` and the `path` written.
+    pub fn run(self) -> Result<Value, String> {
+        let list = cadcraft_render::build(&self.doc, &self.space, &self.opts);
+        let view = match &self.window {
+            Some(win) => cadcraft_render::raster::View::of_window(win, self.width.map(|x| x as u32), self.height.map(|x| x as u32)),
+            None => {
+                let w = self.width.unwrap_or(1600.0).clamp(16.0, 8192.0) as u32;
+                let h = self.height.unwrap_or(1000.0).clamp(16.0, 8192.0) as u32;
+                render_view(&list.bounds, self.view.center, self.view.height, self.fit, w, h)
+            }
+        };
+        let (w, h) = (view.width, view.height);
+        let png = cadcraft_render::raster::render_png(&list, &view, &cadcraft_render::raster::RasterOptions::default()).ok_or("render failed")?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(path) = &self.path {
+            std::fs::write(path, &png).map_err(|e| e.to_string())?;
+            return Ok(render_reply(&png, w, h, Some(path)));
+        }
+        Ok(render_reply(&png, w, h, None))
+    }
+
+    /// Runs the job on a worker thread and hands its result to `done` there; on the calling
+    /// thread when no thread can be started (the web build has none).
+    pub fn spawn(self, done: impl FnOnce(Result<Value, String>) + Send + 'static) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            // The work goes over a channel only once the thread exists, so a failed spawn keeps it.
+            let (tx, rx) = std::sync::mpsc::channel::<(Self, Box<dyn FnOnce(Result<Value, String>) + Send>)>();
+            let worker = std::thread::Builder::new().name("cadcraft-render".into()).spawn(move || {
+                let Ok((job, done)) = rx.recv() else { return };
+                // A panic still answers, so the client is not left waiting for its timeout.
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job.run())).unwrap_or_else(|_| Err("render failed".into()));
+                done(result);
+            });
+            if worker.is_ok() {
+                let _ = tx.send((self, Box::new(done)));
+                return;
+            }
+        }
+        done(self.run());
+    }
+}
+
+/// The control reply for a [`RenderJob::run`] result.
+pub fn render_response(result: Result<Value, String>) -> ControlResponse {
+    match result {
+        Ok(result) => json!({"ok": true, "result": result}),
+        Err(error) => json!({"ok": false, "error": error}),
+    }
 }
 
 #[derive(Clone)]
@@ -558,31 +641,20 @@ fn handle_inner(app: &mut CadApp, ctx: &egui::Context, req: &ControlRequest) -> 
         }
         "ui.screenshot" => Outcome::Screenshot { path: s("path").map(str::to_string) },
         "ui.render" => {
-            let w = f("width").unwrap_or(1600.0).clamp(16.0, 8192.0) as u32;
-            let h = f("height").unwrap_or(1000.0).clamp(16.0, 8192.0) as u32;
             let Ok(st) = app.session.state() else { return err("no drawing") };
             // `window`: just that area, at the size given or matching its shape.
             let window = render_window(p);
-            let opts = cadcraft_render::Options { view: window, transparency: app.session.settings.transparency_display, ..Default::default() };
-            let list = cadcraft_render::build(&st.doc, &st.space, &opts);
-            let v = st.view();
-            let fit = p.get("fit").and_then(Value::as_bool).unwrap_or(true);
-            let view = match &window {
-                Some(win) => cadcraft_render::raster::View::of_window(win, f("width").map(|x| x as u32), f("height").map(|x| x as u32)),
-                None => render_view(&list.bounds, v.center, v.height, fit, w, h),
-            };
-            let (w, h) = (view.width, view.height);
-            let Some(png) = cadcraft_render::raster::render_png(&list, &view, &cadcraft_render::raster::RasterOptions::default()) else {
-                return err("render failed");
-            };
-            #[cfg(not(target_arch = "wasm32"))]
-            if let Some(path) = s("path") {
-                if let Err(e) = std::fs::write(path, &png) {
-                    return err(e);
-                }
-                return ok(render_reply(&png, w, h, Some(path)));
-            }
-            ok(render_reply(&png, w, h, None))
+            Outcome::Render(Box::new(RenderJob {
+                doc: st.doc.clone(),
+                space: st.space.clone(),
+                view: st.view(),
+                opts: cadcraft_render::Options { view: window, transparency: app.session.settings.transparency_display, ..Default::default() },
+                width: f("width"),
+                height: f("height"),
+                window,
+                fit: p.get("fit").and_then(Value::as_bool).unwrap_or(true),
+                path: s("path").map(str::to_string),
+            }))
         }
         "app.open" => {
             let Some(path) = s("path") else { return validation_error("missing path") };
@@ -734,5 +806,40 @@ mod tests {
         assert_eq!(r["bytes"], 3);
         assert_eq!(r["path"], "x.png");
         assert!(render_reply(b"abc", 7, 5, None).get("path").is_none());
+    }
+
+    /// An app whose drawing holds one line; returns the line's handle.
+    fn app_with_a_line() -> (CadApp, String) {
+        let mut app = CadApp::new(cadcraft_engine::Session::new(), crate::Services::default());
+        app.session.new_drawing(true);
+        app.session.execute("line", &json!({"points": [[0, 0], [10, 0]]})).unwrap();
+        let line = app.session.state().unwrap().doc.model.iter().next().unwrap().handle.hex();
+        (app, line)
+    }
+
+    fn render_job(app: &mut CadApp) -> RenderJob {
+        let (request, _) = ControlRequest::new("ui.render", json!({"width": 64, "height": 64}));
+        let Outcome::Render(job) = handle(app, &egui::Context::default(), &request) else { panic!("ui.render answered at once") };
+        *job
+    }
+
+    #[test]
+    fn ui_render_is_a_job_that_runs_elsewhere() {
+        let (mut app, _) = app_with_a_line();
+        let job = render_job(&mut app);
+        let result = std::thread::spawn(move || job.run()).join().unwrap().unwrap();
+        assert_eq!(result["width"], 64);
+        assert_eq!(result["height"], 64);
+        assert!(result["pngBase64"].as_str().is_some_and(|png| !png.is_empty()), "{result}");
+    }
+
+    #[test]
+    fn a_render_job_keeps_the_drawing_of_its_request() {
+        let (mut app, line) = app_with_a_line();
+        let job = render_job(&mut app);
+        app.session.execute("erase", &json!({"handles": [line]})).unwrap();
+        let erased = render_job(&mut app).run().unwrap();
+        let requested = job.run().unwrap();
+        assert_ne!(requested["pngBase64"], erased["pngBase64"]);
     }
 }

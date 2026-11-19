@@ -3,6 +3,7 @@
 
 pub(crate) mod annoscale;
 mod annotate;
+mod arch;
 mod array;
 pub mod audit;
 pub(crate) mod blocks;
@@ -37,8 +38,8 @@ pub mod plotters;
 mod props;
 pub(crate) mod ucs;
 pub use draw2::breakline::BreaklineOptions;
-pub use inquiry::kind_area;
 pub use field::field_info;
+pub use inquiry::kind_area;
 pub use props::{JUSTIFY_CODES, MatchProps, justify_code};
 pub mod package;
 mod qselect;
@@ -90,6 +91,9 @@ pub struct CommandSpec {
     pub transparent: bool,
     /// Never changes drawing content, so the edit policy does not gate it.
     pub view_only: bool,
+    /// Runs the post-command passes itself, so its result can describe the drawing after them;
+    /// `execute` does not run them again.
+    pub runs_post_passes: bool,
 }
 
 impl CommandSpec {
@@ -107,6 +111,7 @@ impl CommandSpec {
             interactive: None,
             transparent: false,
             view_only: false,
+            runs_post_passes: false,
         }
     }
     pub const fn menu(mut self, m: &'static [&'static str]) -> Self {
@@ -143,6 +148,10 @@ impl CommandSpec {
     }
     pub const fn transparent(mut self) -> Self {
         self.transparent = true;
+        self
+    }
+    pub const fn runs_post_passes(mut self) -> Self {
+        self.runs_post_passes = true;
         self
     }
     pub fn info(&self, s: &Session) -> CommandInfo {
@@ -201,6 +210,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(draw::specs());
         v.extend(draw2::specs());
         v.extend(annotate::specs());
+        v.extend(arch::specs());
         v.extend(mleader_edit::specs());
         v.extend(annoscale::specs());
         v.extend(hatch::specs());

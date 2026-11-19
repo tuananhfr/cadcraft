@@ -1,0 +1,300 @@
+//! `drawing.check`: wall gaps and overlaps, openings off their wall, door swing clashes, text
+//! collisions, small rooms and dimension overrides that do not match, found like failing tests.
+
+mod common;
+
+use cadcraft_engine::Session;
+use common::arch::{apply, tagged};
+use serde_json::{Value, json};
+
+fn metric() -> Session {
+    let mut s = Session::new();
+    s.new_drawing(true);
+    s
+}
+
+fn closed_wall() -> Value {
+    json!({"op": "wall", "path": [[0, 0], [8000, 0], [8000, 12000], [0, 12000]], "closed": true, "thickness": 200, "justify": "inside"})
+}
+
+/// A partition from the top wall down to `bottom`; the inner face of the bottom wall is at 200.
+fn partition_to(bottom: f64) -> Value {
+    json!({"op": "wall", "path": [[4000.0, 12000.0], [4000.0, bottom]], "thickness": 100})
+}
+
+fn check(s: &mut Session, params: Value) -> Value {
+    s.execute("drawing.check", &params).unwrap_or_else(|e| panic!("drawing.check failed: {e}"))
+}
+
+fn findings(r: &Value) -> &Vec<Value> {
+    r["findings"].as_array().unwrap_or_else(|| panic!("no findings in {r}"))
+}
+
+fn with_code<'a>(r: &'a Value, code: &str) -> Vec<&'a Value> {
+    findings(r).iter().filter(|f| f["code"] == code).collect()
+}
+
+/// The single kind of finding `code` is there, with its severity and the handles at fault.
+#[track_caller]
+fn assert_found(r: &Value, code: &str, severity: &str) {
+    let found = with_code(r, code);
+    assert!(!found.is_empty(), "no {code} in {r}");
+    for f in found {
+        assert_eq!(f["severity"], severity, "{f}");
+        assert!(!f["handles"].as_array().unwrap().is_empty(), "{f}");
+        assert!(f["at"].as_array().is_some_and(|a| a.len() == 2), "{f}");
+        assert!(!f["message"].as_str().unwrap().is_empty(), "{f}");
+    }
+}
+
+fn raw(command: &str, params: Value) -> Value {
+    json!({"op": "raw", "command": command, "params": params})
+}
+
+#[test]
+fn wall_gap_found() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), partition_to(500.0)]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "WALL_GAP", "error");
+    assert_eq!(with_code(&r, "WALL_GAP").len(), 1, "{r}");
+
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), partition_to(800.0)]));
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "WALL_GAP").is_empty(), "{r}");
+}
+
+#[test]
+fn wall_overlap_found() {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([
+            {"op": "wall", "path": [[0, 0], [5000, 0]], "thickness": 200},
+            {"op": "wall", "path": [[4000, 0], [9000, 0]], "thickness": 200},
+        ]),
+    );
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "WALL_OVERLAP", "error");
+    let at = &with_code(&r, "WALL_OVERLAP")[0]["at"];
+    assert!((at[0].as_f64().unwrap() - 4500.0).abs() < 1e-6, "{at}");
+}
+
+#[test]
+fn opening_off_wall_found() {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([{"op": "wall", "id": "w1", "path": [[0, 0], [5000, 0]], "thickness": 200}, {"op": "opening", "type": "door", "at": [2000, 0], "width": 900}]),
+    );
+    assert!(with_code(&check(&mut s, json!({})), "OPENING_OFF_WALL").is_empty());
+    let walls: Vec<String> = tagged(&s, "wall").iter().map(|h| h.hex()).collect();
+    apply(&mut s, json!([raw("erase", json!({"handles": walls}))]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "OPENING_OFF_WALL", "error");
+    assert_eq!(with_code(&r, "OPENING_OFF_WALL").len(), 1, "one finding for the door: {r}");
+}
+
+#[test]
+fn door_swing_clash_found() {
+    let mut s = metric();
+    // The faces facing each other are 500 apart (y = 100 and y = 600).
+    apply(
+        &mut s,
+        json!([
+            {"op": "wall", "id": "a", "path": [[0, 0], [3000, 0]], "thickness": 200},
+            {"op": "wall", "id": "b", "path": [[0, 700], [3000, 700]], "thickness": 200},
+            {"op": "opening", "type": "door", "wall": "a", "at": [1500, 0], "width": 900, "side": "left"},
+            {"op": "opening", "type": "door", "wall": "b", "at": [1500, 700], "width": 900, "side": "right"},
+        ]),
+    );
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "DOOR_SWING_CLASH", "error");
+}
+
+#[test]
+fn text_overlap_is_a_warning() {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([
+            raw("text", json!({"at": [0, 0], "text": "BEDROOM", "height": 250})),
+            raw("text", json!({"at": [100, 50], "text": "KITCHEN", "height": 250}))
+        ]),
+    );
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "TEXT_OVERLAP", "warning");
+    assert_eq!(with_code(&r, "TEXT_OVERLAP")[0]["handles"].as_array().unwrap().len(), 2, "{r}");
+}
+
+#[test]
+fn room_too_small_is_a_warning() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "room", "name": "WC", "boundary": [[0, 0], [1000, 0], [1000, 1500], [0, 1500]]}]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "ROOM_TOO_SMALL", "warning");
+    let r = check(&mut s, json!({"room_min": 1.0}));
+    assert!(with_code(&r, "ROOM_TOO_SMALL").is_empty(), "{r}");
+}
+
+#[test]
+fn dim_mismatch_found() {
+    let mut s = metric();
+    apply(&mut s, json!([raw("dimlinear", json!({"p1": [0, 0], "p2": [4000, 0], "at": [2000, -1000], "text": "5000"}))]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "DIM_MISMATCH", "error");
+
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([
+            raw("dimlinear", json!({"p1": [0, 0], "p2": [4000, 0], "at": [2000, -1000], "text": "4.000"})),
+            raw("dimlinear", json!({"p1": [0, 0], "p2": [0, 3000], "at": [-1000, 1500], "text": "<> (typ.)"})),
+        ]),
+    );
+    assert!(with_code(&check(&mut s, json!({})), "DIM_MISMATCH").is_empty());
+}
+
+/// Two rooms either side of a partition, a door into each.
+fn house(s: &mut Session) -> Value {
+    apply(
+        s,
+        json!([
+            closed_wall(),
+            {"op": "wall", "path": [[4000, 0], [4000, 12000]], "thickness": 100},
+            {"op": "opening", "type": "door", "at": [2000, 0], "width": 900},
+            {"op": "opening", "type": "door", "at": [4000, 9000], "width": 900},
+            {"op": "room", "name": "BEDROOM", "pick": [2000, 6000]},
+            {"op": "room", "name": "LIVING ROOM", "pick": [6000, 6000]},
+        ]),
+    )
+}
+
+#[test]
+fn clean_plan_has_no_findings() {
+    let mut s = metric();
+    let r = house(&mut s);
+    assert_eq!(r["check"]["findings"], json!([]), "{r}");
+    let r = check(&mut s, json!({}));
+    assert_eq!(r["findings"], json!([]), "{r}");
+    assert!(r["checked"].as_u64().unwrap() > 0, "{r}");
+}
+
+#[test]
+fn rules_filter() {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([
+            closed_wall(),
+            partition_to(500.0),
+            raw("text", json!({"at": [1000, 1000], "text": "A", "height": 250})),
+            raw("text", json!({"at": [1000, 1000], "text": "B", "height": 250})),
+        ]),
+    );
+    assert!(!with_code(&check(&mut s, json!({})), "TEXT_OVERLAP").is_empty());
+    let r = check(&mut s, json!({"rules": ["WALL_GAP"]}));
+    assert!(!findings(&r).is_empty(), "{r}");
+    assert!(findings(&r).iter().all(|f| f["code"] == "WALL_GAP"), "{r}");
+    let e = s.execute("drawing.check", &json!({"rules": ["WALL_GAPS"]})).unwrap_err().to_string();
+    assert!(e.contains("WALL_GAPS"), "{e}");
+}
+
+#[test]
+fn window_scope() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), partition_to(500.0)]));
+    let r = check(&mut s, json!({"window": [[5000, 5000], [7000, 7000]]}));
+    assert!(with_code(&r, "WALL_GAP").is_empty(), "{r}");
+    let r = check(&mut s, json!({"window": [[3000, 0], [5000, 1000]]}));
+    assert_found(&r, "WALL_GAP", "error");
+}
+
+#[test]
+fn apply_returns_check_for_its_bbox() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall()]));
+    let r = apply(&mut s, json!([partition_to(500.0)]));
+    assert_eq!(r["check"]["findings"][0]["code"], "WALL_GAP", "{r}");
+    assert!(r["check"]["checked"].as_u64().unwrap() > 0, "{r}");
+}
+
+#[test]
+fn findings_fit_the_limit() {
+    let mut s = metric();
+    for batch in 0..6 {
+        let ops: Vec<Value> =
+            (0..500).map(|i| raw("text", json!({"at": [f64::from(batch * 500 + i) * 10.0, 0.0], "text": "OVERLAP", "height": 250}))).collect();
+        apply(&mut s, Value::Array(ops));
+    }
+    let r = check(&mut s, json!({}));
+    let size = serde_json::to_string(&r).unwrap().len();
+    assert!(size <= 20_000, "{size} bytes");
+    assert!(!findings(&r).is_empty());
+    assert!(r["dropped"].as_u64().unwrap() > 0, "{}", r["dropped"]);
+}
+
+#[test]
+fn wall_end_free_is_a_warning() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), partition_to(2200.0)]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "WALL_END_FREE", "warning");
+    assert!(with_code(&r, "WALL_GAP").is_empty(), "{r}");
+    assert!(with_code(&r, "WALL_END_FREE")[0]["message"].as_str().unwrap().contains("touches no other wall"), "{r}");
+}
+
+#[test]
+fn a_wall_gap_is_not_also_a_free_end() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), partition_to(400.0)]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "WALL_GAP", "error");
+    assert!(with_code(&r, "WALL_END_FREE").is_empty(), "{r}");
+}
+
+#[test]
+fn a_wall_ending_on_a_plain_line_is_not_free() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), partition_to(2200.0), raw("line", json!({"points": [[3000, 2200], [5000, 2200]]}))]));
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "WALL_END_FREE").is_empty(), "{r}");
+}
+
+#[test]
+fn wall_angle_is_a_warning() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), {"op": "wall", "path": [[1000, 1000], [3598, 2500]], "thickness": 100}]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "WALL_ANGLE", "warning");
+    assert!(with_code(&r, "WALL_ANGLE")[0]["message"].as_str().unwrap().contains("runs at 30\u{b0}"), "{r}");
+}
+
+#[test]
+fn a_short_odd_wall_is_not_reported() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), {"op": "wall", "path": [[1000, 1000], [1693, 1400]], "thickness": 100}]));
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "WALL_ANGLE").is_empty(), "{r}");
+}
+
+#[test]
+fn a_rotated_plan_has_no_wall_angle() {
+    let (c, sn) = (30f64.to_radians().cos(), 30f64.to_radians().sin());
+    let path: Vec<[f64; 2]> =
+        [[0.0, 0.0], [8000.0, 0.0], [8000.0, 12000.0], [0.0, 12000.0]].iter().map(|p| [p[0] * c - p[1] * sn, p[0] * sn + p[1] * c]).collect();
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "wall", "path": path, "closed": true, "thickness": 200, "justify": "inside"}]));
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "WALL_ANGLE").is_empty(), "{r}");
+}
+
+#[test]
+fn rules_accept_the_new_codes() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), partition_to(2200.0), {"op": "wall", "path": [[1000, 1000], [3598, 2500]], "thickness": 100}]));
+    let r = check(&mut s, json!({"rules": ["WALL_END_FREE", "WALL_ANGLE"]}));
+    assert!(!findings(&r).is_empty(), "{r}");
+    assert!(findings(&r).iter().all(|f| f["code"] == "WALL_END_FREE" || f["code"] == "WALL_ANGLE"), "{r}");
+}
