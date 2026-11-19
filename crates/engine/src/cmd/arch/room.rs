@@ -1,5 +1,8 @@
 //! The `room` op: a room's name and area, from a boundary the caller gives or from the smallest
-//! loop of tagged wall faces around a picked point, written inside the room.
+//! loop of tagged wall faces around a picked point less the parts standing inside it, written
+//! inside the room.
+
+use std::collections::BTreeMap;
 
 use cadcraft_doc::{Drawing, EntityKind, HAlign, Handle, Text, VAlign, entity_bounds};
 use cadcraft_geom::{Bounds2, Vec2, point_in_polygon, polygon_centroid, shoelace};
@@ -7,9 +10,11 @@ use cadcraft_render::paper::insunits_mm;
 use serde_json::{Value, json};
 
 use super::joins::clip;
+use super::loops::RoomFace;
 use super::ops::{Pt, Room};
 use super::tag::read_tag;
 use super::text::{line, single_line};
+use super::wall::{Face, Shape};
 use super::{Build, Ctx, LIMIT, Role, invalid, loops, opening, place, point, positive, tag, wall};
 use crate::Result;
 
@@ -21,23 +26,49 @@ const MAX_POINTS: usize = 1000;
 /// The gap between the name and the area line, in text heights.
 const LINE_GAP: f64 = 0.3;
 
+/// Most lines one `close` takes.
+const MAX_CLOSE: usize = 50;
+
 impl Build for Room {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
         let name = line("name", &self.name)?;
         let height = positive("text_height", self.text_height)?;
-        let outline = match (&self.boundary, self.pick) {
-            (Some(b), None) => boundary(b)?,
-            (None, Some(p)) => picked(cx.doc, point("pick", p)?)?,
+        let RoomFace { outer: outline, holes } = match (&self.boundary, self.pick, &self.close) {
+            (Some(_), None, Some(_)) => return Err(invalid("`close` needs `pick`")),
+            (Some(b), None, None) => RoomFace { outer: boundary(b)?, holes: Vec::new() },
+            (None, Some(p), close) => {
+                let shapes = wall::shapes(cx.doc);
+                let faces = wall::wall_faces(cx.doc);
+                let face = picked(cx.doc, &shapes, &faces, point("pick", p)?, close.as_deref().unwrap_or_default())?;
+                for (wall, at) in passages(&shapes, &faces, &face.outer) {
+                    cx.warn(
+                        "ROOM_THROUGH_PASSAGE",
+                        format!(
+                            "room \"{name}\" runs past the free end of wall `{wall}` at [{}, {}]; if the spaces on either side are separate rooms, add `close` across the passage",
+                            num(at.x),
+                            num(at.y)
+                        ),
+                    );
+                }
+                face
+            }
             _ => return Err(invalid("give either `boundary` or `pick`")),
         };
-        if outline.len() > MAX_POINTS {
+        if outline.len() + holes.iter().map(Vec::len).sum::<usize>() > MAX_POINTS {
             return Err(invalid(format!("the room has more than {MAX_POINTS} corners; give it a simpler `boundary`")));
         }
-        let area = shoelace(&outline).abs() * square_metres(cx.doc);
+        let area = (shoelace(&outline).abs() - holes.iter().map(|h| shoelace(h).abs()).sum::<f64>()) * square_metres(cx.doc);
         let label = format!("S = {area:.1} m²").replace('.', ",");
         let id = tag::new_id(None, "r", &tag::ids(cx.doc, KIND), KIND)?;
-        let data = json!({"id": id, "name": name, "area": area, "boundary": outline.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>()});
-        let [name_text, area_text] = labels(cx, &outline, name, &label, height);
+        let ring = |r: &[Vec2]| r.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>();
+        let data = json!({
+            "id": id,
+            "name": name,
+            "area": area,
+            "boundary": ring(&outline),
+            "holes": holes.iter().map(|h| ring(h)).collect::<Vec<_>>(),
+        });
+        let [name_text, area_text] = labels(cx, &outline, &holes, name, &label, height);
         let made = vec![
             cx.add_tagged(Role::Room, EntityKind::Text(name_text), KIND, &data)?,
             cx.add_tagged(Role::Room, EntityKind::Text(area_text), KIND, &data)?,
@@ -95,15 +126,51 @@ fn boundary(points: &[Pt]) -> Result<Vec<Vec2>> {
     Ok(pts)
 }
 
-fn picked(doc: &Drawing, p: Vec2) -> Result<Vec<Vec2>> {
+fn picked(doc: &Drawing, shapes: &BTreeMap<String, Shape>, faces: &[Face], p: Vec2, close: &[[Pt; 2]]) -> Result<RoomFace> {
+    if close.len() > MAX_CLOSE {
+        return Err(invalid(format!("`close` holds more than {MAX_CLOSE} lines")));
+    }
     let fits = |q: Vec2| q.x.abs() <= LIMIT && q.y.abs() <= LIMIT;
-    let mut segments: Vec<(Vec2, Vec2)> = wall::wall_faces(doc).into_iter().map(|f| (f.a, f.b)).filter(|(a, b)| fits(*a) && fits(*b)).collect();
-    segments.extend(opening::gaps(doc, &wall::shapes(doc)));
+    let mut segments: Vec<(Vec2, Vec2)> = faces.iter().map(|f| (f.a, f.b)).filter(|(a, b)| fits(*a) && fits(*b)).collect();
+    segments.extend(opening::gaps(doc, shapes));
+    segments.extend(island_segments(doc));
+    for [a, b] in close {
+        segments.push((point("close", *a)?, point("close", *b)?));
+    }
     if segments.len() > loops::MAX_SEGMENTS {
         return Err(invalid(format!("the drawing has more than {} wall lines to search; give the room a `boundary`", loops::MAX_SEGMENTS)));
     }
-    loops::smallest_loop(&segments, p)
+    loops::face_around(&segments, p)
         .ok_or_else(|| invalid(format!("`pick` [{}, {}] is not inside a closed loop of walls drawn by arch.apply", p.x, p.y)))
+}
+
+/// Outlines of things standing inside rooms, other than walls, that a pick takes out of the room.
+pub(crate) fn island_segments(_doc: &Drawing) -> Vec<(Vec2, Vec2)> {
+    Vec::new()
+}
+
+/// The free wall ends the room's loop runs around, by wall id and the middle of the line across
+/// the end: the room may run on through an open passage into the next one.
+fn passages(shapes: &BTreeMap<String, Shape>, faces: &[Face], outline: &[Vec2]) -> Vec<(String, Vec2)> {
+    let mut out = Vec::new();
+    for shape in shapes.values() {
+        let tol = (shape.thickness * 0.05).min(wall::VALID_TOL);
+        for (p, q) in wall::free_end_caps(shape, faces) {
+            let along = outline
+                .iter()
+                .zip(outline.iter().cycle().skip(1))
+                .any(|(a, b)| (a.near(p, tol) && b.near(q, tol)) || (a.near(q, tol) && b.near(p, tol)));
+            if along {
+                out.push((shape.id.clone(), p.mid(q)));
+            }
+        }
+    }
+    out
+}
+
+/// A coordinate for a message, to a thousandth.
+fn num(v: f64) -> f64 {
+    (v * 1000.0).round() / 1000.0
 }
 
 /// Square metres per square drawing unit; a unitless drawing is taken as millimetres.
@@ -112,8 +179,9 @@ fn square_metres(d: &Drawing) -> f64 {
     metres * metres
 }
 
-/// The name over the area, centred in the room and moved off other texts while inside it.
-fn labels(cx: &mut Ctx, outline: &[Vec2], name: &str, area: &str, height: f64) -> [Text; 2] {
+/// The name over the area, centred in the room and moved off other texts while inside it and
+/// clear of its holes.
+fn labels(cx: &mut Ctx, outline: &[Vec2], holes: &[Vec<Vec2>], name: &str, area: &str, height: f64) -> [Text; 2] {
     let c = anchor(outline);
     let mut texts = [
         single_line(cx.doc, Vec2::new(c.x, c.y + LINE_GAP * height), name, height, HAlign::Center, VAlign::Baseline),
@@ -121,7 +189,7 @@ fn labels(cx: &mut Ctx, outline: &[Vec2], name: &str, area: &str, height: f64) -
     ];
     let want = texts.iter().fold(Bounds2::EMPTY, |b, t| b.union(&place::text_box(cx.doc, t)));
     let taken = cx.texts.near(cx.doc, want.expand(place::search_margin(height)));
-    let fits = |b: &Bounds2| within(outline, b);
+    let fits = |b: &Bounds2| within(outline, b) && holes.iter().all(|h| clear_of(h, b));
     if let Some(off) = place::free_offset(want, &taken, height, &fits).filter(|o| *o != Vec2::ZERO) {
         for t in &mut texts {
             t.insert = (t.insert.xy() + off).to3(0.0);
@@ -172,4 +240,12 @@ fn within(outline: &[Vec2], b: &Bounds2) -> bool {
             t1 > t0 && m.x > b.min.x && m.x < b.max.x && m.y > b.min.y && m.y < b.max.y
         })
     })
+}
+
+/// Whether the box and the ring share no point: no corner of the box inside the ring, and no
+/// edge of the ring through the box.
+fn clear_of(ring: &[Vec2], b: &Bounds2) -> bool {
+    let corners = b.corners();
+    !corners.iter().any(|c| point_in_polygon(ring, *c))
+        && !ring.iter().zip(ring.iter().cycle().skip(1)).any(|(p, q)| clip(*p, *q, &corners, 0.0).is_some())
 }

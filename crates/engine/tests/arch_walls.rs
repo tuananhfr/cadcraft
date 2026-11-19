@@ -539,7 +539,7 @@ fn room_from_boundary() {
     assert_eq!(
         tag_of(&s, rooms[0]).unwrap(),
         json!({"kind": "room", "id": "r1", "name": "PHÒNG NGỦ", "area": 24.0,
-               "boundary": [[0.0, 0.0], [4000.0, 0.0], [4000.0, 6000.0], [0.0, 6000.0]]})
+               "boundary": [[0.0, 0.0], [4000.0, 0.0], [4000.0, 6000.0], [0.0, 6000.0]], "holes": []})
     );
     assert_eq!(r["ops"][0]["id"], "r1");
 }
@@ -570,6 +570,67 @@ fn room_pick_outside_any_loop_errors() {
     let e = error(&mut s, json!([{"op": "room", "name": "P1", "pick": [20000, 20000]}]));
     assert!(e.contains("op 0 (room)") && e.contains("not inside"), "{e}");
     assert!(tagged(&s, "room").is_empty());
+}
+
+#[test]
+fn a_shaft_inside_a_room_is_taken_out_of_its_area() {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([
+            {"op": "wall", "path": [[0, 0], [6000, 0], [6000, 6000], [0, 6000]], "closed": true, "thickness": 200, "justify": "inside"},
+            {"op": "wall", "path": [[2000, 2000], [3000, 2000], [3000, 3000], [2000, 3000]], "closed": true, "thickness": 100, "justify": "inside"},
+            {"op": "room", "name": "P", "pick": [1000, 1000]}
+        ]),
+    );
+    let t = texts(&s, "A-ROOM");
+    assert!(t.iter().any(|(v, _, _)| v == "S = 30,4 m²"), "{t:?}");
+    let holes = tag_of(&s, tagged(&s, "room")[0]).unwrap()["holes"].clone();
+    let holes = holes.as_array().unwrap();
+    assert_eq!(holes.len(), 1, "{holes:?}");
+    assert_eq!(holes[0].as_array().unwrap().len(), 4, "{holes:?}");
+}
+
+/// An 8 x 6 m outer wall with partition `w2` stopping short of the top wall, and room `P` picked
+/// left of it, with `close` when given.
+fn room_beside_a_short_partition(s: &mut Session, close: Option<Value>) -> Value {
+    let mut room = json!({"op": "room", "name": "P", "pick": [2000, 2000]});
+    if let Some(close) = close {
+        room["close"] = close;
+    }
+    apply(
+        s,
+        json!([
+            {"op": "wall", "path": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]], "closed": true, "thickness": 200, "justify": "inside"},
+            {"op": "wall", "id": "w2", "path": [[4000, 200], [4000, 4000]], "thickness": 100},
+            room
+        ]),
+    )
+}
+
+#[test]
+fn a_room_open_to_another_warns_about_the_passage() {
+    let mut s = metric();
+    let r = room_beside_a_short_partition(&mut s, None);
+    let w = r["warnings"].as_array().unwrap().iter().find(|w| w["code"] == "ROOM_THROUGH_PASSAGE").unwrap_or_else(|| panic!("{r}"));
+    let m = w["message"].as_str().unwrap();
+    assert!(m.contains("`w2`") && m.contains("[4000, 4000]"), "{m}");
+}
+
+#[test]
+fn close_splits_a_room_at_the_passage() {
+    let mut s = metric();
+    let r = room_beside_a_short_partition(&mut s, Some(json!([[[4000, 4000], [4000, 5800]]])));
+    let t = texts(&s, "A-ROOM");
+    assert!(t.iter().any(|(v, _, _)| v == "S = 21,1 m²"), "{t:?}");
+    assert!(!has_warning(&r, "ROOM_THROUGH_PASSAGE"), "{r}");
+}
+
+#[test]
+fn close_without_pick_is_refused() {
+    let mut s = metric();
+    let e = error(&mut s, json!([{"op": "room", "name": "P", "boundary": [[0, 0], [3000, 3000]], "close": [[[0, 0], [3000, 0]]]}]));
+    assert!(e.contains("`close` needs `pick`"), "{e}");
 }
 
 /// What a linear dimension measures, along its direction.

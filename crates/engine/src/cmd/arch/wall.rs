@@ -290,6 +290,36 @@ impl Outline {
     }
 }
 
+/// The two face points across each end of an open wall, and the direction out of the wall there.
+pub(crate) fn free_ends(shape: &Shape) -> Vec<(Vec2, Vec2, Vec2)> {
+    let (l, r) = shape.offsets();
+    let (fa, fb) = (shape.face(l), shape.face(r));
+    let segments = shape.segments();
+    let mut ends = Vec::with_capacity(2);
+    if let (Some(a), Some(b), Some((p, q))) = (fa.first(), fb.first(), segments.first()) {
+        ends.push((a.0, b.0, (*p - *q).normalized()));
+    }
+    if let (Some(a), Some(b), Some((p, q))) = (fa.last(), fb.last(), segments.last()) {
+        ends.push((a.1, b.1, (*q - *p).normalized()));
+    }
+    ends
+}
+
+/// The lines of `shape` that cap its free end `p`-`q`.
+pub(crate) fn end_caps<'a>(shape: &Shape, faces: &'a [Face], p: Vec2, q: Vec2, tol: f64) -> Vec<&'a Face> {
+    faces.iter().filter(|f| f.wall == shape.id && near_segment(f.a, p, q, tol) && near_segment(f.b, p, q, tol)).collect()
+}
+
+/// The two face points across each free end of an open wall that still has a line across it:
+/// an end no other wall was joined to.
+pub(crate) fn free_end_caps(shape: &Shape, faces: &[Face]) -> Vec<(Vec2, Vec2)> {
+    if shape.closed {
+        return Vec::new();
+    }
+    let tol = (shape.thickness * 0.05).min(VALID_TOL);
+    free_ends(shape).into_iter().filter(|(p, q, _)| !end_caps(shape, faces, *p, *q, tol).is_empty()).map(|(p, q, _)| (p, q)).collect()
+}
+
 fn near_segment(p: Vec2, a: Vec2, b: Vec2, tol: f64) -> bool {
     let d = b - a;
     let t = if d.len2() > 0.0 { ((p - a).dot(d) / d.len2()).clamp(0.0, 1.0) } else { 0.0 };

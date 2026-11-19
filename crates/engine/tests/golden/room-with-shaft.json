@@ -5,13 +5,13 @@
       "geom": {
         "at": [
           3000.0,
-          2700.0
+          3150.0
         ],
         "h": 300.0,
         "h_align": "center",
         "style": "Standard",
         "v_align": "baseline",
-        "value": "S = 31,4 m²"
+        "value": "S = 30,4 m²"
       },
       "layer": "A-ROOM",
       "tag": {
@@ -24,7 +24,7 @@
       "geom": {
         "at": [
           3000.0,
-          3090.0
+          3540.0
         ],
         "h": 300.0,
         "h_align": "center",
