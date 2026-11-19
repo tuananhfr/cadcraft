@@ -62,13 +62,17 @@ impl Build for Room {
         let replaced = replace(cx, self.id.as_deref(), &outline);
         let id = tag::new_id(self.id.as_deref().or(replaced.as_deref()), "r", &tag::ids(cx.doc, KIND), KIND)?;
         let ring = |r: &[Vec2]| r.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>();
-        let data = json!({
+        let mut data = json!({
             "id": id,
             "name": name,
             "area": area,
             "boundary": ring(&outline),
             "holes": holes.iter().map(|h| ring(h)).collect::<Vec<_>>(),
         });
+        // drawing.check measures the room again from the walls, which need the same lines.
+        if let Some(close) = &self.close {
+            data["close"] = json!(close);
+        }
         let [name_text, area_text] = labels(cx, &outline, &holes, name, &label, height);
         let made = vec![
             cx.add_tagged(Role::Room, EntityKind::Text(name_text), KIND, &data)?,

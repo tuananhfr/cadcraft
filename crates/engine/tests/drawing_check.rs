@@ -398,3 +398,50 @@ fn a_door_with_a_pier_is_not_reported() {
     let r = check(&mut s, json!({}));
     assert!(with_code(&r, "OPENING_AT_CORNER").is_empty(), "{r}");
 }
+
+/// A 4000 × 6000 clear room inside 200 walls on the centre lines of a 4200 × 6200 loop.
+fn centred_walls() -> Value {
+    json!({"op": "wall", "path": [[0, 0], [4200, 0], [4200, 6200], [0, 6200]], "closed": true, "thickness": 200})
+}
+
+#[test]
+fn a_room_on_centre_lines_is_reported() {
+    let mut s = metric();
+    apply(&mut s, json!([centred_walls(), {"op": "room", "name": "P", "boundary": [[0, 0], [4200, 6200]]}]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "ROOM_BOUNDARY_MISMATCH", "warning");
+    let message = with_code(&r, "ROOM_BOUNDARY_MISMATCH")[0]["message"].as_str().unwrap().to_string();
+    assert!(message.contains("26,0 m\u{b2}") && message.contains("24,0 m\u{b2}"), "{message}");
+}
+
+#[test]
+fn a_picked_room_is_not_reported() {
+    let mut s = metric();
+    apply(&mut s, json!([centred_walls(), {"op": "room", "name": "P", "pick": [2100, 3100]}]));
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "ROOM_BOUNDARY_MISMATCH").is_empty(), "{r}");
+}
+
+#[test]
+fn a_room_with_no_walls_around_is_not_reported() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "room", "name": "P", "boundary": [[20000, 0], [24000, 6000]]}]));
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "ROOM_BOUNDARY_MISMATCH").is_empty(), "{r}");
+}
+
+#[test]
+fn a_room_split_with_close_is_not_reported() {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([
+            {"op": "wall", "path": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]], "closed": true, "thickness": 200, "justify": "inside"},
+            {"op": "wall", "id": "w2", "path": [[4000, 200], [4000, 4000]], "thickness": 100},
+            {"op": "room", "name": "P", "pick": [2000, 2000], "close": [[[4000, 4000], [4000, 5800]]]},
+        ]),
+    );
+    assert!(!tagged(&s, "room").is_empty());
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "ROOM_BOUNDARY_MISMATCH").is_empty(), "{r}");
+}
