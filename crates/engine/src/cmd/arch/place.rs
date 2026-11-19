@@ -7,8 +7,12 @@ use std::sync::Arc;
 use cadcraft_doc::{Common, Drawing, Entity, EntityKind, Handle, Text, entity_bounds};
 use cadcraft_geom::{Bounds2, Vec2};
 
-/// Rings of candidate spots tried around the wanted one, each half a text height further out.
-const RINGS: u32 = 40;
+/// Rings of candidate spots a `text` op tries, each half a text height further out: a note
+/// moved further than 3 heights reads as belonging somewhere else.
+pub(crate) const TEXT_RINGS: u32 = 6;
+
+/// Rings a room's labels try; the room's outline bounds them.
+pub(crate) const LABEL_RINGS: u32 = 40;
 
 /// Up and down first: a label shifted by a line reads as belonging to the same place.
 const DIRECTIONS: [(f64, f64); 8] = [(0.0, 1.0), (0.0, -1.0), (1.0, 0.0), (-1.0, 0.0), (1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)];
@@ -49,8 +53,8 @@ impl TextBoxes {
 
 /// How far `want`, the box of a text of `height`, has to move to keep a fifth of the height
 /// clear of every box in `taken` while `fits` accepts the moved box: zero when it already does,
-/// `None` when no spot within [`RINGS`] half-heights does.
-pub(crate) fn free_offset(want: Bounds2, taken: &[Bounds2], height: f64, fits: &dyn Fn(&Bounds2) -> bool) -> Option<Vec2> {
+/// `None` when no spot within `rings` half-heights does.
+pub(crate) fn free_offset(want: Bounds2, taken: &[Bounds2], height: f64, fits: &dyn Fn(&Bounds2) -> bool, rings: u32) -> Option<Vec2> {
     if want.is_empty() || !(height.is_finite() && height > 0.0) {
         return None;
     }
@@ -63,12 +67,12 @@ pub(crate) fn free_offset(want: Bounds2, taken: &[Bounds2], height: f64, fits: &
         return Some(Vec2::ZERO);
     }
     let step = height * 0.5;
-    (1..=RINGS).flat_map(|k| DIRECTIONS.map(|(x, y)| Vec2::new(x, y) * (step * f64::from(k)))).find(|off| clear(*off))
+    (1..=rings).flat_map(|k| DIRECTIONS.map(|(x, y)| Vec2::new(x, y) * (step * f64::from(k)))).find(|off| clear(*off))
 }
 
-/// How far [`free_offset`] may look from the wanted box, to collect the boxes in the way.
-pub(crate) fn search_margin(height: f64) -> f64 {
-    height * 0.5 * f64::from(RINGS) * std::f64::consts::SQRT_2 + height
+/// How far [`free_offset`] may look from the wanted box within `rings`, to collect the boxes in the way.
+pub(crate) fn search_margin(height: f64, rings: u32) -> f64 {
+    height * 0.5 * f64::from(rings) * std::f64::consts::SQRT_2 + height
 }
 
 #[cfg(test)]
@@ -104,9 +108,9 @@ mod tests {
     #[test]
     fn a_clear_box_stays_and_a_covered_one_moves_up_first() {
         let want = Bounds2::new(Vec2::new(0.0, 0.0), Vec2::new(10.0, 2.0));
-        assert_eq!(free_offset(want, &[], 2.0, &|_| true), Some(Vec2::ZERO));
-        let off = free_offset(want, &[want], 2.0, &|_| true).unwrap();
+        assert_eq!(free_offset(want, &[], 2.0, &|_| true, TEXT_RINGS), Some(Vec2::ZERO));
+        let off = free_offset(want, &[want], 2.0, &|_| true, TEXT_RINGS).unwrap();
         assert!(off.x == 0.0 && off.y > 2.0, "{off:?}");
-        assert_eq!(free_offset(want, &[want], 2.0, &|_| false), None);
+        assert_eq!(free_offset(want, &[want], 2.0, &|_| false, TEXT_RINGS), None);
     }
 }

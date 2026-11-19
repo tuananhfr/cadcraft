@@ -38,6 +38,7 @@ impl Op {
             Op::Grid(g) => g.id.as_deref(),
             Op::Wall(w) => w.id.as_deref(),
             Op::Opening(o) => o.id.as_deref(),
+            Op::Room(r) => r.id.as_deref(),
             _ => None,
         }
     }
@@ -148,6 +149,9 @@ pub(crate) struct Room {
     pub close: Option<Vec<[Pt; 2]>>,
     #[serde(default = "room_text_height")]
     pub text_height: f64,
+    /// A room already drawn with this id is replaced.
+    #[serde(default)]
+    pub id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
