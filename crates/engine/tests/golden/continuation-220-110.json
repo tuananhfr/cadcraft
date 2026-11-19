@@ -1,0 +1,125 @@
+{
+  "dim_styles": [],
+  "entities": [
+    {
+      "geom": [
+        [
+          0.0,
+          -110.0
+        ],
+        [
+          0.0,
+          110.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          0.0,
+          -110.0
+        ],
+        [
+          3000.0,
+          -110.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          0.0,
+          110.0
+        ],
+        [
+          3000.0,
+          110.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          3000.0,
+          -55.0
+        ],
+        [
+          6000.0,
+          -55.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w2",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          3000.0,
+          55.0
+        ],
+        [
+          6000.0,
+          55.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w2",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          6000.0,
+          -55.0
+        ],
+        [
+          6000.0,
+          55.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w2",
+        "kind": "wall"
+      },
+      "type": "Line"
+    }
+  ],
+  "layers": [
+    {
+      "color": {
+        "kind": "index",
+        "value": 7
+      },
+      "linetype": "Continuous",
+      "lineweight": "default",
+      "name": "A-WALL"
+    }
+  ],
+  "text_styles": []
+}

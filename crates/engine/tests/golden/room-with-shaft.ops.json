@@ -1,0 +1,7 @@
+{
+  "ops": [
+    {"op": "wall", "path": [[0, 0], [6000, 0], [6000, 6000], [0, 6000]], "closed": true, "thickness": 200, "justify": "inside"},
+    {"op": "wall", "path": [[2000, 2000], [3000, 2000], [3000, 3000], [2000, 3000]], "closed": true, "thickness": 100, "justify": "inside"},
+    {"op": "room", "name": "P", "pick": [1000, 1000]}
+  ]
+}

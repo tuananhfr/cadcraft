@@ -1,0 +1,504 @@
+{
+  "dim_styles": [
+    {
+      "DIMDEC": 2,
+      "DIMTSZ": 0.0,
+      "DIMTXSTY": "Standard",
+      "DIMTXT": 2.5,
+      "DIMZIN": 8,
+      "name": "ISO-25"
+    }
+  ],
+  "entities": [
+    {
+      "geom": {
+        "at": [
+          4000.0,
+          6800.0
+        ],
+        "p1": [
+          0.0,
+          6000.0
+        ],
+        "p2": [
+          4000.0,
+          6000.0
+        ],
+        "style": "ISO-25",
+        "value": "4000"
+      },
+      "layer": "A-DIMS",
+      "tag": null,
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "a0": 0.0,
+        "a1": 90.0,
+        "c": [
+          1550.0,
+          0.0
+        ],
+        "r": 900.0
+      },
+      "layer": "A-DOOR",
+      "tag": {
+        "id": "o1",
+        "kind": "opening"
+      },
+      "type": "Arc"
+    },
+    {
+      "geom": [
+        [
+          1550.0,
+          0.0
+        ],
+        [
+          1550.0,
+          900.0
+        ]
+      ],
+      "layer": "A-DOOR",
+      "tag": {
+        "id": "o1",
+        "kind": "opening"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": {
+        "at": [
+          2000.0,
+          2700.0
+        ],
+        "h": 300.0,
+        "h_align": "center",
+        "style": "Standard",
+        "v_align": "baseline",
+        "value": "S = 24,0 m²"
+      },
+      "layer": "A-ROOM",
+      "tag": {
+        "id": "r1",
+        "kind": "room"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          2000.0,
+          3090.0
+        ],
+        "h": 300.0,
+        "h_align": "center",
+        "style": "Standard",
+        "v_align": "baseline",
+        "value": "PHÒNG"
+      },
+      "layer": "A-ROOM",
+      "tag": {
+        "id": "r1",
+        "kind": "room"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": [
+        [
+          -200.0,
+          -200.0
+        ],
+        [
+          -200.0,
+          6200.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          -200.0,
+          -200.0
+        ],
+        [
+          1550.0,
+          -200.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          -200.0,
+          6200.0
+        ],
+        [
+          4200.0,
+          6200.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          6000.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1550.0,
+          0.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          0.0,
+          6000.0
+        ],
+        [
+          4000.0,
+          6000.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          1550.0,
+          -200.0
+        ],
+        [
+          1550.0,
+          0.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "o1",
+        "kind": "opening"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          2450.0,
+          -200.0
+        ],
+        [
+          2450.0,
+          0.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "o1",
+        "kind": "opening"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          2450.0,
+          -200.0
+        ],
+        [
+          4200.0,
+          -200.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          2450.0,
+          0.0
+        ],
+        [
+          4000.0,
+          0.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          4000.0,
+          0.0
+        ],
+        [
+          4000.0,
+          2250.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          4000.0,
+          2250.0
+        ],
+        [
+          4200.0,
+          2250.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "o2",
+        "kind": "opening"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          4000.0,
+          3750.0
+        ],
+        [
+          4000.0,
+          6000.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          4000.0,
+          3750.0
+        ],
+        [
+          4200.0,
+          3750.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "o2",
+        "kind": "opening"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          4200.0,
+          -200.0
+        ],
+        [
+          4200.0,
+          2250.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          4200.0,
+          3750.0
+        ],
+        [
+          4200.0,
+          6200.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          4000.0,
+          2250.0
+        ],
+        [
+          4000.0,
+          3750.0
+        ]
+      ],
+      "layer": "A-WIND",
+      "tag": {
+        "id": "o2",
+        "kind": "opening"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          4100.0,
+          2250.0
+        ],
+        [
+          4100.0,
+          3750.0
+        ]
+      ],
+      "layer": "A-WIND",
+      "tag": {
+        "id": "o2",
+        "kind": "opening"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          4200.0,
+          2250.0
+        ],
+        [
+          4200.0,
+          3750.0
+        ]
+      ],
+      "layer": "A-WIND",
+      "tag": {
+        "id": "o2",
+        "kind": "opening"
+      },
+      "type": "Line"
+    }
+  ],
+  "layers": [
+    {
+      "color": {
+        "kind": "index",
+        "value": 3
+      },
+      "linetype": "Continuous",
+      "lineweight": "default",
+      "name": "A-DIMS"
+    },
+    {
+      "color": {
+        "kind": "index",
+        "value": 2
+      },
+      "linetype": "Continuous",
+      "lineweight": "default",
+      "name": "A-DOOR"
+    },
+    {
+      "color": {
+        "kind": "index",
+        "value": 6
+      },
+      "linetype": "Continuous",
+      "lineweight": "default",
+      "name": "A-ROOM"
+    },
+    {
+      "color": {
+        "kind": "index",
+        "value": 7
+      },
+      "linetype": "Continuous",
+      "lineweight": "default",
+      "name": "A-WALL"
+    },
+    {
+      "color": {
+        "kind": "index",
+        "value": 4
+      },
+      "linetype": "Continuous",
+      "lineweight": "default",
+      "name": "A-WIND"
+    }
+  ],
+  "text_styles": [
+    {
+      "family": "",
+      "font": "CADCraft Stroke",
+      "name": "Standard"
+    }
+  ]
+}

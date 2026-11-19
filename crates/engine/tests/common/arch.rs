@@ -26,7 +26,7 @@ fn tag_kind(xdata: &[RawTag]) -> Option<String> {
     tag_json(xdata)?.get("kind")?.as_str().map(str::to_string)
 }
 
-fn tag_json(xdata: &[RawTag]) -> Option<Value> {
+pub fn tag_json(xdata: &[RawTag]) -> Option<Value> {
     let at = xdata.iter().position(|t| t.code == 1001 && t.value == "PICORE_ARCH")?;
     let text: String = xdata[at + 1..].iter().take_while(|t| t.code != 1001).filter(|t| t.code == 1000).map(|t| t.value.as_str()).collect();
     serde_json::from_str::<Value>(&text).ok()
