@@ -1,11 +1,12 @@
-//! WALL_GAP, WALL_OVERLAP, WALL_END_FREE and WALL_ANGLE over the tagged walls.
+//! WALL_GAP, WALL_OVERLAP, WALL_END_FREE, WALL_ANGLE and WALL_OPEN_END over the tagged walls.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use cadcraft_doc::{Common, Drawing, EntityKind};
 use cadcraft_geom::{Bounds2, Vec2};
 
 use super::super::joins::clip;
+use super::super::opening;
 use super::super::tag::read_tag;
 use super::super::wall::{Face, Shape, VALID_TOL};
 use super::{Report, Rule, num};
@@ -186,6 +187,40 @@ pub(super) fn free_ends_alone(doc: &Drawing, shapes: &BTreeMap<String, Shape>, f
                     shape.id,
                     num(mid.x),
                     num(mid.y)
+                )
+            });
+        }
+    }
+}
+
+/// An end point of a tagged wall line that comes within [`GAP_MIN_MM`] of no other wall line,
+/// opening line or plain line: the wall's outline is open there.
+pub(super) fn open_ends(doc: &Drawing, shapes: &BTreeMap<String, Shape>, faces: &[Face], per_mm: f64, report: &mut Report) {
+    let tol = GAP_MIN_MM * per_mm;
+    let mut connectors = strokes(doc, tol, report);
+    connectors.extend(opening::members(doc, shapes).into_iter().filter_map(|(h, _)| match &doc.entity(h)?.kind {
+        EntityKind::Line(l) => Some((l.a.xy(), l.b.xy())),
+        _ => None,
+    }));
+    let mut reported = HashSet::new();
+    for f in faces {
+        for p in [f.a, f.b] {
+            if !report.scope.holds(p, &[f.handle]) {
+                continue;
+            }
+            let meets = |a: Vec2, b: Vec2| near_segment(p, a, b, tol);
+            if faces.iter().any(|g| g.handle != f.handle && meets(g.a, g.b)) || connectors.iter().any(|(a, b)| meets(*a, *b)) {
+                continue;
+            }
+            if !reported.insert((num(p.x).to_bits(), num(p.y).to_bits())) {
+                continue;
+            }
+            report.add(Rule::WallOpenEnd, p, &[f.handle], || {
+                format!(
+                    "the outline of wall `{}` is open at [{}, {}]: a wall line ends there and meets nothing; redraw the joint",
+                    f.wall,
+                    num(p.x),
+                    num(p.y)
                 )
             });
         }

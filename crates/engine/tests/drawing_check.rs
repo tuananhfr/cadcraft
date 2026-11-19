@@ -324,3 +324,49 @@ fn rules_accept_the_new_codes() {
     assert!(!findings(&r).is_empty(), "{r}");
     assert!(findings(&r).iter().all(|f| f["code"] == "WALL_END_FREE" || f["code"] == "WALL_ANGLE"), "{r}");
 }
+
+/// A 110 wall continuing a 220 wall, then the step line between their faces at y 55…110 erased.
+fn erased_step(s: &mut Session) {
+    let r = apply(
+        s,
+        json!([
+            {"op": "wall", "path": [[0, 0], [3000, 0]], "thickness": 220},
+            {"op": "wall", "path": [[3000, 0], [6000, 0]], "thickness": 110},
+        ]),
+    );
+    assert!(with_code(&r["check"], "WALL_OPEN_END").is_empty(), "{r}");
+    let d = s.doc().unwrap();
+    let near = |v: f64, w: f64| (v - w).abs() < 1e-6;
+    let step: Vec<String> = tagged(s, "wall")
+        .into_iter()
+        .filter(|h| match &d.entity(*h).unwrap().kind {
+            EntityKind::Line(l) => near(l.a.x, 3000.0) && near(l.b.x, 3000.0) && near(l.a.y.min(l.b.y), 55.0) && near(l.a.y.max(l.b.y), 110.0),
+            _ => false,
+        })
+        .map(|h| h.hex())
+        .collect();
+    assert_eq!(step.len(), 1, "one step line at y 55…110: {step:?}");
+    s.execute("erase", &json!({"handles": step})).unwrap();
+}
+
+#[test]
+fn an_erased_step_is_an_open_end() {
+    let mut s = metric();
+    erased_step(&mut s);
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "WALL_OPEN_END", "error");
+    let found = with_code(&r, "WALL_OPEN_END");
+    let mut at: Vec<Value> = found.iter().map(|f| f["at"].clone()).collect();
+    at.sort_by(|p, q| p[1].as_f64().unwrap().total_cmp(&q[1].as_f64().unwrap()));
+    assert_eq!(at, [json!([3000.0, 55.0]), json!([3000.0, 110.0])], "{r}");
+    assert!(found.iter().all(|f| f["message"].as_str().unwrap().contains("is open at")), "{r}");
+}
+
+#[test]
+fn rules_accept_wall_open_end() {
+    let mut s = metric();
+    erased_step(&mut s);
+    let r = check(&mut s, json!({"rules": ["WALL_OPEN_END"]}));
+    assert!(!findings(&r).is_empty(), "{r}");
+    assert!(findings(&r).iter().all(|f| f["code"] == "WALL_OPEN_END"), "{r}");
+}
