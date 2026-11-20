@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use cadcraft_engine::Session;
 use cadcraft_engine::doc::geom::{PolyVertex, Vec2, Vec3};
-use cadcraft_engine::doc::{Arc as ArcKind, Block, Common, Entity, EntityKind, Handle, Insert, Line, LwPolyline, Space};
+use cadcraft_engine::doc::{Arc as ArcKind, Attrib, Block, Common, Entity, EntityKind, Handle, Insert, Line, LwPolyline, Space, Text};
 use serde_json::{Value, json};
 
 fn metric() -> Session {
@@ -247,4 +247,169 @@ fn tagged_walls_are_listed_as_arch() {
     let wall = only_wall(&out);
     assert_eq!(wall["source"], "arch");
     assert_eq!(wall["id"], "w1");
+}
+
+/// A layer drawn in `linetype`.
+fn layer_in(s: &mut Session, name: &str, linetype: &str) {
+    let d = s.doc_mut().unwrap();
+    d.ensure_layer(name);
+    d.layer_mut(name).unwrap().linetype = linetype.into();
+}
+
+fn text_at(value: &str, x: f64, y: f64) -> Text {
+    Text {
+        insert: Vec3::new(x, y, 0.0),
+        align_pt: None,
+        height: 350.0,
+        value: value.into(),
+        rotation: 0.0,
+        width_factor: 1.0,
+        oblique: 0.0,
+        style: "Standard".into(),
+        halign: Default::default(),
+        valign: Default::default(),
+    }
+}
+
+fn attrib(tag: &str, text: Text) -> Attrib {
+    Attrib {
+        tag: tag.into(),
+        text,
+        invisible: false,
+        constant: false,
+        prompt: String::new(),
+        props: Default::default(),
+        multiline: None,
+        modes: Default::default(),
+        field: None,
+    }
+}
+
+/// The MR.TRUNG axis bubble: an anonymous block `*U4` on `A-SYMBOLS` whose attribute `X12` holds
+/// the axis label, inserted at `(x, y)`.
+fn bubble(s: &mut Session, label: &str, x: f64, y: f64) {
+    block(s, "*U4", "0", EntityKind::AttDef(attrib("X12", text_at("?", 0.0, 0.0))));
+    let EntityKind::Insert(mut ins) = insert_at("*U4", x, y) else { unreachable!() };
+    ins.attribs.push(attrib("X12", text_at(label, x, y)));
+    put(s, "A-SYMBOLS", EntityKind::Insert(ins));
+}
+
+fn axes(out: &Value) -> &Vec<Value> {
+    list(out, "axes")
+}
+
+fn point_is(v: &Value, want: [f64; 2]) {
+    assert!(near(&v[0], want[0]) && near(&v[1], want[1]), "{v} is not {want:?}");
+}
+
+/// The MR.TRUNG axis: a vertical `CENTER` line on `A-GRID`, its bubble `label_gap` beyond its end.
+fn grid_axis(label_gap: f64) -> Session {
+    let mut s = metric();
+    layer_in(&mut s, "A-GRID", "CENTER");
+    put(&mut s, "A-GRID", line(0.0, 0.0, 0.0, 20000.0));
+    bubble(&mut s, "B", 0.0, 20000.0 + label_gap);
+    s
+}
+
+#[test]
+fn centre_line_axes_are_labelled_by_attributes() {
+    let mut s = grid_axis(800.0);
+    let out = detect(&mut s, json!({"kinds": ["axes"]}));
+    let axes = axes(&out);
+    assert_eq!(axes.len(), 1, "{out}");
+    let axis = &axes[0];
+    assert_eq!(axis["id"], Value::Null, "{axis}");
+    assert_eq!(axis["label"], "B", "{axis}");
+    point_is(&axis["a"], [0.0, 0.0]);
+    point_is(&axis["b"], [0.0, 20000.0]);
+    assert_eq!(axis["layer"], "A-GRID");
+    assert_eq!(axis["nested"], false);
+}
+
+#[test]
+fn text_labels_count_too() {
+    let mut s = metric();
+    layer_in(&mut s, "A-GRID", "CENTER");
+    put(&mut s, "A-GRID", line(0.0, 0.0, 12000.0, 0.0));
+    put(&mut s, "A-ANNO", EntityKind::Text(text_at("3", -900.0, 0.0)));
+    let out = detect(&mut s, json!({}));
+    let axes = axes(&out);
+    assert_eq!(axes.len(), 1, "{out}");
+    assert_eq!(axes[0]["label"], "3", "{out}");
+}
+
+#[test]
+fn hidden_lines_are_not_axes() {
+    let mut s = metric();
+    layer_in(&mut s, "A-HIDDEN", "HIDDEN");
+    put(&mut s, "A-HIDDEN", line(0.0, 0.0, 0.0, 20000.0));
+    let out = detect(&mut s, json!({}));
+    assert!(axes(&out).is_empty(), "{out}");
+}
+
+#[test]
+fn a_truc_layer_marks_axes() {
+    let mut s = metric();
+    layer_in(&mut s, "LPC-KT-Net truc", "Continuous");
+    put(&mut s, "LPC-KT-Net truc", line(0.0, 0.0, 12000.0, 0.0));
+    let out = detect(&mut s, json!({}));
+    let axes = axes(&out);
+    assert_eq!(axes.len(), 1, "{out}");
+    assert_eq!(axes[0]["layer"], "LPC-KT-Net truc");
+}
+
+#[test]
+fn short_lines_are_not_axes() {
+    let mut s = metric();
+    let common = Common { layer: "A-ANNO".into(), linetype: "CENTER".into(), ..Common::default() };
+    s.doc_mut().unwrap().add(&Space::Model, common, line(0.0, 0.0, 2500.0, 0.0)).unwrap();
+    let out = detect(&mut s, json!({}));
+    assert!(axes(&out).is_empty(), "{out}");
+}
+
+#[test]
+fn a_far_label_is_ignored() {
+    let mut s = grid_axis(1600.0);
+    let out = detect(&mut s, json!({}));
+    let axes = axes(&out);
+    assert_eq!(axes.len(), 1, "{out}");
+    assert_eq!(axes[0]["label"], Value::Null, "{out}");
+}
+
+#[test]
+fn tagged_axes_are_listed_with_their_id() {
+    let mut s = metric();
+    s.execute("arch.apply", &json!({"ops": [{"op": "grid", "xs": [0, 6000], "ys": [0]}]})).unwrap();
+    let out = detect(&mut s, json!({"kinds": ["axes"]}));
+    let mut got: Vec<(String, String)> =
+        axes(&out).iter().map(|a| (a["id"].as_str().unwrap_or("-").to_string(), a["label"].as_str().unwrap_or("-").to_string())).collect();
+    got.sort();
+    let want = [("g1:1", "1"), ("g1:2", "2"), ("g1:A", "A")].map(|(i, l)| (i.to_string(), l.to_string()));
+    assert_eq!(got, want, "{out}");
+}
+
+#[test]
+fn a_hand_edited_grid_is_detected_like_the_users() {
+    let mut s = metric();
+    s.execute("arch.apply", &json!({"ops": [{"op": "grid", "xs": [0, 6000], "ys": [0, 8000]}]})).unwrap();
+    let out = detect(&mut s, json!({"kinds": ["axes"]}));
+    let first = Handle::parse_hex(axes(&out)[0]["handle"].as_str().unwrap()).unwrap();
+    // Off its tag, as a user's MOVE of that one line leaves it.
+    s.doc_mut()
+        .unwrap()
+        .modify_entity(first, |e| {
+            if let EntityKind::Line(l) = &mut e.kind {
+                for p in [&mut l.a, &mut l.b] {
+                    p.x += 100.0;
+                    p.y += 100.0;
+                }
+            }
+        })
+        .unwrap();
+    let out = detect(&mut s, json!({"kinds": ["axes"]}));
+    assert_eq!(axes(&out).len(), 4, "{out}");
+    assert!(axes(&out).iter().all(|a| a["id"].is_null()), "{out}");
+    let mut labels: Vec<&str> = axes(&out).iter().filter_map(|a| a["label"].as_str()).collect();
+    labels.sort_unstable();
+    assert_eq!(labels, ["1", "2", "A", "B"], "{out}");
 }
