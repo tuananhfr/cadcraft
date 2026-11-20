@@ -24,7 +24,6 @@ pub(crate) fn model_per_paper_mm(d: &Drawing, scale: f64) -> f64 {
 
 /// The linetype scale that draws a library pattern at its paper size at 1:`scale`. Patterns of a
 /// drawing that is not metric are in inches (see `cadcraft_doc::library`).
-#[allow(dead_code, reason = "axis linetypes (C-U15) use it")]
 pub(crate) fn linetype_scale(d: &Drawing, scale: f64) -> f64 {
     let per_mm = model_per_paper_mm(d, scale);
     if d.header.i64("MEASUREMENT", 0) == 1 { per_mm } else { per_mm * 25.4 }

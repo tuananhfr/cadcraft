@@ -40,11 +40,15 @@ impl Build for Grid {
             axis_lines.push((Vec2::new(x0 - extend, *y), Vec2::new(x1 + extend, *y), label, "y", *y));
             marks.push((Vec2::new(x0 - extend - r, *y), label.as_str()));
         }
+        // The axis dash reads at its paper size once plotted at the batch's scale.
+        let ltscale = units::linetype_scale(cx.doc, cx.scale);
         let mut out = Vec::with_capacity(axis_lines.len() * 3 + xs.len() + ys.len());
         for (a, b, label, dir, at) in axis_lines {
             let axis = EntityKind::Line(Line { a: a.to3(0.0), b: b.to3(0.0) });
             let data = json!({"id": id, "axis": label, "dir": dir, "at": at});
-            out.push(cx.add_tagged(Role::Grid, axis, GRID_KIND, &data)?);
+            let h = cx.add_tagged(Role::Grid, axis, GRID_KIND, &data)?;
+            cx.doc.modify_entity(h, |e| e.common.ltscale = ltscale)?;
+            out.push(h);
         }
         for (center, text) in marks {
             out.push(cx.add(Role::Grid, EntityKind::Circle(Circle { center: center.to3(0.0), radius: r }))?);

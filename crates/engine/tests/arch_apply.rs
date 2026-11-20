@@ -5,7 +5,7 @@ mod common;
 use std::sync::Arc;
 
 use cadcraft_engine::doc::color::Color;
-use cadcraft_engine::doc::{DimKind, Entity, EntityKind, Handle, TextStyle, entity_bounds};
+use cadcraft_engine::doc::{DimKind, Entity, EntityKind, Handle, Layer, Lineweight, TextStyle, entity_bounds};
 use cadcraft_engine::geom::{Bounds2, Vec2};
 use cadcraft_engine::remote::{REFUSAL, with_remote_input};
 use cadcraft_engine::render;
@@ -700,4 +700,69 @@ fn a_missing_given_style_is_refused() {
     let e = s.execute("arch.apply", &json!({"styles": {"text": "NOPE"}, "ops": [{"op": "text", "at": [0, 0], "text": "A"}]})).unwrap_err();
     assert!(e.to_string().contains("text style `NOPE`"), "{e}");
     assert_eq!(count(&s), before);
+}
+
+fn layer_props(s: &Session, name: &str) -> (Color, String, Lineweight) {
+    let l = s.doc().unwrap().layer(name).unwrap_or_else(|| panic!("no layer {name}")).clone();
+    (l.color, l.linetype, l.lineweight)
+}
+
+#[test]
+fn new_layers_get_linetype_and_lineweight() {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([
+            {"op": "grid", "xs": [0, 8000], "ys": [0, 12000]},
+            {"op": "wall", "path": [[0, 0], [8000, 0], [8000, 12000], [0, 12000]], "closed": true, "thickness": 200, "justify": "inside"},
+            {"op": "opening", "type": "door", "at": [2000, 100], "width": 900},
+            {"op": "opening", "type": "window", "at": [100, 6000], "width": 1200},
+            {"op": "room", "name": "P", "boundary": [[200, 200], [7800, 11800]]},
+            {"op": "dims", "points": [[0, 0], [8000, 0]], "offset": -800},
+            {"op": "text", "at": [4000, 6000], "text": "A"},
+        ]),
+    );
+    let (_, grid_lt, grid_lw) = layer_props(&s, "A-GRID");
+    assert_eq!((grid_lt.as_str(), grid_lw), ("CENTER", Lineweight::Mm100(18)));
+    let (_, wall_lt, wall_lw) = layer_props(&s, "A-WALL");
+    assert_eq!((wall_lt.as_str(), wall_lw), ("Continuous", Lineweight::Mm100(50)));
+    assert_eq!(layer_props(&s, "A-DOOR").2, Lineweight::Mm100(25));
+    assert_eq!(layer_props(&s, "A-WIND").2, Lineweight::Mm100(25));
+    assert_eq!(layer_props(&s, "A-DIMS").2, Lineweight::Mm100(18));
+    assert!(s.doc().unwrap().linetype("CENTER").is_some());
+}
+
+#[test]
+fn an_existing_layer_keeps_its_properties() {
+    let mut s = metric();
+    s.doc_mut().unwrap().layers.push(Layer { name: "A-WALL".into(), color: Color::Index(1), lineweight: Lineweight::Mm100(25), ..Layer::default() });
+    apply(&mut s, json!([{"op": "wall", "path": [[0, 0], [5000, 0]], "thickness": 200}]));
+    let (color, _, lineweight) = layer_props(&s, "A-WALL");
+    assert_eq!((color, lineweight), (Color::Index(1), Lineweight::Mm100(25)));
+}
+
+/// The linetype scale of every grid axis.
+fn axis_ltscales(s: &Session) -> Vec<f64> {
+    let d = s.doc().unwrap();
+    tagged(s, "grid").iter().map(|h| d.entity(*h).unwrap().common.ltscale).collect()
+}
+
+#[test]
+fn grid_lines_scale_their_linetype() {
+    let axes = json!({"scale": 100, "ops": [{"op": "grid", "xs": [0, 6000], "ys": [0, 4000]}]});
+    let mut s = metric();
+    apply(&mut s, axes.clone());
+    let got = axis_ltscales(&s);
+    assert!(!got.is_empty() && got.iter().all(|v| *v == 100.0), "metric: {got:?}");
+
+    let mut s = Session::new();
+    s.new_drawing(false);
+    apply(&mut s, axes.clone());
+    let got = axis_ltscales(&s);
+    assert!(!got.is_empty() && got.iter().all(|v| near(*v, 100.0, 1e-9)), "imperial: {got:?}");
+
+    let mut s = metre();
+    apply(&mut s, axes);
+    let got = axis_ltscales(&s);
+    assert!(!got.is_empty() && got.iter().all(|v| near(*v, 0.1, 1e-9)), "metre: {got:?}");
 }

@@ -153,7 +153,9 @@
         "value": 7
       },
       "linetype": "Continuous",
-      "lineweight": "default",
+      "lineweight": {
+        "mm100": 50
+      },
       "name": "A-WALL"
     }
   ],
