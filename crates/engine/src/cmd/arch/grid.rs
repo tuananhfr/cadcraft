@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::ops::Grid;
 use super::tag;
-use super::text::{line, single_line};
+use super::text::{label, line};
 use super::{Build, Ctx, LIMIT, Role, dims, invalid, non_negative, positive, units};
 use crate::Result;
 
@@ -46,9 +46,9 @@ impl Build for Grid {
             let data = json!({"id": id, "axis": label, "dir": dir, "at": at});
             out.push(cx.add_tagged(Role::Grid, axis, GRID_KIND, &data)?);
         }
-        for (center, label) in marks {
+        for (center, text) in marks {
             out.push(cx.add(Role::Grid, EntityKind::Circle(Circle { center: center.to3(0.0), radius: r }))?);
-            let t = single_line(cx.doc, center, label, bubble * LABEL_HEIGHT, HAlign::Middle, VAlign::Baseline);
+            let t = label(cx, center, text, bubble * LABEL_HEIGHT, HAlign::Middle, VAlign::Baseline);
             out.push(cx.add(Role::Grid, EntityKind::Text(t))?);
         }
         if self.dims {

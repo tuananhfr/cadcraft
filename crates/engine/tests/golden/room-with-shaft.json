@@ -9,7 +9,7 @@
         ],
         "h": 300.0,
         "h_align": "center",
-        "style": "Standard",
+        "style": "PICORE-VN",
         "v_align": "baseline",
         "value": "S = 30,4 m²"
       },
@@ -28,7 +28,7 @@
         ],
         "h": 300.0,
         "h_align": "center",
-        "style": "Standard",
+        "style": "PICORE-VN",
         "v_align": "baseline",
         "value": "P"
       },
@@ -350,9 +350,9 @@
   ],
   "text_styles": [
     {
-      "family": "",
-      "font": "CADCraft Stroke",
-      "name": "Standard"
+      "family": "Arial",
+      "font": "arial.ttf",
+      "name": "PICORE-VN"
     }
   ]
 }

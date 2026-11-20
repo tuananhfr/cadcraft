@@ -79,7 +79,7 @@
         ],
         "h": 300.0,
         "h_align": "center",
-        "style": "Standard",
+        "style": "PICORE-VN",
         "v_align": "baseline",
         "value": "S = 43,5 m²"
       },
@@ -98,7 +98,7 @@
         ],
         "h": 300.0,
         "h_align": "center",
-        "style": "Standard",
+        "style": "PICORE-VN",
         "v_align": "baseline",
         "value": "BEDROOM"
       },
@@ -117,7 +117,7 @@
         ],
         "h": 300.0,
         "h_align": "center",
-        "style": "Standard",
+        "style": "PICORE-VN",
         "v_align": "baseline",
         "value": "S = 43,5 m²"
       },
@@ -136,7 +136,7 @@
         ],
         "h": 300.0,
         "h_align": "center",
-        "style": "Standard",
+        "style": "PICORE-VN",
         "v_align": "baseline",
         "value": "LIVING ROOM"
       },
@@ -539,9 +539,9 @@
   ],
   "text_styles": [
     {
-      "family": "",
-      "font": "CADCraft Stroke",
-      "name": "Standard"
+      "family": "Arial",
+      "font": "arial.ttf",
+      "name": "PICORE-VN"
     }
   ]
 }

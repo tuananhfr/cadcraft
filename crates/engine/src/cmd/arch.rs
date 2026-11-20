@@ -14,6 +14,7 @@ mod place;
 mod raw;
 mod report;
 mod room;
+mod styles;
 mod tag;
 mod text;
 mod units;
@@ -30,6 +31,7 @@ use serde_json::{Map, Value, json};
 use layers::LayerNames;
 pub(crate) use layers::{Layers, Role};
 use ops::{Op, Pt, Raw};
+use styles::{StyleNames, Styles};
 
 use super::{CommandSpec, bad};
 use crate::undoctl::UndoCtl;
@@ -39,7 +41,8 @@ const ID: &str = "arch.apply";
 
 const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw, ...}] (1 to 500; all or nothing, one undo step), \
                       scale?: plot scale denominator, 1 to 10000 (default 100; default sizes are paper mm at this scale), \
-                      layers?: {grid?, wall?, door?, window?, room?, dims?, text?: layer name}}";
+                      layers?: {grid?, wall?, door?, window?, room?, dims?, text?: layer name}, \
+                      styles?: {text?: text style name (default PICORE-VN, Arial, added when missing)}}";
 
 /// The most ops one batch takes.
 const MAX_OPS: usize = 500;
@@ -59,13 +62,14 @@ pub(crate) struct Warning {
     pub message: String,
 }
 
-/// What a non-raw op builds on: the batch's copy of the drawing, the layers by role, the
-/// batch's warnings, the text boxes measured so far and the op's index in the batch. The op sets
-/// `id` to the id of the wall, opening or room it made, given or generated, and puts in `facts`
-/// what else its result reports.
+/// What a non-raw op builds on: the batch's copy of the drawing, the layers by role, the text
+/// style, the batch's warnings, the text boxes measured so far and the op's index in the batch.
+/// The op sets `id` to the id of the wall, opening or room it made, given or generated, and puts
+/// in `facts` what else its result reports.
 pub(crate) struct Ctx<'a> {
     pub doc: &'a mut Drawing,
     pub layers: &'a Layers,
+    pub styles: &'a Styles,
     /// Drawing units per paper millimetre at the batch's plot scale: a default size is its paper
     /// size times this.
     pub paper: f64,
@@ -108,13 +112,16 @@ struct Params {
     scale: Option<f64>,
     #[serde(default)]
     layers: LayerNames,
+    #[serde(default)]
+    styles: StyleNames,
 }
 
-/// A parsed batch: its ops, the layers by role and the plot scale denominator.
+/// A parsed batch: its ops, the layers by role, the plot scale denominator and the styles named.
 struct Batch {
     ops: Vec<Op>,
     layers: Layers,
     scale: f64,
+    styles: StyleNames,
 }
 
 fn parse(p: &Value) -> Result<Batch> {
@@ -127,7 +134,7 @@ fn parse(p: &Value) -> Result<Batch> {
         return Err(invalid(format!("`scale` must be a plot scale denominator from 1 to {}", units::MAX_SCALE)));
     }
     let ops = params.ops.iter().enumerate().map(|(i, v)| Op::deserialize(v).map_err(|e| invalid(format!("op {i}: {e}")))).collect::<Result<_>>()?;
-    Ok(Batch { ops, layers: Layers::new(&params.layers).map_err(invalid)?, scale })
+    Ok(Batch { ops, layers: Layers::new(&params.layers).map_err(invalid)?, scale, styles: params.styles })
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
@@ -212,12 +219,14 @@ struct Applied {
 }
 
 fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
-    let Batch { ops, layers, scale } = batch;
+    let Batch { ops, layers, scale, styles: names } = batch;
     let mut warnings: Vec<Warning> = units_warning(&entry.doc).into_iter().collect();
     // Built ops go into one copy of the drawing; it is put in place before a raw op so the raw
     // command sees them, and at the end.
     let mut work: Option<Drawing> = None;
     let mut texts = place::TextBoxes::default();
+    // Resolved on the first built op, so a batch of raw ops adds no style.
+    let mut batch_styles: Option<Styles> = None;
     let mut results = Vec::with_capacity(ops.len());
     for (i, op) in ops.iter().enumerate() {
         let mut made_id = None;
@@ -228,9 +237,17 @@ fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
                     work = Some(tab(s, entry.uid)?.doc.as_ref().clone());
                 }
                 let Some(doc) = work.as_mut() else { return Err(EngineError::NoDocument) };
+                if batch_styles.is_none() {
+                    let resolved = styles::resolve(doc, names)?;
+                    if let Some(message) = resolved.replaced_warning() {
+                        warnings.push(Warning { code: "TEXT_STYLE_FALLBACK", op: i, message });
+                    }
+                    batch_styles = Some(resolved);
+                }
+                let Some(styles) = batch_styles.as_ref() else { return Err(EngineError::NoDocument) };
                 // Per op, since a raw op before it may have changed the drawing's units.
                 let paper = units::model_per_paper_mm(doc, *scale);
-                let mut cx = Ctx { doc, layers, paper, warnings: &mut warnings, texts: &mut texts, op: i, id: None, facts: Map::new() };
+                let mut cx = Ctx { doc, layers, styles, paper, warnings: &mut warnings, texts: &mut texts, op: i, id: None, facts: Map::new() };
                 let handles = b.build(&mut cx).map_err(|e| failed(i, op, e))?;
                 made_id = cx.id;
                 facts = cx.facts;
