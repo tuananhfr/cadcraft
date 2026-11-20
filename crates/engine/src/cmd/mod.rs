@@ -41,6 +41,7 @@ pub use arch::{AgentSummary, agent_summary};
 pub use draw2::breakline::BreaklineOptions;
 pub use field::field_info;
 pub use inquiry::kind_area;
+pub use inquiry::markup::{Markup, markup_of};
 pub use props::{JUSTIFY_CODES, MatchProps, justify_code};
 pub mod package;
 mod qselect;
