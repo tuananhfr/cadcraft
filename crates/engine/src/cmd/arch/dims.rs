@@ -1,10 +1,10 @@
 //! The `dims` op, and the dimension chains grids draw too: linear dimensions made the way
-//! DIMLINEAR makes them (current dimension style and overrides, associative under DIMASSOC),
-//! tagged so `drawing.check` judges them and leaves the user's own dimensions alone.
+//! DIMLINEAR makes them (in the batch's dimension style, associative under DIMASSOC), tagged so
+//! `drawing.check` judges them and leaves the user's own dimensions alone.
 
 use cadcraft_doc::{Dimension, Drawing, EntityKind, Handle, Space};
 use cadcraft_geom::{EPS, Vec2, Vec3};
-use serde_json::json;
+use serde_json::{Map, Value, json};
 
 use super::ops::Dims;
 use super::{Build, Ctx, Role, invalid, point, positive, units};
@@ -54,7 +54,9 @@ pub(crate) fn chain(cx: &mut Ctx, pts: &[Vec2], offset: f64, overall: bool, text
         previous = t;
     }
     let rotation = along.angle();
-    let scale = dim_scale(cx.doc, text_height);
+    let styles = cx.styles;
+    let style = styles.dims.as_str();
+    let scale = dim_scale(cx.doc, style, text_height);
     // Dimensions add no snap candidates, so one index serves the whole chain.
     let snaps = assoc(cx.doc).then(|| SnapIndex::new(cx.doc, &Space::Model));
     let mut pairs: Vec<(Vec2, Vec2, f64)> = pts.windows(2).filter_map(|w| Some((*w.first()?, *w.get(1)?, offset))).collect();
@@ -67,7 +69,7 @@ pub(crate) fn chain(cx: &mut Ctx, pts: &[Vec2], offset: f64, overall: bool, text
     for (a, b, off) in pairs {
         // The dimension line passes through `at`, `off` from the first point.
         let at = b + normal * (off - (b - first).dot(normal));
-        let mut dm = linear(cx.doc, a, b, at, rotation);
+        let mut dm = linear(cx.doc, style, a, b, at, rotation);
         dm.overrides.insert("scale".into(), json!(scale));
         if let Some(snaps) = &snaps {
             dm.assoc = snaps.auto_assoc(&[("p13", a), ("p14", b)]);
@@ -77,21 +79,28 @@ pub(crate) fn chain(cx: &mut Ctx, pts: &[Vec2], offset: f64, overall: bool, text
     Ok(out)
 }
 
-/// DIMSCALE that makes the style's text `text_height` tall, so the text keeps its size on
+/// DIMSCALE that makes the text of `style` `text_height` tall, so the text keeps its size on
 /// paper whatever the units of the drawing.
-fn dim_scale(d: &Drawing, text_height: f64) -> f64 {
-    let style_base = d.dim_style(&d.header.str("DIMSTYLE", "Standard")).map_or(0.0, |s| s.text_height);
-    let base = d.dim_overrides().get("textHeight").and_then(|v| v.as_f64()).unwrap_or(style_base);
+fn dim_scale(d: &Drawing, style: &str, text_height: f64) -> f64 {
+    let style_base = d.dim_style(style).map_or(0.0, |s| s.text_height);
+    let base = overrides(d, style).get("textHeight").and_then(|v| v.as_f64()).unwrap_or(style_base);
     let base = if base.is_finite() && base > 0.0 { base } else { 2.5 };
     text_height / base
+}
+
+/// The drawing's dimension overrides a new dimension in `style` takes: AutoCAD's SETVAR overrides
+/// belong to the current style only.
+fn overrides(d: &Drawing, style: &str) -> Map<String, Value> {
+    if d.header.str("DIMSTYLE", "Standard").eq_ignore_ascii_case(style) { d.dim_overrides() } else { Map::new() }
 }
 
 fn assoc(d: &Drawing) -> bool {
     d.header.i64("DIMASSOC", 2) != 0
 }
 
-/// A rotated linear dimension of `p1`–`p2` with its line through `at`, as DIMLINEAR builds it.
-fn linear(d: &Drawing, p1: Vec2, p2: Vec2, at: Vec2, rotation: f64) -> Dimension {
+/// A rotated linear dimension of `p1`–`p2` in `style` with its line through `at`, as DIMLINEAR
+/// builds it.
+fn linear(d: &Drawing, style: &str, p1: Vec2, p2: Vec2, at: Vec2, rotation: f64) -> Dimension {
     Dimension {
         kind: linear_kind(p1, p2, at, Some(rotation), false),
         defpt: at.to3(0.0),
@@ -101,12 +110,12 @@ fn linear(d: &Drawing, p1: Vec2, p2: Vec2, at: Vec2, rotation: f64) -> Dimension
         p15: Vec3::ZERO,
         p16: Vec3::ZERO,
         text: String::new(),
-        style: d.header.str("DIMSTYLE", "Standard"),
+        style: style.to_string(),
         measurement: 0.0,
         text_rotation: 0.0,
         user_text_pos: false,
         block: None,
-        overrides: d.dim_overrides(),
+        overrides: overrides(d, style),
         assoc: Vec::new(),
         marks: Default::default(),
     }

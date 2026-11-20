@@ -8,6 +8,7 @@ use cadcraft_engine::doc::color::Color;
 use cadcraft_engine::doc::{DimKind, Entity, EntityKind, Handle, TextStyle, entity_bounds};
 use cadcraft_engine::geom::{Bounds2, Vec2};
 use cadcraft_engine::remote::{REFUSAL, with_remote_input};
+use cadcraft_engine::render;
 use cadcraft_engine::{EngineError, Session};
 use cadcraft_fonts::LegacyVi;
 use common::arch::{apply, tag_of, tagged};
@@ -208,11 +209,71 @@ fn grid_dims_use_the_same_text_height() {
 }
 
 #[test]
-fn dims_on_an_imperial_drawing_scale_from_its_style() {
+fn dims_on_an_imperial_drawing_scale_from_the_vn_style() {
     let mut s = Session::new();
     s.new_drawing(false);
     apply(&mut s, json!([{"op": "dims", "points": [[0, 0], [6000, 0]], "offset": -800, "text_height": 250}]));
-    assert_scales(&on_layer(&s, "A-DIMS"), 250.0 / 0.18, 1e-6);
+    assert_scales(&on_layer(&s, "A-DIMS"), 100.0, 1e-9);
+}
+
+/// The style and displayed value of every Dimension among `es`.
+fn dim_styles_and_values(s: &Session, es: &[Arc<Entity>]) -> Vec<(String, String)> {
+    let d = s.doc().unwrap();
+    es.iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Dimension(dm) => Some((dm.style.clone(), render::dimension_in(d, dm).value)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn dims_use_the_vn_style() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "dims", "points": [[0, 0], [3000, 0]], "offset": -800}]));
+    assert_eq!(dim_styles_and_values(&s, &on_layer(&s, "A-DIMS")), [("PICORE-VN".to_string(), "3000".to_string())]);
+    let style = s.doc().unwrap().dim_style("PICORE-VN").expect("the style was added");
+    assert_eq!(style.tick_size, 1.0);
+    assert_eq!(style.decimals, 0);
+    assert_eq!(style.zero_suppression, 8);
+    assert_eq!(style.text_style, "PICORE-VN");
+}
+
+#[test]
+fn imperial_dims_have_no_trailing_zeros() {
+    let mut s = Session::new();
+    s.new_drawing(false);
+    apply(&mut s, json!([{"op": "dims", "points": [[0, 0], [120, 0]], "offset": -80}]));
+    let got = dim_styles_and_values(&s, &on_layer(&s, "A-DIMS"));
+    assert_eq!(got.iter().map(|(_, v)| v.as_str()).collect::<Vec<_>>(), ["120"], "{got:?}");
+}
+
+#[test]
+fn a_given_dim_style_is_used() {
+    let mut s = metric();
+    apply(&mut s, json!({"styles": {"dims": "ISO-25"}, "ops": [{"op": "dims", "points": [[0, 0], [3000, 0]], "offset": -800}]}));
+    let got = dim_styles_and_values(&s, &on_layer(&s, "A-DIMS"));
+    assert_eq!(got.iter().map(|(st, _)| st.as_str()).collect::<Vec<_>>(), ["ISO-25"], "{got:?}");
+}
+
+#[test]
+fn a_missing_given_dim_style_is_refused() {
+    let mut s = metric();
+    let before = count(&s);
+    let e = s
+        .execute("arch.apply", &json!({"styles": {"dims": "NOPE"}, "ops": [{"op": "dims", "points": [[0, 0], [3000, 0]], "offset": -800}]}))
+        .unwrap_err();
+    assert!(e.to_string().contains("dimension style `NOPE`"), "{e}");
+    assert_eq!(count(&s), before);
+}
+
+#[test]
+fn grid_dims_use_the_vn_style() {
+    let mut s = metric();
+    apply(&mut s, json!([grid()]));
+    let got = dim_styles_and_values(&s, &on_layer(&s, "A-DIMS"));
+    assert!(!got.is_empty());
+    assert!(got.iter().all(|(st, _)| st == "PICORE-VN"), "{got:?}");
 }
 
 #[test]
