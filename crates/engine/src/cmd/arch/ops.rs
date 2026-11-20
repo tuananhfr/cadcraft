@@ -17,6 +17,7 @@ pub(crate) enum Op {
     Dims(Dims),
     Text(Text),
     Raw(Raw),
+    Delete(Delete),
 }
 
 impl Op {
@@ -29,6 +30,7 @@ impl Op {
             Op::Dims(_) => "dims",
             Op::Text(_) => "text",
             Op::Raw(_) => "raw",
+            Op::Delete(_) => "delete",
         }
     }
 
@@ -39,6 +41,7 @@ impl Op {
             Op::Wall(w) => w.id.as_deref(),
             Op::Opening(o) => o.id.as_deref(),
             Op::Room(r) => r.id.as_deref(),
+            Op::Delete(d) => Some(&d.id),
             _ => None,
         }
     }
@@ -196,6 +199,34 @@ pub(crate) struct Raw {
     pub command: String,
     #[serde(default)]
     pub params: Option<Value>,
+}
+
+/// The kinds of object the editing ops name by id.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Kind {
+    Wall,
+    Opening,
+    Room,
+    Dims,
+}
+
+impl Kind {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Kind::Wall => "wall",
+            Kind::Opening => "opening",
+            Kind::Room => "room",
+            Kind::Dims => "dims",
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Delete {
+    pub kind: Kind,
+    pub id: String,
 }
 
 fn yes() -> bool {

@@ -1,0 +1,240 @@
+//! Drawing walls again after one of them changed or went. A join only adds a wall against the
+//! walls already there and cannot take one out, so a change takes out every wall it can reach,
+//! with the openings in them, draws those walls again in creation order and cuts the openings again.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use cadcraft_doc::{Common, Drawing, Handle};
+use cadcraft_geom::Bounds2;
+use serde_json::Value;
+
+use super::wall::{self, Shape};
+use super::{Ctx, Layers, Role, joins, opening, tag};
+use crate::Result;
+
+/// A wall as it was and as it is to be; `None` where it is not there.
+pub(crate) struct WallChange {
+    pub id: String,
+    pub old: Option<Shape>,
+    pub new: Option<Shape>,
+}
+
+/// The ids, in creation order, of the changed walls and of every tagged wall a join of one of them
+/// looks at, and so on. Fewer would leave a notch at an L corner mitred again on one side only.
+pub(crate) fn component(d: &Drawing, changed: &[WallChange]) -> Vec<String> {
+    let shapes = wall::shapes(d);
+    let reach: Vec<(&Shape, Bounds2)> = shapes.values().map(|s| (s, joins::reach(s))).collect();
+    let mut found: BTreeMap<String, u64> = BTreeMap::new();
+    let mut frontier = Vec::new();
+    for c in changed {
+        let seq = c.old.iter().chain(&c.new).map(|s| s.seq).next().unwrap_or(0);
+        found.insert(c.id.clone(), seq);
+        frontier.extend(c.old.iter().chain(&c.new).map(joins::reach));
+    }
+    while let Some(area) = frontier.pop() {
+        for (s, r) in &reach {
+            if !found.contains_key(&s.id) && r.intersects(&area) {
+                found.insert(s.id.clone(), s.seq);
+                frontier.push(*r);
+            }
+        }
+    }
+    let mut order: Vec<(u64, String)> = found.into_iter().map(|(id, seq)| (seq, id)).collect();
+    order.sort();
+    order.into_iter().map(|(_, id)| id).collect()
+}
+
+/// Take out the lines of `walls` and the openings in them, draw the walls again in creation order
+/// (as `replace` has them, else as their tags do; `None` leaves a wall and its openings out), then
+/// cut the openings again in creation order from their tags. What is redrawn keeps its layer, its
+/// other properties and its tag's other fields, such as its region. Returns what was drawn.
+pub(crate) fn rebuild(cx: &mut Ctx, walls: &[String], replace: &BTreeMap<String, Option<Shape>>) -> Result<Vec<Handle>> {
+    let ids: BTreeSet<&str> = walls.iter().map(String::as_str).collect();
+    let shapes = wall::shapes(cx.doc);
+    let mut looks: HashMap<String, Common> = HashMap::new();
+    let mut gone = Vec::new();
+    for f in wall::wall_faces(cx.doc).into_iter().filter(|f| ids.contains(f.wall.as_str())) {
+        if let Some(e) = cx.doc.entity(f.handle) {
+            looks.entry(f.wall.clone()).or_insert_with(|| e.common.clone());
+        }
+        gone.push(f.handle);
+    }
+    // Each opening's tag, and its entities' looks in drawing order, the order a cut draws them in.
+    let mut openings: BTreeMap<String, (Value, Vec<Common>)> = BTreeMap::new();
+    for (h, data) in opening::members(cx.doc, &shapes) {
+        let on = data.get("wall").and_then(Value::as_str).is_some_and(|w| ids.contains(w));
+        let (true, Some(id), Some(e)) = (on, data.get("id").and_then(Value::as_str), cx.doc.entity(h)) else { continue };
+        let look = e.common.clone();
+        openings.entry(id.to_string()).or_insert_with(|| (data.clone(), Vec::new())).1.push(look);
+        gone.push(h);
+    }
+    for id in walls {
+        for s in shapes.get(id).into_iter().chain(replace.get(id).and_then(Option::as_ref)) {
+            cx.swept = cx.swept.union(&joins::reach(s));
+        }
+    }
+    for h in gone {
+        cx.doc.remove_entity(h);
+    }
+
+    let mut kept: Vec<Shape> = walls
+        .iter()
+        .filter_map(|id| match replace.get(id) {
+            Some(new) => new.clone(),
+            None => shapes.get(id).cloned(),
+        })
+        .collect();
+    kept.sort_by(|a, b| a.seq.cmp(&b.seq).then_with(|| a.id.cmp(&b.id)));
+    let kept_ids: BTreeSet<String> = kept.iter().map(|s| s.id.clone()).collect();
+    let base = cx.layers;
+    let mut made = Vec::new();
+    for shape in kept {
+        let layers = looks.get(&shape.id).map(|c| base.with(Role::Wall, &c.layer));
+        made.extend(joins::join(&mut cx.on_layers(layers.as_ref().unwrap_or(base)), shape)?);
+    }
+    let mut cuts: Vec<(u64, String, Value, Vec<Common>)> = openings
+        .into_iter()
+        .filter(|(_, (data, _))| data.get("wall").and_then(Value::as_str).is_some_and(|w| kept_ids.contains(w)))
+        .map(|(id, (data, old))| (tag::seq_of(&data), id, data, old))
+        .collect();
+    cuts.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    for (_, id, data, old) in cuts {
+        let layers = opening_layers(base, &old);
+        let new = opening::redraw(&mut cx.on_layers(&layers), &data)?;
+        let own: Vec<Handle> = new.iter().copied().filter(|h| tagged_as(cx.doc, *h, opening::KIND, &id)).collect();
+        for (i, h) in own.into_iter().enumerate() {
+            if let Some(look) = old.get(i).or(old.last()) {
+                restyle(cx.doc, h, look)?;
+            }
+        }
+        made.extend(new);
+    }
+    let mut seen = HashSet::new();
+    made.retain(|h| seen.insert(*h) && cx.doc.entity(*h).is_some());
+    for h in &made {
+        let Some((kind, data)) = cx.doc.entity(*h).and_then(|e| tag::read_tag(&e.common)) else { continue };
+        let id = data.get("id").and_then(Value::as_str).filter(|id| kind == wall::KIND && kept_ids.contains(*id));
+        if let Some(look) = id.and_then(|id| looks.get(id)) {
+            restyle(cx.doc, *h, look)?;
+        }
+    }
+    Ok(made)
+}
+
+/// The batch's layers with an opening's roles on the layers its entities were on: the jambs first,
+/// then the door leaf or the window lines.
+fn opening_layers(base: &Layers, old: &[Common]) -> Layers {
+    let jambs = base.with(Role::Wall, old.first().map_or(base.name(Role::Wall), |c| c.layer.as_str()));
+    match old.get(2) {
+        Some(c) => jambs.with(Role::Door, &c.layer).with(Role::Window, &c.layer),
+        None => jambs,
+    }
+}
+
+fn tagged_as(d: &Drawing, h: Handle, kind: &str, id: &str) -> bool {
+    d.entity(h).and_then(|e| tag::read_tag(&e.common)).is_some_and(|(k, data)| k == kind && data.get("id").and_then(Value::as_str) == Some(id))
+}
+
+/// Give `h` the properties of `look`, and the fields of `look`'s tag that its own tag lacks.
+fn restyle(doc: &mut Drawing, h: Handle, look: &Common) -> Result<()> {
+    let old = tag::read_tag(look).map(|(_, data)| data);
+    doc.modify_entity(h, |e| {
+        let Some((kind, mut data)) = tag::read_tag(&e.common) else { return };
+        if let (Value::Object(fields), Some(Value::Object(before))) = (&mut data, &old) {
+            for (k, v) in before {
+                fields.entry(k.clone()).or_insert_with(|| v.clone());
+            }
+        }
+        let mut common = look.clone();
+        tag::tag(&mut common, &kind, &data);
+        e.common = common;
+    })?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use cadcraft_doc::{Drawing, EntityKind, RawTag};
+    use cadcraft_geom::Bounds2;
+    use serde_json::{Map, json};
+
+    use super::super::layers::LayerNames;
+    use super::super::styles::{self, StyleNames};
+    use super::super::{Ctx, Layers, place, tag, wall};
+    use super::*;
+    use crate::Session;
+
+    /// The plan of `tests/drawing_check.rs::house`.
+    fn house() -> Session {
+        let mut s = Session::new();
+        s.new_drawing(true);
+        let ops = json!([
+            {"op": "wall", "path": [[0, 0], [8000, 0], [8000, 12000], [0, 12000]], "closed": true, "thickness": 200, "justify": "inside"},
+            {"op": "wall", "path": [[4000, 0], [4000, 12000]], "thickness": 100},
+            {"op": "opening", "type": "door", "at": [2000, 0], "width": 900},
+            {"op": "opening", "type": "door", "at": [4000, 9000], "width": 900},
+            {"op": "room", "name": "BEDROOM", "pick": [2000, 6000]},
+            {"op": "room", "name": "LIVING ROOM", "pick": [6000, 6000]},
+        ]);
+        s.execute("arch.apply", &json!({"ops": ops})).unwrap();
+        s
+    }
+
+    fn tag_text(xdata: &[RawTag]) -> String {
+        let at = xdata.iter().position(|t| t.code == 1001 && t.value == tag::APP).unwrap_or(xdata.len());
+        xdata.iter().skip(at + 1).take_while(|t| t.code != 1001).map(|t| t.value.as_str()).collect()
+    }
+
+    /// The wall and opening lines as endpoint pairs to 1e-6, and the tags of every wall and
+    /// opening entity, each sorted.
+    fn drawn(d: &Drawing) -> (Vec<[i64; 4]>, Vec<String>) {
+        let round = |v: f64| (v * 1e6).round() as i64;
+        let mut lines = Vec::new();
+        let mut tags = Vec::new();
+        for e in d.model.iter() {
+            let Some((kind, _)) = tag::read_tag(&e.common) else { continue };
+            if kind != wall::KIND && kind != opening::KIND {
+                continue;
+            }
+            tags.push(tag_text(&e.common.xdata));
+            if let EntityKind::Line(l) = &e.kind {
+                let (a, b) = (l.a.xy(), l.b.xy());
+                let (a, b) = if (a.x, a.y) <= (b.x, b.y) { (a, b) } else { (b, a) };
+                lines.push([round(a.x), round(a.y), round(b.x), round(b.y)]);
+            }
+        }
+        lines.sort();
+        tags.sort();
+        (lines, tags)
+    }
+
+    #[test]
+    fn rebuild_of_an_untouched_plan_changes_nothing() {
+        let s = house();
+        let mut doc = s.doc().unwrap().clone();
+        let before = drawn(&doc);
+        assert!(before.0.len() > 20, "{before:?}");
+        let layers = Layers::new(&LayerNames::default()).unwrap();
+        let styles = styles::resolve(&mut doc, &StyleNames::default()).unwrap();
+        let (mut warnings, mut texts) = (Vec::new(), place::TextBoxes::default());
+        let mut cx = Ctx {
+            doc: &mut doc,
+            layers: &layers,
+            styles: &styles,
+            paper: 100.0,
+            scale: 100.0,
+            warnings: &mut warnings,
+            texts: &mut texts,
+            op: 0,
+            id: None,
+            facts: Map::new(),
+            swept: Bounds2::EMPTY,
+        };
+        let walls: Vec<String> = wall::shapes(cx.doc).into_keys().collect();
+        assert_eq!(walls.len(), 2);
+        rebuild(&mut cx, &walls, &BTreeMap::new()).unwrap();
+        assert_eq!(drawn(&doc), before);
+    }
+}

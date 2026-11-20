@@ -70,6 +70,25 @@ impl Build for Dims {
     }
 }
 
+/// The dimensions of the tagged `dims` chains, with their tags, that still measure between two
+/// points of their chain. A MOVE of one keeps the tag but not the place.
+pub(crate) fn members(doc: &Drawing) -> Vec<(Handle, Value)> {
+    doc.model
+        .iter()
+        .filter_map(|e| {
+            let EntityKind::Dimension(dm) = &e.kind else { return None };
+            let (kind, data) = tag::read_tag(&e.common)?;
+            if kind != KIND {
+                return None;
+            }
+            let points: Vec<Vec2> =
+                data.get("points")?.as_array()?.iter().map(|p| Some(Vec2::new(p.get(0)?.as_f64()?, p.get(1)?.as_f64()?))).collect::<Option<_>>()?;
+            let on = |q: Vec2| points.iter().any(|p| p.dist(q) <= VALID_TOL);
+            (on(dm.p13.xy()) && on(dm.p14.xy())).then_some((e.handle, data))
+        })
+        .collect()
+}
+
 /// What each of `pts` sits on, within [`VALID_TOL`]: the tagged walls' path vertices and face
 /// corners and the tagged openings' jambs, the earliest drawn first.
 pub(crate) fn refs_for(cx: &Ctx, pts: &[Vec2]) -> Vec<Option<Ref>> {
