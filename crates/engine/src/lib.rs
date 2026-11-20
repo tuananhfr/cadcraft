@@ -173,12 +173,44 @@ pub struct DocState {
     /// The pi-core session whose agent turn holds an undo group open here
     /// ([`Session::ai_group_touch`]).
     pub ai_group: Option<String>,
+    /// The drawing key (`doc.agent.key`) is in the drawing's file: it was read from it or saved
+    /// to it since.
+    pub agent_key_saved: bool,
 }
 
 static NEXT_UID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
+/// A new drawing key: 32 lowercase hex digits. Std only, as `single_instance::key` in the app;
+/// the engine has no random number dependency.
+pub fn new_agent_key() -> String {
+    use std::fmt::Write as _;
+    use std::hash::{BuildHasher, Hasher};
+    static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut out = String::with_capacity(32);
+    for half in 0..2u32 {
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u32(half);
+        h.write_u64(call);
+        h.write_u64(NEXT_UID.load(std::sync::atomic::Ordering::Relaxed));
+        // wasm32 std has no process id or clock: both panic there.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            h.write_u32(std::process::id());
+            h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+        }
+        let _ = write!(out, "{:016x}", h.finish());
+    }
+    out
+}
+
 impl DocState {
-    pub fn new(doc: Drawing, title: &str, path: Option<String>) -> Self {
+    pub fn new(mut doc: Drawing, title: &str, path: Option<String>) -> Self {
+        // Set before `saved` is taken, so the new key leaves the tab clean and is in every undo snapshot.
+        let agent_key_saved = doc.agent.key.as_deref().is_some_and(cadcraft_doc::valid_agent_key);
+        if !agent_key_saved {
+            doc.agent.key = Some(new_agent_key());
+        }
         let doc = Arc::new(doc);
         DocState {
             saved: doc.clone(),
@@ -204,6 +236,7 @@ impl DocState {
             ucs_previous: Vec::new(),
             from_remote: false,
             ai_group: None,
+            agent_key_saved,
         }
     }
     /// The drawing has changes not saved to its file, or the Block Editor has changes not yet
