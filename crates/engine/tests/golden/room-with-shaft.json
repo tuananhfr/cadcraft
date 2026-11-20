@@ -335,7 +335,9 @@
         "value": 6
       },
       "linetype": "Continuous",
-      "lineweight": "default",
+      "lineweight": {
+        "mm100": 25
+      },
       "name": "A-ROOM"
     },
     {
@@ -344,7 +346,9 @@
         "value": 7
       },
       "linetype": "Continuous",
-      "lineweight": "default",
+      "lineweight": {
+        "mm100": 50
+      },
       "name": "A-WALL"
     }
   ],

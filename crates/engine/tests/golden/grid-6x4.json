@@ -670,7 +670,9 @@
         "value": 3
       },
       "linetype": "Continuous",
-      "lineweight": "default",
+      "lineweight": {
+        "mm100": 18
+      },
       "name": "A-DIMS"
     },
     {
@@ -678,8 +680,10 @@
         "kind": "index",
         "value": 1
       },
-      "linetype": "Continuous",
-      "lineweight": "default",
+      "linetype": "CENTER",
+      "lineweight": {
+        "mm100": 18
+      },
       "name": "A-GRID"
     }
   ],

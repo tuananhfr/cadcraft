@@ -74,6 +74,8 @@ pub(crate) struct Ctx<'a> {
     /// Drawing units per paper millimetre at the batch's plot scale: a default size is its paper
     /// size times this.
     pub paper: f64,
+    /// The batch's plot scale denominator.
+    pub scale: f64,
     pub warnings: &'a mut Vec<Warning>,
     pub texts: &'a mut place::TextBoxes,
     pub op: usize,
@@ -248,7 +250,8 @@ fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
                 let Some(styles) = batch_styles.as_ref() else { return Err(EngineError::NoDocument) };
                 // Per op, since a raw op before it may have changed the drawing's units.
                 let paper = units::model_per_paper_mm(doc, *scale);
-                let mut cx = Ctx { doc, layers, styles, paper, warnings: &mut warnings, texts: &mut texts, op: i, id: None, facts: Map::new() };
+                let mut cx =
+                    Ctx { doc, layers, styles, paper, scale: *scale, warnings: &mut warnings, texts: &mut texts, op: i, id: None, facts: Map::new() };
                 let handles = b.build(&mut cx).map_err(|e| failed(i, op, e))?;
                 made_id = cx.id;
                 facts = cx.facts;

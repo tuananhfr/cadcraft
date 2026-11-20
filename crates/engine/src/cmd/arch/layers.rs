@@ -1,14 +1,17 @@
 //! The layer each kind of drawn object goes on: a default per role, renamed by the caller's
-//! `layers` parameter, and created with the role's colour only when something is drawn on it.
+//! `layers` parameter, and created with the role's colour, linetype and lineweight only when
+//! something is drawn on it.
 
 use cadcraft_doc::color::Color;
-use cadcraft_doc::{Common, Drawing, Layer};
+use cadcraft_doc::library::standard_linetypes_for;
+use cadcraft_doc::{Common, Drawing, Layer, Lineweight};
 use serde::Deserialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Role {
     Grid,
     Wall,
+    WallFill,
     Door,
     Window,
     Room,
@@ -17,17 +20,19 @@ pub(crate) enum Role {
 }
 
 impl Role {
-    const ALL: [Role; 7] = [Role::Grid, Role::Wall, Role::Door, Role::Window, Role::Room, Role::Dims, Role::Text];
+    const ALL: [Role; 8] = [Role::Grid, Role::Wall, Role::WallFill, Role::Door, Role::Window, Role::Room, Role::Dims, Role::Text];
 
-    fn default_layer(self) -> (&'static str, u8) {
+    /// Name, colour, linetype and lineweight (1/100 mm) of the role's layer when the batch creates it.
+    fn default_layer(self) -> (&'static str, u8, &'static str, u16) {
         match self {
-            Role::Grid => ("A-GRID", 1),
-            Role::Wall => ("A-WALL", 7),
-            Role::Door => ("A-DOOR", 2),
-            Role::Window => ("A-WIND", 4),
-            Role::Room => ("A-ROOM", 6),
-            Role::Dims => ("A-DIMS", 3),
-            Role::Text => ("A-ANNO", 3),
+            Role::Grid => ("A-GRID", 1, "CENTER", 18),
+            Role::Wall => ("A-WALL", 7, "Continuous", 50),
+            Role::WallFill => ("A-WALL-PATT", 8, "Continuous", 9),
+            Role::Door => ("A-DOOR", 2, "Continuous", 25),
+            Role::Window => ("A-WIND", 4, "Continuous", 25),
+            Role::Room => ("A-ROOM", 6, "Continuous", 25),
+            Role::Dims => ("A-DIMS", 3, "Continuous", 18),
+            Role::Text => ("A-ANNO", 3, "Continuous", 25),
         }
     }
 }
@@ -38,6 +43,7 @@ impl Role {
 pub(crate) struct LayerNames {
     grid: Option<String>,
     wall: Option<String>,
+    wall_fill: Option<String>,
     door: Option<String>,
     window: Option<String>,
     room: Option<String>,
@@ -50,6 +56,7 @@ impl LayerNames {
         match role {
             Role::Grid => self.grid.as_ref(),
             Role::Wall => self.wall.as_ref(),
+            Role::WallFill => self.wall_fill.as_ref(),
             Role::Door => self.door.as_ref(),
             Role::Window => self.window.as_ref(),
             Role::Room => self.room.as_ref(),
@@ -82,14 +89,26 @@ impl Layers {
     }
 
     /// Properties for a new object of `role`: its layer (created when missing, with the role's
-    /// colour) and everything else ByLayer, so the layer decides how it looks.
+    /// colour, linetype and lineweight) and everything else ByLayer, so the layer decides how it looks.
     pub(crate) fn common(&self, doc: &mut Drawing, role: Role) -> Common {
         let name = self.name(role);
         let layer = match doc.layer(name) {
             // The table's spelling: layer names compare without case.
             Some(l) => l.name.clone(),
             None => {
-                doc.layers.push(Layer { name: name.to_string(), color: Color::Index(role.default_layer().1), ..Layer::default() });
+                let (_, color, linetype, lineweight) = role.default_layer();
+                if doc.linetype(linetype).is_none()
+                    && let Some(lt) = standard_linetypes_for(doc).into_iter().find(|l| l.name.eq_ignore_ascii_case(linetype))
+                {
+                    doc.linetypes.push(lt);
+                }
+                doc.layers.push(Layer {
+                    name: name.to_string(),
+                    color: Color::Index(color),
+                    linetype: linetype.to_string(),
+                    lineweight: Lineweight::Mm100(lineweight),
+                    ..Layer::default()
+                });
                 name.to_string()
             }
         };
