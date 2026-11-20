@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use cadcraft_engine::Session;
 use cadcraft_engine::doc::geom::Vec3;
-use cadcraft_engine::doc::{Block, Circle, Common, DimStyle, EntityKind, HAlign, Insert, Line, Space, Text, TextStyle, VAlign};
+use cadcraft_engine::doc::{Block, Circle, Common, DimStyle, EntityKind, HAlign, Insert, Line, Space, Text, TextStyle, VAlign, valid_agent_key};
 use serde_json::{Value, json};
 
 fn metric() -> Session {
@@ -151,4 +151,76 @@ fn profile_with_hundreds_of_styles_fits_the_limit() {
     assert!(dropped["textStyles"].as_u64().unwrap() > 0 && dropped["dimStyles"].as_u64().unwrap() > 0, "{dropped}");
     assert_eq!(dropped["layers"], 0, "the layers still fit: {dropped}");
     assert!(out["layers"].as_array().unwrap().len() > 20, "{}", out["layers"]);
+}
+
+fn apply(s: &mut Session, params: Value) {
+    s.execute("arch.apply", &params).unwrap_or_else(|e| panic!("arch.apply failed: {e}"));
+}
+
+fn t1_batch() -> Value {
+    json!({
+        "region": {"name": "T1", "label": "Tầng 1", "origin": [0, 0], "size": [8000, 12000]},
+        "ops": [
+            {"op": "wall", "path": [[0, 0], [8000, 0], [8000, 12000], [0, 12000]], "closed": true, "thickness": 200},
+            {"op": "opening", "type": "door", "at": [2000, 0], "width": 900},
+            {"op": "room", "name": "P", "boundary": [[100, 100], [7900, 11900]]},
+            {"op": "text", "at": [4000, 3000], "text": "A"},
+        ],
+    })
+}
+
+#[test]
+fn profile_lists_ai_regions_and_objects() {
+    let mut s = metric();
+    apply(&mut s, t1_batch());
+    let agent = profile(&mut s)["agent"].clone();
+    // The wall's four segments count once, and its fills (no id) not at all.
+    let objects = json!({"wall": 1, "opening": 1, "room": 1, "text": 1});
+    assert_eq!(
+        agent["regions"],
+        json!([{"name": "T1", "label": "Tầng 1", "origin": [0.0, 0.0], "size": [8000.0, 12000.0], "objects": objects}]),
+        "{agent}"
+    );
+    assert_eq!(agent["objects"], objects, "{agent}");
+    assert!(agent["key"].as_str().is_some_and(valid_agent_key), "{agent}");
+    assert!(agent.get("outsideRegions").is_none(), "{agent}");
+    assert!(agent.get("droppedRegions").is_none(), "{agent}");
+}
+
+#[test]
+fn objects_outside_regions_are_counted_apart() {
+    let mut s = metric();
+    apply(&mut s, t1_batch());
+    apply(&mut s, json!({"ops": [{"op": "wall", "path": [[20000, 0], [25000, 0]], "thickness": 200}]}));
+    let agent = profile(&mut s)["agent"].clone();
+    assert_eq!(agent["outsideRegions"], json!({"wall": 1}), "{agent}");
+    assert_eq!(agent["objects"], json!({"wall": 2, "opening": 1, "room": 1, "text": 1}), "{agent}");
+    assert_eq!(agent["regions"][0]["objects"], json!({"wall": 1, "opening": 1, "room": 1, "text": 1}), "{agent}");
+}
+
+#[test]
+fn a_drawing_without_ai_work_has_only_its_key() {
+    let mut s = metric();
+    let key = s.doc().unwrap().agent.key.clone().unwrap();
+    assert_eq!(profile(&mut s)["agent"], json!({"key": key}));
+
+    s.doc_mut().unwrap().agent.key = None;
+    let out = profile(&mut s);
+    assert!(out.get("agent").is_none(), "{out}");
+}
+
+#[test]
+fn regions_beyond_50_are_counted() {
+    let mut s = metric();
+    for i in 0..52 {
+        let region = json!({"name": format!("R{i}"), "origin": [0, 0], "size": [1, 1]});
+        apply(&mut s, json!({"region": region, "ops": [{"op": "text", "at": [f64::from(i) * 5000.0, 0], "text": "A"}]}));
+    }
+    let agent = profile(&mut s)["agent"].clone();
+    let regions = agent["regions"].as_array().unwrap();
+    assert_eq!(regions.len(), 50, "{agent}");
+    assert_eq!((&regions[0]["name"], &regions[49]["name"]), (&json!("R0"), &json!("R49")));
+    assert!(regions.iter().all(|r| r.get("label").is_none() && r["objects"] == json!({"text": 1})), "{agent}");
+    assert_eq!(agent["droppedRegions"], 2, "{agent}");
+    assert_eq!(agent["objects"], json!({"text": 52}), "{agent}");
 }

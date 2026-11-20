@@ -31,6 +31,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use agent::RegionSpec;
+pub(crate) use agent::agent_section;
 pub use agent::{AgentSummary, agent_summary};
 use fill::WallFill;
 use layers::LayerNames;
