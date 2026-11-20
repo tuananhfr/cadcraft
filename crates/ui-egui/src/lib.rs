@@ -330,6 +330,18 @@ pub struct AiHighlight {
     pub handles: Vec<cadcraft_engine::doc::Handle>,
 }
 
+/// An AI turn the user discarded, for pi-core to tell the model (device protocol 4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AiDiscard {
+    /// The chat whose turn it was: the request's `turn`.
+    pub session: String,
+    /// The tab's `DocState::uid` in decimal.
+    pub drawing: String,
+    pub objects: usize,
+    /// Changes outside model space were not undone.
+    pub partial: bool,
+}
+
 pub struct CadApp {
     pub system_languages: Vec<String>,
     /// Debug locale is session-only so serializing preferences cannot persist it.
@@ -358,6 +370,8 @@ pub struct CadApp {
     pub updates: updates::State,
     pub picore: picore::State,
     pub ai_highlight: Option<AiHighlight>,
+    /// Discards not yet sent to pi-core; the host empties it each frame.
+    pub ai_discards: Vec<AiDiscard>,
     /// The "Trợ lý AI" panel's draft, chat list and other view state ([`assistant::panel`]).
     pub assistant: assistant::panel::State,
     pub cmd: cmdline::CmdLine,
@@ -455,6 +469,7 @@ impl CadApp {
             updates: updates::State::default(),
             picore: picore::State::default(),
             ai_highlight: None,
+            ai_discards: Vec::new(),
             assistant: assistant::panel::State::default(),
             cmd: cmdline::CmdLine::default(),
             status: None,

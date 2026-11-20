@@ -200,8 +200,8 @@ impl Picore {
         }
     }
 
-    /// Each frame, on the egui thread: reports the state, then runs the requests that arrived,
-    /// one at a time, and ends the agent turns pi-core says ended.
+    /// Each frame, on the egui thread: reports the state and the user's discards, then runs the
+    /// requests that arrived, one at a time, and ends the agent turns pi-core says ended.
     pub fn drain(&mut self, app: &mut CadApp, ctx: &egui::Context) {
         let active = ctx.input(|input| input.viewport().focused).unwrap_or(false);
         self.send_state(app, active);
@@ -209,7 +209,12 @@ impl Picore {
             self.runner.turns_cut(app);
         }
         self.runner.observe(app);
+        // Taken even with no link, so the outbox never grows; the socket writes them on protocol 4 only.
+        let discards = std::mem::take(&mut app.ai_discards);
         let Some(link) = &self.link else { return };
+        for discard in discards {
+            let _ = link.to_socket.send(socket::ToSocket::Discarded(discard));
+        }
         let mut ran = false;
         let mut revoked = false;
         while let Ok(message) = link.from_socket.try_recv() {

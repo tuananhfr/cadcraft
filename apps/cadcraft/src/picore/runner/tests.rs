@@ -17,7 +17,7 @@ fn app() -> CadApp {
 use crate::picore::protocol::{PROTOCOL_1, PROTOCOL_2, PROTOCOL_3};
 
 fn request(session: &str, tool: &str, args: Value, drawing: Option<String>) -> Request {
-    Request { id: "r".into(), session: session.into(), tool: tool.into(), arguments: args, drawing, background: false }
+    Request { id: "r".into(), session: session.into(), tool: tool.into(), arguments: args, drawing, background: false, turn: None }
 }
 
 /// A protocol-1 request, with the chat's binding.
