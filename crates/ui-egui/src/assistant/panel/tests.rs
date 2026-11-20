@@ -656,6 +656,68 @@ fn status_bar_names_the_ai_tab_while_the_user_views_another() {
     assert!(h.query_by_label("AI đang vẽ ở Drawing2").is_none());
 }
 
+fn two_marks() -> Vec<crate::AiMark> {
+    use cadcraft_engine::geom::Vec2;
+    vec![
+        crate::AiMark { label: "Chỗ hở tường trục B".into(), shape: crate::AiMarkShape::At(Vec2::new(500.0, 300.0)) },
+        crate::AiMark { label: "Cửa D3 chạm tủ".into(), shape: crate::AiMarkShape::Window(Vec2::new(0.0, 0.0), Vec2::new(100.0, 50.0)) },
+    ]
+}
+
+fn view_center(app: &CadApp) -> (f64, f64) {
+    let view = app.session.state().unwrap().view();
+    (view.center.x, view.center.y)
+}
+
+#[test]
+fn marks_rows_zoom_to_the_mark() {
+    let (_fake, mut app, _) = app_with_agent_drawing();
+    app.ai_turns[0].marks = two_marks();
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("AI đã vẽ ở Drawing2").is_some(), "a turn that drew keeps its title");
+    assert!(h.query_by_label("Đánh dấu của AI").is_some());
+    h.get_by_label("2. Cửa D3 chạm tủ").click();
+    h.run_steps(3);
+    assert_eq!(active_title(h.state()), "Drawing2", "a mark row goes to the turn's tab");
+    let (x, y) = view_center(h.state());
+    assert!((x - 50.0).abs() < 1e-6 && (y - 25.0).abs() < 1e-6, "zoomed to the window: {x},{y}");
+    h.get_by_label("1. Chỗ hở tường trục B").click();
+    h.run_steps(3);
+    let (x, y) = view_center(h.state());
+    assert!((x - 500.0).abs() < 1e-6 && (y - 300.0).abs() < 1e-6, "centred on the pin: {x},{y}");
+    h.get_by_label("Giữ").click();
+    h.run_steps(2);
+    assert!(h.state().ai_turns.is_empty(), "keep clears the marks with the turn");
+}
+
+#[test]
+fn a_marks_only_turn_has_no_discard() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    let uid = app.session.state().unwrap().uid;
+    app.ai_turn_mut(uid, "s1").marks = two_marks();
+    let mut h = harness(app, 400.0);
+    // Marking draws nothing, so even while the turn runs the card does not say the AI is drawing.
+    assert!(h.query_by_label("AI đánh dấu ở Drawing1").is_some());
+    h.state_mut().ai_turns[0].status = crate::AiTurnStatus::Completed;
+    h.run_steps(2);
+    assert!(h.query_by_label("AI đánh dấu ở Drawing1").is_some());
+    assert!(h.query_by_label("Đánh dấu của AI").is_some());
+    assert!(h.query_by_label("1. Chỗ hở tường trục B").is_some());
+    for absent in ["Giữ", "Bỏ", "Tô sáng"] {
+        assert!(h.query_by_label(absent).is_none(), "{absent}");
+    }
+    assert!(h.query_by_label("Thêm 0 · Sửa 0 · Xoá 0").is_none());
+    h.get_by_label("Xem").click();
+    h.run_steps(3);
+    let (x, y) = view_center(h.state());
+    assert!((x - 250.0).abs() < 1e-6 && (y - 150.0).abs() < 1e-6, "Xem zooms to all the marks: {x},{y}");
+    h.get_by_label("Ẩn").click();
+    h.run_steps(2);
+    assert!(h.state().ai_turns.is_empty());
+    assert!(h.state().ai_discards.is_empty(), "hiding tells pi-core nothing");
+}
+
 /// Online, with a metric drawing in view.
 pub(crate) fn app_with_drawing(fake: &Rc<Fake>) -> CadApp {
     let mut app = app_with(fake);

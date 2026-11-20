@@ -1,6 +1,6 @@
 //! What pi-core agent turns created, changed or erased ([`CadApp::ai_turns`]), drawn over the tab
 //! they were drawn in (erased objects dashed), and the tab and view the assistant panel's "Xem"
-//! goes to.
+//! and its rows go to.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
@@ -91,11 +91,11 @@ pub(crate) fn paint(app: &CadApp, ctx: &egui::Context, painter: &egui::Painter, 
 }
 
 /// Model space in view, with no viewport active: where the highlight and the batch are.
-fn in_model(st: &cadcraft_engine::DocState) -> bool {
+pub(super) fn in_model(st: &cadcraft_engine::DocState) -> bool {
     st.space == Space::Model && st.mspace.is_none()
 }
 
-fn bounds_of(doc: &Drawing, handles: &[Handle]) -> Bounds2 {
+pub(super) fn bounds_of(doc: &Drawing, handles: &[Handle]) -> Bounds2 {
     handles.iter().filter_map(|h| doc.entity(*h)).fold(Bounds2::EMPTY, |all, e| all.union(&entity_bounds(doc, e, 0)))
 }
 
@@ -103,20 +103,30 @@ fn erased_bounds(doc: &Drawing, erased: &[Arc<Entity>]) -> Bounds2 {
     erased.iter().fold(Bounds2::EMPTY, |all, e| all.union(&entity_bounds(doc, e, 0)))
 }
 
-/// "Xem": make the tab of turn `index` the active one and zoom to what the turn drew there, or to
-/// the objects `only` of it. The app never does this by itself; only the user's click does.
+/// "Xem": make the tab of turn `index` the active one and zoom to what the turn drew and marked
+/// there, or to the objects `only` of it. The app never does this by itself; only the user's click
+/// does.
 pub(crate) fn view_turn(app: &mut CadApp, index: usize, only: Option<&[Handle]>) -> Result<(), String> {
     let Some(turn) = app.ai_turns.get(index) else { return Ok(()) };
     let (mut handles, mut erased) = drawn(turn);
+    let marks = if only.is_some() { Vec::new() } else { turn.marks.clone() };
     if let Some(only) = only {
         handles.retain(|h| only.contains(h));
         erased.retain(|e| only.contains(&e.handle));
     }
-    let Some(at) = app.session.docs.iter().position(|doc| doc.uid == turn.uid) else { return Ok(()) };
+    view_on_tab(app, turn.uid, |doc| {
+        let marked = marks.iter().fold(Bounds2::EMPTY, |all, mark| all.union(&super::ai_marks::mark_bounds(doc, mark)));
+        bounds_of(doc, &handles).union(&erased_bounds(doc, &erased)).union(&marked)
+    })
+}
+
+/// Make tab `uid` the active one and zoom to what `bounds` finds in its drawing.
+pub(crate) fn view_on_tab(app: &mut CadApp, uid: u64, bounds: impl FnOnce(&Drawing) -> Bounds2) -> Result<(), String> {
+    let Some(at) = app.session.docs.iter().position(|doc| doc.uid == uid) else { return Ok(()) };
     if app.session.active != at {
         app.run("document.switch", json!({ "index": at }))?;
     }
-    let bounds = app.session.docs.get(at).map(|doc| bounds_of(&doc.doc, &handles).union(&erased_bounds(&doc.doc, &erased)));
+    let bounds = app.session.docs.get(at).map(|doc| bounds(&doc.doc));
     if let Some(bounds) = bounds.filter(|b| !b.is_empty() && b.min.is_finite() && b.max.is_finite()) {
         zoom_to(app, &bounds);
     }

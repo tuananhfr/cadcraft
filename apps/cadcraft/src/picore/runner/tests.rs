@@ -1009,3 +1009,80 @@ fn a_ninth_turn_drops_the_oldest() {
     assert_eq!(roots, vec!["r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8"]);
     assert_eq!(entities(&app, app.session.active), 9, "the oldest is kept, not discarded");
 }
+
+fn mark_args(marks: Value) -> Value {
+    json!({"command": "ai.mark", "params": {"marks": marks}})
+}
+
+/// The text of a reply the app answered with an error result.
+fn error_text(reply: &Reply) -> String {
+    let Reply::Done { result, .. } = reply else { panic!("refused: {reply:?}") };
+    assert!(is_error(result), "not an error: {result}");
+    texts(result)
+}
+
+#[test]
+fn ai_mark_is_answered_by_the_app() {
+    use cadcraft_engine::geom::Vec2;
+    use cadcraft_ui_egui::{AiMark, AiMarkShape};
+
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    let uid = app.session.docs[index].uid;
+    app.session.execute("circle", &json!({"center": [0, 0], "radius": 5})).unwrap();
+    let circle = *model(&app, index).iter().next().unwrap();
+    let (revision, undo) = (app.session.docs[index].revision, app.session.docs[index].undo.len());
+    let marks = json!([{"label": "Chỗ hở tường trục B", "at": [10, 20]}, {"label": "Cột tròn", "handles": [circle.hex()]}]);
+    let answer = run4(&mut runner, &mut app, "c1", "root", mark_args(marks));
+    let reply: Value = serde_json::from_str(&done(&answer.reply)).unwrap();
+    assert_eq!(reply, json!({"marked": 2}));
+    assert_eq!(answer.drawing, Some(uid));
+    assert!(cadcraft_engine::cmd::find_command("ai.mark").is_none(), "not an engine command");
+    assert_eq!((app.session.docs[index].revision, app.session.docs[index].undo.len()), (revision, undo), "the engine is untouched");
+    assert_eq!(app.ai_turns.len(), 1);
+    let turn = &app.ai_turns[0];
+    assert_eq!((turn.uid, turn.root.as_str(), turn.from_turn), (uid, "root", true));
+    assert!(turn.ledger.is_empty());
+    assert_eq!(
+        turn.marks,
+        vec![
+            AiMark { label: "Chỗ hở tường trục B".into(), shape: AiMarkShape::At(Vec2::new(10.0, 20.0)) },
+            AiMark { label: "Cột tròn".into(), shape: AiMarkShape::Handles(vec![circle]) },
+        ]
+    );
+    runner.turn_end(&mut app, "root", None);
+    assert_eq!(app.ai_turns.len(), 1, "a turn that only marked stays for its card");
+    assert_eq!(app.ai_turns[0].status, AiTurnStatus::Completed);
+    done(&run4(&mut runner, &mut app, "c2", "other", mark_args(json!([{"label": "B", "window": [[0, 0], [10, 10]]}]))).reply);
+    done(&run4(&mut runner, &mut app, "c1", "root", circle_at(50.0)).reply);
+    let root = app.ai_turns.iter().find(|turn| turn.root == "root").unwrap();
+    assert!(root.marks.is_empty(), "the chat's next turn keeps the one that marked");
+}
+
+#[test]
+fn ai_mark_with_a_missing_handle_is_an_error() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let missing = mark_args(json!([{"label": "A", "at": [0, 0]}, {"label": "B", "handles": ["FFFF"]}]));
+    let text = error_text(&run3(&mut runner, &mut app, "s1", "execute", missing, None).reply);
+    assert!(text.contains("mark 2") && text.contains("FFFF"), "{text}");
+    let two_shapes = mark_args(json!([{"label": "A", "at": [0, 0], "window": [[0, 0], [1, 1]]}]));
+    let text = error_text(&run3(&mut runner, &mut app, "s1", "execute", two_shapes, None).reply);
+    assert!(text.contains("exactly one"), "{text}");
+    assert!(app.ai_turns.is_empty(), "nothing is marked");
+}
+
+#[test]
+fn ai_mark_opens_no_group() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (a, b) = two_tabs(&mut app);
+    let mark = mark_args(json!([{"label": "A", "at": [0, 0]}]));
+    assert!(!changes_drawing("execute", &mark), "the status bar does not say the AI is drawing");
+    assert!(app.cmdline("line").is_none());
+    done(&run3(&mut runner, &mut app, "s1", "execute", mark.clone(), None).reply);
+    done(&run3(&mut runner, &mut app, "s1", "execute", mark, Some(b)).reply);
+    assert_eq!(running_id(&app), Some("line"), "the user's LINE goes on");
+    assert_eq!(app.session.state().unwrap().uid, a, "a mark on another tab does not switch to it");
+    assert_eq!((app.session.docs[0].ai_group.as_deref(), app.session.docs[1].ai_group.as_deref()), (None, None));
+    assert_eq!(app.ai_turns.iter().map(|turn| (turn.uid, turn.marks.len())).collect::<Vec<_>>(), vec![(a, 1), (b, 1)]);
+    app.session.cancel();
+}

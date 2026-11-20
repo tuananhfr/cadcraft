@@ -20,6 +20,7 @@ use super::protocol::{
 };
 use parked::Parked;
 
+mod marks;
 mod parked;
 mod turn;
 
@@ -292,6 +293,11 @@ impl Runner {
         // The chat the user talks to owns the turn and its undo group.
         let from_turn = request.turn.as_deref().filter(|_| protocol >= PROTOCOL_4);
         let root = from_turn.unwrap_or(&request.session);
+        // Marks touch neither the engine nor the user's command, so nothing waits for them.
+        if tool == "execute" && args.get("command").and_then(Value::as_str) == Some(marks::COMMAND) {
+            let reply = mark(app, index, root, from_turn.is_some(), args);
+            return Answer { reply, drawing: Some(uid), render: None };
+        }
         let group = (protocol >= PROTOCOL_3 && may_edit(tool, args)).then_some(root);
         let before = group.and_then(|_| app.session.docs.get(index)).map(|doc| doc.doc.clone());
         let now = std::time::Instant::now();
@@ -417,6 +423,22 @@ fn on_background_tab(
         parked.restore(&mut app.session);
     }
     if left_waiting { (Reply::Done { result: error_result(BACKGROUND_PROMPT_MESSAGE), file: None }, None) } else { (reply, render) }
+}
+
+/// `execute` of `ai.mark` on tab `index`: the marks join `root`'s turn there.
+fn mark(app: &mut CadApp, index: usize, root: &str, from_turn: bool, args: &Value) -> Reply {
+    let Some(tab) = app.session.docs.get(index) else { return Reply::refused(ErrorCode::NoDrawing, NO_DRAWING_MESSAGE) };
+    let (uid, doc) = (tab.uid, tab.doc.clone());
+    let params = args.get("params").unwrap_or(&Value::Null);
+    let checked = marks::parse_marks(params).and_then(|marks| marks::check_handles(&marks, &doc).map(|()| marks));
+    match checked {
+        Ok(marks) => {
+            let marked = marks.len();
+            turn::add_marks(app, uid, root, from_turn, marks, std::time::Instant::now());
+            Reply::Done { result: text_result(&json!({ "marked": marked })), file: None }
+        }
+        Err(message) => Reply::Done { result: error_result(&message), file: None },
+    }
 }
 
 /// Protocol 3 `new_drawing` or `open` with `background`: the new tab opens behind the one the
