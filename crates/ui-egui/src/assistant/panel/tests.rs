@@ -523,3 +523,101 @@ fn status_bar_names_the_ai_tab_while_the_user_views_another() {
     h.run_steps(3);
     assert!(h.query_by_label("AI đang vẽ ở Drawing2").is_none());
 }
+
+/// Online, with a metric drawing in view.
+fn app_with_drawing(fake: &Rc<Fake>) -> CadApp {
+    let mut app = app_with(fake);
+    app.session.new_drawing(true);
+    app
+}
+
+fn point_picks(h: &mut Harness<'_, CadApp>, points: &[(f64, f64)]) {
+    h.get_by_label("Chỉ điểm").click();
+    h.run_steps(2);
+    for &(x, y) in points {
+        h.state_mut().session.input(cadcraft_engine::Input::Point(cadcraft_engine::geom::Vec2::new(x, y))).unwrap();
+        h.run_steps(2);
+    }
+}
+
+#[test]
+fn pick_point_button_starts_aipick() {
+    let fake = online();
+    let mut h = harness(app_with_drawing(&fake), 400.0);
+    h.get_by_label("Chỉ điểm").click();
+    h.run_steps(2);
+    let session = &h.state().session;
+    assert_eq!(session.running.as_ref().map(|r| r.id.as_str()), Some("aipick"));
+    assert_eq!(session.current_prompt().unwrap().display(), "Chọn điểm cho AI <Enter để xong>:");
+    h.get_by_label("Chỉ vùng").click();
+    h.run_steps(2);
+    assert_eq!(h.state().session.current_prompt().unwrap().display(), "Chọn vùng cho AI <Enter để xong>:");
+    h.state_mut().session.cancel();
+    h.state_mut().session.execute("layout.set", &json!({"name": "Layout1"})).unwrap();
+    h.run_steps(2);
+    assert!(disabled(&h, "Chỉ điểm") && disabled(&h, "Chỉ vùng"), "picking works in model space only");
+}
+
+#[test]
+fn picks_become_chips() {
+    let fake = online();
+    let mut h = harness(app_with_drawing(&fake), 400.0);
+    point_picks(&mut h, &[(10.0, 20.0), (30.0, 40.0)]);
+    assert!(h.query_by_label("Điểm 1").is_some());
+    assert!(h.query_by_label("Điểm 2").is_some());
+    assert!(h.state().session.ai_picks().is_empty(), "the panel took the picks");
+    let uid = h.state().session.state().unwrap().uid;
+    assert_eq!(h.state().assistant.pointing.tab(), Some(uid));
+}
+
+#[test]
+fn chip_close_removes_it() {
+    let fake = online();
+    let mut h = harness(app_with_drawing(&fake), 400.0);
+    point_picks(&mut h, &[(10.0, 20.0), (30.0, 40.0)]);
+    h.state_mut().session.cancel();
+    h.run_steps(2);
+    h.query_all_by_label("×").next().unwrap().click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Điểm 2").is_none());
+    assert!(h.query_by_label("Điểm 1").is_some(), "the other chip is numbered again");
+    let left = &h.state().assistant.pointing.items;
+    assert_eq!(*left, [cadcraft_engine::AiPick::Point(cadcraft_engine::geom::Vec2::new(30.0, 40.0))]);
+}
+
+#[test]
+fn selection_shows_a_chip() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    for x in [0.0, 20.0, 40.0] {
+        app.session.execute("circle", &json!({"center": [x, 0.0], "radius": 5.0})).unwrap();
+    }
+    let all: Vec<_> = app.session.doc().unwrap().model.iter().map(|e| e.handle).collect();
+    app.session.set_selection(all.clone());
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("Đã chọn 3 đối tượng").is_some());
+    h.query_all_by_label("×").next().unwrap().click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Đã chọn 3 đối tượng").is_none(), "× hides it");
+    h.state_mut().session.set_selection(all[..2].to_vec());
+    h.run_steps(2);
+    assert!(h.query_by_label("Đã chọn 2 đối tượng").is_some(), "a new selection brings it back");
+    h.state_mut().session.set_selection(Vec::new());
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Đã chọn").is_none());
+}
+
+#[test]
+fn tab_switch_clears_point_chips() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    app.session.new_drawing(true);
+    let mut h = harness(app, 400.0);
+    point_picks(&mut h, &[(10.0, 20.0)]);
+    assert!(h.query_by_label("Điểm 1").is_some());
+    h.state_mut().run("document.switch", json!({"index": 0})).unwrap();
+    h.run_steps(2);
+    assert!(h.query_by_label("Điểm 1").is_none());
+    assert!(h.state().assistant.pointing.items.is_empty());
+    assert!(h.query_by_label("Đã bỏ các chỉ trỏ của bản vẽ trước").is_some());
+}

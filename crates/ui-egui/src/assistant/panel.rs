@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::markdown::{self, Block};
 use super::model::{AgentChoice, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch};
-use super::{AssistantHost, approval, chat_list};
+use super::{AssistantHost, approval, chat_list, pointing};
 use crate::CadApp;
 use crate::docking::Panel;
 
@@ -41,10 +41,11 @@ pub struct State {
     /// Files whose save dialog waits for their bytes.
     saving: HashSet<String>,
     parsed: HashMap<u64, Rc<Vec<Block>>>,
+    pub(crate) pointing: pointing::Pointing,
 }
 
 impl State {
-    fn notify(&mut self, text: impl Into<String>) {
+    pub(super) fn notify(&mut self, text: impl Into<String>) {
         self.notice = Some((text.into(), crate::now_ms()));
     }
 
@@ -102,6 +103,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         }
         _ => {}
     }
+    pointing::resume(app);
     let mut state = std::mem::take(&mut app.assistant);
     let agents = host.agents();
     let chats = host.chats();
@@ -118,7 +120,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         app.set_status(error);
     }
     egui::Panel::bottom("assistant-input").resizable(false).frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| {
-        input(ui, &mut state, host.as_ref(), can_send, running);
+        input(ui, app, &mut state, host.as_ref(), can_send, running);
     });
     egui::CentralPanel::default_margins().frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| {
         if state.show_chats {
@@ -447,7 +449,7 @@ fn web_only(ui: &mut egui::Ui, app: &CadApp, chat: Option<&str>) {
     });
 }
 
-fn input(ui: &mut egui::Ui, state: &mut State, host: &dyn AssistantHost, can_send: bool, running: bool) {
+fn input(ui: &mut egui::Ui, app: &mut CadApp, state: &mut State, host: &dyn AssistantHost, can_send: bool, running: bool) {
     let t = crate::theme::Tokens::get();
     if let Some((text, at)) = &state.notice {
         let age = crate::now_ms() - at;
@@ -459,6 +461,7 @@ fn input(ui: &mut egui::Ui, state: &mut State, host: &dyn AssistantHost, can_sen
             state.notice = None;
         }
     }
+    pointing::row(ui, app, state);
     let editor = egui::TextEdit::multiline(&mut state.draft)
         .hint_text(crate::tl!("Nhờ trợ lý vẽ, sửa hoặc kiểm tra bản vẽ…"))
         .desired_rows(2)

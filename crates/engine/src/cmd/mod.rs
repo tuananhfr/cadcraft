@@ -1,6 +1,7 @@
 //! The command registry. Ids are AutoCAD command names in lower case; menu paths follow
 //! AutoCAD's menu bar so the catalog doubles as the parity metric.
 
+pub(crate) mod aipick;
 pub(crate) mod annoscale;
 mod annotate;
 mod arch;
@@ -217,6 +218,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(mleader_edit::specs());
         v.extend(annoscale::specs());
         v.extend(hatch::specs());
+        v.extend(aipick::specs());
         v.extend(overkill::specs());
         v.extend(blocks::specs());
         v.extend(modify::specs());

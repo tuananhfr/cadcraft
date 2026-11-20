@@ -4648,3 +4648,17 @@ echo	there is no plot styles folder that can be written here	тут немає �
 	Check Drawing	Перевірка креслення
 	Locate in Drawing	Пошук місця в кресленні
 	Discard AI Turn	Відкинути хід ШІ
+	Point for AI	Вказати для ШІ
+	Chuyển sang Model để chỉ cho AI	Перейдіть у Model, щоб вказати для ШІ
+	Chọn điểm cho AI	Виберіть точку для ШІ
+	Chọn vùng cho AI	Виберіть область для ШІ
+	Enter để xong	Enter — завершити
+	Chỉ điểm	Вказати точку
+	Chỉ vùng	Вказати область
+	Điểm {n}	Точка {n}
+	Vùng {n}	Область {n}
+	Đã chọn {n} đối tượng	Вибрано об'єктів: {n}
+	Đã bỏ các chỉ trỏ của bản vẽ trước	Вказівки попереднього креслення скасовано
+	Mỗi tin nhắn chỉ trỏ tối đa 10 điểm và 10 vùng.	Одне повідомлення вказує не більше 10 точок і 10 областей.
+	P{n}	Т{n}
+	V{n}	О{n}

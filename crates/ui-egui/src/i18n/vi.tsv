@@ -5403,3 +5403,20 @@ echo	there is no plot styles folder that can be written here	không có thư m�
 	Finish the running command, then discard.	Hãy kết thúc lệnh đang chạy rồi mới bỏ.
 	Another AI turn is drawing in this drawing.	Một lượt AI khác đang vẽ trong bản vẽ này.
 	No AI turn to discard.	Không có lượt vẽ AI nào để bỏ.
+	Point for AI	Chỉ cho AI
+	Chuyển sang Model để chỉ cho AI	Chuyển sang Model để chỉ cho AI
+	Chọn điểm cho AI	Chọn điểm cho AI
+	Chọn vùng cho AI	Chọn vùng cho AI
+	Enter để xong	Enter để xong
+	`windows` is an array of [[x, y], [x, y]]	`windows` là mảng [[x, y], [x, y]]
+	`mode` must be "point" or "region"	`mode` phải là "point" hoặc "region"
+echo	at most {MAX_JSON_PICKS} picks	tối đa {MAX_JSON_PICKS} chỉ trỏ
+	Chỉ điểm	Chỉ điểm
+	Chỉ vùng	Chỉ vùng
+	Điểm {n}	Điểm {n}
+	Vùng {n}	Vùng {n}
+	Đã chọn {n} đối tượng	Đã chọn {n} đối tượng
+	Đã bỏ các chỉ trỏ của bản vẽ trước	Đã bỏ các chỉ trỏ của bản vẽ trước
+	Mỗi tin nhắn chỉ trỏ tối đa 10 điểm và 10 vùng.	Mỗi tin nhắn chỉ trỏ tối đa 10 điểm và 10 vùng.
+	P{n}	P{n}
+	V{n}	V{n}

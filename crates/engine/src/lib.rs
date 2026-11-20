@@ -50,6 +50,7 @@ use serde_json::Value;
 pub use cadcraft_doc as doc;
 pub use cadcraft_geom as geom;
 pub use cadcraft_render as render;
+pub use cmd::aipick::AiPick;
 pub use cmd::hatch::{HatchPicks, PatternChoice, PickMode, dialog_preview as hatch_dialog_preview, pattern_choices, user_patterns};
 pub use cmd::outcome::Outcome;
 pub use cmd::{AgentSummary, CommandInfo, CommandSpec, agent_summary, command_specs, find_command};
@@ -782,6 +783,8 @@ pub struct Session {
     /// The Hatch and Gradient dialog's settings for HATCHPICK's preview, as HATCH or GRADIENT
     /// params (`gradient: true` for a gradient) with the dialog's earlier `points` and `handles`.
     pub hatch_pick_style: Option<serde_json::Value>,
+    /// The points and regions AIPICK picked for the AI assistant, until the panel takes them.
+    pub(crate) ai_picks: Vec<cmd::aipick::AiPick>,
     pub(crate) edit_policy: Option<Box<dyn EditPolicy>>,
     /// Drawing saves the host has accepted but not yet confirmed.
     pub(crate) pending_stores: Vec<cmd::file::PendingStore>,
@@ -842,6 +845,7 @@ impl Session {
             lisp_last: None,
             hatch_picks: None,
             hatch_pick_style: None,
+            ai_picks: Vec::new(),
             edit_policy: None,
             pending_stores: Vec::new(),
         }
@@ -925,6 +929,13 @@ impl Session {
     }
     pub fn selection(&self) -> Vec<Handle> {
         self.state().map(|s| s.selection.clone()).unwrap_or_default()
+    }
+    /// What AIPICK picked for the AI since the last [`Session::take_ai_picks`], oldest first.
+    pub fn ai_picks(&self) -> &[cmd::aipick::AiPick] {
+        &self.ai_picks
+    }
+    pub fn take_ai_picks(&mut self) -> Vec<cmd::aipick::AiPick> {
+        std::mem::take(&mut self.ai_picks)
     }
     pub fn set_selection(&mut self, sel: Vec<Handle>) {
         if sel.is_empty() {

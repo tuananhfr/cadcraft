@@ -39,6 +39,8 @@ pub const REMOTE_FILE_IDS: &[&str] = &[
     "document.switch",
     // Discarding a turn is the user's decision, taken in the panel.
     "ai.discard",
+    // Pointing the AI at a place is the user's own gesture, taken in the panel.
+    "aipick",
 ];
 
 /// UBPLOT commands that only work on the drawing and plans in memory (no path in or out).
