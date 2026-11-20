@@ -414,8 +414,28 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
                 cadcraft_engine::units::format_distance(0.0, lu, lp)
             )
         });
+        // An ended AI turn waits for Keep or Discard on its card; with the panel hidden, say so here.
+        let review_waits = assistant
+            && !crate::docking::showing(&app.ui.docking.layout, crate::docking::Panel::Assistant)
+            && app.ai_turns.iter().any(|turn| turn.status != crate::AiTurnStatus::Open);
+        let mut open_review = false;
+        let chip_left = if review_waits {
+            let text = crate::tl!("AI: chờ Giữ/Bỏ");
+            let galley = p.layout_no_wrap(text.to_owned(), crate::theme::body(), t.accent);
+            let cr = Rect::from_min_max(pos2(rx - galley.size().x - 12.0, r.top() + 3.0), pos2(rx - 4.0, r.bottom() - 3.0));
+            let resp = ui.interact(cr, ui.id().with("ai_review_chip"), Sense::click());
+            if resp.hovered() {
+                p.rect_filled(cr, 3.0, t.control_hover.gamma_multiply(0.5));
+            }
+            p.galley(pos2(cr.left() + 4.0, cr.center().y - galley.size().y / 2.0), galley, t.accent);
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
+            open_review = resp.clicked();
+            cr.left()
+        } else {
+            rx
+        };
         // The workspace save state ("Layout saved") has no room on a phone.
-        let content_right = if phone { rx } else { crate::wsprofile::picker::status(app, ui, rx, r.center().y) };
+        let content_right = if phone { chip_left } else { crate::wsprofile::picker::status(app, ui, chip_left, r.center().y) };
         let mut coord_right = content_right - 8.0;
         // MODEL / PAPER (layouts only): toggles MSPACE and PSPACE like AutoCAD's status button.
         // The annotation scale list (model space).
@@ -639,6 +659,10 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
             if resp.on_hover_text(crate::tl!("Trợ lý AI")).clicked() {
                 toggle_cmd = Some(crate::assistant::panel::COMMAND);
             }
+        }
+        // `{}` only opens the panel; a null would toggle it.
+        if open_review && let Err(error) = app.run(crate::assistant::panel::COMMAND, json!({})) {
+            app.set_status(error);
         }
         // The toggles don't cancel the active command (#1108); the dialog buttons start theirs.
         match toggle_cmd {

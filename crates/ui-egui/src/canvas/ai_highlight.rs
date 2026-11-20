@@ -41,15 +41,6 @@ fn drawn(turn: &AiTurn) -> (Vec<Handle>, Vec<Arc<Entity>>) {
     (summary.added.into_iter().chain(summary.changed).collect(), erased)
 }
 
-/// The tab an agent is drawing in: the one holding an open AI group, else the tab of the latest
-/// turn kept. Its position in the session, `DocState::uid` and title.
-pub(crate) fn drawing_tab(app: &CadApp) -> Option<(usize, u64, &str)> {
-    let docs = &app.session.docs;
-    let open = docs.iter().position(|doc| doc.ai_group.is_some());
-    let at = open.or_else(|| app.ai_turns.iter().rev().find_map(|turn| docs.iter().position(|doc| doc.uid == turn.uid)))?;
-    docs.get(at).map(|doc| (at, doc.uid, doc.title.as_str()))
-}
-
 /// The tab an agent's group is open in, while one is.
 pub(crate) fn group_tab_title(app: &CadApp) -> Option<&str> {
     app.session.docs.iter().find(|doc| doc.ai_group.is_some()).map(|doc| doc.title.as_str())
@@ -112,17 +103,20 @@ fn erased_bounds(doc: &Drawing, erased: &[Arc<Entity>]) -> Bounds2 {
     erased.iter().fold(Bounds2::EMPTY, |all, e| all.union(&entity_bounds(doc, e, 0)))
 }
 
-/// "Xem": make the tab the agent draws in the active one and zoom to what its latest turn drew
-/// there. The app never does this by itself; only the user's click does.
-pub(crate) fn view(app: &mut CadApp) -> Result<(), String> {
-    let Some((at, uid, _)) = drawing_tab(app) else { return Ok(()) };
+/// "Xem": make the tab of turn `index` the active one and zoom to what the turn drew there, or to
+/// the objects `only` of it. The app never does this by itself; only the user's click does.
+pub(crate) fn view_turn(app: &mut CadApp, index: usize, only: Option<&[Handle]>) -> Result<(), String> {
+    let Some(turn) = app.ai_turns.get(index) else { return Ok(()) };
+    let (mut handles, mut erased) = drawn(turn);
+    if let Some(only) = only {
+        handles.retain(|h| only.contains(h));
+        erased.retain(|e| only.contains(&e.handle));
+    }
+    let Some(at) = app.session.docs.iter().position(|doc| doc.uid == turn.uid) else { return Ok(()) };
     if app.session.active != at {
         app.run("document.switch", json!({ "index": at }))?;
     }
-    let bounds = app.ai_turns.iter().rev().find(|turn| turn.uid == uid).map(drawn).and_then(|(handles, erased)| {
-        let doc = app.session.docs.get(at)?;
-        Some(bounds_of(&doc.doc, &handles).union(&erased_bounds(&doc.doc, &erased)))
-    });
+    let bounds = app.session.docs.get(at).map(|doc| bounds_of(&doc.doc, &handles).union(&erased_bounds(&doc.doc, &erased)));
     if let Some(bounds) = bounds.filter(|b| !b.is_empty() && b.min.is_finite() && b.max.is_finite()) {
         zoom_to(app, &bounds);
     }
