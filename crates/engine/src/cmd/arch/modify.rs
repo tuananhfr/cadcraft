@@ -7,17 +7,18 @@
 use std::collections::{BTreeMap, HashSet};
 
 use cadcraft_doc::{Drawing, Handle};
-use cadcraft_geom::{Bounds2, Vec2};
+use cadcraft_geom::Vec2;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::attach::{self, Attachment, End};
+use super::check::stale;
 use super::dims::Named;
 use super::ops::{self, Delete, Edit, Hinge, Kind, Move, OpeningKind, Pt, Side};
 use super::rebuild::{self, WallChange};
 use super::tag::read_tag;
 use super::wall::Shape;
-use super::{Build, Ctx, covers, dims, invalid, joins, opening, point, positive, room, wall};
+use super::{Build, Ctx, dims, invalid, joins, opening, point, positive, room, wall};
 use crate::Result;
 
 /// The error for an opening asked to leave its wall.
@@ -55,9 +56,10 @@ struct Found {
     data: Value,
 }
 
-/// The object of `kind` with `id`. Fails when nothing carries its tag, or when everything that
+/// The object of `kind` with `id`. Fails when nothing carries its tag, or when anything that
 /// does was edited by hand away from where the tag puts it.
 fn find(d: &Drawing, kind: Kind, id: &str) -> Result<Found> {
+    fresh(d, kind, id)?;
     let members = match kind {
         Kind::Wall => {
             let lines: HashSet<Handle> = wall::wall_faces(d).into_iter().map(|f| f.handle).collect();
@@ -68,21 +70,20 @@ fn find(d: &Drawing, kind: Kind, id: &str) -> Result<Found> {
         Kind::Dims => dims::members(d),
     };
     let ours: Vec<(Handle, Value)> = members.into_iter().filter(|(_, data)| data.get("id").and_then(Value::as_str) == Some(id)).collect();
-    if let Some((_, data)) = ours.first() {
-        return Ok(Found { data: data.clone(), handles: ours.iter().map(|(h, _)| *h).collect() });
+    match ours.first() {
+        Some((_, data)) => Ok(Found { data: data.clone(), handles: ours.iter().map(|(h, _)| *h).collect() }),
+        None => Err(invalid(format!("there is no {} `{id}` drawn by arch.apply in the drawing", kind.name()))),
     }
-    let kind = kind.name();
-    let stale: Vec<_> = d
-        .model
-        .iter()
-        .filter(|e| read_tag(&e.common).is_some_and(|(k, data)| k == kind && data.get("id").and_then(Value::as_str) == Some(id)))
-        .collect();
-    if stale.is_empty() {
-        return Err(invalid(format!("there is no {kind} `{id}` drawn by arch.apply in the drawing")));
-    }
-    let at = stale.iter().fold(Bounds2::EMPTY, |b, e| b.union(&covers(d, e))).center();
+}
+
+/// Fails, pointing `adopt` at it, when an entity tagged as `kind` `id` no longer lies where the
+/// tag puts it: an op on the object would leave that part behind.
+pub(crate) fn fresh(d: &Drawing, kind: Kind, id: &str) -> Result<()> {
+    let name = kind.name();
+    let Some(handles) = stale::stale(d, name).remove(id) else { return Ok(()) };
+    let at = stale::centre(d, &handles);
     Err(invalid(format!(
-        "{kind} `{id}` was edited by hand and no longer lies where arch.apply drew it; add {{\"op\": \"adopt\", \"at\": [{}, {}]}} before this op",
+        "{name} `{id}` was edited by hand and no longer lies where arch.apply drew it; add {{\"op\": \"adopt\", \"at\": [{}, {}]}} before this op",
         coord(at.x),
         coord(at.y)
     )))

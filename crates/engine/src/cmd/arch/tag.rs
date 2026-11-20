@@ -98,7 +98,8 @@ pub(crate) fn new_id(given: Option<&str>, prefix: &str, taken: &BTreeSet<String>
     Ok(id.to_string())
 }
 
-fn untag(xdata: &mut Vec<RawTag>) {
+/// Take the arch tag off, keeping other applications' xdata.
+pub(crate) fn untag(xdata: &mut Vec<RawTag>) {
     let Some(start) = xdata.iter().position(|t| t.code == APP_NAME && t.value.eq_ignore_ascii_case(APP)) else { return };
     let end = xdata.iter().skip(start + 1).position(|t| t.code == APP_NAME).map_or(xdata.len(), |n| start + 1 + n);
     xdata.drain(start..end);
