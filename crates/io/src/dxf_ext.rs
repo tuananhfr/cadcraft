@@ -6,8 +6,8 @@
 //!
 //! CADCraft's own data lives under the registered application `CADCRAFT` (xdata) and the
 //! named-object-dictionary entries `CADCRAFT_CONSTRAINTS`, `CADCRAFT_LAYERSTATES`,
-//! `CADCRAFT_PLOTSTYLES`, `CADCRAFT_HANDSEED`, `CADCRAFT_MLEADERSTYLE` and `CADCRAFT_FIELDS`
-//! (XRECORDs). Other readers keep or ignore them.
+//! `CADCRAFT_PLOTSTYLES`, `CADCRAFT_HANDSEED`, `CADCRAFT_MLEADERSTYLE`, `CADCRAFT_FIELDS` and
+//! `CADCRAFT_AGENT` (XRECORDs). Other readers keep or ignore them.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -40,6 +40,8 @@ pub(crate) const PLOT_STYLE_NAMES_KEY: &str = "ACAD_PLOTSTYLENAME";
 pub(crate) const HANDSEED_KEY: &str = "CADCRAFT_HANDSEED";
 /// Named-object-dictionary key of the XRECORD holding the current multileader style.
 pub(crate) const MLEADER_STYLE_KEY: &str = "CADCRAFT_MLEADERSTYLE";
+/// Named-object-dictionary key of the XRECORD holding pi-core's drawing key and AI regions (JSON).
+pub(crate) const AGENT_KEY: &str = "CADCRAFT_AGENT";
 /// Most plot style tables and plot style names read from a file.
 pub(crate) const MAX_PLOT_STYLE_TABLES: usize = 1000;
 pub(crate) const MAX_PLOT_STYLE_NAMES: usize = 100_000;
@@ -649,6 +651,13 @@ pub(crate) fn constraint_chunks(constraints: &[Constraint], parametric: &Paramet
 /// JSON text split into XRECORD strings of at most 250 characters. Backslashes are written as
 /// `\u005c` so no chunk contains a DXF `\U+` escape.
 fn json_chunks(json: &str) -> Vec<String> {
+    let chars: Vec<char> = backslash_safe(json).chars().collect();
+    chars.chunks(250).map(|c| c.iter().collect()).collect()
+}
+
+/// `json` with every escaped backslash written as `\u005c`, so no string holds a `\U+XXXX`
+/// sequence a DXF reader would unescape.
+fn backslash_safe(json: &str) -> String {
     let mut safe = String::with_capacity(json.len());
     let mut it = json.chars().peekable();
     while let Some(c) = it.next() {
@@ -665,8 +674,43 @@ fn json_chunks(json: &str) -> Vec<String> {
             safe.push(c);
         }
     }
-    let chars: Vec<char> = safe.chars().collect();
-    chars.chunks(250).map(|c| c.iter().collect()).collect()
+    safe
+}
+
+/// JSON chunks for the agent XRECORD, each at most 250 bytes (a DXF string holds 255);
+/// `None` when the drawing has no key and no region.
+pub(crate) fn agent_chunks(d: &cadcraft_doc::Drawing) -> Option<Vec<String>> {
+    if d.agent.is_empty() {
+        return None;
+    }
+    let json = backslash_safe(&serde_json::to_string(&d.agent).ok()?);
+    let mut chunks = Vec::new();
+    let mut rest = json.as_str();
+    while !rest.is_empty() {
+        let mut end = rest.len().min(250);
+        while !rest.is_char_boundary(end) {
+            end -= 1;
+        }
+        let (head, tail) = rest.split_at(end);
+        chunks.push(head.to_string());
+        rest = tail;
+    }
+    Some(chunks)
+}
+
+/// The agent XRECORD's data. A damaged part (JSON that does not parse, a malformed key, a bad
+/// region) reads as absent, never failing the file.
+pub(crate) fn parse_agent(text: &str) -> cadcraft_doc::AgentData {
+    let Some(v) = (text.len() <= MAX_PAYLOAD).then(|| serde_json::from_str::<Value>(text).ok()).flatten() else {
+        return cadcraft_doc::AgentData::default();
+    };
+    let key = v.get("key").and_then(Value::as_str).filter(|k| cadcraft_doc::valid_agent_key(k)).map(str::to_string);
+    let regions = v
+        .get("regions")
+        .and_then(Value::as_array)
+        .map(|rs| rs.iter().filter_map(|r| serde_json::from_value(r.clone()).ok()).collect())
+        .unwrap_or_default();
+    cadcraft_doc::AgentData { key, regions }
 }
 
 /// An associative array's parameters as CADCraft xdata on its block record: `1000 ARRAY`,

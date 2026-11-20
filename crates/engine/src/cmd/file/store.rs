@@ -79,6 +79,7 @@ pub fn finish_store(session: &mut Session, id: u64, result: std::result::Result<
     let st = session.docs.iter_mut().find(|d| d.uid == pending.uid)?;
     if result.is_ok() {
         st.saved = pending.snapshot;
+        st.agent_key_saved = true;
         st.path = Some(pending.path);
         st.title = pending.title.clone();
     }

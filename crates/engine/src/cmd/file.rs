@@ -723,6 +723,7 @@ fn commit_save(s: &mut Session, path: &str, bytes: &[u8], store: impl FnOnce(&st
     }
     let st = s.state_mut()?;
     st.saved = st.drawing().clone();
+    st.agent_key_saved = true;
     st.path = Some(path.to_string());
     st.disk = DiskStamp::of(path);
     st.title = file_name(path);
