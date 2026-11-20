@@ -16,7 +16,7 @@ pub(super) mod locate;
 pub(super) mod markup;
 mod profile;
 mod query;
-mod readable;
+pub(crate) mod readable;
 mod regions;
 mod shapes;
 

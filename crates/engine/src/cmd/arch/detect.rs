@@ -1,6 +1,7 @@
-//! DRAWING.DETECT: the walls of a drawing `arch.apply` did not draw, read from the user's layers
-//! and lines, so pi-core can work on a customer's plan. Read-only.
+//! DRAWING.DETECT: the walls and grid axes of a drawing `arch.apply` did not draw, read from the
+//! user's layers, lines and labels, so pi-core can work on a customer's plan. Read-only.
 
+mod axes;
 mod layers;
 mod pieces;
 mod walls;
@@ -9,6 +10,7 @@ use cadcraft_doc::Handle;
 use cadcraft_geom::{Bounds2, Vec2};
 use serde_json::{Map, Value, json};
 
+pub(crate) use axes::{Axis, axes};
 pub(crate) use layers::wall_layers;
 pub(crate) use pieces::{Mass, Piece, pieces};
 pub(crate) use walls::{Found, Tagged, tagged, walls};
@@ -25,8 +27,12 @@ const PARAMS: &str = "{kinds?: [walls | axes | rooms] (default all), window?: [[
                       per list), cursor? (the previous page's next)} → {wallLayers: [names], walls: [{id (arch.apply's, \
                       else null), source: arch | rect | pair, layer, thickness, path: [[x,y],…] (centre line), gaps: [{at, \
                       width, hint: door | window | open}] (pieces merged across them), handles, nested}], masses: \
-                      [{layer, bbox, area (m²), handles}] (closed wall outlines that are no rectangle), next?, dropped?}: \
-                      lists sorted by layer, then position; a page ends early before 20,000 bytes";
+                      [{layer, bbox, area (m²), handles}] (closed wall outlines that are no rectangle), axes: [{id \
+                      (arch.apply grid axes: grid id and label, e.g. g1:B; else null), label (the text or attribute of \
+                      1-3 characters nearest past either end, within 1,500 mm; else null), a, b, layer, handle, nested}] \
+                      (lines of 3,000 mm or more in a centre-line linetype, CENTER*, DASHDOT*, PHANTOM* or \
+                      ACAD_ISO04W100-ACAD_ISO10W100, or on a layer named GRID, TRUC or AXIS; never HIDDEN* or DASHED*), \
+                      next?, dropped?}: lists sorted by layer, then position; a page ends early before 20,000 bytes";
 
 const DEFAULT_LIMIT: usize = 100;
 const MAX_LIMIT: usize = 500;
@@ -141,6 +147,12 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         page.list("walls", listed.into_iter().map(|w| w.json).collect());
         page.list("masses", masses.iter().map(mass_json).collect());
     }
+    if params.kinds.contains(&Kind::Axes) {
+        let mut found = axes(d, params.window);
+        found.retain(|a| params.blocks || !a.nested);
+        found.sort_by(|p, q| p.layer.cmp(&q.layer).then(by_place(p.a, q.a)).then(by_place(p.b, q.b)));
+        page.list("axes", found.iter().map(axis_json).collect());
+    }
     Ok(page.finish())
 }
 
@@ -243,6 +255,18 @@ fn tagged_json(w: &Tagged) -> Listed {
     });
     let first = w.path.first().copied().unwrap_or(Vec2::ZERO);
     Listed { layer: w.layer.clone(), first, last: w.path.last().copied().unwrap_or(first), json }
+}
+
+fn axis_json(a: &Axis) -> Value {
+    json!({
+        "id": a.id,
+        "label": a.label,
+        "a": point_json(a.a),
+        "b": point_json(a.b),
+        "layer": a.layer,
+        "handle": a.handle.hex(),
+        "nested": a.nested,
+    })
 }
 
 fn mass_json(m: &Mass) -> Value {
