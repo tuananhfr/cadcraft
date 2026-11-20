@@ -39,6 +39,7 @@ struct BlockRow {
 
 struct Label {
     text: String,
+    legacy: Option<&'static str>,
     at: cadcraft_geom::Vec2,
     height: f64,
     count: usize,
@@ -47,6 +48,8 @@ struct Label {
 #[derive(Serialize)]
 struct LabelRow {
     text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    legacy: Option<&'static str>,
     at: Value,
     height: Value,
     count: usize,
@@ -151,9 +154,10 @@ pub(super) fn run(s: &mut Session, _p: &Value) -> Result<Value> {
         if let EntityKind::Insert(i) = &e.kind {
             *inserts.entry(i.block.clone()).or_default() += 1;
         }
-        for t in text_parts(e) {
+        for t in text_parts(d, e) {
             let label = labels.entry(t.value.clone()).or_insert_with(|| Label {
                 text: truncated(&t.value, LABEL_TEXT_CAP),
+                legacy: t.legacy,
                 at: t.at.xy(),
                 height: t.height,
                 count: 0,
@@ -196,8 +200,10 @@ pub(super) fn run(s: &mut Session, _p: &Value) -> Result<Value> {
     let mut ranked: Vec<Label> = labels.into_values().collect();
     ranked.sort_by(|a, b| b.height.total_cmp(&a.height).then_with(|| a.text.cmp(&b.text)));
     ranked.truncate(LABELS);
-    let labels: Vec<LabelRow> =
-        ranked.into_iter().map(|l| LabelRow { text: l.text, at: point_json(l.at), height: num(l.height), count: l.count }).collect();
+    let labels: Vec<LabelRow> = ranked
+        .into_iter()
+        .map(|l| LabelRow { text: l.text, legacy: l.legacy, at: point_json(l.at), height: num(l.height), count: l.count })
+        .collect();
 
     let layouts: Vec<Value> = std::iter::once(json!({ "name": "Model", "entityCount": d.model.len() }))
         .chain(d.layouts.iter().map(|l| json!({ "name": l.name, "entityCount": l.entities.len() })))

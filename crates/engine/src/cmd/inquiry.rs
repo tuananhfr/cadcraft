@@ -8,12 +8,14 @@ use super::*;
 use crate::prompt::PromptArg;
 use crate::units::{format_angle, format_distance};
 use crate::{Accept, Input, Interactive, Prompt, Result, Session, Step};
+use readable::{Readable, readable, readable_mtext};
 
 pub(crate) mod budget;
 pub(super) mod locate;
 pub(super) mod markup;
 mod profile;
 mod query;
+mod readable;
 mod regions;
 mod shapes;
 
@@ -509,10 +511,11 @@ fn run_texts(s: &mut Session, p: &Value) -> Result<Value> {
         if layer.as_ref().is_some_and(|l| e.common.layer.to_lowercase() != *l) {
             continue;
         }
-        let mut push = |ty: &str, value: String, at: cadcraft_geom::Vec3, height: f64, rotation: f64, style: &str, tag: Option<&str>| {
-            let value = value.trim().to_string();
+        // `raw` is the stored text (MTEXT formatting removed), matched by `contains` like the decoded one.
+        let mut push = |ty: &str, r: Readable, raw: &str, at: cadcraft_geom::Vec3, height: f64, rotation: f64, style: &str, tag: Option<&str>| {
+            let value = r.text.trim();
             if value.is_empty()
-                || contains.as_ref().is_some_and(|c| !value.to_lowercase().contains(c.as_str()))
+                || contains.as_ref().is_some_and(|c| !value.to_lowercase().contains(c.as_str()) && !raw.to_lowercase().contains(c.as_str()))
                 || window.as_ref().is_some_and(|w| !w.contains(Vec2::new(at.x, at.y)))
             {
                 return;
@@ -521,22 +524,33 @@ fn run_texts(s: &mut Session, p: &Value) -> Result<Value> {
                 "handle": e.handle.hex(), "type": ty, "layer": e.common.layer, "text": value,
                 "at": [at.x, at.y], "height": height, "rotation": rotation.to_degrees(), "style": style,
             });
-            if let (Some(t), Some(o)) = (tag, v.as_object_mut()) {
-                o.insert("tag".into(), json!(t));
+            if let Some(o) = v.as_object_mut() {
+                if let Some(legacy) = r.legacy {
+                    o.insert("legacy".into(), json!(legacy));
+                }
+                if let Some(t) = tag {
+                    o.insert("tag".into(), json!(t));
+                }
             }
             found.push(v);
         };
+        let d = &st.doc;
         match &e.kind {
-            EntityKind::Text(t) => push("Text", t.value.clone(), t.insert, t.height, t.rotation, &t.style, None),
-            EntityKind::MText(t) => push("MText", cadcraft_fonts::plain_mtext(&t.contents), t.insert, t.height, t.rotation, &t.style, None),
+            EntityKind::Text(t) => push("Text", readable(d, &t.value, Some(&t.style)), &t.value, t.insert, t.height, t.rotation, &t.style, None),
+            EntityKind::MText(t) => {
+                let raw = cadcraft_fonts::plain_mtext(&t.contents);
+                push("MText", readable_mtext(d, &t.contents, Some(&t.style)), &raw, t.insert, t.height, t.rotation, &t.style, None);
+            }
             EntityKind::Insert(i) => {
                 for a in i.attribs.iter().filter(|a| !a.invisible) {
-                    push("Attribute", a.text.value.clone(), a.text.insert, a.text.height, a.text.rotation, &a.text.style, Some(&a.tag));
+                    let r = readable(d, &a.text.value, Some(&a.text.style));
+                    push("Attribute", r, &a.text.value, a.text.insert, a.text.height, a.text.rotation, &a.text.style, Some(&a.tag));
                 }
             }
             EntityKind::MLeader(m) => {
                 if let Some(t) = &m.text {
-                    push("MLeader", cadcraft_fonts::plain_mtext(&t.contents), t.insert, t.height, t.rotation, &t.style, None);
+                    let raw = cadcraft_fonts::plain_mtext(&t.contents);
+                    push("MLeader", readable_mtext(d, &t.contents, Some(&t.style)), &raw, t.insert, t.height, t.rotation, &t.style, None);
                 }
             }
             _ => {}

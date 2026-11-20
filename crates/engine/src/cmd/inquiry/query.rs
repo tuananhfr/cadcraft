@@ -7,6 +7,7 @@ use cadcraft_geom::{Bounds2, Vec2, Vec3};
 use serde_json::{Value, json};
 
 use super::budget::{Budget, READ_LIMIT};
+use super::readable::{Readable, dimension_text, readable, readable_mtext};
 use crate::cmd::arch::names::{TagRef, tag_ref};
 use crate::cmd::qselect::wildcard;
 use crate::cmd::{bad, point_value};
@@ -22,36 +23,60 @@ const FRAME: usize = 100;
 
 /// One readable string of an entity, with where it sits and how tall it is.
 pub(super) struct TextPart {
+    /// Decoded from a legacy Vietnamese encoding when its font reads one.
     pub value: String,
+    /// As stored (MTEXT formatting removed).
+    pub raw: String,
+    pub legacy: Option<&'static str>,
     pub at: Vec3,
     pub height: f64,
 }
 
+impl TextPart {
+    /// Whether the readable or the stored text holds `needle`, which is in lower case.
+    fn contains(&self, needle: &str) -> bool {
+        self.value.to_lowercase().contains(needle) || self.raw.to_lowercase().contains(needle)
+    }
+}
+
 /// The readable texts of TEXT, MTEXT, multileaders and block attributes, as `texts` reads them.
-pub(super) fn text_parts(e: &Entity) -> Vec<TextPart> {
+pub(super) fn text_parts(d: &Drawing, e: &Entity) -> Vec<TextPart> {
     let mut v = Vec::new();
-    let mut push = |value: String, at: Vec3, height: f64| {
-        let value = value.trim().to_string();
+    let mut push = |r: Readable, raw: &str, at: Vec3, height: f64| {
+        let value = r.text.trim().to_string();
         if !value.is_empty() {
-            v.push(TextPart { value, at, height });
+            v.push(TextPart { value, raw: raw.trim().to_string(), legacy: r.legacy, at, height });
         }
     };
     match &e.kind {
-        EntityKind::Text(t) => push(t.value.clone(), t.insert, t.height),
-        EntityKind::MText(t) => push(cadcraft_fonts::plain_mtext(&t.contents), t.insert, t.height),
+        EntityKind::Text(t) => push(readable(d, &t.value, Some(&t.style)), &t.value, t.insert, t.height),
+        EntityKind::MText(t) => {
+            push(readable_mtext(d, &t.contents, Some(&t.style)), &cadcraft_fonts::plain_mtext(&t.contents), t.insert, t.height);
+        }
         EntityKind::MLeader(m) => {
             if let Some(t) = &m.text {
-                push(cadcraft_fonts::plain_mtext(&t.contents), t.insert, t.height);
+                push(readable_mtext(d, &t.contents, Some(&t.style)), &cadcraft_fonts::plain_mtext(&t.contents), t.insert, t.height);
             }
         }
         EntityKind::Insert(i) => {
             for a in i.attribs.iter().filter(|a| !a.invisible) {
-                push(a.text.value.clone(), a.text.insert, a.text.height);
+                push(readable(d, &a.text.value, Some(&a.text.style)), &a.text.value, a.text.insert, a.text.height);
             }
         }
         _ => {}
     }
     v
+}
+
+/// What `drawing.query` reads as text: [`text_parts`], and the value a dimension shows.
+fn query_parts(d: &Drawing, e: &Entity) -> Vec<TextPart> {
+    match &e.kind {
+        EntityKind::Dimension(dm) => dimension_text(d, dm)
+            .map(|value| TextPart { raw: value.clone(), value, legacy: None, at: dm.text_mid, height: 0.0 })
+            .into_iter()
+            .collect(),
+        _ => text_parts(d, e),
+    }
 }
 
 /// Coordinates to three decimals: enough for drawing units, and short.
@@ -175,7 +200,7 @@ impl Filter {
             }
         }
         if let Some(t) = &self.text
-            && !text_parts(e).iter().any(|p| p.value.to_lowercase().contains(t.as_str()))
+            && !query_parts(d, e).iter().any(|p| p.contains(t))
         {
             return false;
         }
@@ -263,10 +288,14 @@ fn item(d: &Drawing, e: &Entity) -> Value {
         "layer": e.common.layer,
         "bbox": bbox_json(&cadcraft_doc::entity_bounds(d, e, 0)),
     });
-    let text = text_parts(e).iter().map(|t| t.value.as_str()).collect::<Vec<_>>().join(" | ");
+    let parts = query_parts(d, e);
+    let text = parts.iter().map(|t| t.value.as_str()).collect::<Vec<_>>().join(" | ");
     if let Some(o) = v.as_object_mut() {
         if !text.is_empty() {
             o.insert("text".into(), json!(truncated(&text, TEXT_CAP)));
+        }
+        if let Some(legacy) = parts.iter().find_map(|t| t.legacy) {
+            o.insert("legacy".into(), json!(legacy));
         }
         if let EntityKind::Insert(i) = &e.kind {
             o.insert("block".into(), json!(i.block));
