@@ -153,11 +153,7 @@ impl Build for Opening {
             OpeningKind::Door => "door",
             OpeningKind::Window => "window",
         };
-        let data = json!({"id": id, "type": kind, "wall": spot.wall.id, "at": [centre.x, centre.y], "width": width});
-        for t in [t0, t1] {
-            made.push(cx.add_tagged(Role::Wall, line(spot.at(t, l), spot.at(t, r)), KIND, &data)?);
-        }
-        match self.kind {
+        let (jamb, side) = match self.kind {
             OpeningKind::Door => {
                 let jamb = match (hinge_toward, self.hinge) {
                     (Some(p), _) if (p - centre).dot(spot.dir) < 0.0 => Hinge::Start,
@@ -173,6 +169,33 @@ impl Build for Opening {
                     (None, None) if spot.wall.closed && !spot.wall.is_ccw() => Side::Right,
                     (None, None) => Side::Left,
                 };
+                (jamb, side)
+            }
+            OpeningKind::Window => (self.hinge.unwrap_or(Hinge::Start), self.side.unwrap_or(Side::Left)),
+        };
+        let hinge_name = match jamb {
+            Hinge::Start => "start",
+            Hinge::End => "end",
+        };
+        let side_name = match side {
+            Side::Left => "left",
+            Side::Right => "right",
+        };
+        let data = json!({
+            "id": id,
+            "type": kind,
+            "wall": spot.wall.id,
+            "at": [centre.x, centre.y],
+            "width": width,
+            "hinge": hinge_name,
+            "side": side_name,
+            "seq": tag::next_seq(cx.doc),
+        });
+        for t in [t0, t1] {
+            made.push(cx.add_tagged(Role::Wall, line(spot.at(t, l), spot.at(t, r)), KIND, &data)?);
+        }
+        match self.kind {
+            OpeningKind::Door => {
                 let (hinge_at, shut) = match jamb {
                     Hinge::Start => (t0, spot.dir),
                     Hinge::End => (t1, -spot.dir),

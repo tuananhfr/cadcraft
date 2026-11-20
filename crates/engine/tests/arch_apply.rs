@@ -5,7 +5,7 @@ mod common;
 use std::sync::Arc;
 
 use cadcraft_engine::doc::color::Color;
-use cadcraft_engine::doc::{AgentRegion, DimKind, Entity, EntityKind, Handle, Layer, Lineweight, TextStyle, entity_bounds};
+use cadcraft_engine::doc::{AgentRegion, DimKind, Entity, EntityKind, Handle, Layer, Lineweight, RawTag, TextStyle, entity_bounds};
 use cadcraft_engine::geom::{Bounds2, Vec2};
 use cadcraft_engine::remote::{REFUSAL, with_remote_input};
 use cadcraft_engine::render;
@@ -976,4 +976,150 @@ fn agent_summary_counts_tagged_entities_and_names_regions() {
     let summary = agent_summary(s.doc().unwrap());
     assert_eq!(summary.regions.len(), 20);
     assert_eq!((summary.regions[0].as_str(), summary.regions[19].as_str()), ("T1", "R18"));
+}
+
+/// The tagged entities of `kind` whose tag has this `id`.
+fn tagged_id(s: &Session, kind: &str, id: &str) -> Vec<Handle> {
+    tagged(s, kind).into_iter().filter(|h| tag_of(s, *h).is_some_and(|t| t["id"] == id)).collect()
+}
+
+/// The tag of the first entity of `kind` and `id`.
+fn first_tag(s: &Session, kind: &str, id: &str) -> Value {
+    let h = *tagged_id(s, kind, id).first().unwrap_or_else(|| panic!("no {kind} `{id}`"));
+    tag_of(s, h).unwrap()
+}
+
+#[test]
+fn walls_carry_a_drawing_wide_seq() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "wall", "path": [[0, 0], [5000, 0]], "thickness": 200}]));
+    let r = apply(
+        &mut s,
+        json!([
+            {"op": "wall", "path": [[0, 3000], [5000, 3000]], "thickness": 200},
+            {"op": "opening", "type": "door", "wall": "w1", "at": [2000, 0], "width": 900},
+        ]),
+    );
+    assert_eq!(r["ops"][0]["id"], "w2", "{r}");
+    assert_eq!(first_tag(&s, "wall", "w1")["seq"], 1);
+    assert_eq!(first_tag(&s, "wall", "w2")["seq"], 2);
+    let opening = r["ops"][1]["id"].as_str().unwrap().to_string();
+    assert_eq!(first_tag(&s, "opening", &opening)["seq"], 3);
+}
+
+#[test]
+fn opening_tag_keeps_hinge_and_side() {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([
+            {"op": "wall", "path": [[0, 0], [8000, 0]], "thickness": 200},
+            {"op": "opening", "type": "door", "at": [2000, 0], "width": 900, "hinge": "end", "side": "right", "id": "o1"},
+            {"op": "opening", "type": "window", "at": [5000, 0], "width": 1200, "id": "o2"},
+        ]),
+    );
+    let door = first_tag(&s, "opening", "o1");
+    assert_eq!((&door["hinge"], &door["side"]), (&json!("end"), &json!("right")), "{door}");
+    let window = first_tag(&s, "opening", "o2");
+    assert_eq!((&window["hinge"], &window["side"]), (&json!("start"), &json!("left")), "{window}");
+}
+
+#[test]
+fn room_tag_says_how_it_was_made() {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([
+            {"op": "wall", "path": [[0, 0], [4000, 0], [4000, 4000], [0, 4000]], "closed": true, "thickness": 200},
+            {"op": "room", "name": "P1", "pick": [2000, 2000]},
+            {"op": "room", "name": "P2", "boundary": [[10000, 0], [14000, 4000]]},
+        ]),
+    );
+    let picked = first_tag(&s, "room", "r1");
+    assert_eq!(picked["source"], "pick", "{picked}");
+    assert_eq!(picked["pick"], json!([2000.0, 2000.0]), "{picked}");
+    assert_eq!(picked["text_height"], json!(300.0), "{picked}");
+    let given = first_tag(&s, "room", "r2");
+    assert_eq!(given["source"], "boundary", "{given}");
+    assert_eq!(given.get("pick"), None, "{given}");
+}
+
+#[test]
+fn dims_chain_is_tagged_with_refs() {
+    let mut s = metric();
+    let r = apply(
+        &mut s,
+        json!([
+            {"op": "wall", "path": [[0, 0], [6000, 0], [6000, 4000], [0, 4000]], "closed": true, "thickness": 200, "justify": "center"},
+            {"op": "dims", "points": [[0, 0], [6000, 0]], "offset": -800},
+            {"op": "dims", "points": [[0, 0], [3000, -3000]], "offset": 500},
+        ]),
+    );
+    let chain = handles(&r, 1);
+    assert!(!chain.is_empty(), "{r}");
+    for h in &chain {
+        assert!(matches!(s.doc().unwrap().entity(*h).unwrap().kind, EntityKind::Dimension(_)));
+        let tag = tag_of(&s, *h).unwrap();
+        assert_eq!((&tag["kind"], &tag["id"]), (&json!("dims"), &json!("d1")), "{tag}");
+        assert_eq!(tag["points"], json!([[0.0, 0.0], [6000.0, 0.0]]), "{tag}");
+        assert_eq!((&tag["offset"], &tag["overall"]), (&json!(-800.0), &json!(false)), "{tag}");
+        assert!(tag["text_height"].as_f64().is_some_and(|h| h > 0.0), "{tag}");
+        assert_eq!(tag["refs"][0], json!({"wall": "w1", "vertex": 0, "side": "path"}), "{tag}");
+        assert_eq!(tag["refs"][1], json!({"wall": "w1", "vertex": 1, "side": "path"}), "{tag}");
+    }
+    let off = tag_of(&s, handles(&r, 2)[0]).unwrap();
+    assert_eq!(off["id"], "d2", "{off}");
+    assert_eq!(off["refs"], json!([{"wall": "w1", "vertex": 0, "side": "path"}, null]), "{off}");
+}
+
+#[test]
+fn grid_axes_are_tagged() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "grid", "xs": [0, 6000], "ys": [0], "id": "g1"}]));
+    let mut tags: Vec<Value> = grid_axes(&s).into_iter().map(|h| tag_of(&s, h).unwrap()).collect();
+    tags.sort_by_key(|t| t["axis"].as_str().unwrap().to_string());
+    assert_eq!(
+        tags,
+        [
+            json!({"kind": "grid", "id": "g1", "axis": "1", "dir": "x", "at": 0.0}),
+            json!({"kind": "grid", "id": "g1", "axis": "2", "dir": "x", "at": 6000.0}),
+            json!({"kind": "grid", "id": "g1", "axis": "A", "dir": "y", "at": 0.0}),
+        ]
+    );
+}
+
+#[test]
+fn v1_tags_still_read() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "wall", "path": [[0, 0], [5000, 0]], "thickness": 200, "id": "w5"}]));
+    // Back to a v1 tag: the same fields without `seq`.
+    for h in tagged_id(&s, "wall", "w5") {
+        let mut tag = tag_of(&s, h).unwrap();
+        tag.as_object_mut().unwrap().remove("seq");
+        let xdata = vec![RawTag { code: 1001, value: "PICORE_ARCH".into() }, RawTag { code: 1000, value: tag.to_string() }];
+        s.doc_mut().unwrap().modify_entity(h, |e| e.common.xdata = xdata).unwrap();
+    }
+    assert!(tagged_id(&s, "wall", "w5").iter().all(|h| tag_of(&s, *h).unwrap().get("seq").is_none()));
+    let r = apply(
+        &mut s,
+        json!([
+            {"op": "wall", "path": [[0, 3000], [5000, 3000]], "thickness": 200},
+            {"op": "opening", "type": "door", "wall": "w5", "at": [2000, 0], "width": 900},
+        ]),
+    );
+    let new = r["ops"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(first_tag(&s, "wall", &new)["seq"], 6, "{r}");
+    let d = s.doc().unwrap();
+    let w5: Vec<(Vec2, Vec2)> = tagged_id(&s, "wall", "w5")
+        .into_iter()
+        .filter_map(|h| match &d.entity(h)?.kind {
+            EntityKind::Line(l) => Some((l.a.xy(), l.b.xy())),
+            _ => None,
+        })
+        .collect();
+    for y in [-100.0, 100.0] {
+        let across = |(a, b): &&(Vec2, Vec2)| a.y == y && b.y == y && a.x.min(b.x) < 2000.0 && a.x.max(b.x) > 2000.0;
+        assert!(!w5.iter().any(|l| across(&l)), "the door cuts face y = {y}: {w5:?}");
+        assert!(w5.iter().any(|(a, b)| a.y == y && b.y == y), "face y = {y} is still there: {w5:?}");
+    }
 }

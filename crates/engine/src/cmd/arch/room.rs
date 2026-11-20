@@ -68,7 +68,13 @@ impl Build for Room {
             "area": area,
             "boundary": ring(&outline),
             "holes": holes.iter().map(|h| ring(h)).collect::<Vec<_>>(),
+            "source": if self.pick.is_some() { "pick" } else { "boundary" },
+            "text_height": height,
         });
+        // A picked room is picked again when its walls change; a given boundary stays as given.
+        if let Some(p) = self.pick {
+            data["pick"] = json!(p);
+        }
         // drawing.check measures the room again from the walls, which need the same lines.
         if let Some(close) = &self.close {
             data["close"] = json!(close);
