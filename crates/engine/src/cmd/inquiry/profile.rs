@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::budget::{Budget, READ_LIMIT};
 use super::query::{num, point_json, text_parts, truncated};
+use crate::cmd::arch::agent_section;
 use crate::{Result, Session};
 
 const LABELS: usize = 50;
@@ -167,6 +168,10 @@ pub(super) fn run(s: &mut Session, _p: &Value) -> Result<Value> {
         "entityCount": d.entity_count(),
         "counts": counts,
     });
+    // Before the size of the fixed part is taken, so the lists shrink to leave it room.
+    if let (Some(agent), Some(o)) = (agent_section(d), out.as_object_mut()) {
+        o.insert("agent".into(), agent);
+    }
     let fixed = serde_json::to_string(&out).map_or(0, |t| t.len()).saturating_add(FRAME);
     let mut lists = [
         ("labels", labels.iter().map(|r| json!(r)).collect::<Vec<_>>()),

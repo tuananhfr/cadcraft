@@ -1,11 +1,11 @@
 //! What a batch leaves for pi-core's assistant to find its work by: the region it drew in, in the
 //! drawing's registry, and on every object its ops drew a tag with the op's kind and an id.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use cadcraft_doc::{AgentRegion, Drawing, Handle};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::ops::Op;
 use super::{LIMIT, Made, invalid, tag};
@@ -16,6 +16,9 @@ const MAX_LABEL: usize = 80;
 
 /// Region names an [`AgentSummary`] carries at most.
 const SUMMARY_REGIONS: usize = 20;
+
+/// Regions `drawing.profile` lists at most; the rest are only counted.
+const PROFILE_REGIONS: usize = 50;
 
 /// The `region` parameter as the caller sends it.
 #[derive(Deserialize)]
@@ -58,6 +61,73 @@ pub fn agent_summary(doc: &Drawing) -> AgentSummary {
         objects: doc.model.iter().filter(|e| tag::has_tag(&e.common)).count(),
         regions: doc.agent.regions.iter().take(SUMMARY_REGIONS).map(|r| r.name.clone()).collect(),
     }
+}
+
+/// `drawing.profile`'s `agent` section: the drawing key, the regions and what AI drew, counted by
+/// distinct kind and id. `None` without a key, a region or a tagged entity.
+pub(crate) fn agent_section(doc: &Drawing) -> Option<Value> {
+    let known: HashSet<&str> = doc.agent.regions.iter().map(|r| r.name.as_str()).collect();
+    let mut all: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut by_region: HashMap<String, BTreeSet<(String, String)>> = HashMap::new();
+    let mut outside: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut tagged = false;
+    for (kind, data) in doc.model.iter().filter_map(|e| tag::read_tag(&e.common)) {
+        tagged = true;
+        // Wall fills carry no id: they are redrawn across batches and are no object of their own.
+        let Some(id) = data.get("id").and_then(Value::as_str) else { continue };
+        let object = (kind, id.to_string());
+        match data.get("region").and_then(Value::as_str).filter(|r| known.contains(r)) {
+            Some(r) => by_region.entry(r.to_string()).or_default().insert(object.clone()),
+            None => outside.insert(object.clone()),
+        };
+        all.insert(object);
+    }
+    if doc.agent.key.is_none() && doc.agent.regions.is_empty() && !tagged {
+        return None;
+    }
+    let mut out = Map::new();
+    if let Some(key) = &doc.agent.key {
+        out.insert("key".into(), json!(key));
+    }
+    if !tagged && doc.agent.regions.is_empty() {
+        return Some(Value::Object(out));
+    }
+    let empty = BTreeSet::new();
+    let regions: Vec<Value> = doc
+        .agent
+        .regions
+        .iter()
+        .take(PROFILE_REGIONS)
+        .map(|r| {
+            let mut row = Map::new();
+            row.insert("name".into(), json!(r.name));
+            if !r.label.is_empty() {
+                row.insert("label".into(), json!(r.label));
+            }
+            row.insert("origin".into(), json!(r.origin));
+            row.insert("size".into(), json!(r.size));
+            row.insert("objects".into(), kind_counts(by_region.get(&r.name).unwrap_or(&empty)));
+            Value::Object(row)
+        })
+        .collect();
+    out.insert("regions".into(), Value::Array(regions));
+    out.insert("objects".into(), kind_counts(&all));
+    if !outside.is_empty() {
+        out.insert("outsideRegions".into(), kind_counts(&outside));
+    }
+    let dropped = doc.agent.regions.len().saturating_sub(PROFILE_REGIONS);
+    if dropped > 0 {
+        out.insert("droppedRegions".into(), json!(dropped));
+    }
+    Some(Value::Object(out))
+}
+
+fn kind_counts(objects: &BTreeSet<(String, String)>) -> Value {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for (kind, _) in objects {
+        *counts.entry(kind.as_str()).or_default() += 1;
+    }
+    json!(counts)
 }
 
 /// Put `region` in the registry, tag what the batch's non-raw ops drew and give each op's result
