@@ -1,5 +1,6 @@
 //! The review card of each AI turn the app keeps ([`CadApp::ai_turns`]), under the conversation:
-//! where the turn drew, what it added, changed and erased by kind, and Keep / Discard once it ended.
+//! where the turn drew, what it added, changed and erased by kind, the places it marked, and Keep /
+//! Discard once it ended.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -117,6 +118,8 @@ pub struct Review {
 pub(super) enum Action {
     /// Go to the turn's tab and zoom to it, or to these of its objects.
     View(usize, Option<Vec<Handle>>),
+    /// Go to the turn's tab and zoom to its mark.
+    Mark(usize, usize),
     Keep(usize),
     Discard {
         index: usize,
@@ -143,10 +146,11 @@ fn card(ui: &mut egui::Ui, app: &CadApp, review: &Review, index: usize, turn: &A
     let t = crate::theme::Tokens::get();
     let summary = turn.ledger.summary();
     let ended = turn.status != AiTurnStatus::Open;
-    let marks_only = ended && summary.is_empty() && !turn.marks.is_empty();
+    // Marking draws nothing, so such a turn never says the AI is drawing, even while it runs.
+    let marks_only = summary.is_empty() && !turn.marks.is_empty();
     let title = match turn.status {
-        AiTurnStatus::Open => crate::tf!("AI đang vẽ ở {tab}…", tab = tab),
         _ if marks_only => crate::tf!("AI đánh dấu ở {tab}", tab = tab),
+        AiTurnStatus::Open => crate::tf!("AI đang vẽ ở {tab}…", tab = tab),
         AiTurnStatus::Completed => crate::tf!("AI đã vẽ ở {tab}", tab = tab),
         AiTurnStatus::Aborted => crate::tf!("Đã dừng. AI đã vẽ ở {tab} trước khi dừng.", tab = tab),
         AiTurnStatus::Error => crate::tf!("Lượt AI gặp lỗi. AI đã vẽ ở {tab}.", tab = tab),
@@ -174,6 +178,15 @@ fn card(ui: &mut egui::Ui, app: &CadApp, review: &Review, index: usize, turn: &A
                     }
                 }
             });
+        }
+        if !turn.marks.is_empty() {
+            ui.add(egui::Label::new(RichText::new(crate::tl!("Đánh dấu của AI")).color(t.text_dim)).wrap());
+            for (i, mark) in turn.marks.iter().enumerate() {
+                let row = egui::Label::new(RichText::new(format!("{}. {}", i + 1, mark.label)).small()).sense(Sense::click()).wrap();
+                if ui.add(row).clicked() {
+                    action = Some(Action::Mark(index, i));
+                }
+            }
         }
         if matches!(turn.status, AiTurnStatus::Aborted | AiTurnStatus::Error) && !marks_only {
             ui.add(egui::Label::new(RichText::new(crate::tl!("Bấm Bỏ để hoàn tác cả lượt, hoặc Ctrl+Z.")).color(t.text_dim)).wrap());
@@ -224,6 +237,11 @@ pub(super) fn apply(app: &mut CadApp, state: &mut State, action: Action) {
     match action {
         Action::View(index, only) => {
             if let Err(error) = crate::canvas::ai_highlight::view_turn(app, index, only.as_deref()) {
+                app.set_status(error);
+            }
+        }
+        Action::Mark(index, mark) => {
+            if let Err(error) = crate::canvas::ai_marks::view_mark(app, index, mark) {
                 app.set_status(error);
             }
         }

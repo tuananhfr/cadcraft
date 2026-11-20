@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use cadcraft_engine::View;
 use cadcraft_engine::doc::{Drawing, Space};
 use cadcraft_engine::geom::{Bounds2, Vec2};
-use cadcraft_ui_egui::{AiTurnStatus, CadApp};
+use cadcraft_ui_egui::{AiMark, AiTurnStatus, CadApp};
 use serde_json::Value;
 
 use crate::picore::protocol::Reply;
@@ -75,6 +75,13 @@ pub fn record_edit(app: &mut CadApp, uid: u64, root: &str, before: &Arc<Drawing>
         turn.ledger.record(before, &after);
         turn.last_edit = now;
     }
+}
+
+/// `ai.mark` for `root`'s turn on tab `uid`, found as for an edit (an open turn past [`TURN_GAP`]
+/// ends first); a turn that has drawn nothing is one that only marks.
+pub fn add_marks(app: &mut CadApp, uid: u64, root: &str, from_turn: bool, marks: Vec<AiMark>, now: Instant) {
+    begin_edit(app, uid, root, from_turn, now);
+    app.ai_turn_mut(uid, root).marks.extend(marks);
 }
 
 /// `turn_end` for `root`, or for every chat (`None`: no `turn_end` comes any more): its open turns
