@@ -198,3 +198,119 @@ fn rebuilt_walls_keep_their_layer_and_region() {
     }
     assert!(d.layer("A-WALL").is_none(), "the delete batch made layer A-WALL");
 }
+
+/// Wall w1 from [0, 0] to [6000, 0], 200 thick, and w2 from its middle up to [3000, 4000], 100 thick.
+fn tee() -> Session {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([
+            {"op": "wall", "path": [[0, 0], [6000, 0]], "thickness": 200},
+            {"op": "wall", "path": [[3000, 0], [3000, 4000]], "thickness": 100},
+        ]),
+    );
+    s
+}
+
+/// The tag of wall `id`'s first line.
+fn wall_tag(s: &Session, id: &str) -> Value {
+    tagged(s, "wall").into_iter().filter_map(|h| tag_of(s, h)).find(|t| t["id"] == id).unwrap_or_else(|| panic!("no wall {id}"))
+}
+
+/// The lines of wall `id` lying along x = `x`, as [y_min, y_max], sorted.
+fn face_at_x(s: &Session, id: &str, x: f64) -> Vec<[f64; 2]> {
+    let d = s.doc().unwrap();
+    let mut out: Vec<[f64; 2]> = tagged(s, "wall")
+        .into_iter()
+        .filter(|h| tag_of(s, *h).is_some_and(|t| t["id"] == id))
+        .filter_map(|h| match &d.entity(h)?.kind {
+            EntityKind::Line(l) if (l.a.x - x).abs() <= TOL && (l.b.x - x).abs() <= TOL => Some([l.a.y.min(l.b.y), l.a.y.max(l.b.y)]),
+            _ => None,
+        })
+        .collect();
+    out.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    out
+}
+
+fn assert_spans(got: &[[f64; 2]], want: &[[f64; 2]], what: &str) {
+    let same = got.len() == want.len() && got.iter().zip(want).all(|(g, w)| (g[0] - w[0]).abs() <= TOL && (g[1] - w[1]).abs() <= TOL);
+    assert!(same, "{what}: {got:?}, want {want:?}");
+}
+
+fn first_point(t: &Value) -> [f64; 2] {
+    [t["path"][0][0].as_f64().unwrap(), t["path"][0][1].as_f64().unwrap()]
+}
+
+#[test]
+fn move_a_partition_sideways_keeps_it_wall_to_wall() {
+    let mut s = plan();
+    let r = apply(&mut s, json!([{"op": "move", "kind": "wall", "id": "w2", "by": [500, 0]}]));
+    let op = &r["ops"][0];
+    assert_eq!((&op["op"], &op["kind"], &op["id"]), (&json!("move"), &json!("wall"), &json!("w2")), "{r}");
+    assert_eq!(wall_tag(&s, "w2")["path"], json!([[5000.0, 0.0], [5000.0, 6000.0]]));
+    // The old T at x = 4500 healed; the new one breaks the inner face exactly across w2.
+    assert_spans(&face_at_y(&s, "w1", 100.0), &[[100.0, 4950.0], [5050.0, 8900.0]], "w1 face y = 100");
+    assert_spans(&face_at_y(&s, "w1", 5900.0), &[[100.0, 4950.0], [5050.0, 8900.0]], "w1 face y = 5900");
+    for x in [4950.0, 5050.0] {
+        assert_spans(&face_at_x(&s, "w2", x), &[[100.0, 5900.0]], &format!("w2 face x = {x}"));
+    }
+    assert_eq!(wall_tag(&s, "w2")["seq"], 2);
+    let ring = 9200.0 * 6200.0 - 8800.0 * 5800.0;
+    let fill = fill_area(&fills(&s));
+    assert!((fill - (ring + 100.0 * 5800.0)).abs() <= 1.0, "fill area {fill}");
+}
+
+#[test]
+fn move_a_wall_extends_the_walls_that_end_on_it() {
+    let mut s = tee();
+    apply(&mut s, json!([{"op": "move", "kind": "wall", "id": "w1", "by": [0, -500]}]));
+    assert_eq!(first_point(&wall_tag(&s, "w2")), [3000.0, -500.0]);
+    assert_eq!(wall_tag(&s, "w1")["path"], json!([[0.0, -500.0], [6000.0, -500.0]]));
+}
+
+#[test]
+fn edit_wall_thickness_rebuilds_faces() {
+    let mut s = plan();
+    let r = apply(&mut s, json!([{"op": "edit", "kind": "wall", "id": "w2", "thickness": 220}]));
+    assert_eq!(r["ops"][0]["op"], "edit", "{r}");
+    for x in [4390.0, 4610.0] {
+        assert_spans(&face_at_x(&s, "w2", x), &[[100.0, 5900.0]], &format!("w2 face x = {x}"));
+    }
+    assert!(face_at_x(&s, "w2", 4450.0).is_empty());
+    assert_eq!(wall_tag(&s, "w2")["thickness"], json!(220.0));
+    let ring = 9200.0 * 6200.0 - 8800.0 * 5800.0;
+    let fill = fill_area(&fills(&s));
+    assert!((fill - (ring + 220.0 * 5800.0)).abs() <= 1.0, "fill area {fill}");
+}
+
+#[test]
+fn edit_wall_path_reattaches_walls_ending_on_it() {
+    let mut s = tee();
+    apply(&mut s, json!([{"op": "edit", "kind": "wall", "id": "w1", "path": [[0, 300], [6000, 300]]}]));
+    assert_eq!(first_point(&wall_tag(&s, "w2")), [3000.0, 300.0]);
+}
+
+#[test]
+fn an_end_that_cannot_follow_warns_detached() {
+    let mut s = tee();
+    let r = apply(&mut s, json!([{"op": "move", "kind": "wall", "id": "w1", "by": [10000, 0]}]));
+    let warning = r["warnings"].as_array().unwrap().iter().find(|w| w["code"] == "WALL_DETACHED").unwrap_or_else(|| panic!("{r}"));
+    assert_eq!(warning["message"], "the end of wall `w2` at [3000, 0] no longer meets wall `w1` after the edit; extend or move it");
+    assert_eq!(wall_tag(&s, "w2")["path"], json!([[3000.0, 0.0], [3000.0, 4000.0]]));
+}
+
+#[test]
+fn edit_rejects_a_field_of_another_kind() {
+    let mut s = plan();
+    let e = s.execute("arch.apply", &json!({"ops": [{"op": "edit", "kind": "room", "id": "r1", "thickness": 200}]})).unwrap_err().to_string();
+    assert!(e.contains("op 0: `thickness` does not apply to a room"), "{e}");
+}
+
+#[test]
+fn move_a_room_is_refused_by_the_schema() {
+    let mut s = plan();
+    let n = count(&s);
+    let e = s.execute("arch.apply", &json!({"ops": [{"op": "move", "kind": "room", "id": "r1", "by": [1, 0]}]})).unwrap_err().to_string();
+    assert!(e.contains("room"), "{e}");
+    assert_eq!(count(&s), n);
+}

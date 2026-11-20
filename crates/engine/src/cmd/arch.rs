@@ -3,6 +3,7 @@
 //! or nothing, and it is one undo step.
 
 mod agent;
+mod attach;
 mod check;
 mod dims;
 mod fill;
@@ -48,7 +49,8 @@ use crate::{EngineError, Result, Session, Snapshot};
 
 const ID: &str = "arch.apply";
 
-const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|delete, ...}] (1 to 500; all or nothing, one undo step; \
+const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete, ...}] (1 to 500; all or nothing, one undo step; \
+                      move: {kind: wall, id, by: [dx, dy]}; edit: {kind: wall, id, thickness?, path?, justify?, closed?}; \
                       delete: {kind: wall|opening|room|dims, id}), \
                       scale?: plot scale denominator, 1 to 10000 (default 100; default sizes are paper mm at this scale), \
                       layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?: layer name}, \
@@ -179,7 +181,14 @@ fn parse(p: &Value) -> Result<Batch> {
     }
     params.wall_fill.check()?;
     let region = params.region.map(RegionSpec::check).transpose()?;
-    let ops = params.ops.iter().enumerate().map(|(i, v)| Op::deserialize(v).map_err(|e| invalid(format!("op {i}: {e}")))).collect::<Result<_>>()?;
+    let ops = params
+        .ops
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            Op::deserialize(v).map_err(|e| e.to_string()).and_then(|op| op.check().map(|()| op)).map_err(|e| invalid(format!("op {i}: {e}")))
+        })
+        .collect::<Result<_>>()?;
     Ok(Batch { ops, layers: Layers::new(&params.layers).map_err(invalid)?, scale, styles: params.styles, wall_fill: params.wall_fill, region })
 }
 
@@ -255,6 +264,8 @@ fn step(op: &Op) -> Step<'_> {
         Op::Dims(o) => Step::Build(o),
         Op::Text(o) => Step::Build(o),
         Op::Raw(o) => Step::Raw(o),
+        Op::Move(o) => Step::Build(o),
+        Op::Edit(o) => Step::Build(o),
         Op::Delete(o) => Step::Build(o),
     }
 }

@@ -1,8 +1,9 @@
 //! The operations of `arch.apply` as callers send them (contract C1). Unknown fields are refused
 //! so a misspelt option fails loudly instead of being drawn with its default.
 
-use serde::Deserialize;
-use serde_json::Value;
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer};
+use serde_json::{Map, Value};
 
 /// A point `[x, y]` in drawing units.
 pub(crate) type Pt = [f64; 2];
@@ -17,6 +18,8 @@ pub(crate) enum Op {
     Dims(Dims),
     Text(Text),
     Raw(Raw),
+    Move(Move),
+    Edit(Edit),
     Delete(Delete),
 }
 
@@ -30,7 +33,17 @@ impl Op {
             Op::Dims(_) => "dims",
             Op::Text(_) => "text",
             Op::Raw(_) => "raw",
+            Op::Move(_) => "move",
+            Op::Edit(_) => "edit",
             Op::Delete(_) => "delete",
+        }
+    }
+
+    /// What the op's own schema cannot say: an `edit` field the kind does not have.
+    pub(crate) fn check(&self) -> std::result::Result<(), String> {
+        match self {
+            Op::Edit(e) => e.check(),
+            _ => Ok(()),
         }
     }
 
@@ -41,6 +54,8 @@ impl Op {
             Op::Wall(w) => w.id.as_deref(),
             Op::Opening(o) => o.id.as_deref(),
             Op::Room(r) => r.id.as_deref(),
+            Op::Move(m) => Some(&m.id),
+            Op::Edit(e) => Some(&e.id),
             Op::Delete(d) => Some(&d.id),
             _ => None,
         }
@@ -224,9 +239,60 @@ impl Kind {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct Move {
+    #[serde(deserialize_with = "movable")]
+    pub kind: Kind,
+    pub id: String,
+    pub by: Pt,
+}
+
+/// The fields to change, checked against the kind by [`Edit::check`]; their values are checked
+/// when the op runs.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Edit {
+    #[serde(deserialize_with = "editable")]
+    pub kind: Kind,
+    pub id: String,
+    #[serde(flatten)]
+    pub fields: Map<String, Value>,
+}
+
+impl Edit {
+    fn check(&self) -> std::result::Result<(), String> {
+        let known: &[&str] = match self.kind {
+            Kind::Wall => &["thickness", "path", "justify", "closed"],
+            Kind::Opening => &["type", "width", "at", "hinge", "side"],
+            Kind::Room => &["name", "boundary", "pick", "text_height"],
+            Kind::Dims => &[],
+        };
+        match self.fields.keys().find(|k| !known.contains(&k.as_str())) {
+            Some(field) => Err(format!("`{field}` does not apply to a {}", self.kind.name())),
+            None => Ok(()),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Delete {
     pub kind: Kind,
     pub id: String,
+}
+
+/// A room is redrawn from its walls or its boundary, never moved on its own.
+fn movable<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Kind, D::Error> {
+    match Kind::deserialize(d)? {
+        Kind::Room => Err(D::Error::unknown_variant("room", &["wall", "opening", "dims"])),
+        kind => Ok(kind),
+    }
+}
+
+/// A dimension chain is redrawn from what it measures, never edited.
+fn editable<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Kind, D::Error> {
+    match Kind::deserialize(d)? {
+        Kind::Dims => Err(D::Error::unknown_variant("dims", &["wall", "opening", "room"])),
+        kind => Ok(kind),
+    }
 }
 
 fn yes() -> bool {
