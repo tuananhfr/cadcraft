@@ -1,6 +1,8 @@
 //! The ops that change what `arch.apply` drew before, naming it by kind and id. `delete` takes
 //! the object out; a wall or an opening also has the walls around it drawn again, so the faces it
-//! cut close. `move` and `edit` change a wall and bring the wall ends that met it back onto it.
+//! cut close. `move` and `edit` change a wall and bring the wall ends that met it back onto it;
+//! its openings and the picked rooms beside it follow. An opening slides along its wall or changes
+//! in place, a room is drawn again, and the dimension chains on what changed are drawn again.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -10,12 +12,42 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::attach::{self, Attachment, End};
-use super::ops::{self, Delete, Edit, Kind, Move};
+use super::dims::Named;
+use super::ops::{self, Delete, Edit, Hinge, Kind, Move, OpeningKind, Pt, Side};
 use super::rebuild::{self, WallChange};
 use super::tag::read_tag;
 use super::wall::Shape;
-use super::{Build, Ctx, covers, dims, invalid, joins, opening, point, room, wall};
+use super::{Build, Ctx, covers, dims, invalid, joins, opening, point, positive, room, wall};
 use crate::Result;
+
+/// The error for an opening asked to leave its wall.
+const SLIDE_ONLY: &str = "an opening moves only along its wall; to put it in another wall, delete it and add a new one";
+
+/// How far an opening's `move` may stray across its wall, as a part of the move's length (plus
+/// one drawing unit): a slide given by hand is seldom exactly along the wall.
+const SLIDE_SLACK: f64 = 0.01;
+
+/// The fields an `edit` of an opening may change, read to check their values; `type`, `hinge`
+/// and `side` then go into the tag as given.
+#[derive(Deserialize)]
+struct OpeningFields {
+    #[serde(rename = "type")]
+    _kind: Option<OpeningKind>,
+    width: Option<f64>,
+    at: Option<Pt>,
+    #[serde(rename = "hinge")]
+    _hinge: Option<Hinge>,
+    #[serde(rename = "side")]
+    _side: Option<Side>,
+}
+
+/// The walls and openings an op drew again and those it took out, so the dimension chains on
+/// them follow.
+#[derive(Default)]
+struct Touched {
+    redrawn: Named,
+    gone: Named,
+}
 
 /// An object's entities that lie where its tag puts them, and that tag.
 struct Found {
@@ -59,21 +91,22 @@ fn find(d: &Drawing, kind: Kind, id: &str) -> Result<Found> {
 impl Build for Delete {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
         let found = find(cx.doc, self.kind, &self.id)?;
-        let made = match self.kind {
+        let mut touched = Touched::default();
+        let mut made = match self.kind {
             Kind::Wall => {
-                let old = wall::shapes(cx.doc).remove(&self.id);
+                let shapes = wall::shapes(cx.doc);
+                touched.gone.insert((wall::KIND, self.id.clone()));
+                touched.gone.extend(openings_on(cx.doc, &shapes, &self.id).into_keys().map(|o| (opening::KIND, o)));
+                let old = shapes.get(&self.id).cloned();
                 let walls = rebuild::component(cx.doc, &[WallChange { id: self.id.clone(), old, new: None }]);
-                rebuild::rebuild(cx, &walls, &BTreeMap::from([(self.id.clone(), None)]))?
+                rebuild_walls(cx, &walls, &BTreeMap::from([(self.id.clone(), None)]), &BTreeMap::new(), &mut touched)?
             }
             Kind::Opening => {
                 let host = found.data.get("wall").and_then(Value::as_str).and_then(|w| wall::shapes(cx.doc).remove(w));
                 remove(cx.doc, &found.handles);
+                touched.gone.insert((opening::KIND, self.id.clone()));
                 match host {
-                    Some(shape) => {
-                        let change = WallChange { id: shape.id.clone(), old: Some(shape.clone()), new: Some(shape) };
-                        let walls = rebuild::component(cx.doc, &[change]);
-                        rebuild::rebuild(cx, &walls, &BTreeMap::new())?
-                    }
+                    Some(shape) => recut(cx, shape, BTreeMap::new(), &mut touched)?,
                     None => Vec::new(),
                 }
             }
@@ -82,6 +115,7 @@ impl Build for Delete {
                 Vec::new()
             }
         };
+        made.extend(dims::follow(cx, &touched.redrawn, &touched.gone)?);
         done(cx, self.kind, &self.id);
         Ok(made)
     }
@@ -90,15 +124,33 @@ impl Build for Delete {
 impl Build for Move {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
         let by = point("by", self.by)?;
-        let made = match self.kind {
+        let mut touched = Touched::default();
+        let mut made = match self.kind {
             Kind::Wall => {
                 let old = wall_shape(cx.doc, &self.id)?;
                 let path = old.path.iter().map(|p| point("path", [p.x + by.x, p.y + by.y])).collect::<Result<Vec<_>>>()?;
                 let new = Shape { path, ..old.clone() };
-                change_wall(cx, old, new, true)?
+                change_wall(cx, old, new, true, by, &mut touched)?
             }
-            kind => return Err(not_yet("move", kind)),
+            Kind::Opening => {
+                let found = find(cx.doc, Kind::Opening, &self.id)?;
+                let (host, at) = host_of(cx.doc, &found.data, &self.id)?;
+                let dir = opening::nearest(std::iter::once(&host), at).map_or(Vec2::ZERO, |s| s.dir);
+                if by.dot(dir.perp()).abs() > SLIDE_SLACK * by.len() + 1.0 {
+                    return Err(invalid(SLIDE_ONLY));
+                }
+                let (to, _) = opening::on_centre(&host, at + by).ok_or_else(|| invalid(SLIDE_ONLY))?;
+                let mut data = found.data;
+                data["at"] = json!([to.x, to.y]);
+                recut(cx, host, BTreeMap::from([(self.id.clone(), Some(data))]), &mut touched)?
+            }
+            Kind::Dims => {
+                let found = find(cx.doc, Kind::Dims, &self.id)?;
+                dims::shift(cx, &found.handles, &found.data, by)?
+            }
+            Kind::Room => return Err(not_for("move", self.kind)),
         };
+        made.extend(dims::follow(cx, &touched.redrawn, &touched.gone)?);
         done(cx, self.kind, &self.id);
         Ok(made)
     }
@@ -106,7 +158,8 @@ impl Build for Move {
 
 impl Build for Edit {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
-        let made = match self.kind {
+        let mut touched = Touched::default();
+        let mut made = match self.kind {
             Kind::Wall => {
                 let old = wall_shape(cx.doc, &self.id)?;
                 let mut data = old.data();
@@ -119,10 +172,37 @@ impl Build for Edit {
                 let new = Shape::from_op(&op, old.id.clone(), old.seq)?;
                 // A path given is taken as given: only the walls that ended on the wall follow it.
                 let own = !self.fields.contains_key("path");
-                change_wall(cx, old, new, own)?
+                change_wall(cx, old, new, own, Vec2::ZERO, &mut touched)?
             }
-            kind => return Err(not_yet("edit", kind)),
+            Kind::Opening => {
+                let found = find(cx.doc, Kind::Opening, &self.id)?;
+                let (host, _) = host_of(cx.doc, &found.data, &self.id)?;
+                let fields = OpeningFields::deserialize(Value::Object(self.fields.clone())).map_err(|e| invalid(e.to_string()))?;
+                let mut data = found.data;
+                if let Some(w) = fields.width {
+                    data["width"] = json!(positive("width", w)?);
+                }
+                if let Some(at) = fields.at {
+                    let (to, off) = opening::on_centre(&host, point("at", at)?).ok_or_else(|| invalid(SLIDE_ONLY))?;
+                    if off > host.thickness {
+                        return Err(invalid(SLIDE_ONLY));
+                    }
+                    data["at"] = json!([to.x, to.y]);
+                }
+                for key in ["type", "hinge", "side"] {
+                    if let Some(v) = self.fields.get(key).filter(|v| !v.is_null()) {
+                        data[key] = v.clone();
+                    }
+                }
+                recut(cx, host, BTreeMap::from([(self.id.clone(), Some(data))]), &mut touched)?
+            }
+            Kind::Room => {
+                let found = find(cx.doc, Kind::Room, &self.id)?;
+                room::edit(cx, &found.data, &found.handles, &self.fields)?
+            }
+            Kind::Dims => return Err(not_for("edit", self.kind)),
         };
+        made.extend(dims::follow(cx, &touched.redrawn, &touched.gone)?);
         done(cx, self.kind, &self.id);
         Ok(made)
     }
@@ -133,8 +213,9 @@ fn done(cx: &mut Ctx, kind: Kind, id: &str) {
     cx.facts.insert("kind".into(), json!(kind.name()));
 }
 
-fn not_yet(op: &str, kind: Kind) -> crate::EngineError {
-    invalid(format!("`{op}` of kind {} is not supported yet", kind.name()))
+/// The op schemas already refuse these; kept so a schema change fails loudly.
+fn not_for(op: &str, kind: Kind) -> crate::EngineError {
+    invalid(format!("`{op}` does not take kind {}", kind.name()))
 }
 
 fn wall_shape(d: &Drawing, id: &str) -> Result<Shape> {
@@ -142,10 +223,59 @@ fn wall_shape(d: &Drawing, id: &str) -> Result<Shape> {
     wall::shapes(d).remove(id).ok_or_else(|| invalid(format!("there is no wall `{id}` drawn by arch.apply in the drawing")))
 }
 
+/// The wall opening `id` (tagged `data`) is in, and its place on that wall.
+fn host_of(d: &Drawing, data: &Value, id: &str) -> Result<(Shape, Vec2)> {
+    let shapes = wall::shapes(d);
+    let (host, at, _) =
+        opening::placed(data, &shapes).ok_or_else(|| invalid(format!("there is no opening `{id}` drawn by arch.apply in the drawing")))?;
+    Ok((host.clone(), at))
+}
+
+/// The tagged openings on wall `wall`, by id.
+fn openings_on(d: &Drawing, shapes: &BTreeMap<String, Shape>, wall: &str) -> BTreeMap<String, Value> {
+    let mut out = BTreeMap::new();
+    for (_, data) in opening::members(d, shapes) {
+        let on = data.get("wall").and_then(Value::as_str) == Some(wall);
+        if let (true, Some(id)) = (on, data.get("id").and_then(Value::as_str)) {
+            out.entry(id.to_string()).or_insert_with(|| data.clone());
+        }
+    }
+    out
+}
+
+/// Draw wall `host` and the walls a join of it reaches again, cutting the openings named in
+/// `openings` from the tags given there.
+fn recut(cx: &mut Ctx, host: Shape, openings: BTreeMap<String, Option<Value>>, touched: &mut Touched) -> Result<Vec<Handle>> {
+    let change = WallChange { id: host.id.clone(), old: Some(host.clone()), new: Some(host) };
+    let walls = rebuild::component(cx.doc, &[change]);
+    rebuild_walls(cx, &walls, &BTreeMap::new(), &openings, touched)
+}
+
+/// [`rebuild::rebuild`], noting the walls drawn again and the openings in them.
+fn rebuild_walls(
+    cx: &mut Ctx,
+    walls: &[String],
+    replace: &BTreeMap<String, Option<Shape>>,
+    openings: &BTreeMap<String, Option<Value>>,
+    touched: &mut Touched,
+) -> Result<Vec<Handle>> {
+    let ids: HashSet<&str> = walls.iter().map(String::as_str).collect();
+    touched.redrawn.extend(walls.iter().map(|w| (wall::KIND, w.clone())));
+    for (_, data) in opening::members(cx.doc, &wall::shapes(cx.doc)) {
+        let on = data.get("wall").and_then(Value::as_str).is_some_and(|w| ids.contains(w));
+        if let (true, Some(id)) = (on, data.get("id").and_then(Value::as_str)) {
+            touched.redrawn.insert((opening::KIND, id.to_string()));
+        }
+    }
+    rebuild::rebuild(cx, walls, replace, openings)
+}
+
 /// Put `new` in place of wall `old`, bring the open ends that met it back onto it (and, with
 /// `own`, its own ends onto the walls they met), then draw again every wall a join of them reaches.
-/// An end that cannot follow keeps its place and raises `WALL_DETACHED`.
-fn change_wall(cx: &mut Ctx, old: Shape, new: Shape, own: bool) -> Result<Vec<Handle>> {
+/// An end that cannot follow keeps its place and raises `WALL_DETACHED`. The openings in the
+/// changed walls go to the nearest point of their new centre lines (those in `old` moved by `by`
+/// first), and the picked rooms beside them are picked again.
+fn change_wall(cx: &mut Ctx, old: Shape, new: Shape, own: bool, by: Vec2, touched: &mut Touched) -> Result<Vec<Handle>> {
     let id = old.id.clone();
     let area = joins::reach(&old).union(&joins::reach(&new));
     let before: BTreeMap<String, Shape> = wall::shapes(cx.doc).into_iter().filter(|(k, s)| *k == id || joins::reach(s).intersects(&area)).collect();
@@ -187,8 +317,25 @@ fn change_wall(cx: &mut Ctx, old: Shape, new: Shape, own: bool) -> Result<Vec<Ha
         .map(|(k, s)| WallChange { id: k.clone(), old: before.get(k).cloned(), new: Some(s.clone()) })
         .collect();
     let replace: BTreeMap<String, Option<Shape>> = changes.iter().map(|c| (c.id.clone(), c.new.clone())).collect();
+    let shapes = wall::shapes(cx.doc);
+    let mut openings = BTreeMap::new();
+    for (k, s) in replace.iter().filter_map(|(k, s)| Some((k, s.as_ref()?))) {
+        let shift = if *k == id { by } else { Vec2::ZERO };
+        for (o, data) in openings_on(cx.doc, &shapes, k) {
+            let Some((_, at, _)) = opening::placed(&data, &shapes) else { continue };
+            let Some((to, _)) = opening::on_centre(s, at + shift) else { continue };
+            if to.dist(at) > 0.0 {
+                let mut data = data;
+                data["at"] = json!([to.x, to.y]);
+                openings.insert(o, Some(data));
+            }
+        }
+    }
     let walls = rebuild::component(cx.doc, &changes);
-    rebuild::rebuild(cx, &walls, &replace)
+    let mut made = rebuild_walls(cx, &walls, &replace, &openings, touched)?;
+    let moved: Vec<Shape> = changes.into_iter().flat_map(|c| c.old.into_iter().chain(c.new)).collect();
+    made.extend(room::follow(cx, &moved)?);
+    Ok(made)
 }
 
 /// Move the end of `a`'s wall onto its host as `now` has them; false when it cannot follow.
@@ -229,6 +376,6 @@ fn remove(d: &mut Drawing, handles: &[Handle]) {
 }
 
 /// A coordinate for a message: whole drawing units, or one decimal when it is not whole.
-fn coord(v: f64) -> String {
+pub(crate) fn coord(v: f64) -> String {
     if (v - v.round()).abs() <= 1e-6 { format!("{}", v.round() + 0.0) } else { format!("{v:.1}") }
 }

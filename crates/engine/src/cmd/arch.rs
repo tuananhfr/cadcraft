@@ -49,8 +49,10 @@ use crate::{EngineError, Result, Session, Snapshot};
 
 const ID: &str = "arch.apply";
 
-const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete, ...}] (1 to 500; all or nothing, one undo step; \
-                      move: {kind: wall, id, by: [dx, dy]}; edit: {kind: wall, id, thickness?, path?, justify?, closed?}; \
+const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt, ...}] (1 to 500; all or nothing, one undo step; \
+                      move: {kind: wall|opening|dims, id, by: [dx, dy]}; \
+                      edit: {kind: wall, id, thickness?, path?, justify?, closed?} | {kind: opening, id, type?, width?, at?, hinge?, side?} | \
+                      {kind: room, id, name?, boundary?, pick?, text_height?}; \
                       delete: {kind: wall|opening|room|dims, id}), \
                       scale?: plot scale denominator, 1 to 10000 (default 100; default sizes are paper mm at this scale), \
                       layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?: layer name}, \
@@ -59,7 +61,8 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       dims?: dimension style name (default PICORE-VN, ticks and no trailing zeros, added when missing)}, \
                       region?: {name: 1 to 40 characters, label?: up to 80 characters, origin: [x, y], size: [width, height]} \
                       (the part of the drawing the batch draws in: kept in the drawing by name, replaced when the name is \
-                      known, and set on every object the batch's non-raw ops draw)}";
+                      known, and set on every object the batch's non-raw ops draw), \
+                      frame?: world|ucs, grid_window?: [[x0,y0],[x1,y1]]}";
 
 /// The most ops one batch takes.
 const MAX_OPS: usize = 500;

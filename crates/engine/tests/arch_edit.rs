@@ -3,7 +3,7 @@
 mod common;
 
 use cadcraft_engine::Session;
-use cadcraft_engine::doc::{EntityKind, Hatch};
+use cadcraft_engine::doc::{EntityKind, Handle, Hatch, entity_bounds};
 use cadcraft_engine::geom::shoelace;
 use common::arch::{apply, tag_of, tagged};
 use serde_json::{Value, json};
@@ -313,4 +313,215 @@ fn move_a_room_is_refused_by_the_schema() {
     let e = s.execute("arch.apply", &json!({"ops": [{"op": "move", "kind": "room", "id": "r1", "by": [1, 0]}]})).unwrap_err().to_string();
     assert!(e.contains("room"), "{e}");
     assert_eq!(count(&s), n);
+}
+
+fn shift(kind: &str, id: &str, by: [f64; 2]) -> Value {
+    json!({"op": "move", "kind": kind, "id": id, "by": by})
+}
+
+/// A 900 door on partition w2, half way up it.
+fn door_on_w2() -> Value {
+    json!({"op": "opening", "type": "door", "wall": "w2", "at": [4500, 3000], "width": 900})
+}
+
+/// A 900 door on the bottom side of w1.
+fn door_on_w1() -> Value {
+    json!({"op": "opening", "type": "door", "at": [2000, 0], "width": 900})
+}
+
+/// The entities tagged `kind` with `id`.
+fn members_of(s: &Session, kind: &str, id: &str) -> Vec<Handle> {
+    tagged(s, kind).into_iter().filter(|h| tag_of(s, *h).is_some_and(|t| t["id"] == id)).collect()
+}
+
+fn tag_with(s: &Session, kind: &str, id: &str) -> Value {
+    members_of(s, kind, id).first().and_then(|h| tag_of(s, *h)).unwrap_or_else(|| panic!("no {kind} {id}"))
+}
+
+fn warning<'a>(r: &'a Value, code: &str) -> &'a Value {
+    r["warnings"].as_array().unwrap().iter().find(|w| w["code"] == code).unwrap_or_else(|| panic!("no {code} in {r}"))
+}
+
+fn fails(s: &mut Session, ops: Value) -> String {
+    s.execute("arch.apply", &json!({"ops": ops})).unwrap_err().to_string()
+}
+
+/// The texts of room `id`.
+fn room_texts(s: &Session, id: &str) -> Vec<String> {
+    let d = s.doc().unwrap();
+    members_of(s, "room", id)
+        .into_iter()
+        .filter_map(|h| match &d.entity(h)?.kind {
+            EntityKind::Text(t) => Some(t.value.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What each dimension of chain `id` measures, sorted.
+fn measures(s: &Session, id: &str) -> Vec<f64> {
+    let d = s.doc().unwrap();
+    let mut out: Vec<f64> = members_of(s, "dims", id)
+        .into_iter()
+        .filter_map(|h| match &d.entity(h)?.kind {
+            EntityKind::Dimension(dm) => Some(dm.p13.xy().dist(dm.p14.xy())),
+            _ => None,
+        })
+        .collect();
+    out.sort_by(f64::total_cmp);
+    out
+}
+
+fn chain_over_w2() -> Value {
+    json!({"op": "dims", "points": [[0, 0], [4500, 0], [9000, 0]], "offset": -800})
+}
+
+#[test]
+fn a_door_moves_with_its_wall() {
+    let mut s = plan();
+    apply(&mut s, json!([door_on_w2()]));
+    let boxes = |s: &Session| {
+        let d = s.doc().unwrap();
+        let mut out: Vec<[f64; 4]> = members_of(s, "opening", "o1")
+            .into_iter()
+            .map(|h| {
+                let b = entity_bounds(d, d.entity(h).unwrap(), 0);
+                [b.min.x, b.min.y, b.max.x, b.max.y]
+            })
+            .collect();
+        out.sort_by(|a, b| a.iter().zip(b).map(|(p, q)| p.total_cmp(q)).find(|o| o.is_ne()).unwrap_or(std::cmp::Ordering::Equal));
+        out
+    };
+    let before = boxes(&s);
+    assert_eq!(before.len(), 4, "two jambs, a leaf and its swing: {before:?}");
+    apply(&mut s, json!([shift("wall", "w2", [500.0, 0.0])]));
+    assert_eq!(tag_with(&s, "opening", "o1")["at"], json!([5000.0, 3000.0]));
+    let after = boxes(&s);
+    let want: Vec<[f64; 4]> = before.iter().map(|b| [b[0] + 500.0, b[1], b[2] + 500.0, b[3]]).collect();
+    let same = after.len() == want.len() && after.iter().zip(&want).all(|(a, w)| a.iter().zip(w).all(|(p, q)| (p - q).abs() <= TOL));
+    assert!(same, "door entities {after:?}, want {want:?}");
+}
+
+#[test]
+fn move_an_opening_slides_it_along_the_wall() {
+    let mut s = plan();
+    apply(&mut s, json!([door_on_w1()]));
+    let r = apply(&mut s, json!([shift("opening", "o1", [1000.0, 0.0])]));
+    let op = &r["ops"][0];
+    assert_eq!((&op["op"], &op["kind"], &op["id"]), (&json!("move"), &json!("opening"), &json!("o1")), "{r}");
+    assert_eq!(tag_with(&s, "opening", "o1")["at"], json!([3000.0, 0.0]));
+    assert_spans(&face_at_y(&s, "w1", -100.0), &[[-100.0, 2550.0], [3450.0, 9100.0]], "w1 face y = -100");
+}
+
+#[test]
+fn moving_an_opening_off_its_wall_fails() {
+    let mut s = plan();
+    apply(&mut s, json!([door_on_w1()]));
+    let n = count(&s);
+    let e = fails(&mut s, json!([shift("opening", "o1", [0.0, 500.0])]));
+    assert!(e.contains("an opening moves only along its wall; to put it in another wall, delete it and add a new one"), "{e}");
+    assert_eq!(count(&s), n);
+}
+
+#[test]
+fn an_opening_that_no_longer_fits_fails_the_batch() {
+    let mut s = plan();
+    apply(&mut s, json!([door_on_w2()]));
+    let (n, w2, o1) = (count(&s), wall_tag(&s, "w2"), tag_with(&s, "opening", "o1"));
+    let e = fails(&mut s, json!([{"op": "edit", "kind": "wall", "id": "w2", "path": [[4500, 0], [4500, 800]]}]));
+    assert!(e.contains("after this op, opening `o1` (900 wide) no longer fits on wall `w2`; move, resize or delete it first"), "{e}");
+    assert_eq!((count(&s), wall_tag(&s, "w2"), tag_with(&s, "opening", "o1")), (n, w2, o1));
+}
+
+#[test]
+fn edit_an_opening_width_and_type() {
+    let mut s = plan();
+    apply(&mut s, json!([door_on_w1()]));
+    let r = apply(&mut s, json!([{"op": "edit", "kind": "opening", "id": "o1", "width": 1200, "type": "window"}]));
+    assert_eq!((&r["ops"][0]["op"], &r["ops"][0]["kind"]), (&json!("edit"), &json!("opening")), "{r}");
+    let t = tag_with(&s, "opening", "o1");
+    assert_eq!((t["width"].as_f64(), &t["type"]), (Some(1200.0), &json!("window")), "{t}");
+    let d = s.doc().unwrap();
+    let arcs = members_of(&s, "opening", "o1").into_iter().filter(|h| matches!(d.entity(*h).unwrap().kind, EntityKind::Arc(_))).count();
+    assert_eq!(arcs, 0, "the door leaf's swing is gone");
+    assert_spans(&face_at_y(&s, "w1", -100.0), &[[-100.0, 1400.0], [2600.0, 9100.0]], "w1 face y = -100");
+}
+
+#[test]
+fn pick_rooms_follow_a_moved_wall() {
+    let mut s = plan();
+    apply(&mut s, json!([{"op": "room", "name": "P. NGỦ 1", "pick": [2000, 3000]}, {"op": "room", "name": "P. NGỦ 2", "pick": [7000, 3000]}]));
+    let area = |s: &Session, id: &str| tag_with(s, "room", id)["area"].as_f64().unwrap();
+    let (a1, a2) = (area(&s, "r1"), area(&s, "r2"));
+    apply(&mut s, json!([shift("wall", "w2", [1000.0, 0.0])]));
+    let (b1, b2) = (area(&s, "r1"), area(&s, "r2"));
+    assert!((b1 - a1 - 5.80).abs() <= 0.01 && (b1 - 31.03).abs() <= 0.01, "r1 {a1} → {b1}");
+    assert!((a2 - b2 - 5.80).abs() <= 0.01, "r2 {a2} → {b2}");
+    for (id, area) in [("r1", b1), ("r2", b2)] {
+        let label = format!("S = {area:.1} m²").replace('.', ",");
+        let texts = room_texts(&s, id);
+        assert!(texts.contains(&label), "room {id}: {texts:?}, want {label}");
+    }
+}
+
+#[test]
+fn boundary_rooms_warn_not_updated() {
+    let mut s = plan();
+    apply(&mut s, json!([{"op": "room", "name": "KHO", "boundary": [[100, 100], [4450, 5900]], "id": "r3"}]));
+    let before = tag_with(&s, "room", "r3");
+    let r = apply(&mut s, json!([shift("wall", "w2", [1000.0, 0.0])]));
+    let w = warning(&r, "ROOM_NOT_UPDATED");
+    assert_eq!(w["message"], "room `r3` has a fixed boundary and was not updated; edit its boundary or redraw it with pick");
+    assert_eq!(tag_with(&s, "room", "r3"), before);
+}
+
+#[test]
+fn dims_follow_a_moved_wall() {
+    let mut s = plan();
+    apply(&mut s, json!([chain_over_w2()]));
+    apply(&mut s, json!([shift("wall", "w2", [1000.0, 0.0])]));
+    assert_eq!(tag_with(&s, "dims", "d1")["points"], json!([[0.0, 0.0], [5500.0, 0.0], [9000.0, 0.0]]));
+    let m = measures(&s, "d1");
+    assert!(m.len() == 2 && (m[0] - 3500.0).abs() <= TOL && (m[1] - 5500.0).abs() <= TOL, "{m:?}");
+}
+
+#[test]
+fn a_dims_point_on_a_deleted_wall_is_dropped() {
+    let mut s = plan();
+    apply(&mut s, json!([chain_over_w2()]));
+    let r = apply(&mut s, json!([delete("wall", "w2")]));
+    assert_eq!(tag_with(&s, "dims", "d1")["points"], json!([[0.0, 0.0], [9000.0, 0.0]]));
+    let w = warning(&r, "DIMS_POINT_DROPPED");
+    assert_eq!(w["message"], "dimension chain `d1` lost the point at [4500, 0] because wall `w2` was deleted");
+    let m = measures(&s, "d1");
+    assert!(m.len() == 1 && (m[0] - 9000.0).abs() <= TOL, "{m:?}");
+}
+
+#[test]
+fn move_a_dims_chain() {
+    let mut s = plan();
+    apply(&mut s, json!([chain_over_w2()]));
+    let points = tag_with(&s, "dims", "d1")["points"].clone();
+    let r = apply(&mut s, json!([shift("dims", "d1", [0.0, -500.0])]));
+    assert_eq!((&r["ops"][0]["op"], &r["ops"][0]["kind"]), (&json!("move"), &json!("dims")), "{r}");
+    let t = tag_with(&s, "dims", "d1");
+    assert_eq!((t["offset"].as_f64(), &t["points"]), (Some(-1300.0), &points));
+    let d = s.doc().unwrap();
+    for h in members_of(&s, "dims", "d1") {
+        let EntityKind::Dimension(dm) = &d.entity(h).unwrap().kind else { panic!("not a dimension") };
+        assert!((dm.defpt.y + 1300.0).abs() <= TOL, "dimension line at y = {}", dm.defpt.y);
+    }
+}
+
+#[test]
+fn edit_a_room_name() {
+    let mut s = plan();
+    apply(&mut s, json!([{"op": "room", "name": "P. NGỦ 1", "pick": [2000, 3000]}]));
+    let area = tag_with(&s, "room", "r1")["area"].as_f64().unwrap();
+    apply(&mut s, json!([{"op": "edit", "kind": "room", "id": "r1", "name": "P. KHÁCH"}]));
+    let texts = room_texts(&s, "r1");
+    assert!(texts.iter().any(|t| t.starts_with("P. KHÁCH")), "{texts:?}");
+    let t = tag_with(&s, "room", "r1");
+    assert!((t["area"].as_f64().unwrap() - area).abs() <= 1e-9, "{t}");
+    assert_eq!(texts.len(), 2, "{texts:?}");
 }
