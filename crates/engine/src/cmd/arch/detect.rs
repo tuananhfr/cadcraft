@@ -4,6 +4,7 @@
 mod axes;
 mod layers;
 mod pieces;
+mod rooms;
 mod walls;
 
 use cadcraft_doc::Handle;
@@ -13,6 +14,7 @@ use serde_json::{Map, Value, json};
 pub(crate) use axes::{Axis, axes};
 pub(crate) use layers::wall_layers;
 pub(crate) use pieces::{Mass, Piece, pieces};
+pub(crate) use rooms::{Room, rooms};
 pub(crate) use walls::{Found, Tagged, tagged, walls};
 
 use crate::cmd::inquiry::budget::{Budget, READ_LIMIT};
@@ -32,6 +34,9 @@ const PARAMS: &str = "{kinds?: [walls | axes | rooms] (default all), window?: [[
                       1-3 characters nearest past either end, within 1,500 mm; else null), a, b, layer, handle, nested}] \
                       (lines of 3,000 mm or more in a centre-line linetype, CENTER*, DASHDOT*, PHANTOM* or \
                       ACAD_ISO04W100-ACAD_ISO10W100, or on a layer named GRID, TRUC or AXIS; never HIDDEN* or DASHED*), \
+                      rooms: [{id (arch.apply's, else null), name, at, area (m², holes taken out), areaText (the S=… or \
+                      …m2 text in the same loop, else null), boundary}] (texts of 2 or more letters, no number, level mark \
+                      or area, inside a closed loop of the wall layers' lines, closed across wall gaps and openings), \
                       next?, dropped?}: lists sorted by layer, then position; a page ends early before 20,000 bytes";
 
 const DEFAULT_LIMIT: usize = 100;
@@ -129,12 +134,14 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let params = Params::parse(p)?;
     let d = s.doc()?;
     let mut page = Page::new(&params);
-    if params.kinds.contains(&Kind::Walls) {
-        let layers = wall_layers(d, params.layers.as_deref());
-        // Merged before the window cuts them, so a wall crossing its edge keeps its gaps.
-        let (found, mut masses) = pieces(d, &layers, None, params.blocks);
+    let wanted = |k: Kind| params.kinds.contains(&k);
+    let layers = if wanted(Kind::Walls) || wanted(Kind::Rooms) { wall_layers(d, params.layers.as_deref()) } else { Vec::new() };
+    // Merged before the window cuts them, so a wall crossing its edge keeps its gaps.
+    let (found, mut masses) = if layers.is_empty() { (Vec::new(), Vec::new()) } else { pieces(d, &layers, None, params.blocks) };
+    let found = walls(found, d);
+    if wanted(Kind::Walls) {
         let band = |path: &[Vec2], t: f64| Bounds2::from_points(path.iter().copied()).expand(t / 2.0);
-        let mut listed: Vec<Listed> = walls(found, d)
+        let mut listed: Vec<Listed> = found
             .iter()
             .filter(|w| params.window.is_none_or(|win| band(&w.path, w.thickness).intersects(&win)))
             .map(found_json)
@@ -152,6 +159,11 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         found.retain(|a| params.blocks || !a.nested);
         found.sort_by(|p, q| p.layer.cmp(&q.layer).then(by_place(p.a, q.a)).then(by_place(p.b, q.b)));
         page.list("axes", found.iter().map(axis_json).collect());
+    }
+    if wanted(Kind::Rooms) {
+        let mut listed = rooms(d, &found, &layers, params.window);
+        listed.sort_by(|p, q| by_place(p.at, q.at));
+        page.list("rooms", listed.iter().map(room_json).collect());
     }
     Ok(page.finish())
 }
@@ -266,6 +278,17 @@ fn axis_json(a: &Axis) -> Value {
         "layer": a.layer,
         "handle": a.handle.hex(),
         "nested": a.nested,
+    })
+}
+
+fn room_json(r: &Room) -> Value {
+    json!({
+        "id": r.id,
+        "name": r.name,
+        "at": point_json(r.at),
+        "area": r.area.map_or(Value::Null, num),
+        "areaText": r.area_text,
+        "boundary": r.boundary.as_ref().map(|b| b.iter().map(|p| point_json(*p)).collect::<Vec<_>>()),
     })
 }
 

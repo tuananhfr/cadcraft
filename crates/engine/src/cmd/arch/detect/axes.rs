@@ -183,7 +183,7 @@ fn is_centre_linetype(name: &str) -> bool {
 }
 
 /// Where a text sits: its alignment point once justified, else its insertion point.
-fn anchor(t: &Text) -> Vec2 {
+pub(super) fn anchor(t: &Text) -> Vec2 {
     match (t.halign, t.valign, t.align_pt) {
         (HAlign::Left, VAlign::Baseline, _) | (_, _, None) => t.insert.xy(),
         (HAlign::Aligned | HAlign::Fit, _, Some(p)) => t.insert.xy().mid(p.xy()),
