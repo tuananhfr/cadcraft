@@ -16,6 +16,7 @@ mod report;
 mod room;
 mod tag;
 mod text;
+mod units;
 mod wall;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -37,6 +38,7 @@ use crate::{EngineError, Result, Session, Snapshot};
 const ID: &str = "arch.apply";
 
 const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw, ...}] (1 to 500; all or nothing, one undo step), \
+                      scale?: plot scale denominator, 1 to 10000 (default 100; default sizes are paper mm at this scale), \
                       layers?: {grid?, wall?, door?, window?, room?, dims?, text?: layer name}}";
 
 /// The most ops one batch takes.
@@ -64,6 +66,9 @@ pub(crate) struct Warning {
 pub(crate) struct Ctx<'a> {
     pub doc: &'a mut Drawing,
     pub layers: &'a Layers,
+    /// Drawing units per paper millimetre at the batch's plot scale: a default size is its paper
+    /// size times this.
+    pub paper: f64,
     pub warnings: &'a mut Vec<Warning>,
     pub texts: &'a mut place::TextBoxes,
     pub op: usize,
@@ -100,23 +105,36 @@ pub(crate) trait Build {
 struct Params {
     ops: Vec<Value>,
     #[serde(default)]
+    scale: Option<f64>,
+    #[serde(default)]
     layers: LayerNames,
 }
 
-fn parse(p: &Value) -> Result<(Vec<Op>, Layers)> {
+/// A parsed batch: its ops, the layers by role and the plot scale denominator.
+struct Batch {
+    ops: Vec<Op>,
+    layers: Layers,
+    scale: f64,
+}
+
+fn parse(p: &Value) -> Result<Batch> {
     let params = Params::deserialize(p).map_err(|e| invalid(e.to_string()))?;
     if params.ops.is_empty() || params.ops.len() > MAX_OPS {
         return Err(invalid(format!("`ops` needs 1 to {MAX_OPS} operations")));
     }
+    let scale = params.scale.unwrap_or(units::DEFAULT_SCALE);
+    if !(1.0..=units::MAX_SCALE).contains(&scale) {
+        return Err(invalid(format!("`scale` must be a plot scale denominator from 1 to {}", units::MAX_SCALE)));
+    }
     let ops = params.ops.iter().enumerate().map(|(i, v)| Op::deserialize(v).map_err(|e| invalid(format!("op {i}: {e}")))).collect::<Result<_>>()?;
-    Ok((ops, Layers::new(&params.layers).map_err(invalid)?))
+    Ok(Batch { ops, layers: Layers::new(&params.layers).map_err(invalid)?, scale })
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    let (ops, layers) = parse(p)?;
+    let batch = parse(p)?;
     let entry = Entry::take(s)?;
     let (before, uid, editing) = (entry.doc.clone(), entry.uid, entry.editing);
-    let applied = apply(s, &entry, &ops, &layers);
+    let applied = apply(s, &entry, &batch);
     entry.restore(s, applied.is_err());
     let applied = applied?;
     // The passes `execute` runs after other commands, run before the check: it then describes
@@ -193,7 +211,8 @@ struct Applied {
     warnings: Vec<Warning>,
 }
 
-fn apply(s: &mut Session, entry: &Entry, ops: &[Op], layers: &Layers) -> Result<Applied> {
+fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
+    let Batch { ops, layers, scale } = batch;
     let mut warnings: Vec<Warning> = units_warning(&entry.doc).into_iter().collect();
     // Built ops go into one copy of the drawing; it is put in place before a raw op so the raw
     // command sees them, and at the end.
@@ -209,7 +228,9 @@ fn apply(s: &mut Session, entry: &Entry, ops: &[Op], layers: &Layers) -> Result<
                     work = Some(tab(s, entry.uid)?.doc.as_ref().clone());
                 }
                 let Some(doc) = work.as_mut() else { return Err(EngineError::NoDocument) };
-                let mut cx = Ctx { doc, layers, warnings: &mut warnings, texts: &mut texts, op: i, id: None, facts: Map::new() };
+                // Per op, since a raw op before it may have changed the drawing's units.
+                let paper = units::model_per_paper_mm(doc, *scale);
+                let mut cx = Ctx { doc, layers, paper, warnings: &mut warnings, texts: &mut texts, op: i, id: None, facts: Map::new() };
                 let handles = b.build(&mut cx).map_err(|e| failed(i, op, e))?;
                 made_id = cx.id;
                 facts = cx.facts;
@@ -363,7 +384,7 @@ fn units_warning(d: &Drawing) -> Option<Warning> {
         "The drawing has no units (INSUNITS 0); its size suggests millimetres, so values are taken as millimetres."
     } else {
         "The drawing has no units (INSUNITS 0) and is under 1000 units across, so its units are unknown; values are taken \
-         as millimetres. Ask the user which units the drawing uses."
+         as millimetres."
     };
     Some(Warning { code: "UNITS_ASSUMED", op: 0, message: message.into() })
 }

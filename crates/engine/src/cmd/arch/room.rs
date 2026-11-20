@@ -15,7 +15,7 @@ use super::ops::{Pt, Room};
 use super::tag::read_tag;
 use super::text::{line, single_line};
 use super::wall::{Face, Shape};
-use super::{Build, Ctx, LIMIT, Role, invalid, loops, opening, place, point, positive, tag, wall};
+use super::{Build, Ctx, LIMIT, Role, invalid, loops, opening, place, point, positive, tag, units, wall};
 use crate::Result;
 
 pub(crate) const KIND: &str = "room";
@@ -32,7 +32,7 @@ const MAX_CLOSE: usize = 50;
 impl Build for Room {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
         let name = line("name", &self.name)?;
-        let height = positive("text_height", self.text_height)?;
+        let height = positive("text_height", self.text_height.unwrap_or(units::ROOM_TEXT_MM * cx.paper))?;
         let RoomFace { outer: outline, holes } = match (&self.boundary, self.pick, &self.close) {
             (Some(_), None, Some(_)) => return Err(invalid("`close` needs `pick`")),
             (Some(b), None, None) => RoomFace { outer: boundary(b)?, holes: Vec::new() },

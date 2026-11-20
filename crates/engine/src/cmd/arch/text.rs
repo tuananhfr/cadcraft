@@ -4,7 +4,7 @@ use cadcraft_doc::{Drawing, EntityKind, HAlign, Handle, VAlign};
 use cadcraft_geom::Vec2;
 
 use super::ops::Text;
-use super::{Build, Ctx, Role, invalid, place, point, positive};
+use super::{Build, Ctx, Role, invalid, place, point, positive, units};
 use crate::Result;
 
 /// Longest single-line text the op accepts.
@@ -13,7 +13,7 @@ const MAX_CHARS: usize = 500;
 impl Build for Text {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
         let at = point("at", self.at)?;
-        let height = positive("height", self.height)?;
+        let height = positive("height", self.height.unwrap_or(units::TEXT_MM * cx.paper))?;
         let value = line("text", &self.text)?;
         let mut t = single_line(cx.doc, at, value, height, HAlign::Left, VAlign::Baseline);
         let want = place::text_box(cx.doc, &t);

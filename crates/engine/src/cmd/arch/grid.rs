@@ -5,10 +5,10 @@ use cadcraft_doc::{Circle, EntityKind, HAlign, Handle, Line, VAlign};
 use cadcraft_geom::Vec2;
 use serde_json::json;
 
-use super::ops::{Grid, text_height};
+use super::ops::Grid;
 use super::tag;
 use super::text::{line, single_line};
-use super::{Build, Ctx, LIMIT, Role, dims, invalid, non_negative, positive};
+use super::{Build, Ctx, LIMIT, Role, dims, invalid, non_negative, positive, units};
 use crate::Result;
 
 pub(crate) const GRID_KIND: &str = "grid";
@@ -25,8 +25,8 @@ impl Build for Grid {
         let id = tag::new_id(self.id.as_deref(), "g", &tag::ids(cx.doc, GRID_KIND), GRID_KIND)?;
         let labels_x = labels("labels_x", self.labels_x.as_deref(), xs.len(), |i| (i + 1).to_string())?;
         let labels_y = labels("labels_y", self.labels_y.as_deref(), ys.len(), letters)?;
-        let extend = non_negative("extend", self.extend)?;
-        let bubble = positive("bubble", self.bubble)?;
+        let extend = non_negative("extend", self.extend.unwrap_or(units::GRID_EXTEND_MM * cx.paper))?;
+        let bubble = positive("bubble", self.bubble.unwrap_or(units::GRID_BUBBLE_MM * cx.paper))?;
         let (x0, x1) = span(&xs);
         let (y0, y1) = span(&ys);
         let r = bubble / 2.0;
@@ -52,19 +52,20 @@ impl Build for Grid {
             out.push(cx.add(Role::Grid, EntityKind::Text(t))?);
         }
         if self.dims {
+            let text_height = units::DIM_TEXT_MM * cx.paper;
             // Between the outer axes and the bubbles: measured from the axis ends, half way in.
             let mut sorted_x = xs.clone();
             sorted_x.sort_by(f64::total_cmp);
             if sorted_x.len() > 1 {
                 let pts: Vec<Vec2> = sorted_x.iter().map(|x| Vec2::new(*x, y0 - extend)).collect();
-                out.extend(dims::chain(cx, &pts, extend / 2.0, false, text_height())?);
+                out.extend(dims::chain(cx, &pts, extend / 2.0, false, text_height)?);
             }
             let mut sorted_y = ys.clone();
             sorted_y.sort_by(f64::total_cmp);
             if sorted_y.len() > 1 {
                 let pts: Vec<Vec2> = sorted_y.iter().map(|y| Vec2::new(x0 - extend, *y)).collect();
                 // Going up the chain, its left is -x, away from the grid.
-                out.extend(dims::chain(cx, &pts, -extend / 2.0, false, text_height())?);
+                out.extend(dims::chain(cx, &pts, -extend / 2.0, false, text_height)?);
             }
         }
         cx.id = Some(id);

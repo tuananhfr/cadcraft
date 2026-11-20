@@ -365,6 +365,94 @@ fn blank_unitless_drawing_warns_units_assumed() {
     assert!(has_warning(&r, "UNITS_ASSUMED"), "{r}");
 }
 
+/// The y span of the grid axis drawn at x = 0.
+fn axis_at_x0(s: &Session) -> (f64, f64) {
+    let (a, b) = lines(&on_layer(s, "A-GRID")).into_iter().find(|(a, b)| a.x == 0.0 && b.x == 0.0).expect("an axis at x = 0");
+    (a.y.min(b.y), a.y.max(b.y))
+}
+
+fn bubble_radii(s: &Session) -> Vec<f64> {
+    on_layer(s, "A-GRID")
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Circle(c) => Some(c.radius),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The height of the text op's text `value`.
+fn note_height(s: &Session, value: &str) -> f64 {
+    on_layer(s, "A-ANNO")
+        .iter()
+        .find_map(|e| match &e.kind {
+            EntityKind::Text(t) if t.value == value => Some(t.height),
+            _ => None,
+        })
+        .expect("the text was drawn")
+}
+
+fn metre() -> Session {
+    let mut s = metric();
+    s.doc_mut().unwrap().header.set_i64("INSUNITS", 6);
+    s
+}
+
+fn near(got: f64, want: f64, tol: f64) -> bool {
+    (got - want).abs() < tol
+}
+
+#[test]
+fn defaults_follow_the_units_of_a_metre_drawing() {
+    let mut s = metre();
+    apply(&mut s, json!([{"op": "grid", "xs": [0, 6], "ys": [0, 4]}, {"op": "text", "at": [0, 0], "text": "A"}]));
+    let (lo, hi) = axis_at_x0(&s);
+    assert!(near(lo, -1.5, 1e-9) && near(hi, 5.5, 1e-9), "axis runs {lo} → {hi}");
+    let radii = bubble_radii(&s);
+    assert!(!radii.is_empty() && radii.iter().all(|r| near(*r, 0.4, 1e-9)), "{radii:?}");
+    assert!(near(note_height(&s, "A"), 0.25, 1e-9));
+    assert_scales(&on_layer(&s, "A-DIMS"), 0.25 / 2.5, 1e-12);
+}
+
+#[test]
+fn defaults_follow_the_scale() {
+    let mut s = metric();
+    apply(&mut s, json!({"scale": 50, "ops": [{"op": "grid", "xs": [0, 6000], "ys": [0, 6000]}, {"op": "text", "at": [0, 0], "text": "A"}]}));
+    let (lo, hi) = axis_at_x0(&s);
+    assert!(near(lo, -750.0, 1e-9) && near(hi, 6750.0, 1e-9), "axis runs {lo} → {hi}");
+    let radii = bubble_radii(&s);
+    assert!(!radii.is_empty() && radii.iter().all(|r| near(*r, 200.0, 1e-9)), "{radii:?}");
+    assert!(near(note_height(&s, "A"), 125.0, 1e-9));
+    assert_scales(&on_layer(&s, "A-DIMS"), 50.0, 1e-9);
+}
+
+#[test]
+fn explicit_sizes_are_drawing_units() {
+    let mut s = metre();
+    apply(&mut s, json!([{"op": "text", "at": [0, 0], "text": "A", "height": 0.5}]));
+    assert_eq!(note_height(&s, "A"), 0.5);
+}
+
+#[test]
+fn scale_must_be_in_range() {
+    let mut s = metric();
+    let before = count(&s);
+    let e = s.execute("arch.apply", &json!({"scale": 0, "ops": [{"op": "text", "at": [0, 0], "text": "A"}]})).unwrap_err();
+    assert!(e.to_string().contains("`scale`"), "{e}");
+    assert_eq!(count(&s), before);
+}
+
+#[test]
+fn units_assumed_states_the_assumption() {
+    let mut s = metric();
+    s.doc_mut().unwrap().header.set_i64("INSUNITS", 0);
+    s.execute("line", &json!({"points": [[0, 0], [500, 0]]})).unwrap();
+    let r = apply(&mut s, json!([{"op": "text", "at": [0, 100], "text": "A"}]));
+    let message = warning(&r, "UNITS_ASSUMED").unwrap_or_else(|| panic!("no UNITS_ASSUMED in {r}"));
+    assert!(message.contains("taken as millimetres"), "{message}");
+    assert!(!message.contains("Ask the user"), "{message}");
+}
+
 #[test]
 fn room_from_two_corners_is_a_rectangle() {
     let mut s = metric();
