@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::markdown::{self, Block};
 use super::model::{AgentChoice, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch};
-use super::{AssistantHost, approval, chat_list, pointing};
+use super::{AssistantHost, approval, chat_list, pointing, review};
 use crate::CadApp;
 use crate::docking::Panel;
 
@@ -42,6 +42,7 @@ pub struct State {
     saving: HashSet<String>,
     parsed: HashMap<u64, Rc<Vec<Block>>>,
     pub(crate) pointing: pointing::Pointing,
+    pub(super) review: review::Review,
 }
 
 impl State {
@@ -110,18 +111,14 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     let current = host.current();
     let running = current.as_ref().is_some_and(|chat| chat.running);
     let can_send = link == ChatLink::Online && agents.selected.is_some();
-    let mut view_ai = false;
     egui::Panel::top("assistant-header").resizable(false).frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| {
         header(ui, &mut state, host.as_ref(), &agents, &chats, current.as_ref());
         banners(ui, host.as_ref(), link, &agents);
-        view_ai = ai_drawing_row(ui, app);
     });
-    if view_ai && let Err(error) = crate::canvas::ai_highlight::view(app) {
-        app.set_status(error);
-    }
     egui::Panel::bottom("assistant-input").resizable(false).frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| {
         input(ui, app, &mut state, host.as_ref(), can_send, running);
     });
+    let mut reviewed = None;
     egui::CentralPanel::default_margins().frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| {
         if state.show_chats {
             egui::ScrollArea::vertical().id_salt("assistant-chats").auto_shrink([false, false]).show(ui, |ui| {
@@ -139,8 +136,12 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                 Some(chat) => conversation(ui, app, &mut state, host.as_ref(), chat),
                 None => empty_chat(ui),
             }
+            reviewed = review::cards(ui, app, &state.review);
         });
     });
+    if let Some(action) = reviewed {
+        review::apply(app, &mut state, action);
+    }
     app.assistant = state;
 }
 
@@ -226,21 +227,6 @@ fn banners(ui: &mut egui::Ui, host: &dyn AssistantHost, link: ChatLink, agents: 
     if agents.loaded && agents.agents.is_empty() {
         banner(ui, crate::tl!("Chưa có agent nào bật công cụ UbotCAD; nhờ quản trị bật trong Danh mục Agent."));
     }
-}
-
-/// Where the agent is drawing, with a button to go there; true when it was pressed.
-fn ai_drawing_row(ui: &mut egui::Ui, app: &CadApp) -> bool {
-    let Some((_, _, title)) = crate::canvas::ai_highlight::drawing_tab(app) else { return false };
-    let open = crate::canvas::ai_highlight::group_tab_title(app).is_some();
-    ui.horizontal(|ui| {
-        if open {
-            ui.label(crate::tf!("AI đang vẽ ở {tab}", tab = title));
-        } else {
-            ui.label(crate::tf!("AI vừa vẽ ở {tab}", tab = title));
-        }
-        ui.button(crate::tl!("Xem")).clicked()
-    })
-    .inner
 }
 
 fn empty_chat(ui: &mut egui::Ui) {

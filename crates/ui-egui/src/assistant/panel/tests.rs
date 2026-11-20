@@ -445,20 +445,26 @@ fn narrow_panel_has_no_horizontal_scroll() {
     assert!(wide.is_empty(), "wider than the panel:\n{}", wide.join("\n"));
 }
 
-/// Two drawings; `Drawing1` is in view and the agent's line is on `Drawing2`.
+/// The agent's circle on the drawing in view, in a turn that ended with `status`.
+fn ai_circle_turn(app: &mut CadApp, status: crate::AiTurnStatus) -> u64 {
+    let uid = app.session.state().unwrap().uid;
+    let before = app.session.state().unwrap().doc.clone();
+    app.ai_turn_mut(uid, "s1");
+    app.session.execute("circle", &json!({"center": [110.0, 100.0], "radius": 10.0})).unwrap();
+    let after = app.session.state().unwrap().doc.clone();
+    let turn = app.ai_turn_mut(uid, "s1");
+    turn.ledger.record(&before, &after);
+    turn.status = status;
+    uid
+}
+
+/// Two drawings; `Drawing1` is in view and the agent's circle is on `Drawing2`.
 fn app_with_agent_drawing() -> (Rc<Fake>, CadApp, u64) {
     let fake = online();
     let mut app = app_with(&fake);
     app.session.new_drawing(true);
     app.session.new_drawing(true);
-    let uid = app.session.state().unwrap().uid;
-    let before = app.session.state().unwrap().doc.clone();
-    app.ai_turn_mut(uid, "s1");
-    app.session.execute("line", &json!({"points": [[100.0, 100.0], [120.0, 100.0]]})).unwrap();
-    let after = app.session.state().unwrap().doc.clone();
-    let turn = app.ai_turn_mut(uid, "s1");
-    turn.ledger.record(&before, &after);
-    turn.status = crate::AiTurnStatus::Completed;
+    let uid = ai_circle_turn(&mut app, crate::AiTurnStatus::Completed);
     app.session.active = 0;
     (fake, app, uid)
 }
@@ -467,26 +473,149 @@ fn active_title(app: &CadApp) -> String {
     app.session.state().unwrap().title.clone()
 }
 
+fn kinds_in(app: &CadApp, index: usize) -> (usize, usize) {
+    let model = &app.session.docs[index].doc.model;
+    let circles = model.iter().filter(|e| matches!(e.kind, cadcraft_engine::doc::EntityKind::Circle(_))).count();
+    let lines = model.iter().filter(|e| matches!(e.kind, cadcraft_engine::doc::EntityKind::Line(_))).count();
+    (circles, lines)
+}
+
 #[test]
-fn drawing_row_shows_the_tab_and_xem_switches_to_it() {
+fn card_shows_the_tab_and_xem_switches_to_it() {
     let (_fake, app, _) = app_with_agent_drawing();
     let mut h = harness(app, 400.0);
-    assert!(h.query_by_label("AI vừa vẽ ở Drawing2").is_some());
-    assert_eq!(active_title(h.state()), "Drawing1", "the row alone never switches");
+    assert!(h.query_by_label("AI đã vẽ ở Drawing2").is_some());
+    assert_eq!(active_title(h.state()), "Drawing1", "the card alone never switches");
     h.get_by_label("Xem").click();
     h.run_steps(3);
     assert_eq!(active_title(h.state()), "Drawing2");
     let view = h.state().session.state().unwrap().view();
-    assert!((view.center.x - 110.0).abs() < 1e-6 && (view.center.y - 100.0).abs() < 1e-6, "zoomed to the line: {:?}", view.center);
+    assert!((view.center.x - 110.0).abs() < 1e-6 && (view.center.y - 100.0).abs() < 1e-6, "zoomed to the circle: {:?}", view.center);
 }
 
 #[test]
-fn drawing_row_says_dang_ve_while_a_group_is_open() {
+fn an_open_turn_has_no_keep_button() {
     let (_fake, mut app, _) = app_with_agent_drawing();
-    app.session.docs[1].ai_group = Some("s1".into());
+    app.ai_turns[0].status = crate::AiTurnStatus::Open;
     let h = harness(app, 400.0);
-    assert!(h.query_by_label("AI đang vẽ ở Drawing2").is_some());
-    assert!(h.query_by_label_contains("AI vừa vẽ ở").is_none());
+    assert!(h.query_by_label("AI đang vẽ ở Drawing2…").is_some());
+    assert!(h.query_by_label("Xem").is_some());
+    assert!(h.query_by_label("Giữ").is_none());
+    assert!(h.query_by_label("Bỏ").is_none());
+}
+
+#[test]
+fn a_completed_turn_shows_keep_and_discard() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    ai_circle_turn(&mut app, crate::AiTurnStatus::Completed);
+    let h = harness(app, 400.0);
+    assert!(h.query_by_label("AI đã vẽ ở Drawing1").is_some());
+    assert!(h.query_by_label("Thêm 1 · Sửa 0 · Xoá 0").is_some());
+    for label in ["Xem", "Giữ", "Bỏ", "Tô sáng"] {
+        assert!(h.query_by_label(label).is_some(), "{label}");
+    }
+    assert!(h.query_by_label("Bấm Bỏ để hoàn tác cả lượt, hoặc Ctrl+Z.").is_none(), "a completed turn needs no hint");
+}
+
+#[test]
+fn an_aborted_turn_says_it_stopped() {
+    let (_fake, mut app, _) = app_with_agent_drawing();
+    app.ai_turns[0].status = crate::AiTurnStatus::Aborted;
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("Đã dừng. AI đã vẽ ở Drawing2 trước khi dừng.").is_some());
+    assert!(h.query_by_label("Bấm Bỏ để hoàn tác cả lượt, hoặc Ctrl+Z.").is_some());
+    assert!(h.query_by_label("Giữ").is_some() && h.query_by_label("Bỏ").is_some());
+    h.state_mut().ai_turns[0].status = crate::AiTurnStatus::Error;
+    h.run_steps(2);
+    assert!(h.query_by_label("Lượt AI gặp lỗi. AI đã vẽ ở Drawing2.").is_some());
+}
+
+#[test]
+fn keep_closes_the_card() {
+    let (_fake, app, _) = app_with_agent_drawing();
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Giữ").click();
+    h.run_steps(2);
+    assert!(h.state().ai_turns.is_empty());
+    assert!(h.query_by_label("AI đã vẽ ở Drawing2").is_none());
+    assert_eq!(kinds_in(h.state(), 1), (1, 0), "keeping leaves the drawing alone");
+    assert!(h.state().ai_discards.is_empty(), "nothing is sent to pi-core");
+}
+
+#[test]
+fn discard_removes_the_circles_and_keeps_the_users_line() {
+    let (_fake, mut app, _) = app_with_agent_drawing();
+    app.session.active = 1;
+    app.session.execute("line", &json!({"points": [[0.0, 0.0], [50.0, 0.0]]})).unwrap();
+    app.session.active = 0;
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Bỏ").click();
+    h.run_steps(3);
+    assert_eq!(active_title(h.state()), "Drawing2", "Bỏ goes to the turn's tab");
+    assert_eq!(kinds_in(h.state(), 1), (0, 1));
+    assert!(h.state().ai_turns.is_empty());
+    assert!(h.query_by_label("Đã bỏ 1 thay đổi của AI.").is_some());
+}
+
+#[test]
+fn discard_with_conflicts_asks_first() {
+    let (_fake, mut app, _) = app_with_agent_drawing();
+    app.session.active = 1;
+    let circle = app.session.doc().unwrap().model.iter().next().unwrap().handle;
+    app.session.execute("erase", &json!({"handles": [circle.hex()]})).unwrap();
+    app.session.execute("circle", &json!({"center": [0.0, 0.0], "radius": 5.0})).unwrap();
+    app.session.active = 0;
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Bỏ").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("1 đối tượng của lượt này đã bị sửa sau đó. Bỏ sẽ hoàn lại cả các sửa đó.").is_some());
+    h.get_by_label("Huỷ").click();
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("đã bị sửa sau đó").is_none());
+    assert_eq!(h.state().ai_turns.len(), 1);
+    assert_eq!(kinds_in(h.state(), 1), (1, 0), "Huỷ changes nothing");
+    h.get_by_label("Bỏ").click();
+    h.run_steps(2);
+    h.get_by_label("Vẫn bỏ").click();
+    h.run_steps(3);
+    assert!(h.state().ai_turns.is_empty());
+    assert_eq!(kinds_in(h.state(), 1), (1, 0), "the user's own circle stays");
+}
+
+#[test]
+fn discard_during_a_command_says_why() {
+    let (_fake, mut app, _) = app_with_agent_drawing();
+    app.start("line");
+    assert!(app.session.running.is_some());
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Bỏ").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Kết thúc lệnh đang chạy rồi bấm Bỏ.").is_some());
+    assert_eq!(h.state().ai_turns.len(), 1);
+    assert_eq!(active_title(h.state()), "Drawing1");
+    h.state_mut().session.cancel();
+    h.state_mut().session.docs[1].ai_group = Some("s2".into());
+    h.get_by_label("Bỏ").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("AI khác đang vẽ trên bản vẽ này; đợi xong rồi bấm Bỏ.").is_some());
+    assert_eq!(h.state().ai_turns.len(), 1);
+}
+
+#[test]
+fn status_bar_chip_when_the_panel_is_hidden() {
+    let (_fake, mut app, _) = app_with_agent_drawing();
+    app.ai_turns[0].status = crate::AiTurnStatus::Open;
+    let chip = "AI: chờ Giữ/Bỏ";
+    let mut h = Harness::builder().with_size(vec2(1366.0, 200.0)).build_ui_state(|ui, app: &mut CadApp| crate::chrome::status_bar(app, ui), app);
+    h.run_steps(3);
+    assert!(h.query_by_label(chip).is_none(), "an open turn waits for nothing yet");
+    h.state_mut().ai_turns[0].status = crate::AiTurnStatus::Completed;
+    h.run_steps(3);
+    h.get_by_label(chip).click();
+    h.run_steps(3);
+    assert!(h.state().ui.docking.layout.contains(&Panel::Assistant));
+    assert!(h.query_by_label(chip).is_none(), "the panel shows the card itself");
 }
 
 #[test]
@@ -504,15 +633,12 @@ fn xem_on_a_sheet_switches_tab_but_keeps_the_sheet_view() {
 }
 
 #[test]
-fn no_row_without_a_group_or_highlight() {
+fn no_card_without_a_turn() {
     let (_fake, mut app, _) = app_with_agent_drawing();
     app.ai_turns.clear();
-    let mut h = harness(app, 400.0);
-    assert!(h.query_by_label_contains("AI đang vẽ ở").is_none());
+    let h = harness(app, 400.0);
+    assert!(h.query_by_label_contains("AI đã vẽ ở").is_none());
     assert!(h.query_by_label("Xem").is_none());
-    h.state_mut().session.docs[1].ai_group = Some("s1".into());
-    h.run_steps(2);
-    assert!(h.query_by_label("AI đang vẽ ở Drawing2").is_some(), "an open group shows it before any highlight");
 }
 
 #[test]

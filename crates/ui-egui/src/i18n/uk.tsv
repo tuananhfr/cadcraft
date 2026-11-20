@@ -4643,7 +4643,6 @@ echo	there is no plot styles folder that can be written here	тут немає �
 	Profile Drawing	Профіль креслення
 	Query Drawing	Запит до креслення
 	AI đang vẽ ở {tab}	ШІ креслить у {tab}
-	AI vừa vẽ ở {tab}	ШІ щойно креслив у {tab}
 	Xem	Переглянути
 	Check Drawing	Перевірка креслення
 	Locate in Drawing	Пошук місця в кресленні
@@ -4662,3 +4661,29 @@ echo	there is no plot styles folder that can be written here	тут немає �
 	Mỗi tin nhắn chỉ trỏ tối đa 10 điểm và 10 vùng.	Одне повідомлення вказує не більше 10 точок і 10 областей.
 	P{n}	Т{n}
 	V{n}	О{n}
+	AI đang vẽ ở {tab}…	ШІ креслить у {tab}…
+	AI đã vẽ ở {tab}	ШІ накреслив у {tab}
+	Đã dừng. AI đã vẽ ở {tab} trước khi dừng.	Зупинено. ШІ накреслив у {tab} до зупинки.
+	Lượt AI gặp lỗi. AI đã vẽ ở {tab}.	Хід ШІ завершився помилкою. ШІ накреслив у {tab}.
+	AI đánh dấu ở {tab}	ШІ позначив у {tab}
+	Thêm {added} · Sửa {changed} · Xoá {erased}	Додано {added} · Змінено {changed} · Видалено {erased}
+	Tường	Стіни
+	Cửa	Прорізи
+	Phòng	Приміщення
+	Trục	Осі
+	Kích thước	Розміри
+	Chữ	Текст
+	Khác	Інше
+	Giữ	Залишити
+	Bỏ	Відкинути
+	Ẩn	Сховати
+	Tô sáng	Підсвічувати
+	Bấm Bỏ để hoàn tác cả lượt, hoặc Ctrl+Z.	Натисніть «Відкинути», щоб скасувати весь хід, або Ctrl+Z.
+	{n} đối tượng của lượt này đã bị sửa sau đó. Bỏ sẽ hoàn lại cả các sửa đó.	Об'єктів цього ходу, змінених пізніше: {n}. «Відкинути» скасує й ці зміни.
+	Vẫn bỏ	Усе одно відкинути
+	Huỷ	Скасувати
+	Kết thúc lệnh đang chạy rồi bấm Bỏ.	Завершіть поточну команду, потім натисніть «Відкинути».
+	AI khác đang vẽ trên bản vẽ này; đợi xong rồi bấm Bỏ.	Інший ШІ креслить у цьому кресленні; дочекайтеся завершення й натисніть «Відкинути».
+	Đã bỏ {n} thay đổi của AI.	Відкинуто змін ШІ: {n}.
+	Đã bỏ {n} thay đổi của AI. Thay đổi ngoài Model (layout, block, thiết lập) chưa được hoàn tác.	Відкинуто змін ШІ: {n}. Зміни поза Model (аркуші, блоки, налаштування) не скасовано.
+	AI: chờ Giữ/Bỏ	ШІ: чекає «Залишити»/«Відкинути»
