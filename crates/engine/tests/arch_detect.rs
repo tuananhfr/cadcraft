@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use cadcraft_engine::Session;
 use cadcraft_engine::doc::geom::{PolyVertex, Vec2, Vec3};
-use cadcraft_engine::doc::{Arc as ArcKind, Attrib, Block, Common, Entity, EntityKind, Handle, Insert, Line, LwPolyline, Space, Text};
+use cadcraft_engine::doc::{Arc as ArcKind, Attrib, Block, Common, Entity, EntityKind, Handle, Insert, Line, LwPolyline, Space, Text, TextStyle};
 use serde_json::{Value, json};
 
 fn metric() -> Session {
@@ -412,4 +412,86 @@ fn a_hand_edited_grid_is_detected_like_the_users() {
     let mut labels: Vec<&str> = axes(&out).iter().filter_map(|a| a["label"].as_str()).collect();
     labels.sort_unstable();
     assert_eq!(labels, ["1", "2", "A", "B"], "{out}");
+}
+
+/// Four 110 wall outlines on `A-WALL` around a clear 3,000 × 4,000 room from [0, 0] to [3000, 4000].
+fn walled_room() -> Session {
+    let mut s = metric();
+    for [x0, y0, x1, y1] in
+        [[-110.0, -110.0, 3110.0, 0.0], [-110.0, 4000.0, 3110.0, 4110.0], [-110.0, 0.0, 0.0, 4000.0], [3000.0, 0.0, 3110.0, 4000.0]]
+    {
+        put(&mut s, "A-WALL", outline(&[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]));
+    }
+    s
+}
+
+fn rooms(out: &Value) -> &Vec<Value> {
+    list(out, "rooms")
+}
+
+#[test]
+fn a_room_name_inside_walls_is_a_room() {
+    let mut s = walled_room();
+    put(&mut s, "A-ANNO", EntityKind::Text(text_at("P. NGỦ 1", 1500.0, 2200.0)));
+    put(&mut s, "A-ANNO", EntityKind::Text(text_at("S=12.0m2", 1500.0, 1800.0)));
+    let out = detect(&mut s, json!({"kinds": ["rooms"]}));
+    let rooms = rooms(&out);
+    assert_eq!(rooms.len(), 1, "{out}");
+    let room = &rooms[0];
+    assert_eq!(room["id"], Value::Null, "{room}");
+    assert_eq!(room["name"], "P. NGỦ 1", "{room}");
+    point_is(&room["at"], [1500.0, 2200.0]);
+    assert!(near(&room["area"], 12.0), "{room}");
+    assert_eq!(room["areaText"], "S=12.0m2", "{room}");
+    let boundary = room["boundary"].as_array().unwrap();
+    assert_eq!(boundary.len(), 4, "{room}");
+    for corner in [[0.0, 0.0], [3000.0, 0.0], [3000.0, 4000.0], [0.0, 4000.0]] {
+        assert!(boundary.iter().any(|p| near(&p[0], corner[0]) && near(&p[1], corner[1])), "{corner:?} is not in {room}");
+    }
+}
+
+#[test]
+fn numbers_and_level_marks_are_not_rooms() {
+    let mut s = walled_room();
+    for (value, y) in [("+3.600", 1000.0), ("12", 2000.0), ("±0.000", 3000.0)] {
+        put(&mut s, "A-ANNO", EntityKind::Text(text_at(value, 1500.0, y)));
+    }
+    let out = detect(&mut s, json!({"kinds": ["rooms"]}));
+    assert!(rooms(&out).is_empty(), "{out}");
+}
+
+#[test]
+fn tcvn3_room_names_are_decoded() {
+    let mut s = walled_room();
+    s.doc_mut().unwrap().text_styles.push(TextStyle { name: "VN".into(), font: ".VnTime".into(), ..TextStyle::default() });
+    let mut name = text_at("phßng ngñ", 1500.0, 2000.0);
+    name.style = "VN".into();
+    put(&mut s, "A-ANNO", EntityKind::Text(name));
+    let out = detect(&mut s, json!({"kinds": ["rooms"]}));
+    let rooms = rooms(&out);
+    assert_eq!(rooms.len(), 1, "{out}");
+    assert_eq!(rooms[0]["name"], "phòng ngủ", "{out}");
+}
+
+#[test]
+fn a_name_outside_any_loop_is_not_a_room() {
+    let mut s = walled_room();
+    put(&mut s, "A-ANNO", EntityKind::Text(text_at("KHO", 10000.0, 0.0)));
+    let out = detect(&mut s, json!({"kinds": ["rooms"]}));
+    assert!(rooms(&out).is_empty(), "{out}");
+}
+
+#[test]
+fn tagged_rooms_are_listed_with_their_id() {
+    let mut s = metric();
+    let ops = json!([
+        {"op": "wall", "path": [[0, 0], [4000, 0], [4000, 4000], [0, 4000]], "closed": true, "thickness": 200},
+        {"op": "room", "name": "P. KHÁCH", "pick": [2000, 2000]},
+    ]);
+    s.execute("arch.apply", &json!({"ops": ops})).unwrap();
+    let out = detect(&mut s, json!({"kinds": ["rooms"]}));
+    let rooms = rooms(&out);
+    assert_eq!(rooms.len(), 1, "{out}");
+    assert_eq!(rooms[0]["id"], "r1", "{out}");
+    assert_eq!(rooms[0]["name"], "P. KHÁCH", "{out}");
 }
