@@ -1,5 +1,5 @@
-//! The `PICORE_ARCH` xdata that marks walls, openings and rooms drawn by `arch.apply`, so joins,
-//! cuts, room picks and checks only ever touch objects the batch commands made.
+//! The `PICORE_ARCH` xdata that marks every object `arch.apply` draws, so joins, cuts, room picks
+//! and checks only ever touch objects the batch commands made, and pi-core finds its work again.
 
 use std::collections::BTreeSet;
 
@@ -42,6 +42,20 @@ pub(crate) fn read_tag(common: &Common) -> Option<(String, Value)> {
     let Value::Object(mut fields) = serde_json::from_str::<Value>(&text).ok()? else { return None };
     let Some(Value::String(kind)) = fields.remove("kind") else { return None };
     Some((kind, Value::Object(fields)))
+}
+
+/// Set `key` in the arch tag of `common`; an object without one stays untagged.
+pub(crate) fn set_field(common: &mut Common, key: &str, value: Value) {
+    let Some((kind, mut data)) = read_tag(common) else { return };
+    if let Value::Object(fields) = &mut data {
+        fields.insert(key.into(), value);
+    }
+    tag(common, &kind, &data);
+}
+
+/// Whether `common` carries arch xdata, judged by the application name alone.
+pub(crate) fn has_tag(common: &Common) -> bool {
+    common.xdata.iter().any(|t| t.code == APP_NAME && t.value.eq_ignore_ascii_case(APP))
 }
 
 /// The ids of the model-space objects tagged as `kind`.

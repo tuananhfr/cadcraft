@@ -4,7 +4,7 @@
 mod common;
 
 use cadcraft_engine::Session;
-use cadcraft_engine::doc::{Arc, Common, EntityKind, Layer, Line, Space};
+use cadcraft_engine::doc::{Arc, Common, EntityKind, Layer, Line, RawTag, Space};
 use cadcraft_engine::geom::Vec3;
 use common::arch::{apply, tagged};
 use serde_json::{Value, json};
@@ -474,6 +474,18 @@ fn a_user_dimension_is_not_judged() {
     apply(&mut s, json!([raw("dimlinear", json!({"p1": [20000, 0], "p2": [24000, 0], "at": [22000, -1000]}))]));
     let r = check(&mut s, json!({}));
     assert!(with_code(&r, "DIM_OFF_GEOMETRY").is_empty(), "{r}");
+}
+
+#[test]
+fn a_dimension_tagged_dim_by_an_older_batch_is_judged() {
+    let mut s = metric();
+    s.execute("dimlinear", &json!({"p1": [20000, 0], "p2": [24000, 0], "at": [22000, -1000]})).unwrap();
+    let d = s.doc_mut().unwrap();
+    let dim = d.model.iter().find(|e| matches!(e.kind, EntityKind::Dimension(_))).unwrap().handle;
+    let old_tag = vec![RawTag { code: 1001, value: "PICORE_ARCH".into() }, RawTag { code: 1000, value: r#"{"kind":"dim"}"#.into() }];
+    d.modify_entity(dim, |e| e.common.xdata = old_tag).unwrap();
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "DIM_OFF_GEOMETRY", "warning");
 }
 
 #[test]

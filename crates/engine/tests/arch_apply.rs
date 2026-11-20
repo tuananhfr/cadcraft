@@ -5,13 +5,13 @@ mod common;
 use std::sync::Arc;
 
 use cadcraft_engine::doc::color::Color;
-use cadcraft_engine::doc::{DimKind, Entity, EntityKind, Handle, Layer, Lineweight, TextStyle, entity_bounds};
+use cadcraft_engine::doc::{AgentRegion, DimKind, Entity, EntityKind, Handle, Layer, Lineweight, TextStyle, entity_bounds};
 use cadcraft_engine::geom::{Bounds2, Vec2};
 use cadcraft_engine::remote::{REFUSAL, with_remote_input};
 use cadcraft_engine::render;
-use cadcraft_engine::{EngineError, Session};
+use cadcraft_engine::{EngineError, Session, agent_summary};
 use cadcraft_fonts::LegacyVi;
-use common::arch::{apply, tag_of, tagged};
+use common::arch::{apply, tag_json, tag_of, tagged};
 use serde_json::{Value, json};
 
 fn metric() -> Session {
@@ -187,7 +187,7 @@ fn bubbles_start_keeps_one_end() {
 fn grid_axes_carry_their_label() {
     let mut s = metric();
     let r = apply(&mut s, json!([{"op": "grid", "xs": [0, 6000], "ys": [0, 4000]}]));
-    let axes = tagged(&s, "grid");
+    let axes = grid_axes(&s);
     assert_eq!(axes.len(), 4);
     let ends = |h: Handle| match &s.doc().unwrap().entity(h).unwrap().kind {
         EntityKind::Line(l) => (l.a.xy(), l.b.xy()),
@@ -802,7 +802,12 @@ fn an_existing_layer_keeps_its_properties() {
 /// The linetype scale of every grid axis.
 fn axis_ltscales(s: &Session) -> Vec<f64> {
     let d = s.doc().unwrap();
-    tagged(s, "grid").iter().map(|h| d.entity(*h).unwrap().common.ltscale).collect()
+    grid_axes(s).iter().map(|h| d.entity(*h).unwrap().common.ltscale).collect()
+}
+
+/// The grid axis lines: grid tags with an `axis`; the grid's bubbles, labels and dimensions have none.
+fn grid_axes(s: &Session) -> Vec<Handle> {
+    tagged(s, "grid").into_iter().filter(|h| tag_of(s, *h).is_some_and(|t| t.get("axis").is_some())).collect()
 }
 
 #[test]
@@ -823,4 +828,152 @@ fn grid_lines_scale_their_linetype() {
     apply(&mut s, axes);
     let got = axis_ltscales(&s);
     assert!(!got.is_empty() && got.iter().all(|v| near(*v, 0.1, 1e-9)), "metre: {got:?}");
+}
+
+fn t1() -> Value {
+    json!({"name": "T1", "label": "Tầng 1", "origin": [0, 0], "size": [8000, 12000]})
+}
+
+fn house_wall() -> Value {
+    json!({"op": "wall", "path": [[0, 0], [8000, 0], [8000, 12000], [0, 12000]], "closed": true, "thickness": 200})
+}
+
+fn region(name: &str, label: &str, origin: [f64; 2], size: [f64; 2]) -> AgentRegion {
+    AgentRegion { name: name.into(), label: label.into(), origin, size }
+}
+
+fn regions(s: &Session) -> Vec<AgentRegion> {
+    s.doc().unwrap().agent.regions.clone()
+}
+
+fn fills(r: &Value) -> Vec<Handle> {
+    r["fills"].as_array().unwrap().iter().map(|h| Handle::parse_hex(h.as_str().unwrap()).unwrap()).collect()
+}
+
+/// The arch tag of every model-space entity, `None` for an untagged one.
+fn all_tags(s: &Session) -> Vec<Option<Value>> {
+    s.doc().unwrap().model.iter().map(|e| tag_json(&e.common.xdata)).collect()
+}
+
+#[test]
+fn region_is_recorded_in_the_drawing() {
+    let mut s = metric();
+    let r = apply(&mut s, json!({"region": t1(), "ops": [house_wall()]}));
+    assert_eq!(regions(&s), vec![region("T1", "Tầng 1", [0.0, 0.0], [8000.0, 12000.0])]);
+    assert!(!handles(&r, 0).is_empty(), "{r}");
+    let fills = fills(&r);
+    assert!(!fills.is_empty(), "{r}");
+    for (e, tag) in s.doc().unwrap().model.iter().zip(all_tags(&s)) {
+        let tag = tag.unwrap_or_else(|| panic!("untagged {:?}", e.kind));
+        if fills.contains(&e.handle) {
+            // Fills are redrawn around every batch whatever region their walls are in.
+            assert_eq!(tag, json!({"kind": "wall_fill"}));
+        } else {
+            assert_eq!(tag["region"], "T1", "{tag}");
+        }
+    }
+}
+
+#[test]
+fn region_with_the_same_name_is_replaced() {
+    let mut s = metric();
+    apply(&mut s, json!({"region": t1(), "ops": [house_wall()]}));
+    let text = json!({"op": "text", "at": [20000, 0], "text": "A"});
+    apply(&mut s, json!({"region": {"name": "T1", "origin": [100, 0], "size": [8000, 12000]}, "ops": [text]}));
+    assert_eq!(regions(&s), vec![region("T1", "", [100.0, 0.0], [8000.0, 12000.0])]);
+    apply(&mut s, json!({"region": {"name": "T2", "origin": [0, 20000], "size": [1, 1]}, "ops": [text]}));
+    apply(&mut s, json!({"region": {"name": "T1", "label": "Tầng 1", "origin": [0, 0], "size": [8000, 12000]}, "ops": [text]}));
+    let names: Vec<String> = regions(&s).into_iter().map(|r| r.name).collect();
+    assert_eq!(names, ["T1", "T2"], "a new name goes at the end, a known one keeps its place");
+}
+
+#[test]
+fn grid_dims_and_text_are_tagged_with_ids() {
+    let batch = json!([
+        {"op": "grid", "xs": [0, 6000], "ys": [0, 6000]},
+        {"op": "dims", "points": [[0, 0], [6000, 0]], "offset": -800},
+        {"op": "text", "at": [0, 0], "text": "A"},
+    ]);
+    let mut s = metric();
+    for n in [1, 2] {
+        let r = apply(&mut s, batch.clone());
+        for (op, kind, prefix) in [(0, "grid", "g"), (1, "dims", "d"), (2, "text", "t")] {
+            let id = format!("{prefix}{n}");
+            assert_eq!(r["ops"][op]["id"], id, "{r}");
+            let made = handles(&r, op);
+            assert!(!made.is_empty(), "{r}");
+            for h in made {
+                let tag = tag_of(&s, h).unwrap_or_else(|| panic!("{kind} {h:?} is untagged"));
+                assert_eq!((&tag["kind"], &tag["id"]), (&json!(kind), &json!(id)), "{tag}");
+            }
+        }
+        assert!(all_tags(&s).iter().all(Option::is_some), "every object the batch drew is tagged");
+    }
+}
+
+#[test]
+fn raw_ops_stay_untagged() {
+    let mut s = metric();
+    let r = apply(&mut s, json!({"region": t1(), "ops": [{"op": "raw", "command": "line", "params": {"points": [[0, 0], [1, 0]]}}]}));
+    let made = handles(&r, 0);
+    assert!(!made.is_empty(), "{r}");
+    assert!(made.iter().all(|h| tag_of(&s, *h).is_none()), "{r}");
+    assert_eq!(regions(&s), vec![region("T1", "Tầng 1", [0.0, 0.0], [8000.0, 12000.0])], "the region is recorded all the same");
+}
+
+#[test]
+fn a_bad_region_fails_the_batch() {
+    let name = "`region.name` must be 1 to 40 characters on one line";
+    let label = "`region.label` must be at most 80 characters";
+    let size = "`region.size` must be two positive numbers";
+    let cases = [
+        (json!({"name": "", "origin": [0, 0], "size": [1, 1]}), name),
+        (json!({"name": "  ", "origin": [0, 0], "size": [1, 1]}), name),
+        (json!({"name": "x".repeat(41), "origin": [0, 0], "size": [1, 1]}), name),
+        (json!({"name": "T\n1", "origin": [0, 0], "size": [1, 1]}), name),
+        (json!({"name": "T1", "label": "x".repeat(81), "origin": [0, 0], "size": [1, 1]}), label),
+        (json!({"name": "T1", "origin": [0, 0], "size": [0, 1]}), size),
+        (json!({"name": "T1", "origin": [0, 0], "size": [1, -1]}), size),
+        (json!({"name": "T1", "origin": [0, 0], "size": [1, 1e10]}), size),
+        (json!({"name": "T1", "origin": [1e10, 0], "size": [1, 1]}), size),
+    ];
+    for (bad, message) in cases {
+        let mut s = metric();
+        let before = s.state().unwrap().doc.clone();
+        let e = s.execute("arch.apply", &json!({"region": bad, "ops": [house_wall()]})).unwrap_err();
+        assert!(e.to_string().contains(message), "{bad}: {e}");
+        assert!(Arc::ptr_eq(&before, &s.state().unwrap().doc), "{bad}");
+        assert!(regions(&s).is_empty(), "{bad}");
+    }
+    let mut s = metric();
+    apply(&mut s, json!({"region": {"name": "x".repeat(40), "label": "x".repeat(80), "origin": [0, 0], "size": [1, 1]}, "ops": [house_wall()]}));
+    assert_eq!(regions(&s).len(), 1);
+}
+
+#[test]
+fn undo_removes_the_region_of_the_batch() {
+    let mut s = metric();
+    apply(&mut s, json!({"region": t1(), "ops": [house_wall()]}));
+    assert_eq!(regions(&s).len(), 1);
+    s.undo().unwrap();
+    assert!(regions(&s).is_empty());
+}
+
+#[test]
+fn agent_summary_counts_tagged_entities_and_names_regions() {
+    let mut s = metric();
+    s.execute("circle", &json!({"center": [-5000, 0], "radius": 100})).unwrap();
+    let r = apply(&mut s, json!({"region": t1(), "ops": [house_wall()]}));
+    let summary = agent_summary(s.doc().unwrap());
+    assert_eq!(summary.objects, handles(&r, 0).len() + fills(&r).len(), "{r}");
+    assert_eq!(summary.objects, count(&s) - 1, "the user's circle is not counted");
+    assert_eq!(summary.regions, ["T1"]);
+
+    let raw = json!({"op": "raw", "command": "line", "params": {"points": [[0, 0], [1, 0]]}});
+    for i in 0..22 {
+        apply(&mut s, json!({"region": {"name": format!("R{i}"), "origin": [0, 0], "size": [1, 1]}, "ops": [raw]}));
+    }
+    let summary = agent_summary(s.doc().unwrap());
+    assert_eq!(summary.regions.len(), 20);
+    assert_eq!((summary.regions[0].as_str(), summary.regions[19].as_str()), ("T1", "R18"));
 }
