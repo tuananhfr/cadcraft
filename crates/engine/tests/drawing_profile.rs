@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use cadcraft_engine::Session;
 use cadcraft_engine::doc::geom::Vec3;
-use cadcraft_engine::doc::{Block, Circle, Common, DimStyle, EntityKind, HAlign, Insert, Line, Space, Text, TextStyle, VAlign, valid_agent_key};
+use cadcraft_engine::doc::{
+    Block, Circle, Common, DimStyle, EntityKind, HAlign, Insert, Layer, Line, Lineweight, Space, Text, TextStyle, VAlign, XrefStatus, valid_agent_key,
+};
 use serde_json::{Value, json};
 
 fn metric() -> Session {
@@ -223,4 +225,63 @@ fn regions_beyond_50_are_counted() {
     assert!(regions.iter().all(|r| r.get("label").is_none() && r["objects"] == json!({"text": 1})), "{agent}");
     assert_eq!(agent["droppedRegions"], 2, "{agent}");
     assert_eq!(agent["objects"], json!({"text": 52}), "{agent}");
+}
+
+fn row<'a>(out: &'a Value, layer: &str) -> &'a Value {
+    out["layers"].as_array().unwrap().iter().find(|r| r["name"] == layer).unwrap_or_else(|| panic!("no layer {layer}: {out}"))
+}
+
+#[test]
+fn profile_layers_have_linetype_and_lineweight() {
+    let mut s = metric();
+    let grid = Layer { name: "A-GRID".into(), linetype: "CENTER".into(), lineweight: Lineweight::Mm100(15), ..Layer::default() };
+    assert_eq!(grid.lineweight.name(), "0.15 mm");
+    s.doc_mut().unwrap().layers.push(grid);
+    put(&mut s, "A-GRID", line(0.0, 1000.0));
+    let out = profile(&mut s);
+    let grid = row(&out, "A-GRID");
+    assert_eq!((&grid["linetype"], &grid["lineweight"]), (&json!("CENTER"), &json!("0.15 mm")), "{grid}");
+    let zero = row(&out, "0");
+    assert_eq!((&zero["linetype"], &zero["lineweight"]), (&json!("Continuous"), &json!("Default")), "{zero}");
+}
+
+#[test]
+fn profile_reports_a_rotated_ucs() {
+    let mut s = metric();
+    s.execute("ucs", &json!({"origin": [1000, 2000], "xPoint": [1000, 3000]})).unwrap();
+    let ucs = profile(&mut s)["ucs"].clone();
+    assert_eq!(ucs["origin"], json!([1000.0, 2000.0]), "{ucs}");
+    assert!((ucs["angle"].as_f64().unwrap() - 90.0).abs() < 1e-9, "{ucs}");
+    assert_eq!(ucs["name"], Value::Null, "{ucs}");
+}
+
+#[test]
+fn profile_has_no_ucs_in_world() {
+    let mut s = metric();
+    let out = profile(&mut s);
+    assert!(out.get("ucs").is_none(), "{out}");
+}
+
+#[test]
+fn profile_lists_xrefs() {
+    let mut s = metric();
+    let out = profile(&mut s);
+    assert!(out.get("xrefs").is_none(), "{out}");
+
+    let khung = Block { xref_path: Some("KHUNG.dwg".into()), xref_status: XrefStatus::NotFound, ..Block::new("KHUNG") };
+    s.doc_mut().unwrap().blocks.insert("KHUNG".into(), Arc::new(khung));
+    let ins = Insert {
+        block: "KHUNG".into(),
+        insert: Vec3::new(0.0, 0.0, 0.0),
+        scale: Vec3::new(1.0, 1.0, 1.0),
+        rotation: 0.0,
+        attribs: Vec::new(),
+        cols: 1,
+        rows: 1,
+        col_spacing: 0.0,
+        row_spacing: 0.0,
+    };
+    put(&mut s, "0", EntityKind::Insert(ins));
+    let out = profile(&mut s);
+    assert_eq!(out["xrefs"], json!([{"name": "KHUNG", "status": "Not Found", "references": 1}]), "{out}");
 }
