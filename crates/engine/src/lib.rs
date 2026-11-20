@@ -175,6 +175,9 @@ pub struct DocState {
     /// The pi-core session whose agent turn holds an undo group open here
     /// ([`Session::ai_group_touch`]).
     pub ai_group: Option<String>,
+    /// The drawing before the first edit of the AI turn that opened [`Self::ai_group`], kept until
+    /// the turn's group ends: what the erase guard protects.
+    pub ai_base: Option<Arc<Drawing>>,
     /// The drawing key (`doc.agent.key`) is in the drawing's file: it was read from it or saved
     /// to it since.
     pub agent_key_saved: bool,
@@ -238,6 +241,7 @@ impl DocState {
             ucs_previous: Vec::new(),
             from_remote: false,
             ai_group: None,
+            ai_base: None,
             agent_key_saved,
         }
     }
@@ -1063,6 +1067,11 @@ impl Session {
             (Ok(v), Some((doc, sel, uid))) if spec.undoable => self.refuse_non_finite(Some(*uid), doc, sel, spec.id).map(|()| v),
             (r, _) => r,
         };
+        // `arch.apply` redraws its own objects in place; its raw ops and `delete` are guarded on their own.
+        let result = match &before {
+            Some((doc, sel, uid)) if spec.id != "arch.apply" && !editing => self.refuse_removal(Some(*uid), doc, sel).and(result),
+            _ => result,
+        };
         let grouped = self.lisp_groups_undo();
         if spec.undoable
             && let Some((doc, sel, uid)) = before
@@ -1082,6 +1091,11 @@ impl Session {
     /// undo takes back the whole turn. Another session's group there ends first.
     pub fn ai_group_touch(&mut self, session: &str) -> Result<()> {
         let st = self.state_mut()?;
+        // Kept when another session takes the group over: the base stays the drawing before the
+        // first of them edited.
+        if st.ai_base.is_none() {
+            st.ai_base = Some(st.drawing().clone());
+        }
         // An UNDO End or a save inside the turn may have closed the engine's group under it.
         if st.ai_group.as_deref() == Some(session) && st.undo_ctl.group.is_some() {
             return Ok(());
@@ -1101,8 +1115,14 @@ impl Session {
             return false;
         }
         st.ai_group = None;
+        st.ai_base = None;
         st.end_undo_group();
         true
+    }
+
+    /// The active tab's drawing before the first edit of the AI turn now open there.
+    pub fn ai_base(&self) -> Option<Arc<Drawing>> {
+        self.state().ok()?.ai_base.clone()
     }
 
     /// A command of the user's lands outside the agent's group, as its own undo step.
@@ -1113,6 +1133,7 @@ impl Session {
         if let Ok(st) = self.state_mut()
             && st.ai_group.take().is_some()
         {
+            st.ai_base = None;
             st.end_undo_group();
         }
     }
@@ -1501,6 +1522,9 @@ impl Session {
         if find_command(&run.id).is_some_and(|c| c.undoable)
             && let Err(e) = self.refuse_non_finite(None, &run.before, &run.selection_before, &run.id)
         {
+            self.echo(e.to_string());
+        }
+        if let Err(e) = self.refuse_removal(None, &run.before, &run.selection_before) {
             self.echo(e.to_string());
         }
         // A command outside undo that changed the drawing (UNDO, which swapped it for an earlier

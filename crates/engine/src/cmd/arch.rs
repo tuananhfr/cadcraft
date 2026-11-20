@@ -104,6 +104,8 @@ pub(crate) struct Ctx<'a> {
     /// Where the op took walls out or drew them again: the wall fills there are redrawn and the
     /// batch's check covers it, though nothing the op left may lie there.
     pub swept: Bounds2,
+    /// The drawing before the AI turn, when deleting what it held needs the user's approval.
+    pub guard: Option<&'a Drawing>,
 }
 
 impl Ctx<'_> {
@@ -138,6 +140,7 @@ impl Ctx<'_> {
             id: None,
             facts: Map::new(),
             swept: Bounds2::EMPTY,
+            guard: self.guard,
         }
     }
 }
@@ -286,6 +289,7 @@ struct Applied {
 fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
     let Batch { ops, layers, scale, styles: names, wall_fill, region } = batch;
     let mut warnings: Vec<Warning> = units_warning(&entry.doc).into_iter().collect();
+    let guard = crate::remote::turn_base(tab(s, entry.uid)?);
     // Built ops go into one copy of the drawing; it is put in place before a raw op so the raw
     // command sees them, and at the end.
     let mut work: Option<Drawing> = None;
@@ -325,6 +329,7 @@ fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
                     id: None,
                     facts: Map::new(),
                     swept: Bounds2::EMPTY,
+                    guard: guard.as_deref(),
                 };
                 let handles = b.build(&mut cx).map_err(|e| failed(i, op, e))?;
                 made_id = cx.id;
@@ -383,6 +388,7 @@ fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
                 id: None,
                 facts: Map::new(),
                 swept: Bounds2::EMPTY,
+                guard: guard.as_deref(),
             };
             fills = fill::refresh(&mut cx, area, wall_fill)?;
         }
@@ -524,6 +530,8 @@ fn units_warning(d: &Drawing) -> Option<Warning> {
 /// Name the failing op; the batch has been undone by the time the caller reads this.
 fn failed(i: usize, op: &Op, e: EngineError) -> EngineError {
     let why = match e {
+        // pi-core asks the user for approval on this text, so it stays whole.
+        EngineError::Other(msg) if crate::remote::is_guard(&msg) => return EngineError::Other(msg),
         EngineError::BadParams { cmd, msg } if cmd == ID => msg,
         other => other.to_string(),
     };

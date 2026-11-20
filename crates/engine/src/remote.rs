@@ -1,14 +1,23 @@
 //! The pi-core origin: while a request from the user's pi-core assistant runs, no file on disk is
 //! read or written because of a path in that request (parameters, typed input, LISP, xref paths in
-//! a drawing it sent). Files reach pi-core only as `open {data}` and `document.bytes`.
+//! a drawing it sent). Files reach pi-core only as `open {data}` and `document.bytes`. Nor does it
+//! undo, or take away what the drawing held before the AI turn without the user's approval.
 
-use std::cell::Cell;
+mod guard;
+
+use std::cell::{Cell, RefCell};
 
 use serde_json::Value;
+
+pub use guard::ERASE;
+pub(crate) use guard::{guard_objects, is_guard, turn_base};
 
 use crate::cmd::registry::{EXECUTE_IDS, FILE_IDS};
 
 pub const REFUSAL: &str = "Files are not available from pi-core; attach them in the chat.";
+
+/// Undo and redo from pi-core would take back the user's steps as well as the turn's.
+pub const UNDO_REFUSAL: &str = "Undo is the user's: ask them to press Ctrl+Z or Discard in the panel.";
 
 /// System variables whose value is a file or folder the app later reads or writes.
 pub const PATH_SYSVARS: &[&str] = &["SAVEFILEPATH", "QNEWTEMPLATE"];
@@ -49,6 +58,7 @@ pub const REMOTE_UBPLOT_IDS: &[&str] = &["ubplot.scan", "ubplot.compare", "ubplo
 
 thread_local! {
     static REMOTE_INPUT: Cell<bool> = const { Cell::new(false) };
+    static CONFIRMED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 pub fn remote_input() -> bool {
@@ -65,6 +75,26 @@ pub fn with_remote_input<T>(run: impl FnOnce() -> T) -> T {
     }
     let _restore = Restore(REMOTE_INPUT.replace(true));
     run()
+}
+
+/// Scope what the user approved for one pi-core request (e.g. [`ERASE`]). It comes from the
+/// request's frame, never from command parameters, so LISP or a script cannot grant it.
+pub fn with_confirmed<R>(what: &[&str], f: impl FnOnce() -> R) -> R {
+    struct Restore(Vec<String>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let previous = std::mem::take(&mut self.0);
+            CONFIRMED.with_borrow_mut(|given| *given = previous);
+        }
+    }
+    let approved = what.iter().map(|w| w.to_string()).collect();
+    let _restore = Restore(CONFIRMED.with_borrow_mut(|given| std::mem::replace(given, approved)));
+    f()
+}
+
+/// Whether the request running now carries the user's approval `what`.
+pub fn confirmed(what: &str) -> bool {
+    CONFIRMED.with_borrow(|given| given.iter().any(|w| w == what))
 }
 
 /// The command id `command` names: its id, a namespaced id or an alias.
@@ -98,6 +128,9 @@ pub fn refusal(command_id: &str, params: &Value) -> Option<String> {
 }
 
 pub(crate) fn check_command(command_id: &str, params: &Value) -> crate::Result<()> {
+    if remote_input() && crate::UNDO_HISTORY_IDS.contains(&self::command_id(command_id).as_str()) {
+        return Err(crate::EngineError::Other(UNDO_REFUSAL.into()));
+    }
     match remote_input().then(|| refusal(command_id, params)).flatten() {
         Some(message) => Err(crate::EngineError::Other(message)),
         None => Ok(()),

@@ -19,7 +19,8 @@ use super::rebuild::{self, WallChange};
 use super::tag::read_tag;
 use super::wall::Shape;
 use super::{Build, Ctx, dims, invalid, joins, opening, point, positive, room, wall};
-use crate::Result;
+use crate::remote::guard_objects;
+use crate::{EngineError, Result};
 
 /// The error for an opening asked to leave its wall.
 const SLIDE_ONLY: &str = "an opening moves only along its wall; to put it in another wall, delete it and add a new one";
@@ -92,6 +93,10 @@ pub(crate) fn fresh(d: &Drawing, kind: Kind, id: &str) -> Result<()> {
 impl Build for Delete {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
         let found = find(cx.doc, self.kind, &self.id)?;
+        // Built ops redraw what they change in place; only a delete takes an earlier object away.
+        if let Some(message) = cx.guard.and_then(|base| guard_objects(base, cx.doc, &found.handles)) {
+            return Err(EngineError::Other(message));
+        }
         let mut touched = Touched::default();
         let mut made = match self.kind {
             Kind::Wall => {
