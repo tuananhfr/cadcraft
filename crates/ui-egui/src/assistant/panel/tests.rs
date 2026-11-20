@@ -451,11 +451,15 @@ fn app_with_agent_drawing() -> (Rc<Fake>, CadApp, u64) {
     let mut app = app_with(&fake);
     app.session.new_drawing(true);
     app.session.new_drawing(true);
-    app.session.execute("line", &json!({"points": [[100.0, 100.0], [120.0, 100.0]]})).unwrap();
-    let line = app.session.state().unwrap().doc.model.iter().next().unwrap().handle;
     let uid = app.session.state().unwrap().uid;
+    let before = app.session.state().unwrap().doc.clone();
+    app.ai_turn_mut(uid, "s1");
+    app.session.execute("line", &json!({"points": [[100.0, 100.0], [120.0, 100.0]]})).unwrap();
+    let after = app.session.state().unwrap().doc.clone();
+    let turn = app.ai_turn_mut(uid, "s1");
+    turn.ledger.record(&before, &after);
+    turn.status = crate::AiTurnStatus::Completed;
     app.session.active = 0;
-    app.ai_highlight = Some(crate::AiHighlight { uid, session: "s1".into(), handles: vec![line] });
     (fake, app, uid)
 }
 
@@ -502,7 +506,7 @@ fn xem_on_a_sheet_switches_tab_but_keeps_the_sheet_view() {
 #[test]
 fn no_row_without_a_group_or_highlight() {
     let (_fake, mut app, _) = app_with_agent_drawing();
-    app.ai_highlight = None;
+    app.ai_turns.clear();
     let mut h = harness(app, 400.0);
     assert!(h.query_by_label_contains("AI đang vẽ ở").is_none());
     assert!(h.query_by_label("Xem").is_none());

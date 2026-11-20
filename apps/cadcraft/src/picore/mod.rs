@@ -251,7 +251,7 @@ impl Picore {
                     revoked = true;
                 }
                 socket::ToApp::Connected | socket::ToApp::Replaced => self.runner.turns_cut(app),
-                socket::ToApp::TurnEnd { session } => self.runner.turn_end(app, &session),
+                socket::ToApp::TurnEnd { session, status } => self.runner.turn_end(app, &session, status),
             }
         }
         // `new_drawing` and `open` change the tab in view, and edits the AI work in it.

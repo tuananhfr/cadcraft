@@ -1,22 +1,24 @@
 //! Runs one pi-core request on the app: the target tab (protocol 2) or the chat's tab binding
 //! (protocol 1), the busy rule, the tool mapping shared with the headless MCP server, `open`/`save`
-//! by content, and local paths hidden from replies. On protocol 3 each agent turn is one undo
-//! group per tab ([`Runner::turn_end`]).
+//! by content, and local paths hidden from replies. From protocol 3 each agent turn is one undo
+//! group per tab ([`Runner::turn_end`]), kept as a turn the user keeps or discards
+//! ([`CadApp::ai_turns`]); from protocol 4 the turn is the user's chat's (`req.turn`), so its
+//! delegates share it.
 
 use std::collections::HashMap;
 
 use cadcraft_mcp::{Backend, call_tool};
-use cadcraft_ui_egui::CadApp;
 use cadcraft_ui_egui::control::RenderJob;
+use cadcraft_ui_egui::{AiTurnStatus, CadApp};
 use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
 
 use super::backend::AppBackend;
 use super::protocol::{
-    BACKGROUND_PROMPT_MESSAGE, BUSY_MESSAGE, ErrorCode, NO_DRAWING_MESSAGE, PROTOCOL_1, PROTOCOL_2, PROTOCOL_3, Reply, Request, SavedFile,
+    BACKGROUND_PROMPT_MESSAGE, BUSY_MESSAGE, ErrorCode, NO_DRAWING_MESSAGE, PROTOCOL_1, PROTOCOL_2, PROTOCOL_3, PROTOCOL_4, Reply, Request,
+    SavedFile, TurnStatus,
 };
 use parked::Parked;
-use turn::Highlighting;
 
 mod parked;
 mod turn;
@@ -65,7 +67,6 @@ pub struct Runner {
     own_prompt: Option<(u64, Option<String>)>,
     /// The tab where a pi-core call left a LISP routine running on later frames.
     own_lisp: Option<u64>,
-    highlighting: Highlighting,
 }
 
 /// The active tab and the command waiting in it, if any.
@@ -76,6 +77,15 @@ fn active_prompt(app: &CadApp) -> Option<(u64, Option<String>)> {
 
 fn active_uid(app: &CadApp) -> Option<u64> {
     app.session.state().ok().map(|doc| doc.uid)
+}
+
+/// How a turn that pi-core says ended stands; a `turn_end` without a status is a completed run.
+fn ended(status: Option<TurnStatus>) -> AiTurnStatus {
+    match status {
+        None | Some(TurnStatus::Completed) => AiTurnStatus::Completed,
+        Some(TurnStatus::Aborted) => AiTurnStatus::Aborted,
+        Some(TurnStatus::Error) => AiTurnStatus::Error,
+    }
 }
 
 fn tab_revision(app: &CadApp) -> Option<(u64, u64)> {
@@ -184,27 +194,26 @@ fn call(app: &mut CadApp, ctx: &egui::Context, tool: &str, args: &Value) -> (Rep
 
 impl Runner {
     pub fn run(&mut self, app: &mut CadApp, ctx: &egui::Context, protocol: u32, request: &Request) -> Answer {
-        let answer = if protocol < PROTOCOL_2 {
+        if protocol < PROTOCOL_2 {
             let (reply, render) = self.run_v1(app, ctx, &request.session, &request.tool, &request.arguments);
-            Answer { reply, drawing: None, render }
-        } else {
-            let answer = self.run_v2(app, ctx, protocol, request);
-            match answer.reply {
-                Reply::Done { .. } => answer,
-                Reply::Refused { .. } => Answer::untargeted(answer.reply),
-            }
-        };
-        self.highlighting.seen(app);
-        answer
+            return Answer { reply, drawing: None, render };
+        }
+        let answer = self.run_v2(app, ctx, protocol, request);
+        match answer.reply {
+            Reply::Done { .. } => answer,
+            Reply::Refused { .. } => Answer::untargeted(answer.reply),
+        }
     }
 
-    /// `turn_end`: `session`'s undo groups close; its highlight stays until the user acts.
-    pub fn turn_end(&mut self, app: &mut CadApp, session: &str) {
+    /// `turn_end`: `session`'s undo groups close and its open turns end with `status`; they stay
+    /// until the user keeps or discards them. A delegate's own `turn_end` ends nothing of its
+    /// parent's turn.
+    pub fn turn_end(&mut self, app: &mut CadApp, session: &str, status: Option<TurnStatus>) {
         let tabs: Vec<u64> = app.session.docs.iter().filter(|doc| doc.ai_group.as_deref() == Some(session)).map(|doc| doc.uid).collect();
         for uid in tabs {
             app.session.ai_group_end(uid, session);
         }
-        self.highlighting.turn_ended(app, Some(session));
+        turn::end_turns(app, Some(session), ended(status));
     }
 
     /// The connection ended or was replaced by a new one: no `turn_end` comes any more for the
@@ -214,13 +223,13 @@ impl Runner {
         for (uid, session) in open {
             app.session.ai_group_end(uid, &session);
         }
-        self.highlighting.turn_ended(app, None);
+        turn::end_turns(app, None, AiTurnStatus::Completed);
     }
 
-    /// Each frame, before the requests: the highlight goes once the user acts on its tab.
+    /// Each frame, before the requests: the turns of closed tabs go. The user's own work on a tab
+    /// keeps its turns.
     pub fn observe(&mut self, app: &mut CadApp) {
-        let users_work = self.users_work(app);
-        self.highlighting.observe(app, users_work);
+        turn::drop_closed(app);
     }
 
     /// Protocol 1: a chat works on the tab it is bound to, and only while the user looks at it.
@@ -249,8 +258,8 @@ impl Runner {
 
     /// Protocol 2: a request runs on the tab it names, or on the active tab, without changing the
     /// tab the user sees; only `new_drawing` and `open` switch to the tab they create (protocol 3:
-    /// unless `background`). Protocol 3 runs each edit inside its session's undo group on the tab
-    /// and highlights what it created or changed.
+    /// unless `background`). Protocol 3 runs each edit inside its turn's undo group on the tab and
+    /// records it in the turn.
     fn run_v2(&mut self, app: &mut CadApp, ctx: &egui::Context, protocol: u32, request: &Request) -> Answer {
         let (tool, args) = (request.tool.as_str(), &request.arguments);
         match tool {
@@ -280,15 +289,19 @@ impl Runner {
         let Some((index, uid)) = target.and_then(|index| app.session.docs.get(index).map(|doc| (index, doc.uid))) else {
             return Answer::untargeted(Reply::refused(ErrorCode::NoDrawing, NO_DRAWING_MESSAGE));
         };
-        let turn = (protocol >= PROTOCOL_3 && EDIT_TOOLS.contains(&tool)).then_some(request.session.as_str());
-        let group = turn.filter(|_| may_edit(tool, args));
-        let before = turn.and_then(|_| app.session.docs.get(index)).map(|doc| doc.doc.clone());
+        // The chat the user talks to owns the turn and its undo group.
+        let from_turn = request.turn.as_deref().filter(|_| protocol >= PROTOCOL_4);
+        let root = from_turn.unwrap_or(&request.session);
+        let group = (protocol >= PROTOCOL_3 && may_edit(tool, args)).then_some(root);
+        let before = group.and_then(|_| app.session.docs.get(index)).map(|doc| doc.doc.clone());
+        let now = std::time::Instant::now();
         let (reply, render) = if index == app.session.active {
             if self.users_work(app) {
                 return Answer::untargeted(Reply::refused(ErrorCode::Busy, BUSY_MESSAGE));
             }
-            if let Some(session) = group {
-                let _ = app.session.ai_group_touch(session);
+            if let Some(root) = group {
+                turn::begin_edit(app, uid, root, from_turn.is_some(), now);
+                let _ = app.session.ai_group_touch(root);
             }
             let (reply, _, render) = self.on_active_tab(app, ctx, protocol, tool, args);
             (reply, render)
@@ -298,10 +311,13 @@ impl Runner {
             if app.session.lisp_running() {
                 return Answer::untargeted(Reply::refused(ErrorCode::Busy, BUSY_MESSAGE));
             }
+            if let Some(root) = group {
+                turn::begin_edit(app, uid, root, from_turn.is_some(), now);
+            }
             on_background_tab(app, ctx, index, group, tool, args)
         };
-        if let (Some(session), Some(before)) = (turn, &before) {
-            self.highlighting.record(app, session, uid, before, std::time::Instant::now());
+        if let (Some(root), Some(before)) = (group, &before) {
+            turn::record_edit(app, uid, root, before, now);
         }
         Answer { reply: hide_reply_paths(app, reply), drawing: Some(uid), render }
     }
@@ -369,7 +385,7 @@ impl Runner {
 /// Runs on tab `index` while the user keeps the active tab: the engine has one command slot for
 /// all tabs, so the user's work there is parked, the tab made current for this call only, and
 /// both put back before the next frame. Nothing zooms, and a command left waiting is cancelled,
-/// since the next call may come while the user works in their own tab. `turn`: the session whose
+/// since the next call may come while the user works in their own tab. `turn`: the chat whose
 /// undo group the call joins (protocol 3).
 fn on_background_tab(
     app: &mut CadApp,
