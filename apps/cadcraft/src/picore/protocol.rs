@@ -4,8 +4,9 @@
 //! Protocol 3 adds `turn_end` (an agent turn ended) and tabs opened in the background
 //! (`req.background`). Protocol 4 names the window (`hello.window`), says whether it has the focus
 //! (`state.active`), and which drawing is in view and what AI drew in it (`view.drawing`, `view.ai`),
-//! the chat a request's turn belongs to (`req.turn`), how a turn ended (`turn_end.status`), and the
-//! user's discard of an AI turn (`discarded`).
+//! the chat a request's turn belongs to (`req.turn`), what the user approved for a request
+//! (`req.confirm`), how a turn ended (`turn_end.status`), and the user's discard of an AI turn
+//! (`discarded`).
 
 use cadcraft_ui_egui::AiDiscard;
 use serde::{Deserialize, Serialize};
@@ -198,6 +199,8 @@ pub struct Request {
     /// Protocol 4: the chat the user talks to, whose turn this request is part of (a delegate's
     /// parent); absent means `session`'s own.
     pub turn: Option<String>,
+    /// Protocol 4: actions the user approved for this request, e.g. "erase".
+    pub confirm: Vec<String>,
 }
 
 /// What a server frame asks for.
@@ -262,7 +265,15 @@ pub fn parse(text: &str) -> ServerFrame {
                 Some(Value::String(turn)) if turn.chars().count() <= TURN_CHARS => Some(turn.clone()),
                 Some(_) => return ServerFrame::BadRequest { id, message: "`turn` must be a string of at most 128 characters.".into() },
             };
-            ServerFrame::Request(Request { id, session, tool, arguments, drawing, background, turn })
+            // Unknown approvals are kept but grant nothing, so a newer pi-core's are not refused.
+            let confirm = match frame.get("confirm") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(Value::Array(items)) if items.iter().all(Value::is_string) => {
+                    items.iter().filter_map(Value::as_str).map(str::to_owned).collect()
+                }
+                Some(_) => return ServerFrame::BadRequest { id, message: "confirm must be a list of strings".into() },
+            };
+            ServerFrame::Request(Request { id, session, tool, arguments, drawing, background, turn, confirm })
         }
         _ => ServerFrame::Ignored,
     }
@@ -367,6 +378,28 @@ mod tests {
         assert_eq!(turn(r#"{"t":"req","id":"1","session":"s","tool":"t"}"#), None);
     }
 
+    const REQ: &str = r#"{"t":"req","id":"1","session":"s","tool":"execute","arguments":{}"#;
+
+    #[test]
+    fn req_with_confirm_parses() {
+        let ServerFrame::Request(request) = parse(&format!(r#"{REQ},"confirm":["erase"]}}"#)) else { panic!("not a request") };
+        assert_eq!(request.confirm, vec!["erase"]);
+    }
+
+    #[test]
+    fn req_without_confirm_has_none() {
+        let ServerFrame::Request(request) = parse(&format!("{REQ}}}")) else { panic!("not a request") };
+        assert!(request.confirm.is_empty());
+    }
+
+    #[test]
+    fn bad_confirm_is_a_bad_request() {
+        assert_eq!(
+            parse(&format!(r#"{REQ},"confirm":"erase"}}"#)),
+            ServerFrame::BadRequest { id: "1".into(), message: "confirm must be a list of strings".into() }
+        );
+    }
+
     #[test]
     fn req_refuses_a_long_turn() {
         let frame = |turn: String| json!({"t": "req", "id": "1", "session": "s", "tool": "t", "turn": turn}).to_string();
@@ -442,7 +475,8 @@ mod tests {
                 arguments: json!({"width": 64}),
                 drawing: None,
                 background: false,
-                turn: None
+                turn: None,
+                confirm: Vec::new()
             })
         );
         assert!(matches!(parse(r#"{"t":"req","id":"1","session":"s","tool":"t"}"#), ServerFrame::Request(r) if r.arguments == json!({})));

@@ -18,7 +18,16 @@ use crate::picore::protocol::{PROTOCOL_1, PROTOCOL_2, PROTOCOL_3, PROTOCOL_4, Tu
 use cadcraft_ui_egui::{AiDiscard, AiTurnStatus};
 
 fn request(session: &str, tool: &str, args: Value, drawing: Option<String>) -> Request {
-    Request { id: "r".into(), session: session.into(), tool: tool.into(), arguments: args, drawing, background: false, turn: None }
+    Request {
+        id: "r".into(),
+        session: session.into(),
+        tool: tool.into(),
+        arguments: args,
+        drawing,
+        background: false,
+        turn: None,
+        confirm: Vec::new(),
+    }
 }
 
 /// A protocol-1 request, with the chat's binding.
@@ -1085,4 +1094,36 @@ fn ai_mark_opens_no_group() {
     assert_eq!((app.session.docs[0].ai_group.as_deref(), app.session.docs[1].ai_group.as_deref()), (None, None));
     assert_eq!(app.ai_turns.iter().map(|turn| (turn.uid, turn.marks.len())).collect::<Vec<_>>(), vec![(a, 1), (b, 1)]);
     app.session.cancel();
+}
+
+/// A protocol-4 erase of `handle` from session `s`, carrying the user's approvals `confirm`.
+fn erase_request(handle: Handle, confirm: Vec<String>) -> Request {
+    Request { confirm, ..request("s", "execute", json!({"command": "erase", "params": {"handles": [handle.hex()]}}), None) }
+}
+
+/// A tab with one line the user drew; returns its index and the line.
+fn users_line(app: &mut CadApp) -> (usize, Handle) {
+    let index = app.session.active;
+    app.session.execute("line", &json!({"points": [[0, 0], [100, 0]]})).unwrap();
+    let line = *model(app, index).iter().next().unwrap();
+    (index, line)
+}
+
+#[test]
+fn unconfirmed_erase_of_user_objects_is_refused() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (index, line) = users_line(&mut app);
+    let answer = runner.run(&mut app, &egui::Context::default(), PROTOCOL_4, &erase_request(line, Vec::new()));
+    let text = error_text(&answer.reply);
+    assert!(text.starts_with("ERASE_GUARD:"), "{text}");
+    assert_eq!(entities(&app, index), 1);
+}
+
+#[test]
+fn confirmed_erase_runs() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (index, line) = users_line(&mut app);
+    let answer = runner.run(&mut app, &egui::Context::default(), PROTOCOL_4, &erase_request(line, vec!["erase".into()]));
+    done(&answer.reply);
+    assert_eq!(entities(&app, index), 0);
 }

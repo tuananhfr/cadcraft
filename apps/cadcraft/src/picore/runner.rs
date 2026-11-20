@@ -3,10 +3,11 @@
 //! by content, and local paths hidden from replies. From protocol 3 each agent turn is one undo
 //! group per tab ([`Runner::turn_end`]), kept as a turn the user keeps or discards
 //! ([`CadApp::ai_turns`]); from protocol 4 the turn is the user's chat's (`req.turn`), so its
-//! delegates share it.
+//! delegates share it, and a request may carry the user's approval to erase (`req.confirm`).
 
 use std::collections::HashMap;
 
+use cadcraft_engine::remote::{ERASE, with_confirmed};
 use cadcraft_mcp::{Backend, call_tool};
 use cadcraft_ui_egui::control::RenderJob;
 use cadcraft_ui_egui::{AiTurnStatus, CadApp};
@@ -78,6 +79,12 @@ fn active_prompt(app: &CadApp) -> Option<(u64, Option<String>)> {
 
 fn active_uid(app: &CadApp) -> Option<u64> {
     app.session.state().ok().map(|doc| doc.uid)
+}
+
+/// The approvals the engine sees for `request`: only `erase`, and only from protocol 4, where
+/// pi-core sends it after the user approved.
+fn approvals(protocol: u32, request: &Request) -> &'static [&'static str] {
+    if protocol >= PROTOCOL_4 && request.confirm.iter().any(|what| what == ERASE) { &[ERASE] } else { &[] }
 }
 
 /// How a turn that pi-core says ended stands; a `turn_end` without a status is a completed run.
@@ -301,6 +308,7 @@ impl Runner {
         let group = (protocol >= PROTOCOL_3 && may_edit(tool, args)).then_some(root);
         let before = group.and_then(|_| app.session.docs.get(index)).map(|doc| doc.doc.clone());
         let now = std::time::Instant::now();
+        let approved = approvals(protocol, request);
         let (reply, render) = if index == app.session.active {
             if self.users_work(app) {
                 return Answer::untargeted(Reply::refused(ErrorCode::Busy, BUSY_MESSAGE));
@@ -309,7 +317,7 @@ impl Runner {
                 turn::begin_edit(app, uid, root, from_turn.is_some(), now);
                 let _ = app.session.ai_group_touch(root);
             }
-            let (reply, _, render) = self.on_active_tab(app, ctx, protocol, tool, args);
+            let (reply, _, render) = with_confirmed(approved, || self.on_active_tab(app, ctx, protocol, tool, args));
             (reply, render)
         } else {
             // A routine's state is the engine's own and cannot be set aside, and one waiting in a
@@ -320,7 +328,7 @@ impl Runner {
             if let Some(root) = group {
                 turn::begin_edit(app, uid, root, from_turn.is_some(), now);
             }
-            on_background_tab(app, ctx, index, group, tool, args)
+            with_confirmed(approved, || on_background_tab(app, ctx, index, group, tool, args))
         };
         if let (Some(root), Some(before)) = (group, &before) {
             turn::record_edit(app, uid, root, before, now);
