@@ -5377,6 +5377,7 @@ echo	there is no plot styles folder that can be written here	không có thư m�
 	`path` turns back on itself at point {}	`path` quay ngược lại chính nó tại điểm {}
 	the closed `path` encloses no area	`path` khép kín không bao diện tích nào
 	segment {i} of `path` is too short for the wall thickness at its corners	đoạn {i} của `path` quá ngắn so với chiều dày tường tại các góc của nó
+	`{field}` does not apply to a {}	`{field}` không áp dụng cho {}
 	Profile Drawing	Tóm tắt bản vẽ
 	Query Drawing	Truy vấn bản vẽ
 	`{key}` must hold names	`{key}` phải chứa các tên

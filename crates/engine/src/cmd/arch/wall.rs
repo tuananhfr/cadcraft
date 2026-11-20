@@ -60,7 +60,7 @@ impl Build for Wall {
 }
 
 impl Shape {
-    fn from_op(w: &Wall, id: String, seq: u64) -> Result<Shape> {
+    pub(crate) fn from_op(w: &Wall, id: String, seq: u64) -> Result<Shape> {
         let thickness = positive("thickness", w.thickness)?;
         if w.path.len() > MAX_POINTS {
             return Err(invalid(format!("`path` holds more than {MAX_POINTS} points")));
