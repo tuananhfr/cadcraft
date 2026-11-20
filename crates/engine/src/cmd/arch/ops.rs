@@ -53,11 +53,11 @@ pub(crate) struct Grid {
     pub labels_x: Option<Vec<String>>,
     #[serde(default)]
     pub labels_y: Option<Vec<String>>,
-    #[serde(default = "grid_extend")]
-    pub extend: f64,
+    #[serde(default)]
+    pub extend: Option<f64>,
     /// Bubble diameter.
-    #[serde(default = "grid_bubble")]
-    pub bubble: f64,
+    #[serde(default)]
+    pub bubble: Option<f64>,
     #[serde(default = "yes")]
     pub dims: bool,
     #[serde(default)]
@@ -147,8 +147,8 @@ pub(crate) struct Room {
     /// Lines added to the pick's walls, not drawn: they close an open passage.
     #[serde(default)]
     pub close: Option<Vec<[Pt; 2]>>,
-    #[serde(default = "room_text_height")]
-    pub text_height: f64,
+    #[serde(default)]
+    pub text_height: Option<f64>,
     /// A room already drawn with this id is replaced.
     #[serde(default)]
     pub id: Option<String>,
@@ -164,8 +164,8 @@ pub(crate) struct Dims {
     #[serde(default)]
     pub overall: bool,
     /// Dimension text height in drawing units.
-    #[serde(default = "text_height")]
-    pub text_height: f64,
+    #[serde(default)]
+    pub text_height: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -173,8 +173,8 @@ pub(crate) struct Dims {
 pub(crate) struct Text {
     pub at: Pt,
     pub text: String,
-    #[serde(default = "text_height")]
-    pub height: f64,
+    #[serde(default)]
+    pub height: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -185,18 +185,6 @@ pub(crate) struct Raw {
     pub params: Option<Value>,
 }
 
-fn grid_extend() -> f64 {
-    1500.0
-}
-fn grid_bubble() -> f64 {
-    800.0
-}
 fn yes() -> bool {
     true
-}
-fn room_text_height() -> f64 {
-    300.0
-}
-pub(super) fn text_height() -> f64 {
-    250.0
 }

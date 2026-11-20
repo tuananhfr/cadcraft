@@ -7,7 +7,7 @@ use cadcraft_geom::{EPS, Vec2, Vec3};
 use serde_json::json;
 
 use super::ops::Dims;
-use super::{Build, Ctx, Role, invalid, point, positive};
+use super::{Build, Ctx, Role, invalid, point, positive, units};
 use crate::Result;
 use crate::assoc::SnapIndex;
 use crate::cmd::annotate::linear_kind;
@@ -29,7 +29,7 @@ impl Build for Dims {
         if !(self.offset.is_finite() && self.offset.abs() <= super::LIMIT) {
             return Err(invalid("`offset` must be a finite number"));
         }
-        let text_height = positive("text_height", self.text_height)?;
+        let text_height = positive("text_height", self.text_height.unwrap_or(units::DIM_TEXT_MM * cx.paper))?;
         chain(cx, &pts, self.offset, self.overall, text_height)
     }
 }
