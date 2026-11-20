@@ -1130,7 +1130,6 @@ impl Session {
     /// Start a command by name or alias as if typed at the command line.
     pub fn start(&mut self, name: &str) -> Result<()> {
         lisp::trust::check_input(self)?;
-        self.end_ai_group_for_user();
         self.last_polar = None;
         let name = name.trim();
         let (transparent, name) = match name.strip_prefix('\'') {
@@ -1141,6 +1140,11 @@ impl Session {
         // A command-line form with an id of its own (-ATTEDIT) is not the command it prefixes.
         let dashed = cmd::resolve_alias(&name.trim_start_matches(['_', '.']).to_ascii_lowercase());
         let id = if find_command(&dashed).is_some() { dashed } else { cmd::resolve_alias(&lower) };
+        // View and inquiry commands are not the user's work on the drawing; LISP commands and
+        // unknown names close the group as before.
+        if find_command(&id).is_none_or(|c| c.undoable || UNDO_HISTORY_IDS.contains(&c.id)) {
+            self.end_ai_group_for_user();
+        }
         let Some(spec) = find_command(&id) else {
             // A command defined in LISP: (defun c:NAME …).
             if !transparent && let Some(f) = self.lisp_command(&lower) {
