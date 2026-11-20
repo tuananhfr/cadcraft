@@ -61,7 +61,20 @@ pub(crate) struct Grid {
     #[serde(default = "yes")]
     pub dims: bool,
     #[serde(default)]
+    pub bubbles: Bubbles,
+    #[serde(default)]
     pub id: Option<String>,
+}
+
+/// The axis ends that get a bubble, and so the sides that get dimensions: `start` is below and
+/// left of the grid, `end` above and right.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Bubbles {
+    #[default]
+    Both,
+    Start,
+    End,
 }
 
 #[derive(Debug, Deserialize)]

@@ -1,11 +1,11 @@
-//! The `grid` op: structural axes with labelled bubbles, and a chain of axis dimensions below
-//! and to the left.
+//! The `grid` op: structural axes with labelled bubbles at one or both ends, and on each bubbled
+//! side a chain of axis dimensions with an overall.
 
 use cadcraft_doc::{Circle, EntityKind, HAlign, Handle, Line, VAlign};
 use cadcraft_geom::Vec2;
 use serde_json::json;
 
-use super::ops::Grid;
+use super::ops::{Bubbles, Grid};
 use super::tag;
 use super::text::{label, line};
 use super::{Build, Ctx, LIMIT, Role, dims, invalid, non_negative, positive, units};
@@ -30,19 +30,31 @@ impl Build for Grid {
         let (x0, x1) = span(&xs);
         let (y0, y1) = span(&ys);
         let r = bubble / 2.0;
+        let start = matches!(self.bubbles, Bubbles::Both | Bubbles::Start);
+        let end = matches!(self.bubbles, Bubbles::Both | Bubbles::End);
         let mut axis_lines = Vec::with_capacity(xs.len() + ys.len());
-        let mut marks = Vec::with_capacity(xs.len() + ys.len());
+        let mut marks = Vec::with_capacity(2 * (xs.len() + ys.len()));
         for (x, label) in xs.iter().zip(&labels_x) {
             axis_lines.push((Vec2::new(*x, y0 - extend), Vec2::new(*x, y1 + extend), label, "x", *x));
-            marks.push((Vec2::new(*x, y0 - extend - r), label.as_str()));
+            if start {
+                marks.push((Vec2::new(*x, y0 - extend - r), label.as_str()));
+            }
+            if end {
+                marks.push((Vec2::new(*x, y1 + extend + r), label.as_str()));
+            }
         }
         for (y, label) in ys.iter().zip(&labels_y) {
             axis_lines.push((Vec2::new(x0 - extend, *y), Vec2::new(x1 + extend, *y), label, "y", *y));
-            marks.push((Vec2::new(x0 - extend - r, *y), label.as_str()));
+            if start {
+                marks.push((Vec2::new(x0 - extend - r, *y), label.as_str()));
+            }
+            if end {
+                marks.push((Vec2::new(x1 + extend + r, *y), label.as_str()));
+            }
         }
         // The axis dash reads at its paper size once plotted at the batch's scale.
         let ltscale = units::linetype_scale(cx.doc, cx.scale);
-        let mut out = Vec::with_capacity(axis_lines.len() * 3 + xs.len() + ys.len());
+        let mut out = Vec::with_capacity(axis_lines.len() + marks.len() * 2 + 2 * (xs.len() + ys.len()));
         for (a, b, label, dir, at) in axis_lines {
             let axis = EntityKind::Line(Line { a: a.to3(0.0), b: b.to3(0.0) });
             let data = json!({"id": id, "axis": label, "dir": dir, "at": at});
@@ -57,24 +69,44 @@ impl Build for Grid {
         }
         if self.dims {
             let text_height = units::DIM_TEXT_MM * cx.paper;
-            // Between the outer axes and the bubbles: measured from the axis ends, half way in.
             let mut sorted_x = xs.clone();
             sorted_x.sort_by(f64::total_cmp);
-            if sorted_x.len() > 1 {
-                let pts: Vec<Vec2> = sorted_x.iter().map(|x| Vec2::new(*x, y0 - extend)).collect();
-                out.extend(dims::chain(cx, &pts, extend / 2.0, false, text_height)?);
-            }
             let mut sorted_y = ys.clone();
             sorted_y.sort_by(f64::total_cmp);
-            if sorted_y.len() > 1 {
-                let pts: Vec<Vec2> = sorted_y.iter().map(|y| Vec2::new(x0 - extend, *y)).collect();
-                // Going up the chain, its left is -x, away from the grid.
-                out.extend(dims::chain(cx, &pts, -extend / 2.0, false, text_height)?);
+            // Per bubbled side: where the axes end there, and the sign that points an offset at the grid.
+            let mut sides = Vec::with_capacity(2);
+            if start {
+                sides.push((y0 - extend, x0 - extend, 1.0));
+            }
+            if end {
+                sides.push((y1 + extend, x1 + extend, -1.0));
+            }
+            for (axis_end_y, axis_end_x, toward_grid) in sides {
+                if sorted_x.len() > 1 {
+                    let pts: Vec<Vec2> = sorted_x.iter().map(|x| Vec2::new(*x, axis_end_y)).collect();
+                    out.extend(axis_dims(cx, &pts, toward_grid * extend / 2.0, text_height)?);
+                }
+                if sorted_y.len() > 1 {
+                    let pts: Vec<Vec2> = sorted_y.iter().map(|y| Vec2::new(axis_end_x, *y)).collect();
+                    // Going up the chain, its left is -x.
+                    out.extend(axis_dims(cx, &pts, -toward_grid * extend / 2.0, text_height)?);
+                }
             }
         }
         cx.id = Some(id);
         Ok(out)
     }
+}
+
+/// The axis chain `offset` from the axis ends `pts` (half the extend in, between the outer axes
+/// and the bubbles) and, with three or more axes, the overall half as far in: outside the chain
+/// yet short of the bubbles. Two axes make the chain itself the overall.
+fn axis_dims(cx: &mut Ctx, pts: &[Vec2], offset: f64, text_height: f64) -> Result<Vec<Handle>> {
+    let mut out = dims::chain(cx, pts, offset, false, text_height)?;
+    if let (true, Some(&first), Some(&last)) = (pts.len() > 2, pts.first(), pts.last()) {
+        out.extend(dims::chain(cx, &[first, last], offset / 2.0, false, text_height)?);
+    }
+    Ok(out)
 }
 
 /// Axis positions: one to [`MAX_AXES`] finite values, none repeated.
@@ -106,14 +138,17 @@ fn labels(field: &str, given: Option<&[String]>, n: usize, default: impl Fn(usiz
     }
 }
 
-/// Column-style letters: A…Z, then AA, AB…
+/// Grid letters leave out I and O, which read as 1 and 0 (VN practice).
+const LETTERS: &[u8; 24] = b"ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+/// Column-style letters from [`LETTERS`]: A…Z, then AA, AB…
 fn letters(i: usize) -> String {
+    let base = LETTERS.len();
     let mut n = i + 1;
     let mut out = Vec::new();
     while n > 0 {
-        let d = (n - 1) % 26;
-        out.push(char::from(b'A' + d as u8));
-        n = (n - 1) / 26;
+        out.push(char::from(LETTERS[(n - 1) % base]));
+        n = (n - 1) / base;
     }
     out.iter().rev().collect()
 }
@@ -123,7 +158,7 @@ mod tests {
     use super::letters;
 
     #[test]
-    fn letters_go_past_z() {
-        assert_eq!([0, 1, 25, 26, 27, 51, 52, 701, 702].map(letters), ["A", "B", "Z", "AA", "AB", "AZ", "BA", "ZZ", "AAA"]);
+    fn letters_skip_i_and_o() {
+        assert_eq!([0, 7, 8, 12, 13, 23, 24, 25].map(letters), ["A", "H", "J", "N", "P", "Z", "AA", "AB"]);
     }
 }
