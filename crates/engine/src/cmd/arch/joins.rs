@@ -109,7 +109,7 @@ fn faces(s: &Shape, corners: &[Option<[Vec2; 2]>; 2]) -> [Vec<(Vec2, Vec2)>; 2] 
     f
 }
 
-fn bands(s: &Shape, corners: &[Option<[Vec2; 2]>; 2]) -> Vec<Band> {
+pub(crate) fn bands(s: &Shape, corners: &[Option<[Vec2; 2]>; 2]) -> Vec<Band> {
     let [fa, fb] = faces(s, corners);
     s.segments().iter().zip(fa.iter().zip(&fb)).map(|((p, q), (a, b))| Band { corners: [a.0, a.1, b.1, b.0], dir: (*q - *p).normalized() }).collect()
 }

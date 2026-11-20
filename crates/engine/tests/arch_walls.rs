@@ -7,8 +7,8 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 use std::sync::Arc;
 
 use cadcraft_engine::Session;
-use cadcraft_engine::doc::{Common, DimKind, Entity, EntityKind, Handle, Line, Space, entity_bounds};
-use cadcraft_engine::geom::{Bounds2, Vec2};
+use cadcraft_engine::doc::{Common, DimKind, Entity, EntityKind, Handle, Hatch, Line, Space, entity_bounds};
+use cadcraft_engine::geom::{Bounds2, Vec2, shoelace};
 use common::arch::{apply, tag_of, tagged};
 use serde_json::{Value, json};
 
@@ -678,6 +678,82 @@ fn dims_keep_their_measurement_when_a_later_batch_joins_or_cuts_their_wall() {
         let faces = wall_handles(&s, "w1").into_iter().filter_map(|h| segment(&s, h)).collect::<Vec<_>>();
         assert!(faces.len() >= 3, "{what}: the edited wall is still found by its tag: {faces:?}");
     }
+}
+
+/// The hatches on the wall fill layer.
+fn fills(s: &Session) -> Vec<Hatch> {
+    on_layer(s, "A-WALL-PATT")
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Hatch(h) => Some(h.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The area the hatches cover: each outer loop less its holes.
+fn fill_area(hs: &[Hatch]) -> f64 {
+    hs.iter()
+        .flat_map(|h| &h.loops)
+        .map(|l| {
+            let a = shoelace(&l.vertices.iter().map(|v| v.p).collect::<Vec<_>>()).abs();
+            if l.outer { a } else { -a }
+        })
+        .sum()
+}
+
+fn hatch_count(s: &Session) -> usize {
+    s.doc().unwrap().model.iter().filter(|e| matches!(e.kind, EntityKind::Hatch(_))).count()
+}
+
+#[test]
+fn walls_get_one_fill_per_piece() {
+    let mut s = metric();
+    let r = apply(&mut s, json!([closed_wall(), partition()]));
+    let f = fills(&s);
+    assert!(!f.is_empty() && f.iter().all(|h| h.solid), "{f:?}");
+    let want = (8000.0 * 12000.0 - 7600.0 * 11600.0) + 100.0 * 11600.0;
+    assert!((fill_area(&f) - want).abs() <= 1.0, "fill area {} want {want}", fill_area(&f));
+    assert_eq!(r["fills"].as_array().map(Vec::len), Some(f.len()), "{r}");
+}
+
+#[test]
+fn an_opening_cuts_the_fill() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), partition()]));
+    let before = fill_area(&fills(&s));
+    apply(&mut s, json!([{"op": "opening", "type": "door", "at": [2000, 100], "width": 900}]));
+    let f = fills(&s);
+    let after = fill_area(&f);
+    assert!((before - after - 900.0 * 200.0).abs() <= 1.0, "fill area {before} then {after}");
+    let in_gap = |p: Vec2| p.x > 1550.0 + TOL && p.x < 2450.0 - TOL && p.y > TOL && p.y < 200.0 - TOL;
+    let points: Vec<Vec2> = f.iter().flat_map(|h| &h.loops).flat_map(|l| l.vertices.iter().map(|v| v.p)).collect();
+    assert!(!points.iter().any(|p| in_gap(*p)), "{points:?}");
+}
+
+#[test]
+fn wall_fill_none_draws_no_fill() {
+    let mut s = metric();
+    apply(&mut s, json!({"wall_fill": "none", "ops": [closed_wall(), partition()]}));
+    assert_eq!(hatch_count(&s), 0);
+}
+
+#[test]
+fn fills_are_one_undo_step_with_the_walls() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), partition()]));
+    assert!(!fills(&s).is_empty());
+    s.execute("undo", &json!({})).unwrap();
+    assert!(tagged(&s, "wall").is_empty());
+    assert_eq!(hatch_count(&s), 0);
+}
+
+#[test]
+fn an_unknown_fill_pattern_is_refused() {
+    let mut s = metric();
+    let e = s.execute("arch.apply", &json!({"wall_fill": "NOPE", "ops": [closed_wall()]})).unwrap_err().to_string();
+    assert!(e.contains("`wall_fill`: no hatch pattern `NOPE`"), "{e}");
+    assert!(tagged(&s, "wall").is_empty());
 }
 
 #[test]
