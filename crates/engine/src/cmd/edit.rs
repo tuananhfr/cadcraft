@@ -21,6 +21,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .interactive(|_| Ok(Box::new(UndoM::default()))),
         CommandSpec::new("redo", "Redo", run_redo).menu(&["Edit", "Redo"]).key("Cmd+Shift+Z").params("{count?: n}").noundo(),
         CommandSpec::new("mredo", "Redo", run_mredo).params("{count?: n} | {all: true}").noundo().interactive(|_| Ok(Box::new(MredoM))),
+        CommandSpec::new("ai.discard", "Discard AI Turn", run_ai_discard).params("{}").noundo(),
         CommandSpec::new("cutclip", "Cut", run_cut)
             .menu(&["Edit", "Cut"])
             .key("Cmd+X")
@@ -63,6 +64,14 @@ pub fn specs() -> Vec<CommandSpec> {
             .noundo()
             .interactive(|_| Ok(Box::new(SelectM::default()))),
     ]
+}
+
+/// Discards the turn the host gave with [`crate::ai_turn::with_turn`] on the active tab.
+fn run_ai_discard(s: &mut Session, _: &Value) -> Result<Value> {
+    let ledger = crate::ai_turn::given_turn().ok_or_else(|| EngineError::Other("No AI turn to discard.".into()))?;
+    let uid = s.state()?.uid;
+    let report = s.ai_turn_discard(uid, &ledger)?;
+    Ok(json!({ "exact": report.exact, "objects": report.objects, "partial": report.partial }))
 }
 
 /// A programmatic undo/redo (`engine.execute`, MCP, control channel, scripts) first ends a running

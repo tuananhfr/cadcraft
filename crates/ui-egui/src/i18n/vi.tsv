@@ -5399,3 +5399,7 @@ echo	there is no plot styles folder that can be written here	không có thư m�
 	Locate in Drawing	Định vị trong bản vẽ
 	give exactly one of `point`, `window` and `handles`	chỉ đưa một trong `point`, `window` và `handles`
 	`point` must be [x, y]	`point` phải là [x, y]
+	Discard AI Turn	Bỏ lượt vẽ của AI
+	Finish the running command, then discard.	Hãy kết thúc lệnh đang chạy rồi mới bỏ.
+	Another AI turn is drawing in this drawing.	Một lượt AI khác đang vẽ trong bản vẽ này.
+	No AI turn to discard.	Không có lượt vẽ AI nào để bỏ.

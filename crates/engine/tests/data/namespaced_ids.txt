@@ -7,6 +7,7 @@
 -xref	cad.other.-xref
 3dorbit	cad.other.3dorbit
 3dpoly	cad.draw.3dpoly
+ai.discard	cad.other.ai.discard
 ai_deselect	cad.other.ai_deselect
 aiobjectscaleadd	cad.modify.aiobjectscaleadd
 aiobjectscaleremove	cad.modify.aiobjectscaleremove
