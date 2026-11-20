@@ -111,7 +111,7 @@ fn grid_draws_axes_bubbles_and_dims() {
             c
         })
         .collect();
-    assert_eq!(bubbles.len(), 5);
+    assert_eq!(bubbles.len(), 10);
     let mut labels: Vec<String> = Vec::new();
     for e in &g {
         if let EntityKind::Text(t) = &e.kind {
@@ -120,9 +120,67 @@ fn grid_draws_axes_bubbles_and_dims() {
         }
     }
     labels.sort();
-    assert_eq!(labels, ["1", "2", "3", "A", "B"]);
-    assert_eq!(measured(&on_layer(&s, "A-DIMS")), [4000.0, 6000.0, 6000.0]);
+    assert_eq!(labels, ["1", "1", "2", "2", "3", "3", "A", "A", "B", "B"]);
+    assert_eq!(measured(&on_layer(&s, "A-DIMS")), [4000.0, 4000.0, 6000.0, 6000.0, 6000.0, 6000.0, 12000.0, 12000.0]);
     assert_eq!(clayer(&s), before);
+}
+
+fn bubble_centres(s: &Session) -> Vec<Vec2> {
+    on_layer(s, "A-GRID")
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Circle(c) => Some(c.center.xy()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn grid_has_bubbles_at_both_ends() {
+    let mut s = metric();
+    apply(&mut s, json!([grid()]));
+    let centres = bubble_centres(&s);
+    assert_eq!(centres.len(), 10);
+    let mut at_x0: Vec<f64> = centres.iter().filter(|c| c.x == 0.0).map(|c| c.y).collect();
+    at_x0.sort_by(f64::total_cmp);
+    assert_eq!(at_x0, [-1900.0, 5900.0]);
+}
+
+#[test]
+fn grid_dims_on_both_sides_with_overall() {
+    let mut s = metric();
+    apply(&mut s, json!([grid()]));
+    assert_eq!(measured(&on_layer(&s, "A-DIMS")), [4000.0, 4000.0, 6000.0, 6000.0, 6000.0, 6000.0, 12000.0, 12000.0]);
+}
+
+#[test]
+fn grid_overall_is_outside_the_chain() {
+    let mut s = metric();
+    apply(&mut s, json!([grid()]));
+    // Bottom side: dimensions measured along x whose line is below the grid; `defpt` is on the line.
+    let bottom: Vec<(f64, f64)> = on_layer(&s, "A-DIMS")
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Dimension(d) if d.p13.y == d.p14.y && d.defpt.y < 0.0 => Some(((d.p14.x - d.p13.x).abs(), d.defpt.y)),
+            _ => None,
+        })
+        .collect();
+    let overall: Vec<f64> = bottom.iter().filter(|(len, _)| (len - 12000.0).abs() < 1e-9).map(|(_, y)| *y).collect();
+    let chain: Vec<f64> = bottom.iter().filter(|(len, _)| (len - 6000.0).abs() < 1e-9).map(|(_, y)| *y).collect();
+    assert_eq!((overall.len(), chain.len()), (1, 2), "{bottom:?}");
+    let overall_y = overall.first().copied().unwrap();
+    assert!(chain.iter().all(|y| overall_y < *y), "overall at {overall_y}, chain at {chain:?}");
+    assert!(overall_y > -1500.0, "overall at {overall_y} reaches the bubbles");
+}
+
+#[test]
+fn bubbles_start_keeps_one_end() {
+    let mut s = metric();
+    let mut op = grid();
+    op["bubbles"] = json!("start");
+    apply(&mut s, json!([op]));
+    assert_eq!(bubble_centres(&s).len(), 5);
+    assert_eq!(measured(&on_layer(&s, "A-DIMS")), [4000.0, 6000.0, 6000.0, 12000.0]);
 }
 
 #[test]
