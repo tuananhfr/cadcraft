@@ -29,8 +29,8 @@
       },
       "layer": "A-DIMS",
       "tag": {
-        "id": null,
-        "kind": "dim"
+        "id": "d1",
+        "kind": "dims"
       },
       "type": "Dimension"
     },

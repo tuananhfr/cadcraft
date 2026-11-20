@@ -6,7 +6,6 @@ use cadcraft_doc::{DimKind, Drawing, EntityKind};
 use cadcraft_geom::{Bounds2, Vec2, angle_in_sweep};
 
 use super::super::covers;
-use super::super::dims::KIND;
 use super::super::tag::read_tag;
 use super::grid::Grid;
 use super::walls::{GAP_MIN_MM, closed_ring, near_segment};
@@ -98,7 +97,8 @@ pub(super) fn off_geometry(doc: &Drawing, per_mm: f64, report: &mut Report) {
     let mut dims = Vec::new();
     for e in doc.model.iter() {
         let EntityKind::Dimension(dm) = &e.kind else { continue };
-        if !matches!(dm.kind, DimKind::Linear { .. } | DimKind::Aligned) || !read_tag(&e.common).is_some_and(|(kind, _)| kind == KIND) {
+        // Any arch tag: a `dims` op's or a grid's, or `dim` from batches before objects had ids.
+        if !matches!(dm.kind, DimKind::Linear { .. } | DimKind::Aligned) || read_tag(&e.common).is_none() {
             continue;
         }
         let b = covers(doc, e);

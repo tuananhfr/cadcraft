@@ -37,6 +37,7 @@ mod pline_opts;
 pub mod plotters;
 mod props;
 pub(crate) mod ucs;
+pub use arch::{AgentSummary, agent_summary};
 pub use draw2::breakline::BreaklineOptions;
 pub use field::field_info;
 pub use inquiry::kind_area;

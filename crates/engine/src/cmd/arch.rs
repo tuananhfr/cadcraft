@@ -2,6 +2,7 @@
 //! dimensions, text and raw engine commands) applied as one command for agents. The batch is all
 //! or nothing, and it is one undo step.
 
+mod agent;
 mod check;
 mod dims;
 mod fill;
@@ -24,11 +25,13 @@ mod wall;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
-use cadcraft_doc::{DimKind, Drawing, Entity, EntityKind, Handle, Space, entity_bounds};
+use cadcraft_doc::{AgentRegion, DimKind, Drawing, Entity, EntityKind, Handle, Space, entity_bounds};
 use cadcraft_geom::{Bounds2, Vec2, shoelace};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use agent::RegionSpec;
+pub use agent::{AgentSummary, agent_summary};
 use fill::WallFill;
 use layers::LayerNames;
 pub(crate) use layers::{Layers, Role};
@@ -46,7 +49,10 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw, ...}] (1
                       layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?: layer name}, \
                       wall_fill?: \"solid\" (default) | \"none\" | hatch pattern name (cut walls around the batch are filled again), \
                       styles?: {text?: text style name (default PICORE-VN, Arial, added when missing), \
-                      dims?: dimension style name (default PICORE-VN, ticks and no trailing zeros, added when missing)}}";
+                      dims?: dimension style name (default PICORE-VN, ticks and no trailing zeros, added when missing)}, \
+                      region?: {name: 1 to 40 characters, label?: up to 80 characters, origin: [x, y], size: [width, height]} \
+                      (the part of the drawing the batch draws in: kept in the drawing by name, replaced when the name is \
+                      known, and set on every object the batch's non-raw ops draw)}";
 
 /// The most ops one batch takes.
 const MAX_OPS: usize = 500;
@@ -122,16 +128,19 @@ struct Params {
     styles: StyleNames,
     #[serde(default)]
     wall_fill: WallFill,
+    #[serde(default)]
+    region: Option<RegionSpec>,
 }
 
-/// A parsed batch: its ops, the layers by role, the plot scale denominator, the styles named and
-/// how cut walls are filled.
+/// A parsed batch: its ops, the layers by role, the plot scale denominator, the styles named, how
+/// cut walls are filled and the region it draws in.
 struct Batch {
     ops: Vec<Op>,
     layers: Layers,
     scale: f64,
     styles: StyleNames,
     wall_fill: WallFill,
+    region: Option<AgentRegion>,
 }
 
 fn parse(p: &Value) -> Result<Batch> {
@@ -144,8 +153,9 @@ fn parse(p: &Value) -> Result<Batch> {
         return Err(invalid(format!("`scale` must be a plot scale denominator from 1 to {}", units::MAX_SCALE)));
     }
     params.wall_fill.check()?;
+    let region = params.region.map(RegionSpec::check).transpose()?;
     let ops = params.ops.iter().enumerate().map(|(i, v)| Op::deserialize(v).map_err(|e| invalid(format!("op {i}: {e}")))).collect::<Result<_>>()?;
-    Ok(Batch { ops, layers: Layers::new(&params.layers).map_err(invalid)?, scale, styles: params.styles, wall_fill: params.wall_fill })
+    Ok(Batch { ops, layers: Layers::new(&params.layers).map_err(invalid)?, scale, styles: params.styles, wall_fill: params.wall_fill, region })
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
@@ -231,7 +241,7 @@ struct Applied {
 }
 
 fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
-    let Batch { ops, layers, scale, styles: names, wall_fill } = batch;
+    let Batch { ops, layers, scale, styles: names, wall_fill, region } = batch;
     let mut warnings: Vec<Warning> = units_warning(&entry.doc).into_iter().collect();
     // Built ops go into one copy of the drawing; it is put in place before a raw op so the raw
     // command sees them, and at the end.
@@ -317,6 +327,10 @@ fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
     let clayer = entry.doc.header.str("CLAYER", "0");
     if st.doc.header.str("CLAYER", "0") != clayer {
         Arc::make_mut(&mut st.doc).header.set_str("CLAYER", &clayer);
+    }
+    // After the raw ops, which may erase or move what built ops drew.
+    if region.is_some() || ops.iter().any(|op| !matches!(op, Op::Raw(_))) {
+        agent::record(Arc::make_mut(&mut st.doc), region.as_ref(), ops, &mut results)?;
     }
     Ok(Applied { results, warnings, fills })
 }
