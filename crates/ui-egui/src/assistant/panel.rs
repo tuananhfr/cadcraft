@@ -7,12 +7,14 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
+use cadcraft_engine::AiPick;
 use egui::load::SizedTexture;
 use egui::{Align, Key, KeyboardShortcut, Layout, Margin, Modifiers, RichText, Sense, Stroke, vec2};
 use serde_json::{Value, json};
 
 use super::markdown::{self, Block};
 use super::model::{AgentChoice, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch};
+use super::pointing::payload::{PointedItem, payload};
 use super::{AssistantHost, approval, chat_list, pointing, review};
 use crate::CadApp;
 use crate::docking::Panel;
@@ -247,6 +249,7 @@ fn conversation(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dyn A
     for (i, message) in chat.messages.iter().enumerate() {
         ui.push_id(i, |ui| match message {
             ChatMessage::User(text) => user_message(ui, text),
+            ChatMessage::Pointed { summary } => pointed_line(ui, summary),
             ChatMessage::Assistant(text) => markdown::show(ui, &state.parsed(text)),
             ChatMessage::Tool { name, drawing_title, ok, detail } => {
                 tool_step(ui, state, (chat_id.clone(), i), name, drawing_title.as_deref(), *ok, detail);
@@ -289,6 +292,14 @@ fn user_message(ui: &mut egui::Ui, text: &str) {
             ui.set_max_width(width * 0.85);
             ui.add(egui::Label::new(RichText::new(text).color(t.text)).wrap());
         });
+    });
+}
+
+/// What the user pointed at with the message below it, dim, on the bubble's side.
+fn pointed_line(ui: &mut egui::Ui, summary: &str) {
+    let t = crate::theme::Tokens::get();
+    ui.with_layout(Layout::top_down(Align::Max), |ui| {
+        ui.add(egui::Label::new(RichText::new(summary).small().color(t.text_dim)).wrap());
     });
 }
 
@@ -435,6 +446,22 @@ fn web_only(ui: &mut egui::Ui, app: &CadApp, chat: Option<&str>) {
     });
 }
 
+/// The `cadPointing` of a message sent now: the drawing in view and what is pointed at on it.
+fn pointed(app: &CadApp, state: &State) -> Option<Value> {
+    let st = app.session.state().ok()?;
+    let items: Vec<PointedItem> = state
+        .pointing
+        .items
+        .iter()
+        .map(|item| match *item {
+            AiPick::Point(p) => PointedItem::Point(p),
+            AiPick::Region(a, b) => PointedItem::Region(a, b),
+        })
+        .collect();
+    let selection = (state.pointing.selection_on && !st.selection.is_empty()).then_some(st.selection.as_slice());
+    Some(payload(app, st.uid, &items, selection)).filter(|value| !value.is_null())
+}
+
 fn input(ui: &mut egui::Ui, app: &mut CadApp, state: &mut State, host: &dyn AssistantHost, can_send: bool, running: bool) {
     let t = crate::theme::Tokens::get();
     if let Some((text, at)) = &state.notice {
@@ -472,8 +499,10 @@ fn input(ui: &mut egui::Ui, app: &mut CadApp, state: &mut State, host: &dyn Assi
     });
     if send {
         let text = state.draft.trim().to_owned();
-        host.send(&text);
+        host.send(&text, pointed(app, state));
         state.draft.clear();
+        // The selection chip stays: it follows the selection, not the message.
+        state.pointing.items.clear();
     }
     ui.painter().hline(ui.max_rect().x_range(), ui.max_rect().top(), Stroke::new(1.0, t.border));
 }

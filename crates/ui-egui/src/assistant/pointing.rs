@@ -8,6 +8,8 @@ use egui::{Margin, RichText};
 use super::panel::State;
 use crate::CadApp;
 
+pub mod payload;
+
 /// One message points at most this many points and as many regions.
 const MAX_EACH: usize = 10;
 

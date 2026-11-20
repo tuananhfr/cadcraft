@@ -277,9 +277,9 @@ fn send_on_a_new_chat_adopts_the_returned_session_id() {
     let (_listener, chat, mut peer) = online();
     chat.open_chat(None);
     assert_eq!(chat.current().unwrap().id, None);
-    chat.send("Vẽ trục");
+    chat.send("Vẽ trục", None);
     // A second message before pi-core named the chat waits for the name.
-    chat.send("Thêm cột");
+    chat.send("Thêm cột", None);
     let run = peer.expect(&chat, "agent.run");
     let params = &run["params"];
     assert_eq!((params["agentId"].as_str(), params["text"].as_str()), (Some("a1"), Some("Vẽ trục")), "{run}");
@@ -304,7 +304,7 @@ fn send_on_a_new_chat_adopts_the_returned_session_id() {
     peer.reply(&list, json!({"sessions": [{"sessionId": "s-new", "agentId": "a1", "title": "Trục", "lastActiveAt": "2026-11-12T08:00:00.000Z"}]}));
     wait_for(&chat, "the list", |chat| !chat.chats().is_empty());
     assert_eq!(chat.chats()[0].title, "Trục");
-    chat.send("Đổi màu");
+    chat.send("Đổi màu", None);
     let steer = peer.expect(&chat, "agent.run");
     assert_eq!(steer["params"]["sessionId"], "s-new");
 }

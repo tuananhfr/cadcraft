@@ -54,6 +54,8 @@ pub struct Conversation {
 pub enum ChatMessage {
     /// What the user typed.
     User(String),
+    /// What the user pointed at with the message that follows, e.g. "Đã chỉ: 1 điểm, 3 đối tượng".
+    Pointed { summary: String },
     /// The assistant's reply, in Markdown.
     Assistant(String),
     /// One tool call.
