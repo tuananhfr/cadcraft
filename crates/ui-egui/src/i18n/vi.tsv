@@ -5394,3 +5394,8 @@ echo	there is no plot styles folder that can be written here	không có thư m�
 	`handles` holds {h}, which is not a handle	`handles` có {h}, không phải mã đối tượng
 	`rules` must be a list of rule codes	`rules` phải là danh sách mã luật kiểm tra
 	`rules` holds {r}, which is not a rule; the rules are {codes}	`rules` có {r}, không phải luật kiểm tra; các luật là {codes}
+	`tag` takes kind, id and region, not `{other}`	`tag` nhận kind, id và region, không phải `{other}`
+	`tag.{key}` must be a string	`tag.{key}` phải là chuỗi
+	Locate in Drawing	Định vị trong bản vẽ
+	give exactly one of `point`, `window` and `handles`	chỉ đưa một trong `point`, `window` và `handles`
+	`point` must be [x, y]	`point` phải là [x, y]

@@ -177,6 +177,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `donut` | `cad.draw.donut` | Draw | model, paper | available | edit | do, doughnut |
 | `drawing.check` | `cad.other.drawing.check` | Other | model, paper | available | read |  |
 | `drawing.inspect` | `cad.other.drawing.inspect` | Other | model, paper | available | read |  |
+| `drawing.locate` | `cad.other.drawing.locate` | Other | model, paper | available | read |  |
 | `drawing.profile` | `cad.other.drawing.profile` | Other | model, paper | available | read |  |
 | `drawing.query` | `cad.other.drawing.query` | Other | model, paper | available | read |  |
 | `drawingrecovery` | `cad.file.drawingrecovery` | File | model, paper | available | file |  |
