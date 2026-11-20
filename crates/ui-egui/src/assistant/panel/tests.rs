@@ -17,8 +17,8 @@ use crate::menus::Entry;
 use crate::picore::{PicoreHost, Status};
 
 #[derive(Default)]
-struct Fake {
-    link: Cell<ChatLink>,
+pub(crate) struct Fake {
+    pub(crate) link: Cell<ChatLink>,
     chats: RefCell<Vec<ChatSummary>>,
     current: RefCell<Option<Conversation>>,
     agents: RefCell<AgentChoice>,
@@ -80,7 +80,7 @@ impl PicoreHost for Picore {
 }
 
 /// Online, one agent with the UbotCAD tools, and an empty chat `c1` open.
-fn online() -> Rc<Fake> {
+pub(crate) fn online() -> Rc<Fake> {
     let fake = Rc::new(Fake::default());
     fake.link.set(ChatLink::Online);
     *fake.agents.borrow_mut() =
@@ -89,7 +89,7 @@ fn online() -> Rc<Fake> {
     fake
 }
 
-fn app_with(fake: &Rc<Fake>) -> CadApp {
+pub(crate) fn app_with(fake: &Rc<Fake>) -> CadApp {
     let host: Rc<dyn AssistantHost> = fake.clone();
     CadApp::new(Session::empty(), Services { assistant: Some(host), picore: Some(Rc::new(Picore)), ..Services::default() })
 }
@@ -657,7 +657,7 @@ fn status_bar_names_the_ai_tab_while_the_user_views_another() {
 }
 
 /// Online, with a metric drawing in view.
-fn app_with_drawing(fake: &Rc<Fake>) -> CadApp {
+pub(crate) fn app_with_drawing(fake: &Rc<Fake>) -> CadApp {
     let mut app = app_with(fake);
     app.session.new_drawing(true);
     app
@@ -807,4 +807,20 @@ fn a_pointed_line_shows_in_the_conversation() {
     let h = harness(app_with(&fake), 400.0);
     assert!(h.query_by_label("Đã chỉ: 1 điểm").is_some());
     assert!(h.query_by_label("Sửa chỗ này").is_some());
+}
+
+#[test]
+fn ask_ai_adds_a_point_chip_and_focuses_the_input() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    assert!(!crate::docking::showing(&app.ui.docking.layout, Panel::Assistant));
+    app.canvas.menu_point = Some(cadcraft_engine::geom::Vec2::new(10.0, 20.0));
+    crate::context_menu::choose(&mut app, crate::context_menu::ASK_AI);
+    assert!(crate::docking::showing(&app.ui.docking.layout, Panel::Assistant), "a hidden panel opens");
+    let h = harness(app, 400.0);
+    assert!(h.query_by_label("Điểm 1").is_some());
+    assert_eq!(h.state().assistant.pointing.items, [AiPick::Point(cadcraft_engine::geom::Vec2::new(10.0, 20.0))]);
+    let uid = h.state().session.state().unwrap().uid;
+    assert_eq!(h.state().assistant.pointing.tab(), Some(uid));
+    assert!(h.get_by_role(Role::MultilineTextInput).is_focused());
 }

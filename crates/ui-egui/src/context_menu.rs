@@ -1,9 +1,10 @@
 //! The canvas's right-click menus, after AutoCAD's shortcut menus:
 //!
-//! - **No command running** ([`entries`]): Repeat the last command, Recent Commands, the
-//!   Clipboard and Isolate; with a selection the editing commands, Draw Order, Group, the edit
-//!   commands of the selected object type, Select Similar and Deselect All; then Undo/Redo,
-//!   Pan/Zoom, Quick Select, Find, Properties and Options.
+//! - **No command running** ([`entries`]): Repeat the last command, Recent Commands, "Hỏi Trợ lý
+//!   AI về chỗ này" (with a connected assistant, in model space), the Clipboard and Isolate; with
+//!   a selection the editing commands, Draw Order, Group, the edit commands of the selected object
+//!   type, Select Similar and Deselect All; then Undo/Redo, Pan/Zoom, Quick Select, Find,
+//!   Properties and Options.
 //! - **While a command runs** ([`command_entries`]): a quick right-click is Enter; holding the
 //!   button for [`HOLD_SECS`] opens Enter, Cancel, Recent Input, the prompt's options, Snap
 //!   Overrides and Pan/Zoom instead (AutoCAD's time-sensitive right-click). With that turned off
@@ -15,7 +16,7 @@
 //! commands as they land. Choosing an item ([`choose`]) starts its command like the menu bar, or
 //! gives the running command the same input as typing it on the command line.
 
-use cadcraft_doc::EntityKind;
+use cadcraft_doc::{EntityKind, Space};
 use cadcraft_engine::snap::mode;
 use cadcraft_engine::{Input, find_command};
 
@@ -55,6 +56,8 @@ pub const TYPE: &str = "type:";
 pub const KEYWORD: &str = "keyword:";
 /// An object snap menu item ([`choose_snap`]).
 pub const SNAP: &str = "snap:";
+/// Points the assistant at the right-clicked place ([`crate::assistant::pointing::ask_about`]).
+pub const ASK_AI: &str = "assistant:ask";
 
 fn item(app: &CadApp, id: &str, label: Option<&str>) -> Option<Entry> {
     let spec = find_command(id)?;
@@ -99,6 +102,11 @@ pub fn entries(app: &CadApp) -> Vec<Vec<Entry>> {
         .collect();
     first.extend(sub(crate::tl!("Recent Commands"), recent));
     push(&mut groups, first);
+    let in_model = app.session.state().is_ok_and(|st| st.space == Space::Model);
+    if in_model && crate::assistant::panel::connected(app) {
+        let label = crate::tl!("Hỏi Trợ lý AI về chỗ này").to_string();
+        groups.push(vec![Entry::Item { label, id: ASK_AI.into(), shortcut: None, enabled: true }]);
+    }
     // In the Block Editor: save the block or go back to the drawing.
     if app.session.state().is_ok_and(|st| st.block_edit.is_some()) {
         push(&mut groups, items(app, &["bsave", "bsaveas", "bclose"]));
@@ -215,6 +223,9 @@ pub fn choose(app: &mut CadApp, id: &str) {
         }
     } else if let Some(s) = id.strip_prefix(SNAP) {
         choose_snap(app, s);
+    } else if id == ASK_AI {
+        let at = app.canvas.menu_point;
+        crate::assistant::pointing::ask_about(app, at);
     } else {
         activate(app, id);
     }
@@ -353,4 +364,40 @@ pub fn in_command(app: &mut CadApp, ui: &egui::Ui, inside: bool, right_clicked: 
         choose(app, &id);
     }
     enter
+}
+
+#[cfg(test)]
+mod tests {
+    use cadcraft_engine::Session;
+    use serde_json::json;
+
+    use super::*;
+    use crate::Services;
+    use crate::assistant::ChatLink;
+    use crate::assistant::panel::tests::{app_with_drawing, online};
+
+    fn asks_ai(app: &CadApp) -> bool {
+        entries(app).iter().flatten().any(|e| matches!(e, Entry::Item { id, label, .. } if id == ASK_AI && label == "Hỏi Trợ lý AI về chỗ này"))
+    }
+
+    #[test]
+    fn ask_ai_entry_needs_a_connected_agent() {
+        let fake = online();
+        let app = app_with_drawing(&fake);
+        assert!(asks_ai(&app));
+        fake.link.set(ChatLink::Offline);
+        assert!(!asks_ai(&app), "absent while the chat is offline");
+        let mut plain = CadApp::new(Session::empty(), Services::default());
+        plain.session.new_drawing(true);
+        assert!(!asks_ai(&plain), "absent without the assistant");
+    }
+
+    #[test]
+    fn ask_ai_entry_is_absent_in_a_layout() {
+        let fake = online();
+        let mut app = app_with_drawing(&fake);
+        assert!(asks_ai(&app));
+        app.session.execute("layout.set", &json!({"name": "Layout1"})).unwrap();
+        assert!(!asks_ai(&app));
+    }
 }

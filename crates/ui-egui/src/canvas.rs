@@ -134,6 +134,9 @@ pub struct CanvasState {
     /// The right-click that opened the shortcut menu held Shift or Ctrl: it is the object snap
     /// menu ([`crate::context_menu`]).
     pub snap_menu: bool,
+    /// Where the last right-click on the drawing was, in drawing units: the place "Hỏi Trợ lý AI về
+    /// chỗ này" points the assistant at.
+    pub menu_point: Option<Vec2>,
     /// Tab was pressed over a snap marker: show the next candidate ([`SnapCycle`]).
     pub snap_tab: bool,
     pub snap_cycle: Option<SnapCycle>,
@@ -1827,6 +1830,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     let idle = !app.session.prompting();
     if inside && pressed_secondary {
         app.canvas.snap_menu = mods.shift || mods.ctrl;
+        app.canvas.menu_point = hover_pos.map(|p| xf.to_world(p));
     }
     if crate::context_menu::in_command(app, ui, inside, pressed_secondary) {
         let _ = app.session.input(Input::Enter);
