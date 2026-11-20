@@ -13,7 +13,7 @@ use super::ops::{Hinge, Opening, OpeningKind, Side};
 use super::tag::{self, read_tag};
 use super::wall::{self, Shape, VALID_TOL};
 use super::{Build, Ctx, LIMIT, Role, invalid, point, positive};
-use crate::Result;
+use crate::{EngineError, Result};
 
 pub(crate) const KIND: &str = "opening";
 
@@ -112,6 +112,7 @@ impl Build for Opening {
 
 /// Cut a tagged opening again from its tag `data`, which it keeps (id, `seq` and all); `at` is
 /// put back on the wall's centre line. A tag without `hinge` or `side` reads as `start`/`left`.
+/// It fails, naming the opening, when its wall no longer has room for it.
 pub(crate) fn redraw(cx: &mut Ctx, data: &Value) -> Result<Vec<Handle>> {
     let id = data.get("id").and_then(Value::as_str).unwrap_or_default();
     let unreadable = || invalid(format!("opening `{id}` cannot be drawn again from its tag"));
@@ -152,6 +153,9 @@ fn cut(cx: &mut Ctx, c: &Cut) -> Result<Vec<Handle>> {
     let spot =
         found.ok_or_else(|| invalid(format!("no wall within its thickness of `at` {where_}: the drawing has no walls drawn by arch.apply")))?;
     let thickness = spot.wall.thickness;
+    if spot.off > thickness && c.stored.is_some() {
+        return Err(no_longer_fits(id, width, &spot.wall.id));
+    }
     if spot.off > thickness {
         return Err(invalid(format!(
             "no wall within its thickness of `at` {where_}: the centre line of the nearest, `{}`, is {} away",
@@ -191,6 +195,9 @@ fn cut(cx: &mut Ctx, c: &Cut) -> Result<Vec<Handle>> {
             .collect();
         let room = pieces.iter().filter(|p| p.lo.0 <= spot.along && spot.along <= p.hi.0).map(|p| p.hi.0 - p.lo.0).fold(0.0, f64::max);
         let Some(piece) = pieces.into_iter().find(|p| p.lo.0 <= t0 + eps && t1 <= p.hi.0 + eps) else {
+            if c.stored.is_some() {
+                return Err(no_longer_fits(id, width, &spot.wall.id));
+            }
             return Err(invalid(format!(
                 "a {} wide opening does not fit on wall `{}` at {where_}: the face there runs {} between corners, joins and other openings",
                 num(width),
@@ -290,6 +297,17 @@ fn cut(cx: &mut Ctx, c: &Cut) -> Result<Vec<Handle>> {
         }
     }
     Ok(made)
+}
+
+/// An opening drawn again after an edit that its wall has no room for any more.
+fn no_longer_fits(id: &str, width: f64, wall: &str) -> EngineError {
+    invalid(format!("after this op, opening `{id}` ({width:.0} wide) no longer fits on wall `{wall}`; move, resize or delete it first"))
+}
+
+/// The point of `wall`'s centre line nearest `at`, and how far `at` is from it.
+pub(crate) fn on_centre(wall: &Shape, at: Vec2) -> Option<(Vec2, f64)> {
+    let spot = nearest(std::iter::once(wall), at)?;
+    Some((spot.at(spot.along, wall.centre()), spot.off))
 }
 
 /// The entities of the tagged openings, with their tags, that are still where the tag puts them:

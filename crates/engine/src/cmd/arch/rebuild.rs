@@ -47,8 +47,16 @@ pub(crate) fn component(d: &Drawing, changed: &[WallChange]) -> Vec<String> {
 /// Take out the lines of `walls` and the openings in them, draw the walls again in creation order
 /// (as `replace` has them, else as their tags do; `None` leaves a wall and its openings out), then
 /// cut the openings again in creation order from their tags. What is redrawn keeps its layer, its
-/// other properties and its tag's other fields, such as its region. Returns what was drawn.
-pub(crate) fn rebuild(cx: &mut Ctx, walls: &[String], replace: &BTreeMap<String, Option<Shape>>) -> Result<Vec<Handle>> {
+/// other properties and its tag's other fields, such as its region. An opening named in
+/// `openings` is cut from the tag given there instead of its own (`None` leaves it out). Returns
+/// what was drawn.
+pub(crate) fn rebuild(
+    cx: &mut Ctx,
+    walls: &[String],
+    replace: &BTreeMap<String, Option<Shape>>,
+    openings: &BTreeMap<String, Option<Value>>,
+) -> Result<Vec<Handle>> {
+    let given = openings;
     let ids: BTreeSet<&str> = walls.iter().map(String::as_str).collect();
     let shapes = wall::shapes(cx.doc);
     let mut looks: HashMap<String, Common> = HashMap::new();
@@ -92,18 +100,29 @@ pub(crate) fn rebuild(cx: &mut Ctx, walls: &[String], replace: &BTreeMap<String,
         let layers = looks.get(&shape.id).map(|c| base.with(Role::Wall, &c.layer));
         made.extend(joins::join(&mut cx.on_layers(layers.as_ref().unwrap_or(base)), shape)?);
     }
-    let mut cuts: Vec<(u64, String, Value, Vec<Common>)> = openings
-        .into_iter()
-        .filter(|(_, (data, _))| data.get("wall").and_then(Value::as_str).is_some_and(|w| kept_ids.contains(w)))
-        .map(|(id, (data, old))| (tag::seq_of(&data), id, data, old))
-        .collect();
+    let mut cuts: Vec<(u64, String, Value, Vec<Common>, bool)> = Vec::new();
+    for (id, (data, mut old)) in openings {
+        let (data, retyped) = match given.get(&id) {
+            Some(None) => continue,
+            Some(Some(new)) => (new.clone(), new.get("type") != data.get("type")),
+            None => (data, false),
+        };
+        // A door made a window, or back, is drawn with other lines: only its jambs keep their looks.
+        if retyped {
+            old.truncate(2);
+        }
+        if data.get("wall").and_then(Value::as_str).is_some_and(|w| kept_ids.contains(w)) {
+            cuts.push((tag::seq_of(&data), id, data, old, retyped));
+        }
+    }
     cuts.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-    for (_, id, data, old) in cuts {
+    for (_, id, data, old, retyped) in cuts {
         let layers = opening_layers(base, &old);
         let new = opening::redraw(&mut cx.on_layers(&layers), &data)?;
         let own: Vec<Handle> = new.iter().copied().filter(|h| tagged_as(cx.doc, *h, opening::KIND, &id)).collect();
         for (i, h) in own.into_iter().enumerate() {
-            if let Some(look) = old.get(i).or(old.last()) {
+            let fallback = if retyped { None } else { old.last() };
+            if let Some(look) = old.get(i).or(fallback) {
                 restyle(cx.doc, h, look)?;
             }
         }
@@ -234,7 +253,7 @@ mod tests {
         };
         let walls: Vec<String> = wall::shapes(cx.doc).into_keys().collect();
         assert_eq!(walls.len(), 2);
-        rebuild(&mut cx, &walls, &BTreeMap::new()).unwrap();
+        rebuild(&mut cx, &walls, &BTreeMap::new(), &BTreeMap::new()).unwrap();
         assert_eq!(drawn(&doc), before);
     }
 }

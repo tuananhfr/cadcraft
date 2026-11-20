@@ -146,8 +146,9 @@ fn inventory_every_path_command_is_refused() {
     // Allowed by design: `open {data}`, `new` without a template, `document.bytes`, and LISP,
     // whose own file access is refused inside it.
     const ALLOWED: [&str; 4] = ["open", "new", "document.bytes", "lisp"];
-    // The words match for another meaning: zoom out, a direction, an array along a path object, a field's text template.
-    const NOT_FILES: [&str; 6] = ["zoom", "zoom.realtime", "blocks.reference.grips", "array", "arraypath", "field"];
+    // The words match for another meaning: zoom out, a direction, an array along a path object, a field's text template,
+    // a wall's path in arch.apply.
+    const NOT_FILES: [&str; 7] = ["zoom", "zoom.realtime", "blocks.reference.grips", "array", "arraypath", "field", "arch.apply"];
     // Allowed because their file access is refused where it happens, not by id.
     const READ_REFUSED_INSIDE: [(&str, &str); 4] = [
         ("insert", "a block already in the drawing; `file` is refused here and by path at the prompt"),
