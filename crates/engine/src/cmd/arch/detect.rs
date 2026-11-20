@@ -3,6 +3,7 @@
 
 mod layers;
 mod pieces;
+mod walls;
 
 use cadcraft_doc::Handle;
 use cadcraft_geom::{Bounds2, Vec2};
@@ -10,6 +11,7 @@ use serde_json::{Map, Value, json};
 
 pub(crate) use layers::wall_layers;
 pub(crate) use pieces::{Mass, Piece, pieces};
+pub(crate) use walls::{Found, Tagged, tagged, walls};
 
 use crate::cmd::inquiry::budget::{Budget, READ_LIMIT};
 use crate::cmd::{CommandSpec, bad, point_value};
@@ -20,8 +22,9 @@ const ID: &str = "drawing.detect";
 const PARAMS: &str = "{kinds?: [walls | axes | rooms] (default all), window?: [[x0,y0],[x1,y1]] (crossing), \
                       layers?: [layer names] (the wall layers to read instead of those named for walls: WALL or TUONG, \
                       any case or accent), blocks?: bool (also inside block references), limit? (default 100, max 500 \
-                      per list), cursor? (the previous page's next)} → {wallLayers: [names], walls: [{id: null, source: \
-                      rect | pair, layer, thickness, path: [[x,y],[x,y]] (centre line), gaps, handles, nested}], masses: \
+                      per list), cursor? (the previous page's next)} → {wallLayers: [names], walls: [{id (arch.apply's, \
+                      else null), source: arch | rect | pair, layer, thickness, path: [[x,y],…] (centre line), gaps: [{at, \
+                      width, hint: door | window | open}] (pieces merged across them), handles, nested}], masses: \
                       [{layer, bbox, area (m²), handles}] (closed wall outlines that are no rectangle), next?, dropped?}: \
                       lists sorted by layer, then position; a page ends early before 20,000 bytes";
 
@@ -122,11 +125,20 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let mut page = Page::new(&params);
     if params.kinds.contains(&Kind::Walls) {
         let layers = wall_layers(d, params.layers.as_deref());
-        let (mut walls, mut masses) = pieces(d, &layers, params.window, params.blocks);
-        walls.sort_by(|p, q| p.layer.cmp(&q.layer).then(by_place(p.a, q.a)).then(by_place(p.b, q.b)));
+        // Merged before the window cuts them, so a wall crossing its edge keeps its gaps.
+        let (found, mut masses) = pieces(d, &layers, None, params.blocks);
+        let band = |path: &[Vec2], t: f64| Bounds2::from_points(path.iter().copied()).expand(t / 2.0);
+        let mut listed: Vec<Listed> = walls(found, d)
+            .iter()
+            .filter(|w| params.window.is_none_or(|win| band(&w.path, w.thickness).intersects(&win)))
+            .map(found_json)
+            .chain(tagged(d, &layers, params.window).iter().map(tagged_json))
+            .collect();
+        masses.retain(|m| params.window.is_none_or(|win| m.bbox.intersects(&win)));
+        listed.sort_by(|p, q| p.layer.cmp(&q.layer).then(by_place(p.first, q.first)).then(by_place(p.last, q.last)));
         masses.sort_by(|p, q| p.layer.cmp(&q.layer).then(by_place(p.bbox.min, q.bbox.min)).then(by_place(p.bbox.max, q.bbox.max)));
         page.fixed("wallLayers", json!(layers));
-        page.list("walls", walls.iter().map(wall_json).collect());
+        page.list("walls", listed.into_iter().map(|w| w.json).collect());
         page.list("masses", masses.iter().map(mass_json).collect());
     }
     Ok(page.finish())
@@ -188,17 +200,49 @@ fn hexes(handles: &[Handle]) -> Value {
     json!(handles.iter().map(|h| h.hex()).collect::<Vec<_>>())
 }
 
-fn wall_json(p: &Piece) -> Value {
-    json!({
+/// A wall item with what it sorts by.
+struct Listed {
+    layer: String,
+    first: Vec2,
+    last: Vec2,
+    json: Value,
+}
+
+fn found_json(w: &Found) -> Listed {
+    let mut handles: Vec<Handle> = Vec::new();
+    for h in w.pieces.iter().flat_map(|p| &p.handles) {
+        if !handles.contains(h) {
+            handles.push(*h);
+        }
+    }
+    let (source, nested) = w.pieces.first().map_or(("pair", false), |p| (p.source.name(), p.nested));
+    let gaps: Vec<Value> = w.gaps.iter().map(|g| json!({"at": point_json(g.at), "width": num(g.width), "hint": g.hint.name()})).collect();
+    let json = json!({
         "id": null,
-        "source": p.source.name(),
-        "layer": p.layer,
-        "thickness": num(p.thickness),
-        "path": [point_json(p.a), point_json(p.b)],
+        "source": source,
+        "layer": w.layer,
+        "thickness": num(w.thickness),
+        "path": [point_json(w.path[0]), point_json(w.path[1])],
+        "gaps": gaps,
+        "handles": hexes(&handles),
+        "nested": nested,
+    });
+    Listed { layer: w.layer.clone(), first: w.path[0], last: w.path[1], json }
+}
+
+fn tagged_json(w: &Tagged) -> Listed {
+    let json = json!({
+        "id": w.id,
+        "source": "arch",
+        "layer": w.layer,
+        "thickness": num(w.thickness),
+        "path": w.path.iter().map(|p| point_json(*p)).collect::<Vec<_>>(),
         "gaps": [],
-        "handles": hexes(&p.handles),
-        "nested": p.nested,
-    })
+        "handles": hexes(&w.handles),
+        "nested": false,
+    });
+    let first = w.path.first().copied().unwrap_or(Vec2::ZERO);
+    Listed { layer: w.layer.clone(), first, last: w.path.last().copied().unwrap_or(first), json }
 }
 
 fn mass_json(m: &Mass) -> Value {
