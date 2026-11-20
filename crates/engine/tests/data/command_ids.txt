@@ -162,6 +162,7 @@ document.bytes
 document.switch
 donut
 drawing.check
+drawing.detect
 drawing.inspect
 drawing.locate
 drawing.profile
