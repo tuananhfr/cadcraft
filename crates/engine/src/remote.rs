@@ -37,6 +37,8 @@ pub const REMOTE_FILE_IDS: &[&str] = &[
     "package.manifest",
     // A remote request works on the tab it is bound to; switching would act on another drawing.
     "document.switch",
+    // Discarding a turn is the user's decision, taken in the panel.
+    "ai.discard",
 ];
 
 /// UBPLOT commands that only work on the drawing and plans in memory (no path in or out).

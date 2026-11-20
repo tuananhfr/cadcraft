@@ -23,6 +23,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `-xref` | `cad.other.-xref` | Other | model, paper | available | file | -xr |
 | `3dorbit` | `cad.other.3dorbit` | Other | model, paper | available | read | 3do, orbit |
 | `3dpoly` | `cad.draw.3dpoly` | Draw | model, paper | available | edit | 3p |
+| `ai.discard` | `cad.other.ai.discard` | Other | model, paper | available | edit |  |
 | `ai_deselect` | `cad.other.ai_deselect` | Other | model, paper | available | read |  |
 | `aiobjectscaleadd` | `cad.modify.aiobjectscaleadd` | Modify | model, paper | available | edit |  |
 | `aiobjectscaleremove` | `cad.modify.aiobjectscaleremove` | Modify | model, paper | available | edit |  |

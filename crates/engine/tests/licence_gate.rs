@@ -385,9 +385,9 @@ fn deny_blocks_loading_dropped_lisp() {
 /// reviewed here, so a new inquiry command cannot fail closed unnoticed.
 #[test]
 fn gated_noundo_commands_are_reviewed() {
-    // Each edits through its own path: block editor sessions, LISP, hatch dialog picks, and a
-    // placeholder that will attach content.
-    const GATED: &[&str] = &["hatchpick", "bedit", "bsave", "bsaveas", "bclose", "attach", "appload", "lisp"];
+    // Each edits through its own path: block editor sessions, LISP, hatch dialog picks, the AI
+    // turn discard, and a placeholder that will attach content.
+    const GATED: &[&str] = &["hatchpick", "bedit", "bsave", "bsaveas", "bclose", "attach", "appload", "lisp", "ai.discard"];
     let unreviewed: Vec<&str> =
         command_specs().iter().filter(|c| !c.undoable && !is_view_only(c, &Value::Null) && !GATED.contains(&c.id)).map(|c| c.id).collect();
     assert!(unreviewed.is_empty(), "gated commands without undo, review them for the view-only list: {unreviewed:?}");
