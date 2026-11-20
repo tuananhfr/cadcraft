@@ -4,6 +4,7 @@
 
 mod check;
 mod dims;
+mod fill;
 mod grid;
 mod joins;
 mod layers;
@@ -28,6 +29,7 @@ use cadcraft_geom::{Bounds2, Vec2, shoelace};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use fill::WallFill;
 use layers::LayerNames;
 pub(crate) use layers::{Layers, Role};
 use ops::{Op, Pt, Raw};
@@ -41,7 +43,8 @@ const ID: &str = "arch.apply";
 
 const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw, ...}] (1 to 500; all or nothing, one undo step), \
                       scale?: plot scale denominator, 1 to 10000 (default 100; default sizes are paper mm at this scale), \
-                      layers?: {grid?, wall?, door?, window?, room?, dims?, text?: layer name}, \
+                      layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?: layer name}, \
+                      wall_fill?: \"solid\" (default) | \"none\" | hatch pattern name (cut walls around the batch are filled again), \
                       styles?: {text?: text style name (default PICORE-VN, Arial, added when missing), \
                       dims?: dimension style name (default PICORE-VN, ticks and no trailing zeros, added when missing)}}";
 
@@ -117,14 +120,18 @@ struct Params {
     layers: LayerNames,
     #[serde(default)]
     styles: StyleNames,
+    #[serde(default)]
+    wall_fill: WallFill,
 }
 
-/// A parsed batch: its ops, the layers by role, the plot scale denominator and the styles named.
+/// A parsed batch: its ops, the layers by role, the plot scale denominator, the styles named and
+/// how cut walls are filled.
 struct Batch {
     ops: Vec<Op>,
     layers: Layers,
     scale: f64,
     styles: StyleNames,
+    wall_fill: WallFill,
 }
 
 fn parse(p: &Value) -> Result<Batch> {
@@ -136,8 +143,9 @@ fn parse(p: &Value) -> Result<Batch> {
     if !(1.0..=units::MAX_SCALE).contains(&scale) {
         return Err(invalid(format!("`scale` must be a plot scale denominator from 1 to {}", units::MAX_SCALE)));
     }
+    params.wall_fill.check()?;
     let ops = params.ops.iter().enumerate().map(|(i, v)| Op::deserialize(v).map_err(|e| invalid(format!("op {i}: {e}")))).collect::<Result<_>>()?;
-    Ok(Batch { ops, layers: Layers::new(&params.layers).map_err(invalid)?, scale, styles: params.styles })
+    Ok(Batch { ops, layers: Layers::new(&params.layers).map_err(invalid)?, scale, styles: params.styles, wall_fill: params.wall_fill })
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
@@ -215,14 +223,15 @@ fn step(op: &Op) -> Step<'_> {
     }
 }
 
-/// What the ops of a batch made, and what the caller should hear about.
+/// What the ops of a batch made, the wall fills drawn after them, and what the caller should hear about.
 struct Applied {
     results: Vec<Made>,
     warnings: Vec<Warning>,
+    fills: Vec<Handle>,
 }
 
 fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
-    let Batch { ops, layers, scale, styles: names } = batch;
+    let Batch { ops, layers, scale, styles: names, wall_fill } = batch;
     let mut warnings: Vec<Warning> = units_warning(&entry.doc).into_iter().collect();
     // Built ops go into one copy of the drawing; it is put in place before a raw op so the raw
     // command sees them, and at the end.
@@ -280,6 +289,26 @@ fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
         let wall = if matches!(op, Op::Wall(_)) { made_id } else { None };
         results.push(Made { result, handles, wall });
     }
+    let mut fills = Vec::new();
+    // Only built ops draw walls and openings, and they resolved the styles.
+    if let Some(styles) = batch_styles.as_ref() {
+        let made = results.iter().flat_map(|m| m.handles.iter());
+        let area = match &work {
+            Some(d) => fill::area(d, made),
+            None => fill::area(&tab(s, entry.uid)?.doc, made),
+        };
+        if !area.is_empty() {
+            if work.is_none() {
+                work = Some(tab(s, entry.uid)?.doc.as_ref().clone());
+            }
+            let Some(doc) = work.as_mut() else { return Err(EngineError::NoDocument) };
+            let paper = units::model_per_paper_mm(doc, *scale);
+            let op = ops.len().saturating_sub(1);
+            let mut cx =
+                Ctx { doc, layers, styles, paper, scale: *scale, warnings: &mut warnings, texts: &mut texts, op, id: None, facts: Map::new() };
+            fills = fill::refresh(&mut cx, area, wall_fill)?;
+        }
+    }
     let st = tab_mut(s, entry.uid)?;
     if let Some(d) = work.take() {
         st.doc = Arc::new(d);
@@ -289,7 +318,7 @@ fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
     if st.doc.header.str("CLAYER", "0") != clayer {
         Arc::make_mut(&mut st.doc).header.set_str("CLAYER", &clayer);
     }
-    Ok(Applied { results, warnings })
+    Ok(Applied { results, warnings, fills })
 }
 
 /// The result of a finished batch on the drawing `doc` it left. Its check looks only at the
@@ -303,7 +332,7 @@ fn outcome(doc: &Drawing, applied: Applied) -> Value {
     } else {
         check::check(doc, &check::Scope::batch(bbox, batch), &check::Rule::ALL, check::ROOM_MIN_M2, report::CHECK_LIMIT)
     };
-    report::result(results, bbox, &applied.warnings, check)
+    report::result(results, bbox, &applied.warnings, &applied.fills, check)
 }
 
 /// An op's result before the batch is settled; `wall` is the id of the wall a wall op drew.

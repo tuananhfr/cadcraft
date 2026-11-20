@@ -326,6 +326,106 @@
         "kind": "wall"
       },
       "type": "Line"
+    },
+    {
+      "geom": {
+        "loops": [
+          [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              6000.0,
+              0.0
+            ],
+            [
+              6000.0,
+              6000.0
+            ],
+            [
+              0.0,
+              6000.0
+            ]
+          ],
+          [
+            [
+              200.0,
+              200.0
+            ],
+            [
+              200.0,
+              5800.0
+            ],
+            [
+              5800.0,
+              5800.0
+            ],
+            [
+              5800.0,
+              200.0
+            ]
+          ]
+        ],
+        "pattern": "SOLID",
+        "solid": true
+      },
+      "layer": "A-WALL-PATT",
+      "tag": {
+        "id": null,
+        "kind": "wall_fill"
+      },
+      "type": "Hatch"
+    },
+    {
+      "geom": {
+        "loops": [
+          [
+            [
+              2000.0,
+              2000.0
+            ],
+            [
+              3000.0,
+              2000.0
+            ],
+            [
+              3000.0,
+              3000.0
+            ],
+            [
+              2000.0,
+              3000.0
+            ]
+          ],
+          [
+            [
+              2100.0,
+              2100.0
+            ],
+            [
+              2100.0,
+              2900.0
+            ],
+            [
+              2900.0,
+              2900.0
+            ],
+            [
+              2900.0,
+              2100.0
+            ]
+          ]
+        ],
+        "pattern": "SOLID",
+        "solid": true
+      },
+      "layer": "A-WALL-PATT",
+      "tag": {
+        "id": null,
+        "kind": "wall_fill"
+      },
+      "type": "Hatch"
     }
   ],
   "layers": [
@@ -350,6 +450,17 @@
         "mm100": 50
       },
       "name": "A-WALL"
+    },
+    {
+      "color": {
+        "kind": "index",
+        "value": 8
+      },
+      "linetype": "Continuous",
+      "lineweight": {
+        "mm100": 9
+      },
+      "name": "A-WALL-PATT"
     }
   ],
   "text_styles": [

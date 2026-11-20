@@ -144,6 +144,54 @@
         "kind": "wall"
       },
       "type": "Line"
+    },
+    {
+      "geom": {
+        "loops": [
+          [
+            [
+              0.0,
+              110.0
+            ],
+            [
+              0.0,
+              -110.0
+            ],
+            [
+              3000.0,
+              -110.0
+            ],
+            [
+              3000.0,
+              -55.0
+            ],
+            [
+              6000.0,
+              -55.0
+            ],
+            [
+              6000.0,
+              55.0
+            ],
+            [
+              3000.0,
+              55.0
+            ],
+            [
+              3000.0,
+              110.0
+            ]
+          ]
+        ],
+        "pattern": "SOLID",
+        "solid": true
+      },
+      "layer": "A-WALL-PATT",
+      "tag": {
+        "id": null,
+        "kind": "wall_fill"
+      },
+      "type": "Hatch"
     }
   ],
   "layers": [
@@ -157,6 +205,17 @@
         "mm100": 50
       },
       "name": "A-WALL"
+    },
+    {
+      "color": {
+        "kind": "index",
+        "value": 8
+      },
+      "linetype": "Continuous",
+      "lineweight": {
+        "mm100": 9
+      },
+      "name": "A-WALL-PATT"
     }
   ],
   "text_styles": []
