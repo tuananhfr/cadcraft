@@ -4,7 +4,7 @@
 pub(crate) mod aipick;
 pub(crate) mod annoscale;
 mod annotate;
-mod arch;
+pub(crate) mod arch;
 mod array;
 pub mod audit;
 pub(crate) mod blocks;

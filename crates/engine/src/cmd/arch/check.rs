@@ -2,13 +2,14 @@
 //! openings off their wall, door swings that clash, texts that collide, rooms that are too small,
 //! dimension texts that do not match what they measure, wall ends that touch nothing, walls
 //! that run at an odd angle, wall outlines left open, openings against a corner, rooms whose
-//! boundary is not the walls around them and dimensions that measure nothing. `arch.apply` runs
-//! it over its bbox.
+//! boundary is not the walls around them, dimensions that measure nothing and objects edited by
+//! hand away from where their tag puts them. `arch.apply` runs it over its bbox.
 
 mod dims;
 mod grid;
 mod openings;
 mod rooms;
+pub(super) mod stale;
 mod texts;
 mod walls;
 
@@ -27,7 +28,7 @@ use crate::{Result, Session};
 const ID: &str = "drawing.check";
 
 const PARAMS: &str = "{window?: [[x,y],[x,y]] (crossing), handles?: [hex], rules?: [WALL_GAP | WALL_OVERLAP | OPENING_OFF_WALL | \
-                      DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH | WALL_END_FREE | WALL_ANGLE | WALL_OPEN_END | OPENING_AT_CORNER | ROOM_BOUNDARY_MISMATCH | DIM_OFF_GEOMETRY] (default all), room_min? (m², default 2)} \
+                      DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH | WALL_END_FREE | WALL_ANGLE | WALL_OPEN_END | OPENING_AT_CORNER | ROOM_BOUNDARY_MISMATCH | DIM_OFF_GEOMETRY | ARCH_STALE] (default all), room_min? (m², default 2)} \
                       → {findings: [{code, severity: error|warning, at, handles, message}], checked, dropped?}: errors first, \
                       under 20,000 bytes";
 
@@ -64,10 +65,11 @@ pub(crate) enum Rule {
     OpeningAtCorner,
     RoomBoundaryMismatch,
     DimOffGeometry,
+    ArchStale,
 }
 
 impl Rule {
-    pub(crate) const ALL: [Rule; 13] = [
+    pub(crate) const ALL: [Rule; 14] = [
         Rule::WallGap,
         Rule::WallOverlap,
         Rule::OpeningOffWall,
@@ -81,6 +83,7 @@ impl Rule {
         Rule::OpeningAtCorner,
         Rule::RoomBoundaryMismatch,
         Rule::DimOffGeometry,
+        Rule::ArchStale,
     ];
 
     fn code(self) -> &'static str {
@@ -98,6 +101,7 @@ impl Rule {
             Rule::OpeningAtCorner => "OPENING_AT_CORNER",
             Rule::RoomBoundaryMismatch => "ROOM_BOUNDARY_MISMATCH",
             Rule::DimOffGeometry => "DIM_OFF_GEOMETRY",
+            Rule::ArchStale => "ARCH_STALE",
         }
     }
 
@@ -111,6 +115,7 @@ impl Rule {
                 | Rule::OpeningAtCorner
                 | Rule::RoomBoundaryMismatch
                 | Rule::DimOffGeometry
+                | Rule::ArchStale
         )
     }
 }
@@ -279,6 +284,9 @@ pub(crate) fn check(doc: &Drawing, scope: &Scope, rules: &[Rule], room_min: f64,
     }
     if on(Rule::DimOffGeometry) {
         dims::off_geometry(doc, per_mm, &mut report);
+    }
+    if on(Rule::ArchStale) {
+        stale::report(doc, &mut report);
     }
     report.finish(limit)
 }

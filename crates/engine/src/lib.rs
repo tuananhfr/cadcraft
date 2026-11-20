@@ -1542,8 +1542,20 @@ impl Session {
     ///
     /// `before` is the drawing the command started from; `uid` (when known) is the document it
     /// started in, so associativity is not applied across a document switch; `ok` is false for a
-    /// failed or non-undoable programmatic command, which skips the constraint pass.
+    /// failed or non-undoable programmatic command, which skips the constraint pass. Last, the
+    /// `arch.apply` objects the command moved or copied whole get their tags rewritten.
     fn after_command(&mut self, before: Option<&Arc<Drawing>>, uid: Option<u64>, ok: bool) {
+        self.after_edit(before, uid, ok);
+        if let Some(before) = before
+            && uid.is_none_or(|u| self.state().is_ok_and(|st| st.uid == u))
+        {
+            cmd::arch::follow::after_command(self, before);
+        }
+    }
+
+    /// [`Self::after_command`] without the arch tag pass, for `arch.apply`, which writes its own
+    /// tags: the lines its joins split off would read as copies of a wall's own lines.
+    fn after_edit(&mut self, before: Option<&Arc<Drawing>>, uid: Option<u64>, ok: bool) {
         cmd::groups::after_command(self, before);
         cmd::constraints::after_command(self, before, ok);
         assoc::after_command(self, before, uid);

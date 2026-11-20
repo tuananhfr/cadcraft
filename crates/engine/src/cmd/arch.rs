@@ -7,6 +7,7 @@ mod attach;
 mod check;
 mod dims;
 mod fill;
+pub(crate) mod follow;
 mod grid;
 mod joins;
 mod layers;
@@ -205,7 +206,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     // The passes `execute` runs after other commands, run before the check: it then describes
     // the dimensions, hatches and constraints as the user will see them.
     if s.state().is_ok_and(|st| st.block_edit.is_some()) == editing {
-        s.after_command(Some(&before), Some(uid), true);
+        s.after_edit(Some(&before), Some(uid), true);
     }
     Ok(outcome(&tab(s, uid)?.doc, applied))
 }

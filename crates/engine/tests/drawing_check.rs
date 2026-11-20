@@ -510,3 +510,11 @@ fn overlapping_dimension_texts_are_reported() {
     let message = with_code(&r, "TEXT_OVERLAP")[0]["message"].as_str().unwrap().to_string();
     assert!(message.contains("\"3000\""), "{message}");
 }
+
+#[test]
+fn arch_stale_is_the_tenth_rule() {
+    let mut s = metric();
+    check(&mut s, json!({"rules": ["ARCH_STALE"]}));
+    let e = s.execute("drawing.check", &json!({"rules": ["X"]})).unwrap_err().to_string();
+    assert!(e.trim_end().ends_with("ARCH_STALE"), "{e}");
+}

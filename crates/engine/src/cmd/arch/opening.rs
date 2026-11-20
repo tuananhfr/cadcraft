@@ -9,10 +9,10 @@ use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
 use super::joins::{edit, line};
-use super::ops::{Hinge, Opening, OpeningKind, Side};
+use super::ops::{Hinge, Kind, Opening, OpeningKind, Side};
 use super::tag::{self, read_tag};
 use super::wall::{self, Shape, VALID_TOL};
-use super::{Build, Ctx, LIMIT, Role, invalid, point, positive};
+use super::{Build, Ctx, LIMIT, Role, invalid, modify, point, positive};
 use crate::{EngineError, Result};
 
 pub(crate) const KIND: &str = "opening";
@@ -144,6 +144,9 @@ fn cut(cx: &mut Ctx, c: &Cut) -> Result<Vec<Handle>> {
     let shapes = wall::shapes(cx.doc);
     let found = match c.wall {
         Some(w) => {
+            if c.stored.is_none() {
+                modify::fresh(cx.doc, Kind::Wall, w)?;
+            }
             let wall = shapes.get(w).ok_or_else(|| invalid(format!("there is no wall `{w}` drawn by arch.apply in the drawing")))?;
             nearest(std::iter::once(wall), at)
         }

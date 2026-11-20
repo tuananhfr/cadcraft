@@ -220,7 +220,7 @@ fn a_copied_wall_line_is_not_part_of_the_wall() {
     let face = *wall_handles(&s, "w1").iter().find(|h| segment(&s, **h).is_some_and(|(a, b)| a.y == 100.0 && b.y == 100.0)).unwrap();
     let copied = s.execute("copy", &json!({"handles": hexes(&[face]), "delta": [0, 3000]})).unwrap();
     let copy = *s.doc().unwrap().model.handles().iter().max().unwrap();
-    assert_eq!(tag_of(&s, copy), tag_of(&s, face), "COPY carries the tag: {copied}");
+    assert_eq!(tag_of(&s, copy), None, "a copied part of a wall is plain geometry: {copied}");
     let copy_line = segment(&s, copy).unwrap();
 
     let r = apply(&mut s, json!([{"op": "wall", "path": [[2000, 2000], [2000, 4000]], "thickness": 100}]));
