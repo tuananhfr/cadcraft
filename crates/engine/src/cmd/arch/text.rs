@@ -4,6 +4,7 @@ use cadcraft_doc::{Drawing, EntityKind, HAlign, Handle, VAlign};
 use cadcraft_geom::Vec2;
 
 use super::ops::Text;
+use super::styles::{self, Styles, VN_STYLE};
 use super::{Build, Ctx, Role, invalid, place, point, positive, units};
 use crate::Result;
 
@@ -15,7 +16,7 @@ impl Build for Text {
         let at = point("at", self.at)?;
         let height = positive("height", self.height.unwrap_or(units::TEXT_MM * cx.paper))?;
         let value = line("text", &self.text)?;
-        let mut t = single_line(cx.doc, at, value, height, HAlign::Left, VAlign::Baseline);
+        let mut t = label(cx, at, value, height, HAlign::Left, VAlign::Baseline);
         let want = place::text_box(cx.doc, &t);
         let taken = cx.texts.near(cx.doc, want.expand(place::search_margin(height, place::TEXT_RINGS)));
         match place::free_offset(want, &taken, height, &|_| true, place::TEXT_RINGS) {
@@ -31,18 +32,34 @@ impl Build for Text {
     }
 }
 
-/// A single-line text in the drawing's current text style, placed by `h`/`v` at `at`.
-pub(crate) fn single_line(d: &Drawing, at: Vec2, value: &str, height: f64, h: HAlign, v: VAlign) -> cadcraft_doc::Text {
+/// [`single_line`] in the batch's text style; warns `TEXT_STYLE_FALLBACK` when that style cannot
+/// write `value` and it went to `PICORE-VN`.
+pub(crate) fn label(cx: &mut Ctx, at: Vec2, value: &str, height: f64, h: HAlign, v: VAlign) -> cadcraft_doc::Text {
+    let t = single_line(cx.doc, cx.styles, at, value, height, h, v);
+    if !t.style.eq_ignore_ascii_case(&cx.styles.text) {
+        let message = format!("text {value:?} has letters style `{}` cannot write; it uses {VN_STYLE}", cx.styles.text);
+        cx.warn("TEXT_STYLE_FALLBACK", message);
+    }
+    t
+}
+
+/// A single-line text in the style `styles` gives `value`, placed by `h`/`v` at `at`.
+pub(crate) fn single_line(d: &mut Drawing, styles: &Styles, at: Vec2, value: &str, height: f64, h: HAlign, v: VAlign) -> cadcraft_doc::Text {
+    let (mut style, stored) = styles.text(value);
+    // A fallback may need PICORE-VN where the batch did not add it, or after a raw op removed it.
+    if style.eq_ignore_ascii_case(VN_STYLE) {
+        style = styles::ensure_vn(d);
+    }
     let left = h == HAlign::Left && v == VAlign::Baseline;
     cadcraft_doc::Text {
         insert: at.to3(0.0),
         align_pt: if left { None } else { Some(at.to3(0.0)) },
         height,
-        value: value.into(),
+        value: stored,
         rotation: 0.0,
         width_factor: 1.0,
         oblique: 0.0,
-        style: d.header.str("TEXTSTYLE", "Standard"),
+        style,
         halign: h,
         valign: v,
     }

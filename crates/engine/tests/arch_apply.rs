@@ -5,10 +5,11 @@ mod common;
 use std::sync::Arc;
 
 use cadcraft_engine::doc::color::Color;
-use cadcraft_engine::doc::{DimKind, Entity, EntityKind, Handle, entity_bounds};
+use cadcraft_engine::doc::{DimKind, Entity, EntityKind, Handle, TextStyle, entity_bounds};
 use cadcraft_engine::geom::{Bounds2, Vec2};
 use cadcraft_engine::remote::{REFUSAL, with_remote_input};
 use cadcraft_engine::{EngineError, Session};
+use cadcraft_fonts::LegacyVi;
 use common::arch::{apply, tag_of, tagged};
 use serde_json::{Value, json};
 
@@ -553,4 +554,89 @@ fn a_crowded_text_stays_near_its_spot() {
     let EntityKind::Text(t) = &d.entity(x[0]).unwrap().kind else { panic!("not a text") };
     assert_eq!(t.insert.xy(), Vec2::new(0.0, 0.0));
     assert!(has_warning(&r, "LABEL_CROWDED"), "{r}");
+}
+
+/// Every model-space text as (value, style).
+fn text_styles(s: &Session) -> Vec<(String, String)> {
+    s.doc()
+        .unwrap()
+        .model
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Text(t) => Some((t.value.clone(), t.style.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn add_text_style(s: &mut Session, name: &str, font: &str, family: &str) {
+    let style = TextStyle { name: name.into(), font: font.into(), family: family.into(), ..TextStyle::default() };
+    s.doc_mut().unwrap().text_styles.push(style);
+}
+
+#[test]
+fn arch_text_uses_the_vn_style() {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([grid(), {"op": "text", "at": [20000, 0], "text": "PHÒNG NGỦ"}, {"op": "room", "name": "P", "boundary": [[0, 0], [6000, 4000]]}]),
+    );
+    let texts = text_styles(&s);
+    assert!(texts.iter().any(|(v, _)| v == "PHÒNG NGỦ"), "{texts:?}");
+    for label in ["1", "2", "3", "A", "B", "P", "S = 24,0 m²"] {
+        assert!(texts.iter().any(|(v, _)| v == label), "no {label:?} in {texts:?}");
+    }
+    assert!(texts.iter().all(|(_, style)| style == "PICORE-VN"), "{texts:?}");
+    let d = s.doc().unwrap();
+    let style = d.text_style("PICORE-VN").expect("the style was added");
+    assert_eq!(style.font, "arial.ttf");
+    assert_eq!(style.family, "Arial");
+}
+
+#[test]
+fn an_existing_vn_style_is_kept() {
+    let mut s = metric();
+    add_text_style(&mut s, "PICORE-VN", "times.ttf", "");
+    apply(&mut s, json!([{"op": "text", "at": [0, 0], "text": "A"}]));
+    let d = s.doc().unwrap();
+    assert_eq!(d.text_styles.iter().filter(|t| t.name.eq_ignore_ascii_case("PICORE-VN")).count(), 1);
+    assert_eq!(d.text_style("PICORE-VN").unwrap().font, "times.ttf");
+}
+
+#[test]
+fn a_given_text_style_is_used() {
+    let mut s = metric();
+    add_text_style(&mut s, "LPC", "romans.shx", "");
+    apply(&mut s, json!({"styles": {"text": "LPC"}, "ops": [{"op": "text", "at": [0, 0], "text": "A"}]}));
+    assert_eq!(text_styles(&s), [("A".to_string(), "LPC".to_string())]);
+}
+
+#[test]
+fn a_tcvn3_style_gets_tcvn3_text() {
+    let mut s = metric();
+    add_text_style(&mut s, "VN3", "VNARIAL.TTF", ".VnArial");
+    apply(&mut s, json!({"styles": {"text": "VN3"}, "ops": [{"op": "text", "at": [0, 0], "text": "Phòng ngủ"}]}));
+    let texts = text_styles(&s);
+    let [(stored, style)] = texts.as_slice() else { panic!("one text expected: {texts:?}") };
+    assert_eq!(style, "VN3");
+    assert_ne!(stored, "Phòng ngủ");
+    assert_eq!(LegacyVi::Tcvn3 { upper: false }.decode(stored), "Phòng ngủ");
+}
+
+#[test]
+fn a_vni_style_falls_back() {
+    let mut s = metric();
+    add_text_style(&mut s, "VNI", "VNI-TIME.TTF", "VNI-Times");
+    let r = apply(&mut s, json!({"styles": {"text": "VNI"}, "ops": [{"op": "text", "at": [0, 0], "text": "Phòng ngủ"}]}));
+    assert_eq!(text_styles(&s), [("Phòng ngủ".to_string(), "PICORE-VN".to_string())]);
+    assert!(has_warning(&r, "TEXT_STYLE_FALLBACK"), "{r}");
+}
+
+#[test]
+fn a_missing_given_style_is_refused() {
+    let mut s = metric();
+    let before = count(&s);
+    let e = s.execute("arch.apply", &json!({"styles": {"text": "NOPE"}, "ops": [{"op": "text", "at": [0, 0], "text": "A"}]})).unwrap_err();
+    assert!(e.to_string().contains("text style `NOPE`"), "{e}");
+    assert_eq!(count(&s), before);
 }

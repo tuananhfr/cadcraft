@@ -510,7 +510,7 @@
         ],
         "h": 400.0,
         "h_align": "middle",
-        "style": "Standard",
+        "style": "PICORE-VN",
         "v_align": "baseline",
         "value": "A"
       },
@@ -526,7 +526,7 @@
         ],
         "h": 400.0,
         "h_align": "middle",
-        "style": "Standard",
+        "style": "PICORE-VN",
         "v_align": "baseline",
         "value": "C"
       },
@@ -542,7 +542,7 @@
         ],
         "h": 400.0,
         "h_align": "middle",
-        "style": "Standard",
+        "style": "PICORE-VN",
         "v_align": "baseline",
         "value": "D"
       },
@@ -558,7 +558,7 @@
         ],
         "h": 400.0,
         "h_align": "middle",
-        "style": "Standard",
+        "style": "PICORE-VN",
         "v_align": "baseline",
         "value": "B"
       },
@@ -574,7 +574,7 @@
         ],
         "h": 400.0,
         "h_align": "middle",
-        "style": "Standard",
+        "style": "PICORE-VN",
         "v_align": "baseline",
         "value": "1"
       },
@@ -590,7 +590,7 @@
         ],
         "h": 400.0,
         "h_align": "middle",
-        "style": "Standard",
+        "style": "PICORE-VN",
         "v_align": "baseline",
         "value": "3"
       },
@@ -606,7 +606,7 @@
         ],
         "h": 400.0,
         "h_align": "middle",
-        "style": "Standard",
+        "style": "PICORE-VN",
         "v_align": "baseline",
         "value": "4"
       },
@@ -622,7 +622,7 @@
         ],
         "h": 400.0,
         "h_align": "middle",
-        "style": "Standard",
+        "style": "PICORE-VN",
         "v_align": "baseline",
         "value": "5"
       },
@@ -638,7 +638,7 @@
         ],
         "h": 400.0,
         "h_align": "middle",
-        "style": "Standard",
+        "style": "PICORE-VN",
         "v_align": "baseline",
         "value": "6"
       },
@@ -654,7 +654,7 @@
         ],
         "h": 400.0,
         "h_align": "middle",
-        "style": "Standard",
+        "style": "PICORE-VN",
         "v_align": "baseline",
         "value": "2"
       },
@@ -684,6 +684,11 @@
     }
   ],
   "text_styles": [
+    {
+      "family": "Arial",
+      "font": "arial.ttf",
+      "name": "PICORE-VN"
+    },
     {
       "family": "",
       "font": "CADCraft Stroke",

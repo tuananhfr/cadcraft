@@ -13,7 +13,7 @@ use super::joins::clip;
 use super::loops::RoomFace;
 use super::ops::{Pt, Room};
 use super::tag::read_tag;
-use super::text::{line, single_line};
+use super::text::{label, line};
 use super::wall::{Face, Shape};
 use super::{Build, Ctx, LIMIT, Role, invalid, loops, opening, place, point, positive, tag, units, wall};
 use crate::Result;
@@ -219,8 +219,8 @@ fn square_metres(d: &Drawing) -> f64 {
 fn labels(cx: &mut Ctx, outline: &[Vec2], holes: &[Vec<Vec2>], name: &str, area: &str, height: f64) -> [Text; 2] {
     let c = anchor(outline);
     let mut texts = [
-        single_line(cx.doc, Vec2::new(c.x, c.y + LINE_GAP * height), name, height, HAlign::Center, VAlign::Baseline),
-        single_line(cx.doc, Vec2::new(c.x, c.y - height), area, height, HAlign::Center, VAlign::Baseline),
+        label(cx, Vec2::new(c.x, c.y + LINE_GAP * height), name, height, HAlign::Center, VAlign::Baseline),
+        label(cx, Vec2::new(c.x, c.y - height), area, height, HAlign::Center, VAlign::Baseline),
     ];
     let want = texts.iter().fold(Bounds2::EMPTY, |b, t| b.union(&place::text_box(cx.doc, t)));
     let taken = cx.texts.near(cx.doc, want.expand(place::search_margin(height, place::LABEL_RINGS)));
