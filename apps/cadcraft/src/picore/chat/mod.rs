@@ -196,8 +196,8 @@ impl AssistantHost for DesktopAssistant {
         self.with_store((), |store| store.open_chat(id));
     }
 
-    fn send(&self, text: &str) {
-        self.with_store((), |store| store.send(text, uuid_v4()));
+    fn send(&self, text: &str, pointing: Option<serde_json::Value>) {
+        self.with_store((), |store| store.send(text, uuid_v4(), pointing));
     }
 
     fn stop(&self) {

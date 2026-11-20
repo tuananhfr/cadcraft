@@ -10,7 +10,7 @@ use crate::units::{format_angle, format_distance};
 use crate::{Accept, Input, Interactive, Prompt, Result, Session, Step};
 
 pub(crate) mod budget;
-mod locate;
+pub(super) mod locate;
 pub(super) mod markup;
 mod profile;
 mod query;

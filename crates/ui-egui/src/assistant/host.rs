@@ -1,6 +1,8 @@
 //! The host side of the assistant panel. Every method returns at once: the host sends requests on
 //! its own thread and the panel sees their outcome in a later frame.
 
+use serde_json::Value;
+
 use super::model::{AgentChoice, ApprovalDecision, ChatLink, ChatSummary, Conversation, FileFetch};
 
 pub trait AssistantHost {
@@ -13,7 +15,8 @@ pub trait AssistantHost {
     /// Opens chat `id` (its history, then its live run), or a new empty chat with `None`.
     fn open_chat(&self, id: Option<&str>);
     /// Sends `text` in the open chat, starting a new chat when none is open; mid-run it steers the run.
-    fn send(&self, text: &str);
+    /// `pointing` is what the user pointed at on the drawing in view (pi-core's `cadPointing`).
+    fn send(&self, text: &str, pointing: Option<Value>);
     /// Stops the open chat's run.
     fn stop(&self);
     /// Answers an approval card of the open chat.

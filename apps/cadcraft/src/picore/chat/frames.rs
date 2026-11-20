@@ -6,6 +6,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
 
+use cadcraft_ui_egui::assistant::pointing::payload::summary_line;
 use cadcraft_ui_egui::assistant::{Agent, Approval, ChatMessage, ChatSummary};
 
 use super::store::Entry;
@@ -16,6 +17,9 @@ const DETAIL_CHARS: usize = 4000;
 const ARGS_CHARS: usize = 2000;
 /// pi-core's per-turn context rides in the user message; the user never typed it.
 const RUNTIME_CONTEXT_TAG: &str = "<runtime_context>";
+/// The context section pi-core renders from the message's `cadPointing` (contract P-C2).
+const POINTING_OPEN: &str = "<ubotcad_pointing>";
+const POINTING_CLOSE: &str = "</ubotcad_pointing>";
 /// Tools whose result is a card only the web app draws.
 const WEB_ONLY_TOOLS: [&str; 2] = ["delegate", "update_plan"];
 
@@ -192,12 +196,37 @@ fn user_entries(message: &Value, entries: &mut Vec<Entry>) {
         entries.push(Entry::Shown(ChatMessage::Unsupported));
         return;
     }
-    let text: Vec<&str> = text_parts(message.get("content")).into_iter().filter(|part| !part.starts_with(RUNTIME_CONTEXT_TAG)).collect();
+    let (context, text): (Vec<&str>, Vec<&str>) =
+        text_parts(message.get("content")).into_iter().partition(|part| part.starts_with(RUNTIME_CONTEXT_TAG));
+    entries.extend(context.into_iter().filter_map(pointed_summary).map(|summary| Entry::Shown(ChatMessage::Pointed { summary })));
     let text = text.join("\n");
     if !text.is_empty() {
         entries.push(Entry::Shown(ChatMessage::User(text)));
     }
     entries.extend(items(message, "attachments").filter_map(file_message).map(Entry::Shown));
+}
+
+/// "Đã chỉ: …" from the `pointed:` line of a runtime context's pointing section; `None` when it
+/// has no such section or nothing was pointed at.
+fn pointed_summary(context: &str) -> Option<String> {
+    let (_, section) = context.split_once(POINTING_OPEN)?;
+    let (section, _) = section.split_once(POINTING_CLOSE)?;
+    let line = section.lines().find_map(|line| line.strip_prefix("pointed: "))?;
+    let mut counts = [0usize; 4];
+    for part in line.split(", ") {
+        let Some((n, noun)) = part.split_once(' ') else { continue };
+        let Ok(n) = n.parse::<usize>() else { continue };
+        let kind = match noun.trim_end_matches('s') {
+            "point" => 0,
+            "region" => 1,
+            "markup" => 2,
+            "selected object" => 3,
+            _ => continue,
+        };
+        counts[kind] += n;
+    }
+    let [points, regions, markups, objects] = counts;
+    counts.iter().any(|&n| n > 0).then(|| summary_line(points, regions, markups, objects))
 }
 
 fn assistant_entries(message: &Value, results: &std::collections::HashMap<&str, &Value>, entries: &mut Vec<Entry>) {
@@ -247,4 +276,44 @@ pub fn file(payload: &Value) -> Result<(Vec<u8>, String), String> {
     let data = str_at(payload, "data").ok_or("pi-core sent no file data")?;
     let bytes = STANDARD.decode(data).map_err(|e| format!("pi-core sent unreadable file data ({e})"))?;
     Ok((bytes, str_at(payload, "mime").unwrap_or("application/octet-stream").to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn shown(entries: &[Entry]) -> Vec<ChatMessage> {
+        entries.iter().filter_map(|entry| if let Entry::Shown(message) = entry { Some(message.clone()) } else { None }).collect()
+    }
+
+    #[test]
+    fn history_shows_the_pointed_line() {
+        let context = concat!(
+            "<runtime_context>\n<ubotcad>\ndrawing 7\n</ubotcad>\n<ubotcad_pointing>\n",
+            "drawing: \"Tầng 1\" (drawing 7), units mm\npointed: 1 point, 3 selected objects\npoint 1: [1, 2]\n",
+            "selection: 3 objects in [0, 0] to [1, 1]\n</ubotcad_pointing>\n</runtime_context>"
+        );
+        let nothing = "<runtime_context>\n<ubotcad_pointing>\ndrawing: \"Tầng 1\" (drawing 7), units mm\npointed: nothing\n</ubotcad_pointing>\n</runtime_context>";
+        let payload = json!({"messages": [
+            {"role": "user", "content": [{"type": "text", "text": context}, {"type": "text", "text": "Sửa chỗ này"}]},
+            {"role": "user", "content": [{"type": "text", "text": nothing}, {"type": "text", "text": "Còn gì nữa?"}]}
+        ]});
+        assert_eq!(
+            shown(&history(&payload).entries),
+            [
+                ChatMessage::Pointed { summary: "Đã chỉ: 1 điểm, 3 đối tượng".into() },
+                ChatMessage::User("Sửa chỗ này".into()),
+                ChatMessage::User("Còn gì nữa?".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn pointed_counts_every_kind() {
+        let section = "<runtime_context>\n<ubotcad_pointing>\ndrawing: \"A\" (drawing 1), units mm\npointed: 2 points, 1 region, 1 markup, 1 selected object\n</ubotcad_pointing>\n</runtime_context>";
+        assert_eq!(pointed_summary(section).as_deref(), Some("Đã chỉ: 2 điểm, 1 vùng, 1 đám mây, 1 đối tượng"));
+        assert_eq!(pointed_summary("<runtime_context>\n<now>today</now>\n</runtime_context>"), None);
+    }
 }

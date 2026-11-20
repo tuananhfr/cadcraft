@@ -73,7 +73,8 @@ struct Chat {
     error: Option<String>,
     /// A new chat's first run is in flight: until it returns the session id, more texts wait.
     first_run: bool,
-    queued: Vec<(String, String)>,
+    /// Text, idempotency key and `cadPointing` of each message waiting for the new chat's id.
+    queued: Vec<(String, String, Option<Value>)>,
 }
 
 impl Chat {
@@ -97,6 +98,15 @@ impl Chat {
             }
         }
     }
+}
+
+/// `agent.run`'s params. A pi-core that predates pointing ignores `cadPointing`.
+fn run_params(agent_id: &str, text: &str, key: String, pointing: Option<Value>) -> Value {
+    let mut params = json!({"agentId": agent_id, "text": text, "idempotencyKey": key});
+    if let Some(pointing) = pointing {
+        params["cadPointing"] = pointing;
+    }
+    params
 }
 
 pub struct Store {
@@ -246,8 +256,9 @@ impl Store {
         }
     }
 
-    /// Sends `text` with `key` as its idempotency key; a new chat starts when none is open.
-    pub fn send(&mut self, text: &str, key: String) {
+    /// Sends `text` with `key` as its idempotency key and what the user pointed at; a new chat
+    /// starts when none is open.
+    pub fn send(&mut self, text: &str, key: String, pointing: Option<Value>) {
         if !self.online() || text.trim().is_empty() {
             return;
         }
@@ -264,12 +275,12 @@ impl Store {
         chat.entries.push(Entry::Shown(ChatMessage::User(text.to_owned())));
         chat.error = None;
         if chat.first_run {
-            chat.queued.push((text.to_owned(), key));
+            chat.queued.push((text.to_owned(), key, pointing));
             return;
         }
         chat.running = true;
         chat.agent_id = Some(agent_id.clone());
-        let mut params = json!({"agentId": agent_id, "text": text, "idempotencyKey": key});
+        let mut params = run_params(&agent_id, text, key, pointing);
         match &chat.id {
             Some(id) => params["sessionId"] = json!(id),
             None => chat.first_run = true,
@@ -404,8 +415,9 @@ impl Store {
                     chat.id = payload.get("sessionId").and_then(Value::as_str).map(str::to_owned);
                     let queued = std::mem::take(&mut chat.queued);
                     if let (Some(id), Some(agent_id)) = (chat.id.clone(), chat.agent_id.clone()) {
-                        for (text, key) in queued {
-                            let params = json!({"agentId": agent_id, "sessionId": id, "text": text, "idempotencyKey": key});
+                        for (text, key, pointing) in queued {
+                            let mut params = run_params(&agent_id, &text, key, pointing);
+                            params["sessionId"] = json!(id);
                             self.ask(Asked::Run { generation }, "agent.run", params);
                         }
                     }
@@ -523,5 +535,65 @@ impl Store {
         if let Some(id) = id {
             self.ask(Asked::History { generation, refresh: true }, "sessions.history", json!({"sessionId": id}));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    /// Online, with agent `a1` chosen and the start-up requests taken.
+    fn online() -> Store {
+        let mut store = Store::new(true);
+        store.connected();
+        store.on_frame(Incoming::Res { id: "c2".into(), outcome: Ok(json!({"agents": [{"id": "a1", "name": "Kiến trúc"}], "defaultId": "a1"})) });
+        store.take_outbox();
+        store
+    }
+
+    fn runs(store: &mut Store) -> Vec<Value> {
+        store.take_outbox().iter().map(|frame| serde_json::from_str::<Value>(frame).unwrap()).filter(|frame| frame["method"] == "agent.run").collect()
+    }
+
+    fn pointing() -> Value {
+        json!({"drawing": {"id": "7", "title": "Tầng 1"}, "units": "mm", "view": null, "items": [{"kind": "point", "at": [1, 2]}]})
+    }
+
+    #[test]
+    fn send_adds_cad_pointing() {
+        let mut store = online();
+        store.open_chat(Some("s1"));
+        store.take_outbox();
+        store.send("Sửa chỗ này", "k1".into(), Some(pointing()));
+        let sent = runs(&mut store);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["params"]["cadPointing"], pointing());
+        assert_eq!(sent[0]["params"]["text"], "Sửa chỗ này");
+    }
+
+    #[test]
+    fn send_without_pointing_has_no_key() {
+        let mut store = online();
+        store.send("Chào", "k1".into(), None);
+        let sent = runs(&mut store);
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0]["params"].get("cadPointing").is_none(), "{}", sent[0]);
+    }
+
+    #[test]
+    fn queued_message_keeps_its_pointing() {
+        let mut store = online();
+        store.send("Vẽ trục", "k1".into(), None);
+        let first = runs(&mut store);
+        let id = first[0]["id"].as_str().unwrap().to_owned();
+        store.send("Sửa chỗ này", "k2".into(), Some(pointing()));
+        assert!(runs(&mut store).is_empty(), "it waits for the new chat's id");
+        store.on_frame(Incoming::Res { id, outcome: Ok(json!({"runId": "r1", "sessionId": "s1"})) });
+        let queued = runs(&mut store);
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0]["params"]["sessionId"], "s1");
+        assert_eq!(queued[0]["params"]["cadPointing"], pointing());
     }
 }

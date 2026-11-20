@@ -24,6 +24,7 @@ struct Fake {
     agents: RefCell<AgentChoice>,
     files: RefCell<HashMap<String, FileFetch>>,
     sent: RefCell<Vec<String>>,
+    pointings: RefCell<Vec<Option<Value>>>,
     opened: RefCell<Vec<Option<String>>>,
     stops: Cell<usize>,
     decisions: RefCell<Vec<(String, ApprovalDecision)>>,
@@ -43,8 +44,9 @@ impl AssistantHost for Fake {
     fn open_chat(&self, id: Option<&str>) {
         self.opened.borrow_mut().push(id.map(str::to_owned));
     }
-    fn send(&self, text: &str) {
+    fn send(&self, text: &str, pointing: Option<Value>) {
         self.sent.borrow_mut().push(text.to_owned());
+        self.pointings.borrow_mut().push(pointing);
     }
     fn stop(&self) {
         self.stops.set(self.stops.get() + 1);
@@ -750,4 +752,59 @@ fn tab_switch_clears_point_chips() {
     assert!(h.query_by_label("Điểm 1").is_none());
     assert!(h.state().assistant.pointing.items.is_empty());
     assert!(h.query_by_label("Đã bỏ các chỉ trỏ của bản vẽ trước").is_some());
+}
+
+#[test]
+fn sending_clears_point_chips_and_keeps_the_selection_chip() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    for x in [0.0, 20.0, 40.0] {
+        app.session.execute("circle", &json!({"center": [x, 0.0], "radius": 5.0})).unwrap();
+    }
+    let all: Vec<_> = app.session.doc().unwrap().model.iter().map(|e| e.handle).collect();
+    app.session.set_selection(all);
+    let mut h = harness(app, 400.0);
+    point_picks(&mut h, &[(10.0, 20.0)]);
+    h.state_mut().session.cancel();
+    h.run_steps(2);
+    assert!(h.query_by_label("Điểm 1").is_some());
+    h.get_by_role(Role::MultilineTextInput).focus();
+    h.run_steps(2);
+    h.get_by_role(Role::MultilineTextInput).type_text("Sửa chỗ này");
+    h.run_steps(1);
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    assert_eq!(*fake.sent.borrow(), ["Sửa chỗ này"]);
+    let pointing = fake.pointings.borrow()[0].clone().expect("a drawing is open, so the message points");
+    let kinds: Vec<&str> = pointing["items"].as_array().unwrap().iter().filter_map(|item| item["kind"].as_str()).collect();
+    assert_eq!(kinds, ["point", "selection"]);
+    assert_eq!(pointing["items"][0]["at"], json!([10, 20]));
+    assert_eq!(pointing["items"][1]["count"], 3);
+    assert!(h.query_by_label("Điểm 1").is_none(), "the point chip went with the message");
+    assert!(h.state().assistant.pointing.items.is_empty());
+    assert!(h.query_by_label("Đã chọn 3 đối tượng").is_some(), "the selection chip follows the selection");
+}
+
+#[test]
+fn without_a_drawing_nothing_is_pointed() {
+    let fake = online();
+    let mut h = harness(app_with(&fake), 400.0);
+    h.get_by_role(Role::MultilineTextInput).focus();
+    h.run_steps(2);
+    h.get_by_role(Role::MultilineTextInput).type_text("Chào");
+    h.run_steps(1);
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    assert_eq!(*fake.pointings.borrow(), [None]);
+}
+
+#[test]
+fn a_pointed_line_shows_in_the_conversation() {
+    let fake = online();
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.messages = vec![ChatMessage::Pointed { summary: "Đã chỉ: 1 điểm".into() }, ChatMessage::User("Sửa chỗ này".into())];
+    }
+    let h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Đã chỉ: 1 điểm").is_some());
+    assert!(h.query_by_label("Sửa chỗ này").is_some());
 }

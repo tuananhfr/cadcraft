@@ -5445,3 +5445,8 @@ echo	at most {MAX_JSON_PICKS} picks	tối đa {MAX_JSON_PICKS} chỉ trỏ
 	Đã bỏ {n} thay đổi của AI.	Đã bỏ {n} thay đổi của AI.
 	Đã bỏ {n} thay đổi của AI. Thay đổi ngoài Model (layout, block, thiết lập) chưa được hoàn tác.	Đã bỏ {n} thay đổi của AI. Thay đổi ngoài Model (layout, block, thiết lập) chưa được hoàn tác.
 	AI: chờ Giữ/Bỏ	AI: chờ Giữ/Bỏ
+	{n} điểm	{n} điểm
+	{n} vùng	{n} vùng
+	{n} đám mây	{n} đám mây
+	{n} đối tượng	{n} đối tượng
+	Đã chỉ: {parts}	Đã chỉ: {parts}

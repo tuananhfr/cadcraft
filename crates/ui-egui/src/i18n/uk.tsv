@@ -4687,3 +4687,8 @@ echo	there is no plot styles folder that can be written here	тут немає �
 	Đã bỏ {n} thay đổi của AI.	Відкинуто змін ШІ: {n}.
 	Đã bỏ {n} thay đổi của AI. Thay đổi ngoài Model (layout, block, thiết lập) chưa được hoàn tác.	Відкинуто змін ШІ: {n}. Зміни поза Model (аркуші, блоки, налаштування) не скасовано.
 	AI: chờ Giữ/Bỏ	ШІ: чекає «Залишити»/«Відкинути»
+	{n} điểm	точок: {n}
+	{n} vùng	областей: {n}
+	{n} đám mây	хмарок змін: {n}
+	{n} đối tượng	об'єктів: {n}
+	Đã chỉ: {parts}	Вказано: {parts}

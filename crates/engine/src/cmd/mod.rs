@@ -43,6 +43,7 @@ pub use arch::{AgentSummary, agent_summary};
 pub use draw2::breakline::BreaklineOptions;
 pub use field::field_info;
 pub use inquiry::kind_area;
+pub use inquiry::locate::{LocateQuery, Located, NearGrid, NearRoom, NearWall, locate};
 pub use inquiry::markup::{Markup, markup_of};
 pub(crate) use layer::used_layers;
 pub use props::{JUSTIFY_CODES, MatchProps, justify_code};
