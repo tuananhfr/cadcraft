@@ -11,6 +11,7 @@ ai.discard	cad.other.ai.discard
 ai_deselect	cad.other.ai_deselect
 aiobjectscaleadd	cad.modify.aiobjectscaleadd
 aiobjectscaleremove	cad.modify.aiobjectscaleremove
+aipick	cad.other.aipick
 aliasedit	cad.other.aliasedit
 align	cad.modify.align
 angle.measure	cad.tools.angle.measure

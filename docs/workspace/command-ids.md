@@ -27,6 +27,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `ai_deselect` | `cad.other.ai_deselect` | Other | model, paper | available | read |  |
 | `aiobjectscaleadd` | `cad.modify.aiobjectscaleadd` | Modify | model, paper | available | edit |  |
 | `aiobjectscaleremove` | `cad.modify.aiobjectscaleremove` | Modify | model, paper | available | edit |  |
+| `aipick` | `cad.other.aipick` | Other | model | available | read |  |
 | `aliasedit` | `cad.other.aliasedit` | Tools | model, paper | available | read |  |
 | `align` | `cad.modify.align` | Modify | model, paper | available | edit | al |
 | `angle.measure` | `cad.tools.angle.measure` | Tools | model, paper | available | read |  |

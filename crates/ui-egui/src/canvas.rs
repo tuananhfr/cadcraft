@@ -2017,6 +2017,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     app.canvas.draw_ms = crate::now_ms() - t0;
     compare::paint(app, ui.ctx(), &painter, &xf_paper, rect);
     ai_highlight::paint(app, ui.ctx(), &painter, &xf_paper, rect);
+    ai_pointing::paint(app, &painter, &xf_paper, rect);
     blockedit::paint(app, ui.ctx(), &painter, &xf_paper, rect);
     blockedit::refedit_bar(app, ui.ctx(), rect);
     // Constraint bars and dynamic dimensional constraints (model space, or inside a viewport).
@@ -3088,6 +3089,8 @@ pub(crate) mod tests {
 
 /// What the pi-core agent drew, over the tab it drew in.
 pub(crate) mod ai_highlight;
+/// What the user points the AI at, over the tab it was picked on.
+mod ai_pointing;
 /// A dynamic block's parameters and actions in the Block Editor.
 mod authoring;
 /// The Block Editor's tint, base point and bar.

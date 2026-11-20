@@ -8,6 +8,7 @@ pub mod host;
 pub mod markdown;
 pub mod model;
 pub mod panel;
+pub mod pointing;
 
 pub use host::AssistantHost;
 pub use model::{Agent, AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch};

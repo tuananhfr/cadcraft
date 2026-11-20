@@ -43,7 +43,7 @@ pub const COMMAND_VERSION: &str = "1.0.0";
 /// Pin an existing namespace here before moving its command to another menu category.
 // ALIASEDIT gained a menu on upstream; retain its published automation namespace.
 pub const NAMESPACE_PINS: &[(&str, &str)] = &[("aliasedit", "cad.other.aliasedit")];
-pub const MODEL_ONLY: &[&str] = &["kcsarea"];
+pub const MODEL_ONLY: &[&str] = &["kcsarea", "aipick"];
 pub const PAPER_ONLY: &[&str] = &["mspace", "pspace", "mview", "mview.polygonal", "vpclip", "vplayer"];
 
 #[derive(Clone, Debug)]
