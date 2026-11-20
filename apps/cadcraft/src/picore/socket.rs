@@ -22,7 +22,7 @@ use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Error, HandshakeError, Message, Utf8Bytes, WebSocket};
 
 use super::PicoreStatus;
-use super::protocol::{self, ErrorCode, PROTOCOL_1, PROTOCOL_2, PROTOCOL_4, PROTOCOL_LATEST, Reply, Request, ServerFrame, View};
+use super::protocol::{self, ErrorCode, PROTOCOL_1, PROTOCOL_2, PROTOCOL_4, PROTOCOL_LATEST, Reply, Request, ServerFrame, TurnStatus, View};
 
 /// Largest WebSocket message either way: a 50 MiB file in base64 plus the frame around it.
 pub const MAX_MESSAGE_BYTES: usize = 72 * 1024 * 1024;
@@ -90,8 +90,10 @@ pub enum ToApp {
     Connected,
     /// Another window took over this computer's token: no `turn_end` comes any more.
     Replaced,
+    /// `status`: protocol 4 only.
     TurnEnd {
         session: String,
+        status: Option<TurnStatus>,
     },
 }
 
@@ -433,8 +435,8 @@ fn serve(
                     send(socket, &mut sent, Message::text(protocol::res(&id, &Reply::refused(ErrorCode::BadRequest, message), None)))?;
                 }
                 ServerFrame::Bye { replaced } => return Err(if replaced { End::Replaced } else { End::Revoked }),
-                ServerFrame::TurnEnd { session, .. } => {
-                    if to_app.send(ToApp::TurnEnd { session }).is_err() {
+                ServerFrame::TurnEnd { session, status } => {
+                    if to_app.send(ToApp::TurnEnd { session, status }).is_err() {
                         return Err(End::Stop);
                     }
                     wake();

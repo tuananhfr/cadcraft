@@ -1,14 +1,13 @@
-//! What an agent turn leaves on a tab on protocol 3: the view zoomed to the batch it drew, and the
-//! highlight of the handles it created or changed ([`CadApp::ai_highlight`]).
+//! What an agent turn leaves on a tab from protocol 3: the view zoomed to the batch it drew, and the
+//! turn itself ([`CadApp::ai_turns`]) until the user keeps or discards it.
 
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cadcraft_engine::View;
-use cadcraft_engine::doc::{Drawing, Entity, Handle, Space};
+use cadcraft_engine::doc::{Drawing, Space};
 use cadcraft_engine::geom::{Bounds2, Vec2};
-use cadcraft_ui_egui::{AiHighlight, CadApp};
+use cadcraft_ui_egui::{AiTurnStatus, CadApp};
 use serde_json::Value;
 
 use crate::picore::protocol::Reply;
@@ -16,27 +15,11 @@ use crate::picore::protocol::Reply;
 /// Room left around a batch the view zooms to, as a share of its size on each side.
 const ZOOM_MARGIN: f64 = 0.1;
 
-/// A request of the highlight's session this long after its last one starts a new turn, even
-/// without the `turn_end` between them (pi-core does not resend a lost one). One step of a turn
+/// A request of a turn's chat this long after its last edit starts a new turn, even without the
+/// `turn_end` between them (pi-core does not resend a lost one). One step of a turn
 /// (a model answer, a tool run) stays well under it; the user reading a reply and writing the
 /// next message usually does not.
 pub const TURN_GAP: Duration = Duration::from_secs(300);
-
-/// The handles of `after`'s model space that `before` lacks or holds as a different entity.
-pub fn touched(before: &Arc<Drawing>, after: &Arc<Drawing>) -> Vec<Handle> {
-    if Arc::ptr_eq(before, after) {
-        return Vec::new();
-    }
-    let old: HashMap<Handle, &Arc<Entity>> = before.model.iter().map(|entity| (entity.handle, entity)).collect();
-    // Undo snapshots share every untouched entity, so the pointer settles almost all of them; the
-    // comparison is only for an entity written back unchanged.
-    after
-        .model
-        .iter()
-        .filter(|entity| old.get(&entity.handle).is_none_or(|was| !Arc::ptr_eq(was, entity) && ***was != ***entity))
-        .map(|entity| entity.handle)
-        .collect()
-}
 
 /// The `bbox` an `execute` of `arch.apply` reports, `[[x, y], [x, y]]`.
 pub fn batch_bounds(reply: &Reply) -> Option<Bounds2> {
@@ -71,66 +54,40 @@ pub fn zoom_to_batch(app: &mut CadApp, batch: &Bounds2) {
     tab.set_zoom_frame(View { center: batch.center(), height: view_height });
 }
 
-/// The highlight's place in its turn, next to [`CadApp::ai_highlight`].
-#[derive(Default)]
-pub struct Highlighting {
-    /// No `turn_end` yet for the highlight's session: its next edit adds to the highlight.
-    open: bool,
-    /// When the highlight's session last edited.
-    last: Option<Instant>,
-    /// The highlighted tab's revision after the last request; a later one is the user's doing.
-    revision: Option<u64>,
+/// Before an edit of `root`'s turn on tab `uid` at `now`, once nothing refuses it: the turn it adds
+/// to, made from the tab as it is now when there is none. An open turn whose `turn_end` never
+/// came ends after [`TURN_GAP`], undo group and all.
+pub fn begin_edit(app: &mut CadApp, uid: u64, root: &str, from_turn: bool, now: Instant) {
+    let stale = app.ai_turns.iter_mut().find(|turn| {
+        turn.uid == uid && turn.root == root && turn.status == AiTurnStatus::Open && now.saturating_duration_since(turn.last_edit) > TURN_GAP
+    });
+    if let Some(turn) = stale {
+        turn.status = AiTurnStatus::Completed;
+        app.session.ai_group_end(uid, root);
+    }
+    app.ai_turn_mut(uid, root).from_turn |= from_turn;
 }
 
-impl Highlighting {
-    /// After an edit request of `session` on tab `uid` at `now`, whose drawing was `before`.
-    pub fn record(&mut self, app: &mut CadApp, session: &str, uid: u64, before: &Arc<Drawing>, now: Instant) {
-        let Some(after) = app.session.docs.iter().find(|doc| doc.uid == uid).map(|doc| doc.doc.clone()) else { return };
-        let touched = touched(before, &after);
-        let ours = app.ai_highlight.as_ref().is_some_and(|highlight| highlight.uid == uid && highlight.session == session);
-        let late = self.last.is_some_and(|last| now.saturating_duration_since(last) > TURN_GAP);
-        if self.open && ours && !late {
-            if let Some(highlight) = app.ai_highlight.as_mut() {
-                let mut seen: HashSet<Handle> = highlight.handles.iter().copied().collect();
-                highlight.handles.extend(touched.into_iter().filter(|handle| seen.insert(*handle)));
-            }
-            self.last = Some(now);
-        } else if !touched.is_empty() {
-            app.ai_highlight = Some(AiHighlight { uid, session: session.to_owned(), handles: touched });
-            self.open = true;
-            self.last = Some(now);
-        }
-        // A later request may erase what an earlier one drew.
-        if let Some(highlight) = app.ai_highlight.as_mut().filter(|highlight| highlight.uid == uid) {
-            highlight.handles.retain(|handle| after.model.contains(*handle));
-        }
+/// After that edit, whose tab held `before`.
+pub fn record_edit(app: &mut CadApp, uid: u64, root: &str, before: &Arc<Drawing>, now: Instant) {
+    let Some(after) = app.session.docs.iter().find(|doc| doc.uid == uid).map(|doc| doc.doc.clone()) else { return };
+    if let Some(turn) = app.ai_turns.iter_mut().find(|turn| turn.uid == uid && turn.root == root && turn.status == AiTurnStatus::Open) {
+        turn.ledger.record(before, &after);
+        turn.last_edit = now;
     }
+}
 
-    /// `turn_end` for `session`, or for every session (`None`: the connection was replaced).
-    pub fn turn_ended(&mut self, app: &CadApp, session: Option<&str>) {
-        if app.ai_highlight.as_ref().is_some_and(|highlight| session.is_none_or(|session| highlight.session == session)) {
-            self.open = false;
-        }
+/// `turn_end` for `root`, or for every chat (`None`: no `turn_end` comes any more): its open turns
+/// end with `status`. An ended turn that drew and marked nothing has nothing to keep or discard.
+pub fn end_turns(app: &mut CadApp, root: Option<&str>, status: AiTurnStatus) {
+    for turn in app.ai_turns.iter_mut().filter(|turn| turn.status == AiTurnStatus::Open && root.is_none_or(|root| turn.root == root)) {
+        turn.status = status;
     }
+    app.ai_turns.retain(|turn| turn.status == AiTurnStatus::Open || !turn.ledger.is_empty() || !turn.marks.is_empty());
+}
 
-    /// After every request: what the tab looks like now is the agent's, not the user's.
-    pub fn seen(&mut self, app: &CadApp) {
-        let tab = app.ai_highlight.as_ref().and_then(|highlight| app.session.docs.iter().find(|doc| doc.uid == highlight.uid));
-        self.revision = tab.map(|doc| doc.revision);
-    }
-
-    /// Each frame: the highlight goes once its tab is closed, or once the user changed the tab or
-    /// works in it (`users_work` on the active tab).
-    pub fn observe(&mut self, app: &mut CadApp, users_work: bool) {
-        let Some(highlight) = &app.ai_highlight else { return };
-        let active = app.session.state().ok().map(|doc| doc.uid);
-        let gone = match app.session.docs.iter().find(|doc| doc.uid == highlight.uid) {
-            None => true,
-            Some(doc) => Some(doc.revision) != self.revision || (active == Some(doc.uid) && users_work),
-        };
-        if gone {
-            app.ai_highlight = None;
-            self.open = false;
-        }
-    }
+/// Each frame: the turns of closed tabs go. The user's own work keeps them.
+pub fn drop_closed(app: &mut CadApp) {
+    let docs = &app.session.docs;
+    app.ai_turns.retain(|turn| docs.iter().any(|doc| doc.uid == turn.uid));
 }
