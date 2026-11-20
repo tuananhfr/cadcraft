@@ -162,6 +162,7 @@ document.bytes	cad.other.document.bytes
 document.switch	cad.other.document.switch
 donut	cad.draw.donut
 drawing.check	cad.other.drawing.check
+drawing.detect	cad.other.drawing.detect
 drawing.inspect	cad.other.drawing.inspect
 drawing.locate	cad.other.drawing.locate
 drawing.profile	cad.other.drawing.profile

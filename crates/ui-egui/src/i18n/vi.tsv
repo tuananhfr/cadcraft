@@ -5397,6 +5397,9 @@ echo	there is no plot styles folder that can be written here	không có thư m�
 	`tag` takes kind, id and region, not `{other}`	`tag` nhận kind, id và region, không phải `{other}`
 	`tag.{key}` must be a string	`tag.{key}` phải là chuỗi
 	Locate in Drawing	Định vị trong bản vẽ
+	Detect in Drawing	Nhận diện trong bản vẽ
+	`kinds` must be a list of walls, axes and rooms	`kinds` phải là danh sách gồm walls, axes và rooms
+	`layers` must be a list of layer names	`layers` phải là danh sách tên lớp
 	give exactly one of `point`, `window` and `handles`	chỉ đưa một trong `point`, `window` và `handles`
 	`point` must be [x, y]	`point` phải là [x, y]
 	Discard AI Turn	Bỏ lượt vẽ của AI

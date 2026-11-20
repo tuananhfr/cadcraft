@@ -5,6 +5,7 @@
 mod agent;
 mod attach;
 mod check;
+mod detect;
 mod dims;
 mod fill;
 pub(crate) mod follow;
@@ -73,7 +74,7 @@ const MAX_OPS: usize = 500;
 pub(crate) const LIMIT: f64 = 1e9;
 
 pub fn specs() -> Vec<CommandSpec> {
-    vec![CommandSpec::new(ID, "Architectural Batch", run).params(PARAMS).runs_post_passes(), check::spec()]
+    vec![CommandSpec::new(ID, "Architectural Batch", run).params(PARAMS).runs_post_passes(), check::spec(), detect::spec()]
 }
 
 /// Something the batch did that the caller should know about; it never stops the batch.
