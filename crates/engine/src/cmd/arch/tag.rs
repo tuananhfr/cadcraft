@@ -68,6 +68,21 @@ pub(crate) fn ids(doc: &Drawing, kind: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// The creation number of a tagged object. A v1 tag has no `seq`: the number its id ends in
+/// stands in, else 0.
+pub(crate) fn seq_of(tag: &Value) -> u64 {
+    if let Some(seq) = tag.get("seq").and_then(Value::as_u64) {
+        return seq;
+    }
+    let id = tag.get("id").and_then(Value::as_str).unwrap_or_default();
+    id.rsplit(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok()).unwrap_or(0)
+}
+
+/// The creation number for the next object: one past the highest in the drawing.
+pub(crate) fn next_seq(doc: &Drawing) -> u64 {
+    doc.model.iter().filter_map(|e| read_tag(&e.common)).map(|(_, data)| seq_of(&data)).max().unwrap_or(0).saturating_add(1)
+}
+
 /// The caller's id for a new object of `kind`, refused when another one has it; without one,
 /// the first free `<prefix><n>`.
 pub(crate) fn new_id(given: Option<&str>, prefix: &str, taken: &BTreeSet<String>, kind: &str) -> Result<String> {

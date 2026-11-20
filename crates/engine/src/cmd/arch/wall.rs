@@ -37,6 +37,8 @@ pub(crate) struct Shape {
     pub thickness: f64,
     pub justify: Justify,
     pub closed: bool,
+    /// The drawing-wide creation number, the order a rebuild re-adds walls in.
+    pub seq: u64,
 }
 
 /// One line of a tagged wall: a face, or the line across a free end.
@@ -50,7 +52,7 @@ pub(crate) struct Face {
 impl Build for Wall {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
         let id = tag::new_id(self.id.as_deref(), "w", &tag::ids(cx.doc, KIND), KIND)?;
-        let shape = Shape::from_op(self, id.clone())?;
+        let shape = Shape::from_op(self, id.clone(), tag::next_seq(cx.doc))?;
         let made = joins::join(cx, shape)?;
         cx.id = Some(id);
         Ok(made)
@@ -58,7 +60,7 @@ impl Build for Wall {
 }
 
 impl Shape {
-    fn from_op(w: &Wall, id: String) -> Result<Shape> {
+    fn from_op(w: &Wall, id: String, seq: u64) -> Result<Shape> {
         let thickness = positive("thickness", w.thickness)?;
         if w.path.len() > MAX_POINTS {
             return Err(invalid(format!("`path` holds more than {MAX_POINTS} points")));
@@ -77,7 +79,7 @@ impl Shape {
         if matches!(w.justify, Justify::Inside | Justify::Outside) && !closed {
             return Err(invalid("`justify` inside and outside need a closed wall"));
         }
-        let shape = Shape { id, path, thickness, justify: w.justify, closed };
+        let shape = Shape { id, path, thickness, justify: w.justify, closed, seq };
         shape.check().map_err(invalid)?;
         Ok(shape)
     }
@@ -102,7 +104,7 @@ impl Shape {
         if path.len() < if closed { 3 } else { 2 } || (!closed && matches!(justify, Justify::Inside | Justify::Outside)) {
             return None;
         }
-        let shape = Shape { id, path, thickness, justify, closed };
+        let shape = Shape { id, path, thickness, justify, closed, seq: tag::seq_of(data) };
         shape.check().ok().map(|()| shape)
     }
 
@@ -231,6 +233,7 @@ impl Shape {
             "path": self.path.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(),
             "justify": justify,
             "closed": self.closed,
+            "seq": self.seq,
         })
     }
 }

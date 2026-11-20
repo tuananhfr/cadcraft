@@ -143,7 +143,7 @@ fn closed_wall_has_mitred_corners() {
     assert_eq!(
         tag,
         json!({"kind": "wall", "id": "w1", "thickness": 200.0, "path": [[0.0, 0.0], [8000.0, 0.0], [8000.0, 12000.0], [0.0, 12000.0]],
-               "justify": "inside", "closed": true})
+               "justify": "inside", "closed": true, "seq": 1})
     );
     assert!(r["warnings"].as_array().unwrap().is_empty(), "{r}");
 }
@@ -406,7 +406,7 @@ fn door_cuts_the_wall_and_swings() {
     assert_eq!(opening.len(), 4, "two jambs, the leaf and the arc");
     assert_eq!(
         tag_of(&s, opening[0]).unwrap(),
-        json!({"kind": "opening", "id": "o1", "type": "door", "wall": "w1", "at": [2000.0, 0.0], "width": 900.0})
+        json!({"kind": "opening", "id": "o1", "type": "door", "wall": "w1", "at": [2000.0, 0.0], "width": 900.0, "hinge": "start", "side": "left", "seq": 2})
     );
     assert_eq!(r["ops"][1]["id"], "o1");
     assert_eq!(handles(&r, 0), wall_handles(&s, "w1"));
@@ -539,7 +539,8 @@ fn room_from_boundary() {
     assert_eq!(
         tag_of(&s, rooms[0]).unwrap(),
         json!({"kind": "room", "id": "r1", "name": "PHÒNG NGỦ", "area": 24.0,
-               "boundary": [[0.0, 0.0], [4000.0, 0.0], [4000.0, 6000.0], [0.0, 6000.0]], "holes": []})
+               "boundary": [[0.0, 0.0], [4000.0, 0.0], [4000.0, 6000.0], [0.0, 6000.0]], "holes": [],
+               "source": "boundary", "text_height": 300.0})
     );
     assert_eq!(r["ops"][0]["id"], "r1");
 }
