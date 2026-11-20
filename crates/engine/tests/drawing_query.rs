@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use cadcraft_engine::Session;
 use cadcraft_engine::doc::geom::Vec3;
-use cadcraft_engine::doc::{Common, EntityKind, HAlign, Insert, Line, MText, Space, Text, VAlign};
+use cadcraft_engine::doc::{Common, DimKind, Dimension, EntityKind, HAlign, Insert, Line, MText, Space, Text, TextStyle, VAlign};
 use serde_json::{Value, json};
 
 fn metric() -> Session {
@@ -177,4 +177,75 @@ fn unknown_layout_is_an_error() {
     let mut s = metric();
     let err = s.execute("drawing.query", &json!({"layout": "Nope"})).unwrap_err();
     assert!(err.to_string().contains("Nope"), "{err}");
+}
+
+/// A drawing with style `VN` on the TCVN3 font `.VnTime` and the TEXT `phßng ngñ` (phòng ngủ) in it.
+fn tcvn3_drawing() -> Session {
+    let mut s = metric();
+    s.doc_mut().unwrap().text_styles.push(TextStyle { name: "VN".into(), font: ".VnTime".into(), ..TextStyle::default() });
+    let EntityKind::Text(mut t) = text("phßng ngñ") else { unreachable!() };
+    t.style = "VN".into();
+    put(&mut s, "0", EntityKind::Text(t));
+    s
+}
+
+#[test]
+fn tcvn3_text_is_found_and_shown_in_unicode() {
+    let mut s = tcvn3_drawing();
+    let out = query(&mut s, json!({"text": "phòng", "mode": "list"}));
+    let items = out["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{out}");
+    assert!(items[0]["text"].as_str().unwrap().starts_with("phòng"), "{out}");
+    assert_eq!(items[0]["legacy"], "TCVN3");
+    assert_eq!(query(&mut s, json!({"text": "phßng"}))["total"], 1);
+}
+
+fn linear_dim(text: &str) -> EntityKind {
+    EntityKind::Dimension(Dimension {
+        kind: DimKind::Linear { rotation: 0.0 },
+        defpt: Vec3::new(0.0, -800.0, 0.0),
+        text_mid: Vec3::new(1800.0, -800.0, 0.0),
+        p13: Vec3::new(0.0, 0.0, 0.0),
+        p14: Vec3::new(3600.0, 0.0, 0.0),
+        p15: Vec3::ZERO,
+        p16: Vec3::ZERO,
+        text: text.into(),
+        style: "Standard".into(),
+        measurement: 0.0,
+        text_rotation: 0.0,
+        user_text_pos: false,
+        block: None,
+        overrides: Default::default(),
+        assoc: Vec::new(),
+        marks: Default::default(),
+    })
+}
+
+#[test]
+fn dimension_values_are_searchable() {
+    let mut s = metric();
+    put(&mut s, "DIM", linear_dim(""));
+    let out = query(&mut s, json!({"text": "3600", "mode": "list"}));
+    let items = out["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{out}");
+    assert_eq!(items[0]["type"], "Dimension");
+    assert!(items[0]["text"].as_str().unwrap().contains("3600"), "{out}");
+
+    let mut s = metric();
+    put(&mut s, "DIM", linear_dim("<> TT"));
+    let out = query(&mut s, json!({"text": "3600", "mode": "list"}));
+    let items = out["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{out}");
+    assert!(items[0]["text"].as_str().unwrap().ends_with(" TT"), "{out}");
+}
+
+/// `texts` names the readable value `text`.
+#[test]
+fn texts_decode_legacy_values() {
+    let mut s = tcvn3_drawing();
+    let out = s.execute("texts", &json!({"contains": "phòng"})).unwrap();
+    let texts = out["texts"].as_array().unwrap();
+    assert_eq!(texts.len(), 1, "{out}");
+    assert!(texts[0]["text"].as_str().unwrap().starts_with("phòng"), "{out}");
+    assert_eq!(texts[0]["legacy"], "TCVN3");
 }

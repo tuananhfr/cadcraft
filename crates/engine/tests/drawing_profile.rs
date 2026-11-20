@@ -7,6 +7,7 @@ use cadcraft_engine::doc::geom::Vec3;
 use cadcraft_engine::doc::{
     Block, Circle, Common, DimStyle, EntityKind, HAlign, Insert, Layer, Line, Lineweight, Space, Text, TextStyle, VAlign, XrefStatus, valid_agent_key,
 };
+use cadcraft_fonts::LegacyVi;
 use serde_json::{Value, json};
 
 fn metric() -> Session {
@@ -95,6 +96,21 @@ fn labels_are_the_tallest_texts_merged() {
     assert_eq!(labels.len(), 50);
     assert_eq!(labels[0]["text"], "MẶT BẰNG");
     assert_eq!(labels[0]["count"], 2);
+}
+
+#[test]
+fn profile_labels_are_decoded() {
+    let mut s = metric();
+    s.doc_mut().unwrap().text_styles.push(TextStyle { name: "VNH".into(), font: ".VnArialH".into(), ..TextStyle::default() });
+    let stored: String = "MẶT BẰNG TẦNG 1".chars().map(|c| LegacyVi::unicode_to_tcvn3(c, true).unwrap_or(c)).collect();
+    let EntityKind::Text(mut t) = text(&stored, 500.0) else { unreachable!() };
+    t.style = "VNH".into();
+    put(&mut s, "0", EntityKind::Text(t));
+    put(&mut s, "0", text("GHI CHÚ", 100.0));
+    let labels = profile(&mut s)["labels"].as_array().unwrap().clone();
+    assert_eq!(labels[0]["text"], "MẶT BẰNG TẦNG 1");
+    assert_eq!(labels[0]["legacy"], "TCVN3");
+    assert!(labels[1].get("legacy").is_none(), "{labels:?}");
 }
 
 #[test]
