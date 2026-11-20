@@ -7,12 +7,13 @@ use cadcraft_geom::{Bounds2, Vec2, Vec3};
 use serde_json::{Value, json};
 
 use super::budget::{Budget, READ_LIMIT};
+use crate::cmd::arch::names::{TagRef, tag_ref};
 use crate::cmd::qselect::wildcard;
 use crate::cmd::{bad, point_value};
 use crate::{Result, Session};
 
 const CMD: &str = "drawing.query";
-pub(super) const PARAMS: &str = "{type?: name | [names], layer?, block? (exact or */? wildcard), text? (case-insensitive contains), window?: [[x,y],[x,y]] (crossing), layout? (default Model), mode?: \"count\" (default) | \"list\", group_by?: layer|type|block (count mode), limit? (default 100, max 500), cursor? (the previous page's next)} → count: {total, groups}; list: {total, items: [{handle, type, layer, bbox, text?, block?}], next}. Never full geometry; a page ends early before 20,000 bytes";
+pub(super) const PARAMS: &str = "{type?: name | [names], layer?, block? (exact or */? wildcard), text? (case-insensitive contains), window?: [[x,y],[x,y]] (crossing), tag?: {kind?, id?, region?} (objects drawn by arch.apply whose tag has each given value), layout? (default Model), mode?: \"count\" (default) | \"list\", group_by?: layer|type|block (count mode), limit? (default 100, max 500), cursor? (the previous page's next)} → count: {total, groups}; list: {total, items: [{handle, type, layer, bbox, text?, block?, tag?: {kind, id, name?, region?}}], next}. Never full geometry; a page ends early before 20,000 bytes";
 const DEFAULT_LIMIT: usize = 100;
 const MAX_LIMIT: usize = 500;
 const TEXT_CAP: usize = 1000;
@@ -88,12 +89,45 @@ fn string_param(p: &Value, key: &str) -> Result<Option<String>> {
         .transpose()
 }
 
+/// The `tag` filter: each given field equals that field of the object's arch tag.
+#[derive(Default)]
+struct TagFilter {
+    kind: Option<String>,
+    id: Option<String>,
+    region: Option<String>,
+}
+
+impl TagFilter {
+    fn parse(p: &Value) -> Result<Option<Self>> {
+        let Some(v) = p.get("tag").filter(|v| !v.is_null()) else { return Ok(None) };
+        let Value::Object(fields) = v else { return Err(bad(CMD, "`tag` must be an object {kind?, id?, region?}")) };
+        let mut f = Self::default();
+        for (key, value) in fields {
+            let slot = match key.as_str() {
+                "kind" => &mut f.kind,
+                "id" => &mut f.id,
+                "region" => &mut f.region,
+                other => return Err(bad(CMD, format!("`tag` takes kind, id and region, not `{other}`"))),
+            };
+            *slot = Some(value.as_str().map(str::to_string).ok_or_else(|| bad(CMD, format!("`tag.{key}` must be a string")))?);
+        }
+        Ok(Some(f))
+    }
+
+    fn matches(&self, t: &TagRef) -> bool {
+        self.kind.as_ref().is_none_or(|k| *k == t.kind)
+            && self.id.as_ref().is_none_or(|id| *id == t.id)
+            && self.region.as_ref().is_none_or(|r| t.region.as_ref() == Some(r))
+    }
+}
+
 struct Filter {
     types: Vec<String>,
     layer: Option<String>,
     block: Option<String>,
     text: Option<String>,
     window: Option<Bounds2>,
+    tag: Option<TagFilter>,
 }
 
 impl Filter {
@@ -115,6 +149,7 @@ impl Filter {
             block: string_param(p, "block")?,
             text: string_param(p, "text")?.map(|t| t.to_lowercase()),
             window,
+            tag: TagFilter::parse(p)?,
         })
     }
 
@@ -126,6 +161,11 @@ impl Filter {
             }
         }
         if self.layer.as_ref().is_some_and(|l| !wildcard(l, &e.common.layer)) {
+            return false;
+        }
+        if let Some(t) = &self.tag
+            && !tag_ref(e).is_some_and(|r| t.matches(&r))
+        {
             return false;
         }
         if let Some(b) = &self.block {
@@ -231,6 +271,24 @@ fn item(d: &Drawing, e: &Entity) -> Value {
         if let EntityKind::Insert(i) = &e.kind {
             o.insert("block".into(), json!(i.block));
         }
+        if let Some(t) = tag_ref(e) {
+            o.insert("tag".into(), tag_json(&t));
+        }
+    }
+    v
+}
+
+fn tag_json(t: &TagRef) -> Value {
+    let mut v = json!({ "kind": t.kind });
+    // Wall fills carry no id.
+    if !t.id.is_empty() {
+        v["id"] = json!(t.id);
+    }
+    if let Some(name) = &t.name {
+        v["name"] = json!(name);
+    }
+    if let Some(region) = &t.region {
+        v["region"] = json!(region);
     }
     v
 }
