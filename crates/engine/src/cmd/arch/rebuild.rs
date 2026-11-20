@@ -250,6 +250,7 @@ mod tests {
             id: None,
             facts: Map::new(),
             swept: Bounds2::EMPTY,
+            guard: None,
         };
         let walls: Vec<String> = wall::shapes(cx.doc).into_keys().collect();
         assert_eq!(walls.len(), 2);
