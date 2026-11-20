@@ -142,7 +142,7 @@ impl Answer {
     }
 }
 
-/// `list_drawings`: the open tabs in tab order, and which one the user is looking at.
+/// `list_drawings`: the open tabs in tab order, which one the user is looking at, and each one's drawing key.
 fn list_drawings(app: &CadApp) -> Value {
     let drawings: Vec<Value> = app
         .session
@@ -150,7 +150,9 @@ fn list_drawings(app: &CadApp) -> Value {
         .iter()
         .enumerate()
         .map(
-            |(index, doc)| json!({"id": doc.uid.to_string(), "title": doc.title, "modified": doc.is_dirty(), "viewing": index == app.session.active}),
+            |(index, doc)| {
+                json!({"id": doc.uid.to_string(), "title": doc.title, "modified": doc.is_dirty(), "viewing": index == app.session.active, "key": doc.drawing().agent.key})
+            },
         )
         .collect();
     text_result(&json!({"drawings": drawings}))

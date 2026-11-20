@@ -460,11 +460,13 @@ fn list_drawings_lists_tabs_in_order_with_viewing() {
     assert_eq!(answer.drawing, None);
     let list: Value = serde_json::from_str(&done(&answer.reply)).unwrap();
     let title = app.session.docs[0].title.clone();
+    let key = |index: usize| app.session.docs[index].doc.agent.key.clone();
+    assert!(key(0).is_some() && key(0) != key(1), "every tab has its own drawing key");
     assert_eq!(
         list,
         json!({"drawings": [
-            {"id": a.to_string(), "title": title, "modified": true, "viewing": true},
-            {"id": b.to_string(), "title": "Mặt bằng.dwg", "modified": false, "viewing": false},
+            {"id": a.to_string(), "title": title, "modified": true, "viewing": true, "key": key(0)},
+            {"id": b.to_string(), "title": "Mặt bằng.dwg", "modified": false, "viewing": false, "key": key(1)},
         ]})
     );
     let mut empty = CadApp::new(Session::empty(), Services::default());
