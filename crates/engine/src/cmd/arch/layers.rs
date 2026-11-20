@@ -88,6 +88,12 @@ impl Layers {
         self.names.iter().find(|(r, _)| *r == role).map_or_else(|| role.default_layer().0, |(_, n)| n.as_str())
     }
 
+    /// The same layers with `role` on `name`.
+    pub(crate) fn with(&self, role: Role, name: &str) -> Layers {
+        let names = self.names.iter().map(|(r, n)| (*r, if *r == role { name.to_string() } else { n.clone() })).collect();
+        Layers { names }
+    }
+
     /// Properties for a new object of `role`: its layer (created when missing, with the role's
     /// colour, linetype and lineweight) and everything else ByLayer, so the layer decides how it looks.
     pub(crate) fn common(&self, doc: &mut Drawing, role: Role) -> Common {

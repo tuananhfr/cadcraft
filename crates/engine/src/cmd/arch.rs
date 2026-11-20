@@ -10,11 +10,13 @@ mod grid;
 mod joins;
 mod layers;
 mod loops;
+mod modify;
 pub(crate) mod names;
 mod opening;
 mod ops;
 mod place;
 mod raw;
+mod rebuild;
 mod report;
 mod room;
 mod styles;
@@ -46,7 +48,8 @@ use crate::{EngineError, Result, Session, Snapshot};
 
 const ID: &str = "arch.apply";
 
-const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw, ...}] (1 to 500; all or nothing, one undo step), \
+const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|delete, ...}] (1 to 500; all or nothing, one undo step; \
+                      delete: {kind: wall|opening|room|dims, id}), \
                       scale?: plot scale denominator, 1 to 10000 (default 100; default sizes are paper mm at this scale), \
                       layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?: layer name}, \
                       wall_fill?: \"solid\" (default) | \"none\" | hatch pattern name (cut walls around the batch are filled again), \
@@ -92,6 +95,9 @@ pub(crate) struct Ctx<'a> {
     pub op: usize,
     pub id: Option<String>,
     pub facts: Map<String, Value>,
+    /// Where the op took walls out or drew them again: the wall fills there are redrawn and the
+    /// batch's check covers it, though nothing the op left may lie there.
+    pub swept: Bounds2,
 }
 
 impl Ctx<'_> {
@@ -110,6 +116,23 @@ impl Ctx<'_> {
 
     pub(crate) fn warn(&mut self, code: &'static str, message: impl Into<String>) {
         self.warnings.push(Warning { code, op: self.op, message: message.into() });
+    }
+
+    /// The same batch drawing in `layers`, so a redrawn object goes back on the layer it was on.
+    pub(crate) fn on_layers<'b>(&'b mut self, layers: &'b Layers) -> Ctx<'b> {
+        Ctx {
+            doc: &mut *self.doc,
+            layers,
+            styles: self.styles,
+            paper: self.paper,
+            scale: self.scale,
+            warnings: &mut *self.warnings,
+            texts: &mut *self.texts,
+            op: self.op,
+            id: None,
+            facts: Map::new(),
+            swept: Bounds2::EMPTY,
+        }
     }
 }
 
@@ -232,12 +255,15 @@ fn step(op: &Op) -> Step<'_> {
         Op::Dims(o) => Step::Build(o),
         Op::Text(o) => Step::Build(o),
         Op::Raw(o) => Step::Raw(o),
+        Op::Delete(o) => Step::Build(o),
     }
 }
 
-/// What the ops of a batch made, the wall fills drawn after them, and what the caller should hear about.
+/// What the ops of a batch made, where they took walls out or redrew them, the wall fills drawn
+/// after them, and what the caller should hear about.
 struct Applied {
     results: Vec<Made>,
+    swept: Bounds2,
     warnings: Vec<Warning>,
     fills: Vec<Handle>,
 }
@@ -252,6 +278,7 @@ fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
     // Resolved on the first built op, so a batch of raw ops adds no style.
     let mut batch_styles: Option<Styles> = None;
     let mut results = Vec::with_capacity(ops.len());
+    let mut swept = Bounds2::EMPTY;
     for (i, op) in ops.iter().enumerate() {
         let mut made_id = None;
         let mut facts = Map::new();
@@ -271,11 +298,23 @@ fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
                 let Some(styles) = batch_styles.as_ref() else { return Err(EngineError::NoDocument) };
                 // Per op, since a raw op before it may have changed the drawing's units.
                 let paper = units::model_per_paper_mm(doc, *scale);
-                let mut cx =
-                    Ctx { doc, layers, styles, paper, scale: *scale, warnings: &mut warnings, texts: &mut texts, op: i, id: None, facts: Map::new() };
+                let mut cx = Ctx {
+                    doc,
+                    layers,
+                    styles,
+                    paper,
+                    scale: *scale,
+                    warnings: &mut warnings,
+                    texts: &mut texts,
+                    op: i,
+                    id: None,
+                    facts: Map::new(),
+                    swept: Bounds2::EMPTY,
+                };
                 let handles = b.build(&mut cx).map_err(|e| failed(i, op, e))?;
                 made_id = cx.id;
                 facts = cx.facts;
+                swept = swept.union(&cx.swept);
                 handles
             }
             Step::Raw(raw) => {
@@ -308,7 +347,8 @@ fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
         let area = match &work {
             Some(d) => fill::area(d, made),
             None => fill::area(&tab(s, entry.uid)?.doc, made),
-        };
+        }
+        .union(&swept);
         if !area.is_empty() {
             if work.is_none() {
                 work = Some(tab(s, entry.uid)?.doc.as_ref().clone());
@@ -316,8 +356,19 @@ fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
             let Some(doc) = work.as_mut() else { return Err(EngineError::NoDocument) };
             let paper = units::model_per_paper_mm(doc, *scale);
             let op = ops.len().saturating_sub(1);
-            let mut cx =
-                Ctx { doc, layers, styles, paper, scale: *scale, warnings: &mut warnings, texts: &mut texts, op, id: None, facts: Map::new() };
+            let mut cx = Ctx {
+                doc,
+                layers,
+                styles,
+                paper,
+                scale: *scale,
+                warnings: &mut warnings,
+                texts: &mut texts,
+                op,
+                id: None,
+                facts: Map::new(),
+                swept: Bounds2::EMPTY,
+            };
             fills = fill::refresh(&mut cx, area, wall_fill)?;
         }
     }
@@ -334,7 +385,7 @@ fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
     if region.is_some() || ops.iter().any(|op| !matches!(op, Op::Raw(_))) {
         agent::record(Arc::make_mut(&mut st.doc), region.as_ref(), ops, &mut results)?;
     }
-    Ok(Applied { results, warnings, fills })
+    Ok(Applied { results, swept, warnings, fills })
 }
 
 /// The result of a finished batch on the drawing `doc` it left. Its check looks only at the
@@ -342,7 +393,7 @@ fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
 fn outcome(doc: &Drawing, applied: Applied) -> Value {
     let results = settle(doc, applied.results);
     let batch: HashSet<Handle> = results.iter().flat_map(|m| m.handles.iter().copied()).collect();
-    let bbox = batch.iter().filter_map(|h| doc.entity(*h)).fold(Bounds2::EMPTY, |b, e| b.union(&covers(doc, e)));
+    let bbox = batch.iter().filter_map(|h| doc.entity(*h)).fold(applied.swept, |b, e| b.union(&covers(doc, e)));
     let check = if bbox.is_empty() {
         json!({"findings": [], "checked": 0})
     } else {

@@ -118,18 +118,22 @@ fn bands_bounds(bands: &[Band]) -> Bounds2 {
     Bounds2::from_points(bands.iter().flat_map(|b| b.corners))
 }
 
+/// Where `s` reaches other walls: a join looks at every wall whose reach meets the new one's.
+pub(crate) fn reach(s: &Shape) -> Bounds2 {
+    bands_bounds(&bands(s, &[None, None])).expand(2.0 * s.thickness)
+}
+
 /// Draw `new` and join it to the tagged walls it touches. Returns the new wall's lines and the
 /// lines of other walls it changed or split off.
 pub(crate) fn join(cx: &mut Ctx, mut new: Shape) -> Result<Vec<Handle>> {
-    let reach = new.thickness;
-    let near = bands_bounds(&bands(&new, &[None, None])).expand(2.0 * reach);
+    let near = reach(&new);
     let mut by_wall: BTreeMap<String, Vec<Piece>> = BTreeMap::new();
     for f in wall::wall_faces(cx.doc) {
         by_wall.entry(f.wall).or_default().push(Piece::new(Some(f.handle), (f.a, f.b)));
     }
     let mut others: Vec<Other> = wall::shapes(cx.doc)
         .into_values()
-        .filter(|s| bands_bounds(&bands(s, &[None, None])).expand(2.0 * s.thickness).intersects(&near))
+        .filter(|s| reach(s).intersects(&near))
         .map(|shape| Other { lines: by_wall.remove(&shape.id).unwrap_or_default(), shape, corners: [None, None], moved: false })
         .collect();
     let eps = others.iter().map(|o| o.shape.thickness).fold(new.thickness, f64::min) * TOL;
@@ -151,7 +155,7 @@ pub(crate) fn join(cx: &mut Ctx, mut new: Shape) -> Result<Vec<Handle>> {
             // Already inside a wall, carried into one, or ending on its face: no end line.
             if other_bands.iter().any(|b| inside(end.at, &b.corners, eps)) {
                 caps[k] = false;
-            } else if let Some(d) = carry(end.at, end.out, reach, &other_bands, eps) {
+            } else if let Some(d) = carry(end.at, end.out, new.thickness, &other_bands, eps) {
                 extend(&mut new.path, side, end.out * d);
                 caps[k] = false;
             } else if other_bands.iter().any(|b| inside(end.at, &b.corners, -eps)) {
