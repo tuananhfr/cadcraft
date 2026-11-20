@@ -10,6 +10,7 @@ mod grid;
 mod joins;
 mod layers;
 mod loops;
+pub(crate) mod names;
 mod opening;
 mod ops;
 mod place;

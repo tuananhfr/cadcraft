@@ -101,7 +101,7 @@ pub(crate) fn members(doc: &Drawing) -> Vec<(Handle, Value)> {
         .collect()
 }
 
-fn tagged_boundary(data: &Value) -> Option<Vec<Vec2>> {
+pub(super) fn tagged_boundary(data: &Value) -> Option<Vec<Vec2>> {
     data.get("boundary")?.as_array()?.iter().map(|p| Some(Vec2::new(p.get(0)?.as_f64()?, p.get(1)?.as_f64()?))).collect()
 }
 
