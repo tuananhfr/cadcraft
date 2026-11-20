@@ -44,6 +44,7 @@ document.bytes
 document.switch
 drawing.check
 drawing.inspect
+drawing.locate
 drawing.profile
 drawing.query
 drawingrecovery

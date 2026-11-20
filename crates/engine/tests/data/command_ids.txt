@@ -161,6 +161,7 @@ document.switch
 donut
 drawing.check
 drawing.inspect
+drawing.locate
 drawing.profile
 drawing.query
 drawingrecovery

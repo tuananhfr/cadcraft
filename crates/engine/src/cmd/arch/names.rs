@@ -11,7 +11,6 @@ use super::grid::GRID_KIND;
 use super::room;
 use super::tag::read_tag;
 
-#[cfg_attr(not(test), expect(dead_code, reason = "read by drawing.locate"))]
 #[derive(Clone, Debug, PartialEq)]
 pub struct GridAxis {
     pub label: String,
@@ -27,7 +26,6 @@ pub enum Axis {
     Y,
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "read by drawing.locate"))]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RoomName {
     pub id: String,
@@ -48,7 +46,6 @@ pub struct TagRef {
 }
 
 /// The tagged grid axes in model space, one per label and direction, in drawing order.
-#[cfg_attr(not(test), expect(dead_code, reason = "read by drawing.locate"))]
 pub fn grid_axes(doc: &Drawing) -> Vec<GridAxis> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
@@ -76,7 +73,6 @@ pub fn grid_axes(doc: &Drawing) -> Vec<GridAxis> {
 }
 
 /// The tagged rooms still in place, one per room id.
-#[cfg_attr(not(test), expect(dead_code, reason = "read by drawing.locate"))]
 pub fn rooms(doc: &Drawing) -> Vec<RoomName> {
     let mut seen = HashSet::new();
     room::members(doc)

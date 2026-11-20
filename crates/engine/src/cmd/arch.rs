@@ -21,7 +21,7 @@ mod styles;
 mod tag;
 mod text;
 mod units;
-mod wall;
+pub(crate) mod wall;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
