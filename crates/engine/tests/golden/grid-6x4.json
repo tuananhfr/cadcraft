@@ -1,12 +1,12 @@
 {
   "dim_styles": [
     {
-      "DIMDEC": 2,
-      "DIMTSZ": 0.0,
-      "DIMTXSTY": "Standard",
+      "DIMDEC": 0,
+      "DIMTSZ": 1.0,
+      "DIMTXSTY": "PICORE-VN",
       "DIMTXT": 2.5,
       "DIMZIN": 8,
-      "name": "ISO-25"
+      "name": "PICORE-VN"
     }
   ],
   "entities": [
@@ -24,7 +24,7 @@
           -1500.0,
           12000.0
         ],
-        "style": "ISO-25",
+        "style": "PICORE-VN",
         "value": "6000"
       },
       "layer": "A-DIMS",
@@ -48,7 +48,7 @@
           -1500.0,
           18000.0
         ],
-        "style": "ISO-25",
+        "style": "PICORE-VN",
         "value": "6000"
       },
       "layer": "A-DIMS",
@@ -72,7 +72,7 @@
           -1500.0,
           6000.0
         ],
-        "style": "ISO-25",
+        "style": "PICORE-VN",
         "value": "6000"
       },
       "layer": "A-DIMS",
@@ -96,7 +96,7 @@
           12000.0,
           -1500.0
         ],
-        "style": "ISO-25",
+        "style": "PICORE-VN",
         "value": "6000"
       },
       "layer": "A-DIMS",
@@ -120,7 +120,7 @@
           18000.0,
           -1500.0
         ],
-        "style": "ISO-25",
+        "style": "PICORE-VN",
         "value": "6000"
       },
       "layer": "A-DIMS",
@@ -144,7 +144,7 @@
           24000.0,
           -1500.0
         ],
-        "style": "ISO-25",
+        "style": "PICORE-VN",
         "value": "6000"
       },
       "layer": "A-DIMS",
@@ -168,7 +168,7 @@
           30000.0,
           -1500.0
         ],
-        "style": "ISO-25",
+        "style": "PICORE-VN",
         "value": "6000"
       },
       "layer": "A-DIMS",
@@ -192,7 +192,7 @@
           6000.0,
           -1500.0
         ],
-        "style": "ISO-25",
+        "style": "PICORE-VN",
         "value": "6000"
       },
       "layer": "A-DIMS",
@@ -688,11 +688,6 @@
       "family": "Arial",
       "font": "arial.ttf",
       "name": "PICORE-VN"
-    },
-    {
-      "family": "",
-      "font": "CADCraft Stroke",
-      "name": "Standard"
     }
   ]
 }

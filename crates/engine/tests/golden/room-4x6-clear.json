@@ -1,12 +1,12 @@
 {
   "dim_styles": [
     {
-      "DIMDEC": 2,
-      "DIMTSZ": 0.0,
-      "DIMTXSTY": "Standard",
+      "DIMDEC": 0,
+      "DIMTSZ": 1.0,
+      "DIMTXSTY": "PICORE-VN",
       "DIMTXT": 2.5,
       "DIMZIN": 8,
-      "name": "ISO-25"
+      "name": "PICORE-VN"
     }
   ],
   "entities": [
@@ -24,7 +24,7 @@
           4000.0,
           6000.0
         ],
-        "style": "ISO-25",
+        "style": "PICORE-VN",
         "value": "4000"
       },
       "layer": "A-DIMS",
@@ -502,11 +502,6 @@
       "family": "Arial",
       "font": "arial.ttf",
       "name": "PICORE-VN"
-    },
-    {
-      "family": "",
-      "font": "CADCraft Stroke",
-      "name": "Standard"
     }
   ]
 }

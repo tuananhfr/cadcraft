@@ -42,7 +42,8 @@ const ID: &str = "arch.apply";
 const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw, ...}] (1 to 500; all or nothing, one undo step), \
                       scale?: plot scale denominator, 1 to 10000 (default 100; default sizes are paper mm at this scale), \
                       layers?: {grid?, wall?, door?, window?, room?, dims?, text?: layer name}, \
-                      styles?: {text?: text style name (default PICORE-VN, Arial, added when missing)}}";
+                      styles?: {text?: text style name (default PICORE-VN, Arial, added when missing), \
+                      dims?: dimension style name (default PICORE-VN, ticks and no trailing zeros, added when missing)}}";
 
 /// The most ops one batch takes.
 const MAX_OPS: usize = 500;
@@ -62,8 +63,8 @@ pub(crate) struct Warning {
     pub message: String,
 }
 
-/// What a non-raw op builds on: the batch's copy of the drawing, the layers by role, the text
-/// style, the batch's warnings, the text boxes measured so far and the op's index in the batch.
+/// What a non-raw op builds on: the batch's copy of the drawing, the layers by role, the text and
+/// dimension styles, the batch's warnings, the text boxes measured so far and the op's index in the batch.
 /// The op sets `id` to the id of the wall, opening or room it made, given or generated, and puts
 /// in `facts` what else its result reports.
 pub(crate) struct Ctx<'a> {
