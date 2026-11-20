@@ -2,11 +2,14 @@
 //! on the drawing in view and that drawing's selection, shown as chips above the input.
 
 use cadcraft_engine::doc::{Handle, Space};
+use cadcraft_engine::geom::Vec2;
 use cadcraft_engine::{AiPick, Input};
 use egui::{Margin, RichText};
+use serde_json::json;
 
 use super::panel::State;
 use crate::CadApp;
+use crate::docking::Panel;
 
 pub mod payload;
 
@@ -47,12 +50,9 @@ impl Pointing {
     }
 }
 
-/// Every frame the panel shows: take AIPICK's new picks into chips of the tab in view. Chips of
-/// another tab are dropped first, since their coordinates mean nothing in this drawing.
-pub(super) fn resume(app: &mut CadApp) {
-    let tab = app.session.state().ok().map(|st| st.uid);
-    let picks = app.session.take_ai_picks();
-    let state = &mut app.assistant;
+/// Makes the chips the tab in view's. Chips of another tab are dropped, since their coordinates
+/// mean nothing in this drawing.
+fn follow(state: &mut State, tab: Option<u64>) {
     if state.pointing.tab != tab {
         if !state.pointing.items.is_empty() {
             state.pointing.items.clear();
@@ -60,22 +60,54 @@ pub(super) fn resume(app: &mut CadApp) {
         }
         state.pointing.tab = tab;
     }
+}
+
+/// Adds picks as chips, up to [`MAX_EACH`] of each kind.
+fn add(state: &mut State, picks: Vec<AiPick>) {
+    let mut dropped = false;
+    for pick in picks {
+        if state.pointing.count(&pick) < MAX_EACH {
+            state.pointing.items.push(pick);
+        } else {
+            dropped = true;
+        }
+    }
+    if dropped {
+        state.notify(crate::tl!("Mỗi tin nhắn chỉ trỏ tối đa 10 điểm và 10 vùng."));
+    }
+}
+
+/// Every frame the panel shows: take AIPICK's new picks into chips of the tab in view.
+pub(super) fn resume(app: &mut CadApp) {
+    let tab = app.session.state().ok().map(|st| st.uid);
+    let picks = app.session.take_ai_picks();
+    let state = &mut app.assistant;
+    follow(state, tab);
     if tab.is_some() {
-        let mut dropped = false;
-        for pick in picks {
-            if state.pointing.count(&pick) < MAX_EACH {
-                state.pointing.items.push(pick);
-            } else {
-                dropped = true;
-            }
-        }
-        if dropped {
-            state.notify(crate::tl!("Mỗi tin nhắn chỉ trỏ tối đa 10 điểm và 10 vùng."));
-        }
+        add(state, picks);
     }
     let selection = app.session.state().map(|st| st.selection.as_slice()).unwrap_or_default();
     if !app.assistant.pointing.selection_on && selection != app.assistant.pointing.dismissed.as_slice() {
         app.assistant.pointing.selection_on = true;
+    }
+}
+
+/// The canvas menu's "Hỏi Trợ lý AI về chỗ này": the right-clicked point `at` becomes a chip (the
+/// selection chip already covers the selected objects), and the panel opens with the input focused.
+pub fn ask_about(app: &mut CadApp, at: Option<Vec2>) {
+    let tab = app.session.state().ok().map(|st| st.uid);
+    let state = &mut app.assistant;
+    follow(state, tab);
+    if tab.is_some()
+        && let Some(point) = at
+    {
+        add(state, vec![AiPick::Point(point)]);
+    }
+    state.focus_input = true;
+    if !crate::docking::showing(&app.ui.docking.layout, Panel::Assistant)
+        && let Err(error) = crate::docking::command(app, false, &json!({"operation": "open", "panel": Panel::Assistant.id()}))
+    {
+        app.set_status(error);
     }
 }
 

@@ -45,6 +45,8 @@ pub struct State {
     parsed: HashMap<u64, Rc<Vec<Block>>>,
     pub(crate) pointing: pointing::Pointing,
     pub(super) review: review::Review,
+    /// The input takes the keys the next time the panel draws (after "Hỏi Trợ lý AI về chỗ này").
+    pub(super) focus_input: bool,
 }
 
 impl State {
@@ -71,6 +73,15 @@ impl State {
 /// Only a host with the chat connection has the panel's menu item and status bar button.
 pub fn enabled(app: &CadApp) -> bool {
     app.services.assistant.is_some()
+}
+
+fn can_send(link: ChatLink, agents: &AgentChoice) -> bool {
+    link == ChatLink::Online && agents.selected.is_some()
+}
+
+/// Whether a message the user writes now reaches an agent: the chat is online and has one.
+pub fn connected(app: &CadApp) -> bool {
+    app.services.assistant.as_ref().is_some_and(|host| can_send(host.state(), &host.agents()))
 }
 
 /// `ui.panel.assistant`: from the View menu or the status bar it shows the panel, or hides it
@@ -112,7 +123,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     let chats = host.chats();
     let current = host.current();
     let running = current.as_ref().is_some_and(|chat| chat.running);
-    let can_send = link == ChatLink::Online && agents.selected.is_some();
+    let can_send = can_send(link, &agents);
     egui::Panel::top("assistant-header").resizable(false).frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| {
         header(ui, &mut state, host.as_ref(), &agents, &chats, current.as_ref());
         banners(ui, host.as_ref(), link, &agents);
@@ -482,6 +493,9 @@ fn input(ui: &mut egui::Ui, app: &mut CadApp, state: &mut State, host: &dyn Assi
         // Shift+Enter adds a line; Enter alone sends.
         .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter));
     let editor = ui.add(editor);
+    if std::mem::take(&mut state.focus_input) {
+        editor.request_focus();
+    }
     let enter = editor.has_focus()
         && ui.input(|i| {
             i.events.iter().any(|event| matches!(event, egui::Event::Key { key: Key::Enter, pressed: true, modifiers, .. } if modifiers.is_none()))
@@ -508,4 +522,4 @@ fn input(ui: &mut egui::Ui, app: &mut CadApp, state: &mut State, host: &dyn Assi
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
