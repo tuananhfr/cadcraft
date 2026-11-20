@@ -1,5 +1,6 @@
 //! `drawing.query`: grep over a drawing's entities, counted or listed a page at a time.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use cadcraft_doc::{Drawing, Entity, EntityKind, Space};
@@ -7,6 +8,7 @@ use cadcraft_geom::{Bounds2, Vec2, Vec3};
 use serde_json::{Value, json};
 
 use super::budget::{Budget, READ_LIMIT};
+use super::leaves::{Leaf, leaves};
 use super::readable::{Readable, dimension_text, readable, readable_mtext};
 use crate::cmd::arch::names::{TagRef, tag_ref};
 use crate::cmd::qselect::wildcard;
@@ -14,7 +16,9 @@ use crate::cmd::{bad, point_value};
 use crate::{Result, Session};
 
 const CMD: &str = "drawing.query";
-pub(super) const PARAMS: &str = "{type?: name | [names], layer?, block? (exact or */? wildcard), text? (case-insensitive contains), window?: [[x,y],[x,y]] (crossing), tag?: {kind?, id?, region?} (objects drawn by arch.apply whose tag has each given value), layout? (default Model), mode?: \"count\" (default) | \"list\", group_by?: layer|type|block (count mode), limit? (default 100, max 500), cursor? (the previous page's next)} → count: {total, groups}; list: {total, items: [{handle, type, layer, bbox, text?, block?, tag?: {kind, id, name?, region?}}], next}. Never full geometry; a page ends early before 20,000 bytes";
+pub(super) const PARAMS: &str = "{type?: name | [names], layer?, block? (exact or */? wildcard), text? (case-insensitive contains), window?: [[x,y],[x,y]] (crossing), tag?: {kind?, id?, region?} (objects drawn by arch.apply whose tag has each given value), blocks?: bool (also the objects inside block references and loaded xrefs, each on its own layer, layer 0 taking the reference's), layout? (default Model), mode?: \"count\" (default) | \"list\", group_by?: layer|type|block (count mode), limit? (default 100, max 500), cursor? (the previous page's next)} → count: {total, groups}; list: {total, items: [{handle, type, layer, bbox, text?, block?, tag?: {kind, id, name?, region?}, in?: [insert handles, outermost first; the handle then selects nothing]}], next}; with blocks: also blocks: true, and truncated: true when 200,000 objects were visited. Never full geometry; a page ends early before 20,000 bytes";
+/// How many objects `blocks: true` visits at most.
+const VISIT_BUDGET: usize = 200_000;
 const DEFAULT_LIMIT: usize = 100;
 const MAX_LIMIT: usize = 500;
 const TEXT_CAP: usize = 1000;
@@ -178,14 +182,14 @@ impl Filter {
         })
     }
 
-    fn matches(&self, d: &Drawing, e: &Entity, tol: f64) -> bool {
+    fn matches(&self, d: &Drawing, e: &Entity, layer: &str, tol: f64) -> bool {
         if !self.types.is_empty() {
             let (n, x) = (e.kind.type_name().to_lowercase(), e.kind.dxf_name().to_lowercase());
             if !self.types.iter().any(|t| *t == n || *t == x) {
                 return false;
             }
         }
-        if self.layer.as_ref().is_some_and(|l| !wildcard(l, &e.common.layer)) {
+        if self.layer.as_ref().is_some_and(|l| !wildcard(l, layer)) {
             return false;
         }
         if let Some(t) = &self.tag
@@ -214,6 +218,13 @@ fn space_of(d: &Drawing, p: &Value) -> Result<Space> {
         return Ok(Space::Model);
     }
     d.layout(&name).map(|l| Space::Paper(l.name.clone())).ok_or_else(|| bad(CMD, format!("unknown layout `{name}`")))
+}
+
+fn blocks_of(p: &Value) -> Result<bool> {
+    match p.get("blocks").filter(|v| !v.is_null()) {
+        None => Ok(false),
+        Some(v) => v.as_bool().ok_or_else(|| bad(CMD, "`blocks` must be true or false")),
+    }
 }
 
 fn limit_of(p: &Value) -> Result<usize> {
@@ -245,22 +256,40 @@ pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
     {
         return Err(bad(CMD, format!("`group_by` must be layer, type or block, not `{g}`")));
     }
-    let (limit, cursor) = (limit_of(p)?, cursor_of(p)?);
+    let (limit, cursor, blocks) = (limit_of(p)?, cursor_of(p)?, blocks_of(p)?);
     let st = s.state()?;
     let d = &st.doc;
     let space = space_of(d, p)?;
     let tol = filter.window.as_ref().map_or(0.0, crate::select::window_tol);
     let Some(store) = d.space(&space) else { return Err(bad(CMD, "no such layout")) };
-    let found: Vec<&Entity> = store.iter().map(|e| &**e).filter(|e| filter.matches(d, e, tol)).collect();
-    if list { Ok(list_page(d, &found, limit, cursor)) } else { Ok(count_groups(&found, group_by.as_deref())) }
+    let mut found: Vec<Leaf> = Vec::new();
+    let mut budget = VISIT_BUDGET;
+    if blocks {
+        leaves(d, store, &mut budget, &mut |leaf| {
+            if filter.matches(d, &leaf.entity, &leaf.layer, tol) {
+                found.push(leaf);
+            }
+        });
+    } else {
+        let top = store.iter().filter(|e| filter.matches(d, e, &e.common.layer, tol));
+        found.extend(top.map(|e| Leaf { entity: Cow::Borrowed(&**e), path: Vec::new(), layer: e.common.layer.clone() }));
+    }
+    let mut out = if list { list_page(d, &found, limit, cursor) } else { count_groups(&found, group_by.as_deref()) };
+    if blocks && let Some(o) = out.as_object_mut() {
+        o.insert("blocks".into(), json!(true));
+        if budget == 0 {
+            o.insert("truncated".into(), json!(true));
+        }
+    }
+    Ok(out)
 }
 
-fn count_groups(found: &[&Entity], group_by: Option<&str>) -> Value {
+fn count_groups(found: &[Leaf], group_by: Option<&str>) -> Value {
     let mut groups: BTreeMap<String, usize> = BTreeMap::new();
     if let Some(by) = group_by {
-        for e in found {
-            let key = match (by, &e.kind) {
-                ("layer", _) => e.common.layer.clone(),
+        for leaf in found {
+            let key = match (by, &leaf.entity.kind) {
+                ("layer", _) => leaf.layer.clone(),
                 ("type", k) => k.type_name().to_string(),
                 (_, EntityKind::Insert(i)) => i.block.clone(),
                 _ => "(none)".to_string(),
@@ -281,11 +310,12 @@ fn count_groups(found: &[&Entity], group_by: Option<&str>) -> Value {
     out
 }
 
-fn item(d: &Drawing, e: &Entity) -> Value {
+fn item(d: &Drawing, leaf: &Leaf) -> Value {
+    let e = &*leaf.entity;
     let mut v = json!({
         "handle": e.handle.hex(),
         "type": e.kind.type_name(),
-        "layer": e.common.layer,
+        "layer": leaf.layer,
         "bbox": bbox_json(&cadcraft_doc::entity_bounds(d, e, 0)),
     });
     let parts = query_parts(d, e);
@@ -302,6 +332,9 @@ fn item(d: &Drawing, e: &Entity) -> Value {
         }
         if let Some(t) = tag_ref(e) {
             o.insert("tag".into(), tag_json(&t));
+        }
+        if !leaf.path.is_empty() {
+            o.insert("in".into(), json!(leaf.path.iter().map(|h| h.hex()).collect::<Vec<_>>()));
         }
     }
     v
@@ -322,8 +355,8 @@ fn tag_json(t: &TagRef) -> Value {
     v
 }
 
-fn list_page(d: &Drawing, found: &[&Entity], limit: usize, cursor: usize) -> Value {
-    let mut items: Vec<Value> = found.iter().skip(cursor).take(limit).map(|e| item(d, e)).collect();
+fn list_page(d: &Drawing, found: &[Leaf], limit: usize, cursor: usize) -> Value {
+    let mut items: Vec<Value> = found.iter().skip(cursor).take(limit).map(|leaf| item(d, leaf)).collect();
     Budget::new(READ_LIMIT).fit(&mut items, FRAME);
     let end = cursor.saturating_add(items.len());
     let next = (end < found.len()).then(|| end.to_string());

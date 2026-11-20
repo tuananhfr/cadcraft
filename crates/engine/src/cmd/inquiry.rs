@@ -11,6 +11,7 @@ use crate::{Accept, Input, Interactive, Prompt, Result, Session, Step};
 use readable::{Readable, readable, readable_mtext};
 
 pub(crate) mod budget;
+pub(crate) mod leaves;
 pub(super) mod locate;
 pub(super) mod markup;
 mod profile;

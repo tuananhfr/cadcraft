@@ -5452,3 +5452,4 @@ echo	at most {MAX_JSON_PICKS} picks	tối đa {MAX_JSON_PICKS} chỉ trỏ
 	Đã chỉ: {parts}	Đã chỉ: {parts}
 	Hỏi Trợ lý AI về chỗ này	Hỏi Trợ lý AI về chỗ này
 	Đánh dấu của AI	Đánh dấu của AI
+	`blocks` must be true or false	`blocks` phải là true hoặc false
