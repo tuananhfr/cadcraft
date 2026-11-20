@@ -13,6 +13,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use cadcraft_ui_egui::AiDiscard;
 use tungstenite::client::IntoClientRequest;
 use tungstenite::http::header::{AUTHORIZATION, HeaderValue};
 use tungstenite::protocol::frame::coding::CloseCode;
@@ -21,7 +22,7 @@ use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Error, HandshakeError, Message, Utf8Bytes, WebSocket};
 
 use super::PicoreStatus;
-use super::protocol::{self, ErrorCode, PROTOCOL_1, PROTOCOL_2, PROTOCOL_LATEST, Reply, Request, ServerFrame, View};
+use super::protocol::{self, ErrorCode, PROTOCOL_1, PROTOCOL_2, PROTOCOL_4, PROTOCOL_LATEST, Reply, Request, ServerFrame, View};
 
 /// Largest WebSocket message either way: a 50 MiB file in base64 plus the frame around it.
 pub const MAX_MESSAGE_BYTES: usize = 72 * 1024 * 1024;
@@ -106,6 +107,8 @@ pub enum ToSocket {
         active: bool,
         view: Option<View>,
     },
+    /// Written only to a protocol-4 connection.
+    Discarded(AiDiscard),
     Stop,
 }
 
@@ -376,6 +379,12 @@ fn serve(
                         send(socket, &mut sent, Message::text(protocol::res(&id, &reply, drawing)))?;
                     }
                 }
+                // An older pi-core refuses frames it does not know.
+                Ok(ToSocket::Discarded(discard)) => {
+                    if greeting.protocol >= PROTOCOL_4 {
+                        send(socket, &mut sent, Message::text(protocol::discarded(&discard)))?;
+                    }
+                }
                 Err(TryRecvError::Empty) => break,
             }
         }
@@ -424,7 +433,7 @@ fn serve(
                     send(socket, &mut sent, Message::text(protocol::res(&id, &Reply::refused(ErrorCode::BadRequest, message), None)))?;
                 }
                 ServerFrame::Bye { replaced } => return Err(if replaced { End::Replaced } else { End::Revoked }),
-                ServerFrame::TurnEnd { session } => {
+                ServerFrame::TurnEnd { session, .. } => {
                     if to_app.send(ToApp::TurnEnd { session }).is_err() {
                         return Err(End::Stop);
                     }

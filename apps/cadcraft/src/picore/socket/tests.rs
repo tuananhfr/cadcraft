@@ -677,6 +677,33 @@ fn a_server_refusing_protocol_4_gets_protocol_3_frames() {
 }
 
 #[test]
+fn discards_are_sent_only_on_protocol_4() {
+    let discard = || cadcraft_ui_egui::AiDiscard { session: "s1".into(), drawing: "7".into(), objects: 25, partial: false };
+    let ctx = egui::Context::default();
+    for protocol in [PROTOCOL_3, protocol::PROTOCOL_4] {
+        let (listener, server) = listen();
+        let mut picore = Picore::with_timing(egui::Context::default(), window_id(), fast());
+        picore.protocol.store(protocol, Ordering::Release);
+        picore.connect(&server, "t", "PC");
+        let (mut socket, _) = accept(&listener);
+        assert_eq!(read_hello(&mut socket)["protocol"], protocol);
+        read_state(&mut socket);
+        let mut app = app();
+        picore.drain(&mut app, &ctx);
+        read_state(&mut socket);
+        app.ai_discards.push(discard());
+        picore.drain(&mut app, &ctx);
+        assert!(app.ai_discards.is_empty(), "protocol {protocol}: the outbox empties");
+        if protocol == PROTOCOL_3 {
+            quiet(&mut socket, Duration::from_millis(200));
+        } else {
+            assert_eq!(next_frame(&mut socket), json!({"t": "discarded", "session": "s1", "drawing": "7", "objects": 25, "partial": false}));
+        }
+        picore.disconnect();
+    }
+}
+
+#[test]
 fn state_follows_focus_and_ai_work() {
     let (listener, server) = listen();
     let mut picore = Picore::with_timing(egui::Context::default(), window_id(), Timing { reply: Duration::from_secs(30), ..fast() });

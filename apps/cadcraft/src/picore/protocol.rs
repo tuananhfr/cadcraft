@@ -3,9 +3,12 @@
 //! (`req.drawing`), the tab a request ran on (`res.drawing`) and the `list_drawings` tool.
 //! Protocol 3 adds `turn_end` (an agent turn ended) and tabs opened in the background
 //! (`req.background`). Protocol 4 names the window (`hello.window`), says whether it has the focus
-//! (`state.active`), and which drawing is in view and what AI drew in it (`view.drawing`, `view.ai`).
+//! (`state.active`), and which drawing is in view and what AI drew in it (`view.drawing`, `view.ai`),
+//! the chat a request's turn belongs to (`req.turn`), how a turn ended (`turn_end.status`), and the
+//! user's discard of an AI turn (`discarded`).
 
-use serde::Serialize;
+use cadcraft_ui_egui::AiDiscard;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub const PROTOCOL_1: u32 = 1;
@@ -132,6 +135,8 @@ enum AppFrame<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         drawing: Option<&'a str>,
     },
+    /// Protocol 4 only.
+    Discarded { session: &'a str, drawing: &'a str, objects: usize, partial: bool },
 }
 
 fn encode(frame: &AppFrame) -> String {
@@ -163,6 +168,22 @@ pub fn res(id: &str, reply: &Reply, drawing: Option<&str>) -> String {
     })
 }
 
+pub fn discarded(d: &AiDiscard) -> String {
+    encode(&AppFrame::Discarded { session: &d.session, drawing: &d.drawing, objects: d.objects, partial: d.partial })
+}
+
+/// How a protocol-4 `turn_end` says the run ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TurnStatus {
+    Completed,
+    Aborted,
+    Error,
+}
+
+/// Characters a `req.turn` may have, as a chat session id from pi-core.
+const TURN_CHARS: usize = 128;
+
 /// A `req` from pi-core.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Request {
@@ -174,6 +195,9 @@ pub struct Request {
     pub drawing: Option<String>,
     /// Protocol 3, `new_drawing` and `open`: the new tab does not become the active tab.
     pub background: bool,
+    /// Protocol 4: the chat the user talks to, whose turn this request is part of (a delegate's
+    /// parent); absent means `session`'s own.
+    pub turn: Option<String>,
 }
 
 /// What a server frame asks for.
@@ -189,9 +213,10 @@ pub enum ServerFrame {
     Bye {
         replaced: bool,
     },
-    /// Protocol 3: a run of the chat session `session` ended, whatever its status.
+    /// Protocol 3: a run of the chat session `session` ended; from protocol 4 with its status.
     TurnEnd {
         session: String,
+        status: Option<TurnStatus>,
     },
     /// Not JSON, an unknown `t`, or a `req` without an id: nothing to answer.
     Ignored,
@@ -202,7 +227,11 @@ pub fn parse(text: &str) -> ServerFrame {
     match frame.get("t").and_then(Value::as_str) {
         Some("bye") => ServerFrame::Bye { replaced: frame.get("reason").and_then(Value::as_str) == Some("replaced") },
         Some("turn_end") => match frame.get("session").and_then(Value::as_str) {
-            Some(session) => ServerFrame::TurnEnd { session: session.to_owned() },
+            // A status this app does not know still ends the turn.
+            Some(session) => ServerFrame::TurnEnd {
+                session: session.to_owned(),
+                status: frame.get("status").and_then(|status| TurnStatus::deserialize(status).ok()),
+            },
             None => ServerFrame::Ignored,
         },
         Some("req") => {
@@ -228,7 +257,12 @@ pub fn parse(text: &str) -> ServerFrame {
                 Some(Value::Bool(background)) => *background,
                 Some(_) => return ServerFrame::BadRequest { id, message: "`background` must be true or false.".into() },
             };
-            ServerFrame::Request(Request { id, session, tool, arguments, drawing, background })
+            let turn = match frame.get("turn") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(turn)) if turn.chars().count() <= TURN_CHARS => Some(turn.clone()),
+                Some(_) => return ServerFrame::BadRequest { id, message: "`turn` must be a string of at most 128 characters.".into() },
+            };
+            ServerFrame::Request(Request { id, session, tool, arguments, drawing, background, turn })
         }
         _ => ServerFrame::Ignored,
     }
@@ -317,10 +351,41 @@ mod tests {
 
     #[test]
     fn turn_end_names_its_session() {
-        assert_eq!(parse(r#"{"t":"turn_end","session":"s1"}"#), ServerFrame::TurnEnd { session: "s1".into() });
+        assert_eq!(parse(r#"{"t":"turn_end","session":"s1"}"#), ServerFrame::TurnEnd { session: "s1".into(), status: None });
         for junk in [r#"{"t":"turn_end"}"#, r#"{"t":"turn_end","session":1}"#] {
             assert_eq!(parse(junk), ServerFrame::Ignored, "{junk}");
         }
+    }
+
+    #[test]
+    fn req_reads_turn() {
+        let turn = |text: &str| match parse(text) {
+            ServerFrame::Request(request) => request.turn,
+            other => panic!("not a request: {other:?}"),
+        };
+        assert_eq!(turn(r#"{"t":"req","id":"1","session":"s","tool":"t","turn":"root-1"}"#).as_deref(), Some("root-1"));
+        assert_eq!(turn(r#"{"t":"req","id":"1","session":"s","tool":"t"}"#), None);
+    }
+
+    #[test]
+    fn req_refuses_a_long_turn() {
+        let frame = |turn: String| json!({"t": "req", "id": "1", "session": "s", "tool": "t", "turn": turn}).to_string();
+        assert!(matches!(parse(&frame("a".repeat(129))), ServerFrame::BadRequest { .. }));
+        assert!(matches!(parse(&frame("a".repeat(128))), ServerFrame::Request(_)));
+    }
+
+    #[test]
+    fn turn_end_reads_status() {
+        let turn_end = |status| ServerFrame::TurnEnd { session: "s".into(), status };
+        assert_eq!(parse(r#"{"t":"turn_end","session":"s","status":"aborted"}"#), turn_end(Some(TurnStatus::Aborted)));
+        assert_eq!(parse(r#"{"t":"turn_end","session":"s"}"#), turn_end(None));
+        assert_eq!(parse(r#"{"t":"turn_end","session":"s","status":"x"}"#), turn_end(None), "an unknown status is ignored");
+    }
+
+    #[test]
+    fn discarded_frame_is_exact() {
+        let discard = AiDiscard { session: "s1".into(), drawing: "7".into(), objects: 25, partial: false };
+        assert_eq!(discarded(&discard), r#"{"t":"discarded","session":"s1","drawing":"7","objects":25,"partial":false}"#);
     }
 
     #[test]
@@ -376,7 +441,8 @@ mod tests {
                 tool: "render".into(),
                 arguments: json!({"width": 64}),
                 drawing: None,
-                background: false
+                background: false,
+                turn: None
             })
         );
         assert!(matches!(parse(r#"{"t":"req","id":"1","session":"s","tool":"t"}"#), ServerFrame::Request(r) if r.arguments == json!({})));
