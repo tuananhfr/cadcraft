@@ -12,6 +12,7 @@ use cadcraft_ui_egui::CadApp;
 use cadcraft_ui_egui::picore::{PicoreHost, Problem, Status};
 
 use super::chat::DesktopAssistant;
+use super::drawing_ref::window_id;
 use super::pairing::{self, Opener};
 use super::token_store::{Device, TokenStore};
 use super::{Picore, PicoreStatus, socket};
@@ -48,7 +49,8 @@ fn normalize(server: &str) -> String {
 
 impl DesktopPicore {
     pub fn new(ctx: egui::Context, store: Arc<dyn TokenStore>, open: Opener, server: &str) -> Self {
-        let mut picore = Picore::new(ctx.clone());
+        // One per process: each UbotCAD window is its own process.
+        let mut picore = Picore::new(ctx.clone(), window_id());
         let assistant = Rc::new(DesktopAssistant::new(ctx.clone()));
         let (revoked, chat) = (store.clone(), assistant.clone());
         picore.on_revoked(Box::new(move || {

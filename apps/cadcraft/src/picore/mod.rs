@@ -8,6 +8,7 @@
 
 mod backend;
 mod chat;
+mod drawing_ref;
 mod host;
 mod pairing;
 mod protocol;
@@ -36,6 +37,29 @@ pub enum PicoreStatus {
     Failed(String),
 }
 
+/// What a `state` frame tells pi-core.
+#[derive(Clone, Debug, PartialEq)]
+struct State {
+    can_edit: bool,
+    active: bool,
+    view: Option<protocol::View>,
+}
+
+impl State {
+    /// The part of the state a `state` frame of `protocol` carries.
+    fn as_sent_in(&self, protocol: u32) -> State {
+        if protocol >= protocol::PROTOCOL_4 {
+            return self.clone();
+        }
+        let view = if protocol >= protocol::PROTOCOL_2 { self.view.as_ref().map(protocol::View::without_drawing) } else { None };
+        State { can_edit: self.can_edit, active: false, view }
+    }
+}
+
+/// Region names a `state` carries at most, and characters per name: pi-core's limits.
+const STATE_REGIONS: usize = 20;
+const STATE_REGION_CHARS: usize = 40;
+
 /// The open connection: requests coming in, replies going out.
 struct Link {
     to_socket: Sender<socket::ToSocket>,
@@ -49,8 +73,12 @@ pub struct Picore {
     shared: Arc<socket::Shared>,
     link: Option<Link>,
     runner: runner::Runner,
-    /// The `canEdit` and tab in view last sent on this connection.
-    sent_state: Option<(bool, Option<protocol::View>)>,
+    /// The state last sent on this connection.
+    sent_state: Option<State>,
+    /// This process's window id, the same on every connection.
+    window: String,
+    /// The AI summary of the tab in view, for its `(uid, revision)`: counting walks every entity.
+    ai_cache: Option<((u64, u64), Option<protocol::AiSummary>)>,
     /// Kept across connections: a protocol a server refused is not asked for again.
     protocol: Arc<AtomicU32>,
     on_revoked: Option<Box<dyn FnMut()>>,
@@ -67,16 +95,13 @@ fn can_edit(app: &CadApp) -> bool {
     })
 }
 
-fn view(app: &CadApp) -> Option<protocol::View> {
-    app.session.state().ok().map(|doc| protocol::View { id: doc.uid.to_string(), title: doc.title.clone() })
-}
-
 impl Picore {
-    pub fn new(ctx: egui::Context) -> Self {
-        Self::with_timing(ctx, socket::Timing::default())
+    /// `window` names this window to pi-core (protocol 4) for as long as the process runs.
+    pub fn new(ctx: egui::Context, window: String) -> Self {
+        Self::with_timing(ctx, window, socket::Timing::default())
     }
 
-    fn with_timing(ctx: egui::Context, timing: socket::Timing) -> Self {
+    fn with_timing(ctx: egui::Context, window: String, timing: socket::Timing) -> Self {
         Picore {
             ctx,
             timing,
@@ -84,6 +109,8 @@ impl Picore {
             link: None,
             runner: runner::Runner::default(),
             sent_state: None,
+            window,
+            ai_cache: None,
             protocol: Arc::new(AtomicU32::new(protocol::PROTOCOL_LATEST)),
             on_revoked: None,
             dropped: false,
@@ -106,7 +133,8 @@ impl Picore {
         let (to_socket, socket_rx) = std::sync::mpsc::channel();
         let (socket_tx, from_socket) = std::sync::mpsc::channel();
         let ctx = self.ctx.clone();
-        let config = socket::Config { url, token: token.to_owned(), name, timing: self.timing, protocol: self.protocol.clone() };
+        let config =
+            socket::Config { url, token: token.to_owned(), name, timing: self.timing, protocol: self.protocol.clone(), window: self.window.clone() };
         socket::start(config, shared.clone(), socket_tx, socket_rx, Arc::new(move || ctx.request_repaint()));
         self.shared = shared;
         self.link = Some(Link { to_socket, from_socket });
@@ -130,18 +158,44 @@ impl Picore {
         self.on_revoked = Some(f);
     }
 
-    /// Tells pi-core when `canEdit`, the tab in view or its title changed.
-    fn send_state(&mut self, app: &CadApp) {
-        let Some(link) = &self.link else { return };
-        let state = (can_edit(app), view(app));
-        self.shared.can_edit.store(state.0, Ordering::Release);
-        self.shared.set_view(state.1.clone());
-        let changed = self.sent_state.as_ref().is_none_or(|(sent_edit, sent_view)| {
-            // Protocol 1 has no view to report.
-            *sent_edit != state.0 || (self.protocol.load(Ordering::Acquire) >= protocol::PROTOCOL_2 && *sent_view != state.1)
+    /// The tab in view, its drawing and what AI drew in it.
+    fn view(&mut self, app: &CadApp) -> Option<protocol::View> {
+        let doc = app.session.state().ok()?;
+        let drawing = doc.drawing();
+        let ai = match &self.ai_cache {
+            Some((at, ai)) if *at == (doc.uid, doc.revision) => ai.clone(),
+            _ => {
+                let summary = cadcraft_engine::agent_summary(drawing);
+                let ai = (summary.objects > 0 || !summary.regions.is_empty()).then(|| protocol::AiSummary {
+                    objects: summary.objects,
+                    regions: summary.regions.iter().take(STATE_REGIONS).map(|name| name.chars().take(STATE_REGION_CHARS).collect()).collect(),
+                });
+                self.ai_cache = Some(((doc.uid, doc.revision), ai.clone()));
+                ai
+            }
+        };
+        let drawing = drawing.agent.key.clone().map(|key| protocol::DrawingRef {
+            key,
+            saved: doc.agent_key_saved,
+            path_hash: doc.path.as_deref().map(drawing_ref::path_hash),
         });
-        if changed {
-            let _ = link.to_socket.send(socket::ToSocket::State { can_edit: state.0, view: state.1.clone() });
+        Some(protocol::View { id: doc.uid.to_string(), title: doc.title.clone(), drawing, ai })
+    }
+
+    /// Tells pi-core when anything its protocol's `state` carries changed: `canEdit`, the focus,
+    /// the tab in view, its title, its drawing or the AI work in it.
+    fn send_state(&mut self, app: &CadApp, active: bool) {
+        if self.link.is_none() {
+            return;
+        }
+        let state = State { can_edit: can_edit(app), active, view: self.view(app) };
+        self.shared.can_edit.store(state.can_edit, Ordering::Release);
+        self.shared.active.store(active, Ordering::Release);
+        self.shared.set_view(state.view.clone());
+        let protocol = self.protocol.load(Ordering::Acquire);
+        let changed = self.sent_state.as_ref().is_none_or(|sent| sent.as_sent_in(protocol) != state.as_sent_in(protocol));
+        if changed && let Some(link) = &self.link {
+            let _ = link.to_socket.send(socket::ToSocket::State { can_edit: state.can_edit, active, view: state.view.clone() });
             self.sent_state = Some(state);
         }
     }
@@ -149,7 +203,8 @@ impl Picore {
     /// Each frame, on the egui thread: reports the state, then runs the requests that arrived,
     /// one at a time, and ends the agent turns pi-core says ended.
     pub fn drain(&mut self, app: &mut CadApp, ctx: &egui::Context) {
-        self.send_state(app);
+        let active = ctx.input(|input| input.viewport().focused).unwrap_or(false);
+        self.send_state(app, active);
         if std::mem::take(&mut self.dropped) {
             self.runner.turns_cut(app);
         }
@@ -194,9 +249,9 @@ impl Picore {
                 socket::ToApp::TurnEnd { session } => self.runner.turn_end(app, &session),
             }
         }
-        // `new_drawing` and `open` change the tab in view.
+        // `new_drawing` and `open` change the tab in view, and edits the AI work in it.
         if ran {
-            self.send_state(app);
+            self.send_state(app, active);
         }
         if revoked {
             self.link = None;
