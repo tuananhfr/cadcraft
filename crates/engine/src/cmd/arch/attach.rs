@@ -116,7 +116,7 @@ mod tests {
 
     fn wall(id: &str, path: &[[f64; 2]], thickness: f64) -> Shape {
         let path = path.iter().map(|p| Vec2::new(p[0], p[1])).collect();
-        Shape { id: id.into(), path, thickness, justify: Justify::Center, closed: false, seq: 0 }
+        Shape { id: id.into(), path, thickness, justify: Justify::Center, closed: false, seq: 0, plan: None, base: 0.0, height: None }
     }
 
     #[test]

@@ -4,7 +4,7 @@ mod common;
 
 use cadcraft_engine::doc::{EntityKind, Handle};
 use cadcraft_engine::geom::Vec2;
-use common::arch::{apply, apply_err, metric, plan_op, tag_of, tagged};
+use common::arch::{apply, apply_err, metric, plan, plan_op, tag_of, tagged};
 use serde_json::{Value, json};
 
 fn a_t1() -> Value {
@@ -112,4 +112,102 @@ fn plan_title_scales_with_units() {
     apply(&mut s, json!([metres]));
     let (_, _, height) = text_at(&s, tagged(&s, "plan")[0]);
     assert!((height - 0.5).abs() < 1e-12, "{height}");
+}
+
+/// The tag of the first object tagged as `kind` with `id`.
+fn tag_with_id(s: &cadcraft_engine::Session, kind: &str, id: &str) -> Value {
+    tagged(s, kind).into_iter().map(|h| tag_of(s, h).unwrap()).find(|t| t["id"] == id).unwrap_or_else(|| panic!("no {kind} `{id}`"))
+}
+
+fn plan_t1(s: &mut cadcraft_engine::Session) {
+    plan(s, "A-T1", ("L1", 0.0, Some(3600.0)), [0.0, 0.0], "arch");
+}
+
+#[test]
+fn wall_tag_carries_plan_and_heights() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "wall", "path": [[0, 0], [8000, 0]], "thickness": 220, "height": 3000, "id": "w1"}]));
+    let tag = tag_with_id(&s, "wall", "w1");
+    assert_eq!(tag["plan"], "A-T1");
+    assert_eq!(tag["base"], 0.0);
+    assert_eq!(tag["height"], 3000.0);
+}
+
+#[test]
+fn wall_without_height_stores_null() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "wall", "path": [[0, 0], [8000, 0]], "thickness": 220, "id": "w1"}]));
+    let tag = tag_with_id(&s, "wall", "w1");
+    assert_eq!(tag["height"], Value::Null);
+    assert!(tag.as_object().unwrap().contains_key("height"), "{tag}");
+}
+
+#[test]
+fn wall_outside_every_plan_has_no_plan() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "wall", "path": [[50000, 0], [52000, 0]], "thickness": 220, "id": "w1"}]));
+    let tag = tag_with_id(&s, "wall", "w1");
+    assert_eq!(tag["plan"], Value::Null);
+    assert!(tag.as_object().unwrap().contains_key("plan"), "{tag}");
+}
+
+#[test]
+fn wall_with_an_unknown_plan_fails() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    let err = apply_err(&mut s, json!([{"op": "wall", "path": [[0, 0], [8000, 0]], "thickness": 220, "plan": "X"}]));
+    assert!(err.contains("there is no plan `X` in the drawing"), "{err}");
+}
+
+#[test]
+fn opening_heights_default_by_type() {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([
+            {"op": "wall", "path": [[0, 0], [9000, 0]], "thickness": 220},
+            {"op": "opening", "type": "door", "at": [1500, 0], "width": 900, "id": "D"},
+            {"op": "opening", "type": "window", "at": [4000, 0], "width": 1200, "id": "W"},
+            {"op": "opening", "type": "window", "at": [7000, 0], "width": 1200, "sill": 1200, "head": 2400, "id": "W2"},
+        ]),
+    );
+    let heights = |id: &str| {
+        let t = tag_with_id(&s, "opening", id);
+        (t["sill"].as_f64().unwrap(), t["head"].as_f64().unwrap())
+    };
+    assert_eq!(heights("D"), (0.0, 2200.0));
+    assert_eq!(heights("W"), (900.0, 2200.0));
+    assert_eq!(heights("W2"), (1200.0, 2400.0));
+}
+
+#[test]
+fn head_must_be_above_sill() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "wall", "path": [[0, 0], [9000, 0]], "thickness": 220}]));
+    let err = apply_err(&mut s, json!([{"op": "opening", "type": "window", "at": [4000, 0], "width": 1200, "sill": 2200, "head": 900}]));
+    assert!(err.contains("opening `head` must be above `sill`"), "{err}");
+}
+
+#[test]
+fn grid_axes_are_tagged() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "grid", "xs": [0, 6000], "ys": [0, 4000]}]));
+    let axes: Vec<Value> = tagged(&s, "grid").into_iter().map(|h| tag_of(&s, h).unwrap()).filter(|t| t.get("axis").is_some()).collect();
+    assert_eq!(axes.len(), 4);
+    let x2 = axes.iter().find(|t| t["dir"] == "x" && t["at"] == 6000.0).expect("the axis at x 6000");
+    assert_eq!(x2["id"], "g1");
+    assert_eq!(x2["axis"], "2");
+}
+
+#[test]
+fn unknown_op_and_field_errors_name_them() {
+    let mut s = metric();
+    let err = s.execute("arch.apply", &json!({"ops": [{"op": "column2"}]})).unwrap_err().to_string();
+    assert!(err.contains("op 0: unknown variant `column2`"), "{err}");
+    let wall = json!({"ops": [{"op": "wall", "path": [[0, 0], [1000, 0]], "thickness": 200, "heigth": 1}]});
+    let err = s.execute("arch.apply", &wall).unwrap_err().to_string();
+    assert!(err.contains("op 0: unknown field `heigth`"), "{err}");
 }

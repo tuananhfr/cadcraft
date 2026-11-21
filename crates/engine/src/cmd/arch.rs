@@ -69,7 +69,9 @@ const ID: &str = "arch.apply";
 
 const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title|section_mark|elevation_mark|detail_mark|schedule|block|plan, ...}] (1 to 500; all or nothing, one undo step; \
                       opening: {..., mark?: 1 to 16 characters (a door or window tag beside it, reading the mark and width x height \
-                      in mm), height?, sill?}; \
+                      in mm), height?, sill?, head? (above the floor: sill 900 mm for a window, else 0; head 2200 mm, or sill + height)}; \
+                      wall: {..., plan?: plan id (default the plan whose extent holds its first point), base?: its bottom above \
+                      the level (default 0), height? (default up to the next level)}; \
                       move: {kind: wall|opening|dims, id, by: [dx, dy]}; \
                       edit: {kind: wall, id, thickness?, path?, justify?, closed?} | {kind: opening, id, type?, width?, at?, hinge?, side?, mark?, height?, sill?} | \
                       {kind: room, id, name?, boundary?, pick?, text_height?}; \

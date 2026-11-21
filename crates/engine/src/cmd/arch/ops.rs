@@ -160,6 +160,14 @@ pub(crate) struct Wall {
     pub justify: Justify,
     #[serde(default)]
     pub id: Option<String>,
+    /// The plan it stands on; by default the plan whose extent holds its first point.
+    #[serde(default)]
+    pub plan: Option<String>,
+    /// Bottom above the plan's level, and height (`None`: up to the next level), in drawing units.
+    #[serde(default)]
+    pub base: Option<f64>,
+    #[serde(default)]
+    pub height: Option<f64>,
 }
 
 /// Where the wall lies relative to its path; `left` and `right` follow the path direction,
@@ -204,6 +212,9 @@ pub(crate) struct Opening {
     pub height: Option<f64>,
     #[serde(default)]
     pub sill: Option<f64>,
+    /// The top of the opening above the floor, drawing units.
+    #[serde(default)]
+    pub head: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]

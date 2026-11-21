@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::ops::{Justify, Wall};
 use super::tag::{self, read_tag};
-use super::{Build, Ctx, LIMIT, invalid, joins, positive};
+use super::{Build, Ctx, LIMIT, invalid, joins, plan, positive};
 use crate::Result;
 
 pub(crate) const KIND: &str = "wall";
@@ -39,6 +39,10 @@ pub(crate) struct Shape {
     pub closed: bool,
     /// The drawing-wide creation number, the order a rebuild re-adds walls in.
     pub seq: u64,
+    pub plan: Option<String>,
+    /// Bottom above the plan's level, and height (`None`: up to the next level).
+    pub base: f64,
+    pub height: Option<f64>,
 }
 
 /// One line of a tagged wall: a face, or the line across a free end.
@@ -52,7 +56,9 @@ pub(crate) struct Face {
 impl Build for Wall {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
         let id = tag::new_id(self.id.as_deref(), "w", &tag::ids(cx.doc, KIND), KIND)?;
-        let shape = Shape::from_op(self, id.clone(), tag::next_seq(cx.doc))?;
+        let mut shape = Shape::from_op(self, id.clone(), tag::next_seq(cx.doc))?;
+        let first = shape.path.first().copied().unwrap_or_default();
+        shape.plan = plan::plan_for(cx.doc, self.plan.as_deref(), first)?.map(|p| p.id);
         let made = joins::join(cx, shape)?;
         cx.id = Some(id);
         Ok(made)
@@ -79,7 +85,12 @@ impl Shape {
         if matches!(w.justify, Justify::Inside | Justify::Outside) && !closed {
             return Err(invalid("`justify` inside and outside need a closed wall"));
         }
-        let shape = Shape { id, path, thickness, justify: w.justify, closed, seq };
+        let base = w.base.unwrap_or(0.0);
+        if !(base.is_finite() && base.abs() <= LIMIT) {
+            return Err(invalid(format!("`base` must be a number within ±{LIMIT:e}")));
+        }
+        let height = w.height.map(|h| positive("height", h)).transpose()?;
+        let shape = Shape { id, path, thickness, justify: w.justify, closed, seq, plan: w.plan.clone(), base, height };
         shape.check().map_err(invalid)?;
         Ok(shape)
     }
@@ -104,7 +115,11 @@ impl Shape {
         if path.len() < if closed { 3 } else { 2 } || (!closed && matches!(justify, Justify::Inside | Justify::Outside)) {
             return None;
         }
-        let shape = Shape { id, path, thickness, justify, closed, seq: tag::seq_of(data) };
+        // Tags written before walls had heights read with the defaults.
+        let plan = data.get("plan").and_then(Value::as_str).map(str::to_string);
+        let base = data.get("base").and_then(Value::as_f64).filter(|b| b.abs() <= LIMIT).unwrap_or(0.0);
+        let height = data.get("height").and_then(Value::as_f64).filter(|h| *h > 0.0 && *h <= LIMIT);
+        let shape = Shape { id, path, thickness, justify, closed, seq: tag::seq_of(data), plan, base, height };
         shape.check().ok().map(|()| shape)
     }
 
@@ -234,6 +249,9 @@ impl Shape {
             "justify": justify,
             "closed": self.closed,
             "seq": self.seq,
+            "plan": self.plan,
+            "base": self.base,
+            "height": self.height,
         })
     }
 }
@@ -372,4 +390,18 @@ pub(crate) fn shapes(doc: &Drawing) -> BTreeMap<String, Shape> {
 /// The lines of the tagged walls with their wall id, only those lying where their tag puts them.
 pub(crate) fn wall_faces(doc: &Drawing) -> Vec<Face> {
     tagged(doc).1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tags_without_heights_still_read() {
+        let tag = json!({"id": "w1", "thickness": 200.0, "path": [[0, 0], [1000, 0]], "justify": "center", "closed": false});
+        let shape = Shape::from_tag(&tag).expect("an old tag reads");
+        assert_eq!(shape.height, None);
+        assert_eq!(shape.base, 0.0);
+        assert_eq!(shape.plan, None);
+    }
 }

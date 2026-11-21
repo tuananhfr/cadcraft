@@ -144,7 +144,7 @@ fn closed_wall_has_mitred_corners() {
     assert_eq!(
         tag,
         json!({"kind": "wall", "id": "w1", "thickness": 200.0, "path": [[0.0, 0.0], [8000.0, 0.0], [8000.0, 12000.0], [0.0, 12000.0]],
-               "justify": "inside", "closed": true, "seq": 1})
+               "justify": "inside", "closed": true, "seq": 1, "plan": null, "base": 0.0, "height": null})
     );
     assert!(r["warnings"].as_array().unwrap().is_empty(), "{r}");
 }
@@ -407,7 +407,8 @@ fn door_cuts_the_wall_and_swings() {
     assert_eq!(opening.len(), 4, "two jambs, the leaf and the arc");
     assert_eq!(
         tag_of(&s, opening[0]).unwrap(),
-        json!({"kind": "opening", "id": "o1", "type": "door", "wall": "w1", "at": [2000.0, 0.0], "width": 900.0, "hinge": "start", "side": "left", "seq": 2})
+        json!({"kind": "opening", "id": "o1", "type": "door", "wall": "w1", "at": [2000.0, 0.0], "width": 900.0, "hinge": "start", "side": "left", "seq": 2,
+               "sill": 0.0, "head": 2200.0})
     );
     assert_eq!(r["ops"][1]["id"], "o1");
     assert_eq!(handles(&r, 0), wall_handles(&s, "w1"));
