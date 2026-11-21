@@ -53,6 +53,7 @@ pub use cadcraft_render as render;
 pub use cmd::aipick::AiPick;
 pub use cmd::hatch::{HatchPicks, PatternChoice, PickMode, dialog_preview as hatch_dialog_preview, pattern_choices, user_patterns};
 pub use cmd::outcome::Outcome;
+pub use cmd::pdfimport::PDF_IMPORT_LAYER;
 pub use cmd::underlay::{UNDERLAY_LAYER, UnderlayDone};
 pub use cmd::{AgentSummary, CommandInfo, CommandSpec, agent_summary, command_specs, find_command};
 pub use licence::{EditPolicy, is_view_only};
@@ -776,6 +777,8 @@ pub struct Session {
     pub(crate) image_picked: Option<(String, std::sync::Arc<Vec<u8>>)>,
     /// What the last UNDERLAY placed, until the assistant panel takes it.
     pub(crate) underlay_done: Option<UnderlayDone>,
+    /// The PDF PDFIMPORT starts with (picked or pasted) and its first page, already read.
+    pub(crate) pdf_picked: Option<(std::sync::Arc<Vec<u8>>, cmd::file::PdfPaths)>,
     /// The window last picked with PLOTWINDOW (the Plot dialog's "Window <").
     pub plot_window: Option<cadcraft_geom::Bounds2>,
     pub ubplot: cmd::ubplot::UbplotState,
@@ -845,6 +848,7 @@ impl Session {
             xref_picked: None,
             image_picked: None,
             underlay_done: None,
+            pdf_picked: None,
             plot_window: None,
             ubplot: cmd::ubplot::UbplotState::default(),
             plot_jobs: sheetplan::queue::SessionJobs::default(),
@@ -954,6 +958,16 @@ impl Session {
         self.image_picked = Some((name.to_string(), Arc::new(bytes)));
         let r = self.start("underlay");
         self.image_picked = None;
+        r
+    }
+    /// Start PDFIMPORT with PDF file `name` (its bytes, picked or pasted): the prompts ask for the
+    /// page when there are several, where it goes, then for two points of a known length.
+    pub fn start_pdfimport_from_bytes(&mut self, name: &str, bytes: Vec<u8>) -> Result<()> {
+        let first = cmd::pdfimport::read_page(&bytes, 1)?;
+        log::debug!("PDFIMPORT of {name}: {} page(s)", first.pages);
+        self.pdf_picked = Some((Arc::new(bytes), first));
+        let r = self.start("pdfimport");
+        self.pdf_picked = None;
         r
     }
     /// What the last UNDERLAY placed, once. `None` while UNDERLAY still runs: the record is kept

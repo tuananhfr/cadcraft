@@ -125,3 +125,27 @@ pub enum FileFetch {
     Ready(Arc<[u8]>, String),
     Failed(String),
 }
+
+/// How a file the user added to the next message is getting to pi-core.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UploadStatus {
+    Uploading,
+    /// pi-core has it and is reading it; a message can carry it once it is ready.
+    Processing,
+    /// Ready to send: pi-core's file id.
+    Ready(String),
+    /// Why it cannot be sent; the user removes it.
+    Failed(String),
+    /// The pi-core server predates uploads from UbotCAD.
+    Unsupported,
+}
+
+/// A file the user added to the next message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Upload {
+    pub name: String,
+    /// Empty until pi-core has stored it.
+    pub mime: String,
+    pub size: u64,
+    pub status: UploadStatus,
+}

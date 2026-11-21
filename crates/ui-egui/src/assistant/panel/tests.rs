@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use cadcraft_engine::Session;
 use craft_ui::docking::{Placement, Zone};
@@ -12,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::Services;
-use crate::assistant::model::{Agent, Approval, ApprovalDecision};
+use crate::assistant::model::{Agent, Approval, ApprovalDecision, Upload, UploadStatus};
 use crate::menus::Entry;
 use crate::picore::{PicoreHost, Status};
 
@@ -25,6 +26,10 @@ pub(crate) struct Fake {
     files: RefCell<HashMap<String, FileFetch>>,
     sent: RefCell<Vec<String>>,
     pointings: RefCell<Vec<Option<Value>>>,
+    sent_files: RefCell<Vec<Vec<String>>>,
+    pub(crate) uploads: RefCell<Vec<(String, Arc<[u8]>)>>,
+    pub(crate) upload_states: RefCell<HashMap<u64, Upload>>,
+    pub(crate) forgotten: RefCell<Vec<u64>>,
     opened: RefCell<Vec<Option<String>>>,
     stops: Cell<usize>,
     decisions: RefCell<Vec<(String, ApprovalDecision)>>,
@@ -44,9 +49,21 @@ impl AssistantHost for Fake {
     fn open_chat(&self, id: Option<&str>) {
         self.opened.borrow_mut().push(id.map(str::to_owned));
     }
-    fn send(&self, text: &str, pointing: Option<Value>) {
+    fn send(&self, text: &str, pointing: Option<Value>, files: &[String]) {
         self.sent.borrow_mut().push(text.to_owned());
         self.pointings.borrow_mut().push(pointing);
+        self.sent_files.borrow_mut().push(files.to_vec());
+    }
+    fn upload(&self, name: &str, bytes: Arc<[u8]>) -> u64 {
+        let mut uploads = self.uploads.borrow_mut();
+        uploads.push((name.to_owned(), bytes));
+        uploads.len() as u64
+    }
+    fn upload_state(&self, key: u64) -> Option<Upload> {
+        self.upload_states.borrow().get(&key).cloned()
+    }
+    fn forget_upload(&self, key: u64) {
+        self.forgotten.borrow_mut().push(key);
     }
     fn stop(&self) {
         self.stops.set(self.stops.get() + 1);
@@ -885,4 +902,228 @@ fn ask_ai_adds_a_point_chip_and_focuses_the_input() {
     let uid = h.state().session.state().unwrap().uid;
     assert_eq!(h.state().assistant.pointing.tab(), Some(uid));
     assert!(h.get_by_role(Role::MultilineTextInput).is_focused());
+}
+
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(width, height, image::Rgba([10, 20, 30, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    png
+}
+
+fn upload_status(fake: &Fake, key: u64, status: UploadStatus) {
+    fake.upload_states.borrow_mut().insert(key, Upload { name: String::new(), mime: String::new(), size: 0, status });
+}
+
+/// Adds `plan.pdf` (8 bytes) to the next message; returns its upload key.
+fn attach_pdf(app: &mut CadApp) -> u64 {
+    let host = app.services.assistant.clone().unwrap();
+    add_draft(&mut app.assistant, host.as_ref(), "plan.pdf", b"%PDF-1.7".as_slice().into());
+    app.assistant.drafts.last().unwrap().key
+}
+
+fn scratch_dir(test: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("cadcraft-assistant-{test}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn attach_button_uploads_each_picked_file() {
+    let fake = online();
+    let dir = scratch_dir("attach");
+    let path = dir.join("x.png");
+    let bytes = png(4, 3);
+    std::fs::write(&path, &bytes).unwrap();
+    let picked = path.to_string_lossy().into_owned();
+    let kinds = Rc::new(RefCell::new(Vec::new()));
+    let log = kinds.clone();
+    let mut app = app_with(&fake);
+    app.services.pick_open_many = Some(Box::new(move |kind: &crate::FileKind| {
+        log.borrow_mut().push(kind.extensions.to_vec());
+        vec![picked.clone()]
+    }));
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Đính kèm…").click();
+    h.run_steps(2);
+    std::fs::remove_dir_all(&dir).unwrap();
+    let uploads = fake.uploads.borrow();
+    assert_eq!(uploads.len(), 1);
+    assert_eq!(uploads[0].0, "x.png");
+    assert_eq!(&*uploads[0].1, bytes.as_slice());
+    assert_eq!(kinds.borrow()[0], ATTACH_KIND.extensions);
+    assert_eq!(h.state().assistant.drafts.len(), 1);
+}
+
+#[test]
+fn a_chip_shows_its_status_and_x_removes_it() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    let key = attach_pdf(&mut app);
+    upload_status(&fake, key, UploadStatus::Processing);
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("plan.pdf · 8 B").is_some());
+    assert!(h.query_by_label("Đang xử lý…").is_some());
+    h.get_by_label("×").click();
+    h.run_steps(2);
+    assert_eq!(*fake.forgotten.borrow(), [key]);
+    assert!(h.state().assistant.drafts.is_empty());
+    assert!(h.query_by_label("plan.pdf · 8 B").is_none());
+    assert!(h.query_by_label("Đang xử lý…").is_none());
+}
+
+#[test]
+fn a_failed_upload_shows_why() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    let key = attach_pdf(&mut app);
+    upload_status(&fake, key, UploadStatus::Failed("Tệp lớn hơn 50 MB.".into()));
+    let h = harness(app, 400.0);
+    assert!(h.query_by_label("Lỗi: Tệp lớn hơn 50 MB.").is_some());
+    assert!(disabled(&h, "Gửi"), "a failed file must be removed before sending");
+}
+
+#[test]
+fn send_waits_for_uploads() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    let key = attach_pdf(&mut app);
+    upload_status(&fake, key, UploadStatus::Uploading);
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("Đang tải lên…").is_some());
+    h.get_by_role(Role::MultilineTextInput).focus();
+    h.run_steps(2);
+    h.get_by_role(Role::MultilineTextInput).type_text("vẽ");
+    h.run_steps(1);
+    assert!(disabled(&h, "Gửi"));
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    assert!(fake.sent.borrow().is_empty(), "Enter waits too");
+    upload_status(&fake, key, UploadStatus::Ready("f1".into()));
+    h.run_steps(2);
+    assert!(!disabled(&h, "Gửi"));
+    h.get_by_label("Gửi").click();
+    h.run_steps(2);
+    assert_eq!(*fake.sent.borrow(), ["vẽ"]);
+    assert_eq!(*fake.sent_files.borrow(), [vec!["f1".to_owned()]]);
+    assert!(h.state().assistant.drafts.is_empty());
+    assert!(h.query_by_label("plan.pdf · 8 B").is_none());
+    assert_eq!(*fake.forgotten.borrow(), [key], "the host forgets what was sent");
+}
+
+#[test]
+fn a_file_alone_can_be_sent() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    let key = attach_pdf(&mut app);
+    upload_status(&fake, key, UploadStatus::Ready("f1".into()));
+    let mut h = harness(app, 400.0);
+    assert!(!disabled(&h, "Gửi"));
+    h.get_by_label("Gửi").click();
+    h.run_steps(2);
+    assert_eq!(*fake.sent.borrow(), [""]);
+    assert_eq!(*fake.sent_files.borrow(), [vec!["f1".to_owned()]]);
+}
+
+#[test]
+fn paste_image_adds_a_chip() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    paste_image(&mut app, png(200, 100));
+    assert_eq!(fake.uploads.borrow()[0].0, "clipboard.png");
+    let h = harness(app, 400.0);
+    let thumbnail = h.get_by_role(Role::Image).rect();
+    assert!((thumbnail.height() - 48.0).abs() < 0.5 && (thumbnail.width() - 96.0).abs() < 0.5, "{thumbnail:?}");
+}
+
+#[derive(Debug)]
+struct Dropped(std::path::PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|error| error.to_string())
+    }
+}
+
+/// One frame with `path` dropped and the pointer at `at`; returns the drops left for the app.
+fn drop_frame(app: &mut CadApp, path: &std::path::Path, at: egui::Pos2) -> usize {
+    let ctx = egui::Context::default();
+    let mut raw = egui::RawInput::default();
+    raw.events.push(egui::Event::PointerMoved(at));
+    raw.dropped_files.push(Arc::new(Dropped(path.to_owned())));
+    let mut left = usize::MAX;
+    let mut output = ctx.run_ui(raw, |ui| {
+        take_drops(app, ui.ctx());
+        left = ui.input(|i| i.raw.dropped_files.len());
+    });
+    output.textures_delta.clear();
+    left
+}
+
+#[test]
+fn files_dropped_on_the_panel_become_chips() {
+    let fake = online();
+    let dir = scratch_dir("drop");
+    let path = dir.join("mặt bằng.pdf");
+    std::fs::write(&path, b"%PDF-1.7").unwrap();
+    let mut app = app_with(&fake);
+    app.run(COMMAND, json!({})).unwrap();
+    app.assistant.rect = Some(egui::Rect::from_min_size(egui::pos2(900.0, 0.0), vec2(400.0, 700.0)));
+    let outside = drop_frame(&mut app, &path, egui::pos2(300.0, 300.0));
+    assert_eq!(outside, 1, "a drop on the canvas stays for the app");
+    assert!(fake.uploads.borrow().is_empty());
+    let inside = drop_frame(&mut app, &path, egui::pos2(1000.0, 300.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(inside, 0, "the panel took the drop");
+    assert_eq!(fake.uploads.borrow().len(), 1);
+    assert_eq!(fake.uploads.borrow()[0].0, "mặt bằng.pdf");
+    assert_eq!(&*fake.uploads.borrow()[0].1, b"%PDF-1.7");
+    assert_eq!(app.assistant.drafts.len(), 1);
+}
+
+#[test]
+fn a_hidden_panel_takes_no_drop() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    app.assistant.rect = Some(egui::Rect::from_min_size(egui::pos2(900.0, 0.0), vec2(400.0, 700.0)));
+    assert_eq!(drop_frame(&mut app, std::path::Path::new("x.pdf"), egui::pos2(1000.0, 300.0)), 1);
+    assert!(fake.uploads.borrow().is_empty());
+}
+
+#[test]
+fn at_most_ten_chips() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    for _ in 0..11 {
+        paste_image(&mut app, png(2, 2));
+    }
+    assert_eq!(fake.uploads.borrow().len(), 10);
+    let h = harness(app, 400.0);
+    assert!(h.query_by_label("Tối đa 10 tệp mỗi tin nhắn.").is_some());
+    assert_eq!(h.state().assistant.drafts.len(), 10);
+    assert_eq!(h.query_all_by_label("×").count(), 10);
+}
+
+#[test]
+fn an_unsupported_server_hides_the_button() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    let key = attach_pdf(&mut app);
+    upload_status(&fake, key, UploadStatus::Unsupported);
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("Máy chủ pi-core chưa hỗ trợ đính kèm từ UbotCAD.").is_some());
+    assert!(h.query_by_label("Đính kèm…").is_none());
+    assert!(h.state().assistant.drafts.is_empty());
+    assert_eq!(*fake.forgotten.borrow(), [key]);
+    h.run_steps(2);
+    assert!(h.query_by_label("Đính kèm…").is_none(), "hidden while the connection lasts");
+    fake.link.set(ChatLink::Offline);
+    h.run_steps(2);
+    fake.link.set(ChatLink::Online);
+    h.run_steps(2);
+    assert!(h.query_by_label("Đính kèm…").is_some(), "a new connection may reach a newer server");
 }

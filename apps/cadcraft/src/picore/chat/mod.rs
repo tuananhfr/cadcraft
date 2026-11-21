@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
 
 use cadcraft_ui_egui::CadApp;
-use cadcraft_ui_egui::assistant::{AgentChoice, ApprovalDecision, AssistantHost, ChatLink, ChatSummary, Conversation, FileFetch};
+use cadcraft_ui_egui::assistant::{AgentChoice, ApprovalDecision, AssistantHost, ChatLink, ChatSummary, Conversation, FileFetch, Upload};
 
 use client::{FromClient, ToClient};
 use store::Store;
@@ -196,8 +196,21 @@ impl AssistantHost for DesktopAssistant {
         self.with_store((), |store| store.open_chat(id));
     }
 
-    fn send(&self, text: &str, pointing: Option<serde_json::Value>) {
-        self.with_store((), |store| store.send(text, uuid_v4(), pointing));
+    fn send(&self, text: &str, pointing: Option<serde_json::Value>, files: &[String]) {
+        self.with_store((), |store| store.send(text, uuid_v4(), pointing, files));
+    }
+
+    fn upload(&self, name: &str, bytes: Arc<[u8]>) -> u64 {
+        // Key 0 is never handed out, so a call made while the store is busy reads as no upload.
+        self.with_store(0, |store| store.upload(name, &bytes))
+    }
+
+    fn upload_state(&self, key: u64) -> Option<Upload> {
+        self.inner.try_borrow().ok().and_then(|inner| inner.store.upload_state(key))
+    }
+
+    fn forget_upload(&self, key: u64) {
+        self.with_store((), |store| store.forget_upload(key));
     }
 
     fn stop(&self) {

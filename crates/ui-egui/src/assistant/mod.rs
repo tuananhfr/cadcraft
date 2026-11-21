@@ -3,6 +3,7 @@
 //! hands the panel plain data ([`model`]); [`panel`] draws it.
 
 mod approval;
+mod attachments;
 mod chat_list;
 pub mod host;
 pub mod markdown;
@@ -12,4 +13,4 @@ pub mod pointing;
 mod review;
 
 pub use host::AssistantHost;
-pub use model::{Agent, AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch};
+pub use model::{Agent, AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch, Upload, UploadStatus};

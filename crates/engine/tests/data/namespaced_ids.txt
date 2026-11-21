@@ -326,6 +326,7 @@ pasteblock	cad.edit.pasteblock
 pasteclip	cad.edit.pasteclip
 pasteorig	cad.edit.pasteorig
 pdfbook	cad.file.pdfbook
+pdfimport	cad.other.pdfimport
 pedit	cad.modify.pedit
 pickstyle	cad.other.pickstyle
 pline	cad.draw.pline

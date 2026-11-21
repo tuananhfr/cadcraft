@@ -6,6 +6,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use cadcraft_engine::AiPick;
 use egui::load::SizedTexture;
@@ -13,13 +14,21 @@ use egui::{Align, Key, KeyboardShortcut, Layout, Margin, Modifiers, RichText, Se
 use serde_json::{Value, json};
 
 use super::markdown::{self, Block};
-use super::model::{AgentChoice, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch};
+use super::model::{AgentChoice, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch, Upload, UploadStatus};
 use super::pointing::payload::{PointedItem, payload};
-use super::{AssistantHost, approval, chat_list, pointing, review};
-use crate::CadApp;
+use super::{AssistantHost, approval, attachments, chat_list, pointing, review};
 use crate::docking::Panel;
+use crate::{CadApp, FileKind};
 
 pub const COMMAND: &str = "ui.panel.assistant";
+
+/// What the "Đính kèm…" picker offers.
+pub const ATTACH_KIND: FileKind = FileKind {
+    label: "Files for the assistant",
+    extensions: &["pdf", "docx", "xlsx", "csv", "txt", "md", "dwg", "dxf", "ifc", "png", "jpg", "jpeg", "webp"],
+};
+/// pi-core takes at most this many attachments with one message.
+const MAX_DRAFTS: usize = 10;
 
 /// How long a confirmation (an approval answered, a file saved) stays.
 const NOTICE_MS: f64 = 4000.0;
@@ -47,6 +56,21 @@ pub struct State {
     pub(super) review: review::Review,
     /// The input takes the keys the next time the panel draws (after "Hỏi Trợ lý AI về chỗ này").
     pub(super) focus_input: bool,
+    /// Files added to the next message, in the order added.
+    drafts: Vec<DraftFile>,
+    /// The input had the keys when the panel last drew.
+    input_focused: bool,
+    /// Where the panel's chat (with its input) last drew; `None` while it shows no input.
+    rect: Option<egui::Rect>,
+    /// The server refused an upload as unknown: no "Đính kèm…" until the next connection.
+    attach_off: bool,
+}
+
+/// A file added to the next message; the host uploads it under `key`.
+pub(super) struct DraftFile {
+    pub key: u64,
+    pub name: String,
+    pub bytes: Arc<[u8]>,
 }
 
 impl State {
@@ -97,6 +121,109 @@ pub fn route(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value,
     Some(crate::docking::command(app, false, &json!({"operation": "open", "panel": panel})))
 }
 
+/// The panel's input has the keys, so a picture pasted now is for the next message.
+pub fn input_focused(app: &CadApp) -> bool {
+    app.assistant.input_focused && enabled(app) && crate::docking::showing(&app.ui.docking.layout, Panel::Assistant)
+}
+
+/// Adds a picture pasted into the panel's input to the next message.
+pub fn paste_image(app: &mut CadApp, png: Vec<u8>) {
+    let Some(host) = app.services.assistant.clone() else { return };
+    add_draft(&mut app.assistant, host.as_ref(), "clipboard.png", png.into());
+}
+
+/// Before the app opens this frame's dropped files: those dropped on the panel's chat go to the
+/// next message instead.
+pub fn take_drops(app: &mut CadApp, ctx: &egui::Context) {
+    let Some(host) = app.services.assistant.clone() else { return };
+    let pointer = ctx.input(|i| i.pointer.latest_pos());
+    let over_chat = app.assistant.rect.zip(pointer).is_some_and(|(rect, at)| rect.contains(at));
+    if !over_chat || !crate::docking::showing(&app.ui.docking.layout, Panel::Assistant) {
+        return;
+    }
+    for file in ctx.input_mut(|i| std::mem::take(&mut i.raw.dropped_files)) {
+        let path = file.path();
+        let name = path.file_name().map_or_else(|| path.to_string_lossy().into_owned(), |name| name.to_string_lossy().into_owned());
+        match dropped_bytes(&file) {
+            Ok(bytes) => add_draft(&mut app.assistant, host.as_ref(), &name, bytes.into()),
+            Err(error) => app.assistant.notify(crate::tf!("Can't read {path}: {error}", path = path.display(), error = error)),
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn dropped_bytes(file: &egui::DroppedFileHandle) -> Result<Vec<u8>, String> {
+    file.bytes()
+}
+
+/// Never reached: the web build has no assistant host, and its page reads dropped files itself.
+#[cfg(target_arch = "wasm32")]
+fn dropped_bytes(_file: &egui::DroppedFileHandle) -> Result<Vec<u8>, String> {
+    Err(String::new())
+}
+
+fn add_draft(state: &mut State, host: &dyn AssistantHost, name: &str, bytes: Arc<[u8]>) {
+    if state.attach_off {
+        state.notify(attach_unsupported());
+        return;
+    }
+    if state.drafts.len() >= MAX_DRAFTS {
+        state.notify(crate::tl!("Tối đa 10 tệp mỗi tin nhắn."));
+        return;
+    }
+    let key = host.upload(name, bytes.clone());
+    // Key 0: the host was busy and started nothing.
+    if key != 0 {
+        state.drafts.push(DraftFile { key, name: name.to_owned(), bytes });
+    }
+}
+
+fn attach_unsupported() -> &'static str {
+    crate::tl!("Máy chủ pi-core chưa hỗ trợ đính kèm từ UbotCAD.")
+}
+
+/// The hosts' upload states of the drafts, in order. A draft the server refused as unknown goes,
+/// and attaching stops until the next connection.
+fn draft_statuses(state: &mut State, host: &dyn AssistantHost) -> Vec<Option<UploadStatus>> {
+    let mut statuses = Vec::with_capacity(state.drafts.len());
+    let mut refused = Vec::new();
+    for draft in &state.drafts {
+        match host.upload_state(draft.key) {
+            Some(Upload { status: UploadStatus::Unsupported, .. }) => refused.push(draft.key),
+            upload => statuses.push(upload.map(|upload| upload.status)),
+        }
+    }
+    if !refused.is_empty() {
+        for key in &refused {
+            remove_draft(state, host, *key);
+        }
+        if !state.attach_off {
+            state.attach_off = true;
+            state.notify(attach_unsupported());
+        }
+    }
+    statuses
+}
+
+fn remove_draft(state: &mut State, host: &dyn AssistantHost, key: u64) {
+    host.forget_upload(key);
+    state.drafts.retain(|draft| draft.key != key);
+    state.images.remove(&attachments::thumbnail_key(key));
+}
+
+/// "Đính kèm…": the host's picker chooses the files.
+fn attach_picked(app: &CadApp, state: &mut State, host: &dyn AssistantHost) {
+    for path in app.services.open_files(&ATTACH_KIND) {
+        match std::fs::read(&path) {
+            Ok(bytes) => {
+                let name = std::path::Path::new(&path).file_name().map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
+                add_draft(state, host, &name, bytes.into());
+            }
+            Err(error) => state.notify(crate::tf!("Can't read {path}: {error}", path = path, error = error)),
+        }
+    }
+}
+
 pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     let Some(host) = app.services.assistant.clone() else {
         ui.add(egui::Label::new(crate::tl!("Trợ lý AI không có trong bản dựng này.")).wrap());
@@ -104,12 +231,19 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     };
     let link = host.state();
     let margin = Margin::symmetric(6, 4);
+    if link != ChatLink::Online {
+        app.assistant.attach_off = false;
+    }
     match link {
         ChatLink::Unpaired => {
+            app.assistant.rect = None;
+            app.assistant.input_focused = false;
             egui::Frame::NONE.inner_margin(margin).show(ui, |ui| unpaired(app, ui));
             return;
         }
         ChatLink::Unsupported => {
+            app.assistant.rect = None;
+            app.assistant.input_focused = false;
             egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
                 ui.add(egui::Label::new(crate::tl!("Máy chủ pi-core chưa hỗ trợ chat trong UbotCAD.")).wrap());
             });
@@ -117,6 +251,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         }
         _ => {}
     }
+    app.assistant.rect = Some(ui.max_rect());
     pointing::resume(app);
     let mut state = std::mem::take(&mut app.assistant);
     let agents = host.agents();
@@ -391,7 +526,7 @@ fn image(ui: &mut egui::Ui, state: &mut State, host: &dyn AssistantHost, id: &st
     }
 }
 
-fn size_text(bytes: u64) -> String {
+pub(super) fn size_text(bytes: u64) -> String {
     const KB: f64 = 1024.0;
     let n = bytes as f64;
     if n < KB {
@@ -485,7 +620,12 @@ fn input(ui: &mut egui::Ui, app: &mut CadApp, state: &mut State, host: &dyn Assi
             state.notice = None;
         }
     }
+    let mut statuses = draft_statuses(state, host);
     pointing::row(ui, app, state);
+    if let Some(key) = attachments::row(ui, &state.drafts, &statuses, &mut state.images) {
+        remove_draft(state, host, key);
+        statuses = draft_statuses(state, host);
+    }
     let editor = egui::TextEdit::multiline(&mut state.draft)
         .hint_text(crate::tl!("Nhờ trợ lý vẽ, sửa hoặc kiểm tra bản vẽ…"))
         .desired_rows(2)
@@ -500,21 +640,44 @@ fn input(ui: &mut egui::Ui, app: &mut CadApp, state: &mut State, host: &dyn Assi
         && ui.input(|i| {
             i.events.iter().any(|event| matches!(event, egui::Event::Key { key: Key::Enter, pressed: true, modifiers, .. } if modifiers.is_none()))
         });
+    state.input_focused = editor.has_focus();
     let has_text = !state.draft.trim().is_empty();
+    let files: Vec<String> =
+        statuses.iter().filter_map(|status| if let Some(UploadStatus::Ready(id)) = status { Some(id.clone()) } else { None }).collect();
+    let all_ready = files.len() == state.drafts.len();
+    let uploading = statuses.iter().any(|status| matches!(status, None | Some(UploadStatus::Uploading | UploadStatus::Processing)));
+    let sendable = can_send && (has_text || !files.is_empty()) && all_ready;
     let row = vec2(ui.available_width(), ui.spacing().interact_size.y);
-    let mut send = enter && can_send && has_text;
+    let mut send = enter && sendable;
+    let mut attach = false;
     ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
-        if ui.add_enabled(can_send && has_text, egui::Button::new(RichText::new(crate::tl!("Gửi")).strong())).clicked() {
+        let button = ui.add_enabled(sendable, egui::Button::new(RichText::new(crate::tl!("Gửi")).strong()));
+        let button = if uploading { button.on_disabled_hover_text(crate::tl!("Chờ tệp tải lên xong")) } else { button };
+        if button.clicked() {
             send = true;
         }
         if running && ui.button(crate::tl!("Dừng")).clicked() {
             host.stop();
         }
+        if !state.attach_off
+            && ui
+                .add_enabled(can_send, egui::Button::new(crate::tl!("Đính kèm…")))
+                .on_hover_text(crate::tl!("Đính kèm ảnh, PDF hoặc bản vẽ (Ctrl+V để dán ảnh)"))
+                .clicked()
+        {
+            attach = true;
+        }
     });
+    if attach {
+        attach_picked(app, state, host);
+    }
     if send {
         let text = state.draft.trim().to_owned();
-        host.send(&text, pointed(app, state));
+        host.send(&text, pointed(app, state), &files);
         state.draft.clear();
+        for key in state.drafts.iter().map(|draft| draft.key).collect::<Vec<_>>() {
+            remove_draft(state, host, key);
+        }
         // The selection chip stays: it follows the selection, not the message.
         state.pointing.items.clear();
     }

@@ -278,6 +278,17 @@ pub fn file(payload: &Value) -> Result<(Vec<u8>, String), String> {
     Ok((bytes, str_at(payload, "mime").unwrap_or("application/octet-stream").to_owned()))
 }
 
+/// `files.upload`'s answer: the new file's id and its extraction status.
+pub fn uploaded(payload: &Value) -> Result<(String, String), String> {
+    let id = str_at(payload, "id").filter(|id| !id.is_empty()).ok_or("pi-core sent no file id")?;
+    Ok((id.to_owned(), str_at(payload, "extractStatus").unwrap_or("pending").to_owned()))
+}
+
+/// A `file.progress` event: the file id, its extraction status and the error of a failed one.
+pub fn file_progress(payload: &Value) -> Option<(String, String, Option<String>)> {
+    Some((str_at(payload, "fileId")?.to_owned(), str_at(payload, "status")?.to_owned(), str_at(payload, "error").map(str::to_owned)))
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
