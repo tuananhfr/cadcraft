@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use serde::de::Error as _;
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
 pub(crate) use super::locate::Loc;
@@ -515,7 +515,8 @@ pub(crate) struct Around {
     pub radius: f64,
 }
 
-/// A table of the tagged openings of `kind` by mark; `at` is its top-left corner.
+/// A table whose top-left corner is `at`: of the tagged openings of a door/window `kind` by mark,
+/// or of the UbotBuild calculation `rows` of a members/water/electrical `kind`, from `source`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Schedule {
@@ -523,6 +524,14 @@ pub(crate) struct Schedule {
     pub at: Loc,
     #[serde(default)]
     pub id: Option<String>,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub replace: bool,
+    #[serde(default)]
+    pub source: Option<ScheduleSource>,
+    #[serde(default)]
+    pub rows: Option<Vec<ScheduleRow>>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -531,6 +540,9 @@ pub(crate) enum ScheduleKind {
     Door,
     Window,
     All,
+    Members,
+    Water,
+    Electrical,
 }
 
 impl ScheduleKind {
@@ -539,8 +551,44 @@ impl ScheduleKind {
             ScheduleKind::Door => "door",
             ScheduleKind::Window => "window",
             ScheduleKind::All => "all",
+            ScheduleKind::Members => "members",
+            ScheduleKind::Water => "water",
+            ScheduleKind::Electrical => "electrical",
         }
     }
+
+    /// Whether the table lists calculation rows rather than the drawing's openings.
+    pub(crate) fn of_rows(self) -> bool {
+        matches!(self, ScheduleKind::Members | ScheduleKind::Water | ScheduleKind::Electrical)
+    }
+}
+
+/// Where a schedule's rows come from: UbotBuild calculation jobs, and whether an engineer
+/// reviewed them.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ScheduleSource {
+    pub system: SourceSystem,
+    pub project_id: u64,
+    pub jobs: Vec<String>,
+    pub calculation_ids: Vec<String>,
+    pub reviewed: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum SourceSystem {
+    Ubotbuild,
+}
+
+/// One calculation row: its mark or run reference `key`, its cells, and whether its check passed.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ScheduleRow {
+    pub key: String,
+    pub cells: Map<String, Value>,
+    #[serde(default = "yes")]
+    pub ok: bool,
 }
 
 /// An INSERT of block `name` at `at`, turned `rotation` degrees, its attributes set by tag; at the

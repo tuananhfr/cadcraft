@@ -1,5 +1,6 @@
 //! The `schedule` op (contract S-C3): a TABLE listing the tagged doors and windows by mark, with
-//! their size and count and an empty spec column (design §4.5).
+//! their size and count and an empty spec column (design §4.5). Member, water and electrical
+//! schedules of calculation rows are `calc_schedule`'s.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,7 +12,7 @@ use serde_json::{Value, json};
 use super::ops::{Schedule, ScheduleKind};
 use super::standard::ScheduleEntry;
 use super::symbol::{self, SymbolKind};
-use super::{Build, Ctx, Role, invalid, opening, place, tag, units, wall};
+use super::{Build, Ctx, Role, calc_schedule, invalid, opening, place, tag, units, wall};
 use crate::Result;
 use crate::cmd::table::{make_table, style_in};
 
@@ -35,6 +36,13 @@ struct Listed {
 
 impl Build for Schedule {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
+        if self.kind.of_rows() {
+            return calc_schedule::build(self, cx);
+        }
+        let given = [("plan", self.plan.is_some()), ("replace", self.replace), ("source", self.source.is_some()), ("rows", self.rows.is_some())];
+        if let Some((field, _)) = given.iter().find(|(_, set)| *set) {
+            return Err(invalid(format!("`{field}` goes with kind members, water or electrical")));
+        }
         let at = self.at.point("at")?;
         let id = symbol::claim(cx, self.id.as_deref())?;
         let listed = listed(cx, self.kind);
@@ -42,7 +50,7 @@ impl Build for Schedule {
             let what = match self.kind {
                 ScheduleKind::Door => "door",
                 ScheduleKind::Window => "window",
-                ScheduleKind::All => "opening",
+                _ => "opening",
             };
             return Err(invalid(format!("there is no tagged {what} to list")));
         }
@@ -51,6 +59,7 @@ impl Build for Schedule {
             ScheduleKind::Door => s.schedules.door.as_ref(),
             ScheduleKind::Window => s.schedules.window.as_ref(),
             ScheduleKind::All => s.schedules.all.as_ref(),
+            ScheduleKind::Members | ScheduleKind::Water | ScheduleKind::Electrical => None,
         });
         let (title, header) = match entry {
             Some(ScheduleEntry { title, header }) => (title.clone(), header.to_vec()),

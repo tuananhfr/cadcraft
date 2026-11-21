@@ -7,6 +7,7 @@ mod agent;
 mod attach;
 mod basis;
 mod beam;
+mod calc_schedule;
 mod check;
 mod column;
 mod context;
@@ -104,6 +105,13 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       (a symbol drawn from the standard's block, else a built-in one; an id another symbol has is refused); \
                       schedule: {kind: door|window|all, at (its top-left corner), id?} (a TABLE of the tagged openings by mark: \
                       mark, width x height in mm, count, an empty spec column; unmarked ones on rows marked with a dash; its id as a symbol's); \
+                      schedule (from cad_schedule only): {kind: members|water|electrical, at (its top-left corner), plan?: plan id (default the plan \
+                      holding `at`), source: {system: \"ubotbuild\", project_id, jobs: [id], calculation_ids: [id], reviewed: bool}, rows: [{key, cells: \
+                      {...}, ok? (default true)}] (1 to 500, keys unique, cells up to 200 characters; members: member column|beam|footing, b and h \
+                      (rect column, beam) or d (round column) or B, L and H (footing) in mm, concrete, rebar, element, module; water: system \
+                      cold|hot|drain|vent, label, note?; electrical: system lighting|power, label, points?, note?), replace?: bool, id?} (a ruled \
+                      table of lines and texts on the table layer, its title, header, one row per key and a note naming the jobs and whether an \
+                      engineer checked them; the members' count column counts the columns and beams drawn with that mark; ids bt<n>); \
                       block: {name (a block the drawing has; the standard's blocks are added to it when pi-core applies the standard), \
                       at (its insertion point), rotation?: degrees, attributes?: {TAG: value}, scaled?: bool (default true: \
                       times the plot scale, for blocks drawn at paper size), layer?: layer name (default the symbol layer; \
