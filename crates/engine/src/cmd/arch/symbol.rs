@@ -1,14 +1,15 @@
 //! Drafting symbols (design §4.5): the standard's block for a kind of symbol, with its attributes
-//! filled from the symbol's fields, when the drawing has that block; else a built-in drawing.
-//! Every entity of a symbol is tagged `symbol`, so later batches and checks find it again.
+//! filled from the symbol's fields, when the drawing has that block; else a built-in drawing. The
+//! `block` op inserts any block the drawing has the same way. Every entity of a symbol is tagged
+//! `symbol`, so later batches and checks find it again.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use cadcraft_doc::{Drawing, EntityKind, Handle};
+use cadcraft_doc::{Block, Drawing, EntityKind, Handle};
 use cadcraft_geom::Vec2;
 use serde_json::{Map, Value, json};
 
-use super::{Ctx, Role, tag};
+use super::{Build, Ctx, LIMIT, Role, invalid, layers, ops, tag};
 use crate::Result;
 use crate::cmd::blocks;
 
@@ -30,6 +31,8 @@ pub(crate) enum SymbolKind {
     Detail,
     /// A door or window schedule: a TABLE, never a block.
     Schedule,
+    /// A block the `block` op inserts by name; never built in.
+    Block,
 }
 
 impl SymbolKind {
@@ -45,6 +48,7 @@ impl SymbolKind {
             SymbolKind::Elevation => "elevation",
             SymbolKind::Detail => "detail",
             SymbolKind::Schedule => "schedule",
+            SymbolKind::Block => "block",
         }
     }
 
@@ -96,15 +100,13 @@ pub(crate) fn draw(
     let block = entry.and_then(|e| cx.doc.block(&e.block).cloned());
     let made = match (entry, block) {
         (Some(entry), Some(blk)) => {
-            let factor = if entry.scaled.unwrap_or(true) { cx.scale.size(1.0) } else { 1.0 };
             let mut values = Map::new();
             for (field, value) in fields {
                 if let Some(attribute) = entry.attributes.get(*field) {
                     values.insert(attribute.clone(), json!(value));
                 }
             }
-            let reference = blocks::reference(&blk, at, Vec2::new(factor, factor), rotation, None, &values);
-            vec![cx.add(Role::Symbol, EntityKind::Insert(reference))?]
+            vec![insert(cx, &blk, at, entry.scaled.unwrap_or(true), rotation, &values)?]
         }
         (Some(entry), None) => {
             let message = format!("block `{}` the standard names for {} is not in the drawing; a built-in one was drawn", entry.block, kind.key());
@@ -117,6 +119,63 @@ pub(crate) fn draw(
         (None, _) => builtin(cx)?,
     };
     Ok(made)
+}
+
+/// An INSERT of `blk` at `at` on the symbol layer, at the plot scale when `scaled` (else at 1),
+/// turned by `rotation` (radians), its attributes taking `values` by tag.
+fn insert(cx: &mut Ctx, blk: &Block, at: Vec2, scaled: bool, rotation: f64, values: &Map<String, Value>) -> Result<Handle> {
+    let factor = if scaled { cx.scale.size(1.0) } else { 1.0 };
+    let reference = blocks::reference(blk, at, Vec2::new(factor, factor), rotation, None, values);
+    cx.add(Role::Symbol, EntityKind::Insert(reference))
+}
+
+impl Build for ops::Block {
+    fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
+        let at = self.at.point("at")?;
+        let degrees = self.rotation.unwrap_or(0.0);
+        if !(degrees.is_finite() && degrees.abs() <= LIMIT) {
+            return Err(invalid("`rotation` must be a finite number of degrees"));
+        }
+        // pi-core's `standard.apply` copies the standard's blocks into the drawing before the batch.
+        let name = self.name.trim();
+        let blk = cx.doc.block(name).cloned().ok_or_else(|| invalid(format!("there is no block `{name}` in the drawing or the standard")))?;
+        let layer = match self.layer.as_deref() {
+            Some(l) if layers::valid_name(l) => Some(cx.layers.with(Role::Symbol, l.trim())),
+            Some(l) => return Err(invalid(format!("`layer`: {l:?} is not a valid layer name"))),
+            None => None,
+        };
+        let id = claim(cx, self.id.as_deref())?;
+        let values: Map<String, Value> = self.attributes.iter().map(|(t, v)| (t.clone(), json!(v))).collect();
+        let (scaled, rotation) = (self.scaled.unwrap_or(true), degrees.to_radians());
+        let h = match &layer {
+            Some(on) => insert(&mut cx.on_layers(on), &blk, at, scaled, rotation, &values)?,
+            None => insert(cx, &blk, at, scaled, rotation, &values)?,
+        };
+        mark(cx, SymbolKind::Block, &id, &[h])?;
+        cx.doc.modify_entity(h, |e| tag::set_field(&mut e.common, "block", json!(blk.name)))?;
+        let unknown = unknown_tags(&blk, &self.attributes);
+        if !unknown.is_empty() {
+            let (noun, what) = if unknown.len() == 1 { ("attribute", "its value was") } else { ("attributes", "their values were") };
+            let list = unknown.iter().map(|t| format!("`{t}`")).collect::<Vec<_>>().join(", ");
+            cx.warn("UNKNOWN_ATTRIBUTE", format!("block `{}` has no {noun} {list}; {what} not set", blk.name));
+        }
+        cx.id = Some(id);
+        Ok(vec![h])
+    }
+}
+
+/// The tags of `values` that no attribute of `blk` takes, as INSERT matches them: without case,
+/// constant attributes left out.
+fn unknown_tags<'a>(blk: &Block, values: &'a BTreeMap<String, String>) -> Vec<&'a str> {
+    let tags: Vec<&str> = blk
+        .entities
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::AttDef(ad) if !ad.constant => Some(ad.tag.as_str()),
+            _ => None,
+        })
+        .collect();
+    values.keys().map(String::as_str).filter(|k| !tags.iter().any(|t| t.eq_ignore_ascii_case(k))).collect()
 }
 
 /// Tag `made` as the symbol `id` of `kind`.
