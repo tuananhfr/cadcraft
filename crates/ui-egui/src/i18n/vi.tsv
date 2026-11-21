@@ -5414,6 +5414,11 @@ echo	there is no plot styles folder that can be written here	không có thư m�
 	`{name}` is not a valid dimension style name	`{name}` không phải tên kiểu kích thước hợp lệ
 	dimension style `{name}`: `{key}` is not a DIM* variable	kiểu kích thước `{name}`: `{key}` không phải biến DIM*
 	dimension style `{name}`: unusable values for {values}	kiểu kích thước `{name}`: giá trị không dùng được cho {values}
+	`library` holds more than {max} files	`library` có hơn {max} tệp
+	`library` file {name}: invalid base64	tệp `library` {name}: base64 không hợp lệ
+	`library` file {name} is larger than 16 MiB	tệp `library` {name} lớn hơn 16 MiB
+	`library` file {name}: {error}	tệp `library` {name}: {error}
+	`library` file {name}: the file could not be read	tệp `library` {name}: không thể đọc tệp
 	give exactly one of `point`, `window` and `handles`	chỉ đưa một trong `point`, `window` và `handles`
 	`point` must be [x, y]	`point` phải là [x, y]
 	Discard AI Turn	Bỏ lượt vẽ của AI
