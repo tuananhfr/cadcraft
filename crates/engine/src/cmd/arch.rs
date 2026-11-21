@@ -7,15 +7,18 @@ mod agent;
 mod attach;
 mod basis;
 mod beam;
+mod calc_schedule;
 mod check;
 mod column;
 mod context;
 mod detect;
 mod dims;
+mod elevation;
 mod fill;
 mod fixture;
 mod fixture_symbols;
 pub(crate) mod follow;
+mod footing;
 mod grid;
 mod joins;
 mod layers;
@@ -23,6 +26,7 @@ mod lift;
 mod locate;
 mod loops;
 mod marks;
+mod member;
 mod modify;
 pub(crate) mod names;
 mod opening;
@@ -77,7 +81,7 @@ use crate::{EngineError, Result, Session, Snapshot};
 
 const ID: &str = "arch.apply";
 
-const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title|section_mark|elevation_mark|detail_mark|schedule|block|plan|column|beam|slab|stair|fixture|lift|ramp|section, ...}] (1 to 500; all or nothing, one undo step; \
+const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title|section_mark|elevation_mark|detail_mark|schedule|block|plan|column|beam|footing|slab|stair|fixture|lift|ramp|section|elevation, ...}] (1 to 500; all or nothing, one undo step; \
                       opening: {..., mark?: 1 to 16 characters (a door or window tag beside it, reading the mark and width x height \
                       in mm), height?, sill?, head? (above the floor: sill 900 mm for a window, else 0; head 2200 mm, or sill + height)}; \
                       wall: {..., plan?: plan id (default the plan whose extent holds its first point), base?: its bottom above \
@@ -103,16 +107,29 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       (a symbol drawn from the standard's block, else a built-in one; an id another symbol has is refused); \
                       schedule: {kind: door|window|all, at (its top-left corner), id?} (a TABLE of the tagged openings by mark: \
                       mark, width x height in mm, count, an empty spec column; unmarked ones on rows marked with a dash; its id as a symbol's); \
+                      schedule (from cad_schedule only): {kind: members|water|electrical, at (its top-left corner), plan?: plan id (default the plan \
+                      holding `at`), source: {system: \"ubotbuild\", project_id, jobs: [id], calculation_ids: [id], reviewed: bool}, rows: [{key, cells: \
+                      {...}, ok? (default true)}] (1 to 500, keys unique, cells up to 200 characters; members: member column|beam|footing, b and h \
+                      (rect column, beam) or d (round column) or B, L and H (footing) in mm, concrete, rebar, element, module; water: system \
+                      cold|hot|drain|vent, label, note?; electrical: system lighting|power, label, points?, note?), replace?: bool, id?} (a ruled \
+                      table of lines and texts on the table layer, its title, header, one row per key and a note naming the jobs and whether an \
+                      engineer checked them; the members' count column counts the columns, beams and footings drawn with that mark; ids bt<n>); \
                       block: {name (a block the drawing has; the standard's blocks are added to it when pi-core applies the standard), \
                       at (its insertion point), rotation?: degrees, attributes?: {TAG: value}, scaled?: bool (default true: \
                       times the plot scale, for blocks drawn at paper size), layer?: layer name (default the symbol layer; \
                       created when missing), id?} (its id as a symbol's);                       plan: {id, level: {id, name, elevation, height?: floor to floor} (drawing units; plans naming one level id                       must give it the same values, and two level ids never share an elevation), origin: [x, y] (the plan's                       building 0,0), extent: [[x0,y0],[x1,y1]] (the region it takes; objects drawn later without `plan` belong to                       the plan holding their first point), discipline?: arch|structure|water|electrical (default arch),                       title?: 1 line (default MẶT BẰNG and the level name), base?: plan id, replace?: bool (an existing id is                       refused unless true)} (its title centred under the extent); \
-                      column: {at, size: [width, depth] | [diameter], shape?: rect|round (default rect; one size value is round), \
+                      column: {at, size: [width, depth] | [diameter] | mark: a member schedule key (exactly one; a structure plan \
+                      takes only mark, the size its row gives), shape?: rect|round (default rect; one size value is round), \
                       angle?: degrees, plan?: plan id (default the plan holding `at`), base?, height?, id?} (an outline and a solid fill, \
-                      on the structure column layer on a structure plan; the walls under it are cut at its outline; ids c<n>); \
-                      beam: {path: [[x, y], [x, y]] (its centre line), width, depth, top?: its top above the beam level of the plan \
-                      (default 0), plan?: plan id (default the plan holding the first point), id?} (two hidden side lines on the beam \
-                      layer; ids d<n>); \
+                      on the structure column layer on a structure plan, and the mark beside its upper-right corner; the walls under \
+                      it are cut at its outline; ids c<n>); \
+                      beam: {path: [[x, y], [x, y]] (its centre line), width and depth | mark: a member schedule key (a structure plan \
+                      takes only mark), top?: its top above the beam level of the plan (default 0), plan?: plan id (default the plan \
+                      holding the first point), id?} (two hidden side lines on the beam layer and, with mark, the label `D1 (220x400)` \
+                      along it; ids d<n>); \
+                      footing: {at: its centre, mark: a member schedule key, angle?: degrees, top?: its top above the plan's level \
+                      (default 0), plan?: a structure plan id (default the plan holding `at`), id?} (its B x L outline and a cross on \
+                      the footing layer and the mark, sized and deep as its row gives; ids m<n>); \
                       slab: {boundary?: [[x, y], ...] (two points are a rectangle) | from_walls?: true (the outer faces of the plan's \
                       walls), holes?: [[[x, y], ...], ...], thickness? (default 120 mm), top?: its top above the level (default 0), \
                       plan?: plan id (default the plan holding the first point; with from_walls, the plan of the last wall drawn), \
@@ -132,7 +149,12 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       what the cut crosses outlined and hatched, masonry ANSI31 and concrete solid, what lies beyond in thin lines \
                       with hidden parts removed; window glass is opaque; level lines with their marks, the plan's grid axes it \
                       crosses, a chain of floor heights, the title MẶT CẮT and its id, and a section head at each end of the cut \
-                      on the plan; ids mc<n>)), \
+                      on the plan; ids mc<n>); \
+                      elevation: {plan: plan id (the grid axes it shows), facing: south|north|east|west (the side drawn, +y is north), \
+                      at: [x, y] (where level +-0.000 meets the view's left end, 1000 mm beyond the building), ground?: the ground \
+                      elevation (default the lowest architecture level's), replace?: bool, id?} (the building seen from that side with \
+                      hidden parts removed, its outline and a heavy ground line, level lines, the plan's grid axes, a chain of floor \
+                      heights and the title MẶT ĐỨNG TRỤC <first>-<last>, else MẶT ĐỨNG and the side; ids md<n>, shared with sections)), \
                       scale?: \"1:N\" (default: the drawing's CANNOSCALE unless 1:1, else 1:100; default sizes are paper mm at this scale, \
                       and CANNOSCALE becomes it), \
                       layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?, symbol?, table? (or schedule?), plan?,                       column?, struct_column?, beam?, slab?, stair?, lift?, ramp?, footing?, fixture?, furniture?, mark?, background?,                       section_cut?, section_hatch?, section_beyond?, elevation_outline?, elevation?, level?, water_cold?, water_hot?,                       drain?, vent?, lighting?, power?: layer name}, \
@@ -420,6 +442,8 @@ fn step(op: &Op) -> Step<'_> {
         Op::Lift(o) => Step::Build(o),
         Op::Ramp(o) => Step::Build(o),
         Op::Section(o) => Step::Build(o),
+        Op::Elevation(o) => Step::Build(o),
+        Op::Footing(o) => Step::Build(o),
     }
 }
 

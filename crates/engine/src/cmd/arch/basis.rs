@@ -1,8 +1,9 @@
 //! DRAWING.BASIS_EXTRACT: what pi-core compares against a project's design basis. It lists the
 //! grid axes, the rooms and the structural members `arch.apply` tagged, each with a handle, in
-//! drawing units with the factor to millimetres.
+//! drawing units with the factor to millimetres. Members drawn by `column`, `beam` and `footing`
+//! keep their own tag fields; they are mapped to the basis fields here.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use cadcraft_doc::{Drawing, EntityKind};
 use cadcraft_geom::Bounds2;
@@ -11,6 +12,7 @@ use serde_json::{Map, Value, json};
 
 use super::covers;
 use super::grid::GRID_KIND;
+use super::plan::{self, PlanRec};
 use super::room::KIND as ROOM_KIND;
 use super::tag::read_tag;
 use crate::cmd::inquiry::budget::{Budget, READ_LIMIT};
@@ -57,7 +59,8 @@ fn window(p: &Value) -> Result<Option<Bounds2>> {
 /// bytes: members go first, then rooms, then axes, and `dropped` counts them.
 pub(crate) fn extract(doc: &Drawing, window: Option<Bounds2>, limit: usize) -> Value {
     let (mut grids, mut rooms, mut members) = (Vec::new(), Vec::new(), Vec::new());
-    let mut room_ids = HashSet::new();
+    let (mut room_ids, mut member_ids) = (HashSet::new(), HashSet::new());
+    let plans = plan::plans(doc);
     for e in doc.model.iter() {
         let Some((kind, data)) = read_tag(&e.common) else { continue };
         if window.is_some_and(|w| !covers(doc, e).intersects(&w)) {
@@ -74,7 +77,11 @@ pub(crate) fn extract(doc: &Drawing, window: Option<Bounds2>, limit: usize) -> V
                 rooms.extend(room(&data, handle));
             }
         } else if MEMBER_KINDS.contains(&kind.as_str()) {
-            members.extend(member(&kind, &data, handle));
+            // A member's outline, fill and mark share one tag: the first stands for the member.
+            let first = data.get("id").and_then(Value::as_str).is_none_or(|id| member_ids.insert((kind.clone(), id.to_owned())));
+            if first {
+                members.extend(member(&kind, &data, &plans, handle));
+            }
         }
     }
     let budget = Budget::new(limit);
@@ -104,26 +111,53 @@ fn room(data: &Value, handle: String) -> Option<Value> {
     Some(json!({"name": name, "areaM2": area, "handle": handle}))
 }
 
-/// A member's fields as its tag holds them; one without a `mark` cannot be matched to the basis.
-fn member(kind: &str, data: &Value, handle: String) -> Option<Value> {
+/// A member's fields as its tag holds them, over those its op's own fields give (see
+/// [`basis_fields`]); one without a `mark` cannot be matched to the basis.
+fn member(kind: &str, data: &Value, plans: &BTreeMap<String, PlanRec>, handle: String) -> Option<Value> {
     data.get("mark")?.as_str()?;
+    let mut fields = basis_fields(kind, data, plans);
+    fields.extend(data.as_object()?.clone());
     let mut out = Map::new();
     out.insert("kind".into(), json!(kind));
     for key in MEMBER_TEXTS {
-        if let Some(text) = data.get(key).and_then(Value::as_str) {
+        if let Some(text) = fields.get(key).and_then(Value::as_str) {
             out.insert(key.into(), json!(text));
         }
     }
     for key in MEMBER_POINTS {
-        if let Some(point) = data.get(key).filter(|v| v.as_array().is_some_and(|a| a.len() == 2 && a.iter().all(Value::is_number))) {
+        if let Some(point) = fields.get(key).filter(|v| v.as_array().is_some_and(|a| a.len() == 2 && a.iter().all(Value::is_number))) {
             out.insert(key.into(), point.clone());
         }
     }
     for key in MEMBER_SIZES {
-        if let Some(size) = data.get(key).filter(|v| v.is_number()) {
+        if let Some(size) = fields.get(key).filter(|v| v.is_number()) {
             out.insert(key.into(), size.clone());
         }
     }
     out.insert("handle".into(), json!(handle));
     Some(Value::Object(out))
+}
+
+/// The basis fields of a member drawn by its op: a column's `size` [b, h] or [d] as `bx`, `by`, a
+/// beam's `path`, `width` and `depth` as `from`, `to`, `b`, `h`, a footing's `size` and `depth` as
+/// `lx`, `ly`, `h`. Columns and beams take their plan's level name, as the basis names a storey; a
+/// basis footing has no level.
+fn basis_fields(kind: &str, data: &Value, plans: &BTreeMap<String, PlanRec>) -> Map<String, Value> {
+    let field = |key: &str| data.get(key).cloned();
+    let size = data.get("size").and_then(Value::as_array).cloned().unwrap_or_default();
+    let path = data.get("path").and_then(Value::as_array).cloned().unwrap_or_default();
+    let pairs = match (kind, size.as_slice()) {
+        ("column", [b, h]) => vec![("bx", Some(b.clone())), ("by", Some(h.clone()))],
+        ("column", [d]) => vec![("bx", Some(d.clone())), ("by", Some(d.clone()))],
+        ("beam", _) => vec![("from", path.first().cloned()), ("to", path.get(1).cloned()), ("b", field("width")), ("h", field("depth"))],
+        ("footing", _) => vec![("lx", size.first().cloned()), ("ly", size.get(1).cloned()), ("h", field("depth"))],
+        _ => Vec::new(),
+    };
+    let mut out: Map<String, Value> = pairs.into_iter().filter_map(|(key, value)| Some((key.to_string(), value?))).collect();
+    if kind != "footing"
+        && let Some(on) = data.get("plan").and_then(Value::as_str).and_then(|id| plans.get(id))
+    {
+        out.insert("level".into(), json!(on.level.name));
+    }
+    out
 }

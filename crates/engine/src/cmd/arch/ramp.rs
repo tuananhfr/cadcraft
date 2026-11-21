@@ -67,7 +67,7 @@ impl Build for Ramp {
 }
 
 /// `angle` (radians) turned into (−90°, 90°], so the text never reads upside down.
-fn readable(angle: f64) -> f64 {
+pub(crate) fn readable(angle: f64) -> f64 {
     let mut a = angle;
     while a > FRAC_PI_2 + 1e-12 {
         a -= PI;

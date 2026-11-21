@@ -6,7 +6,7 @@ mod common;
 use cadcraft_engine::Session;
 use cadcraft_engine::doc::{Common, EntityKind, Line, RawTag, Space};
 use cadcraft_engine::geom::Vec3;
-use common::arch::apply;
+use common::arch::{apply, plan_op};
 use serde_json::{Value, json};
 
 fn metric() -> Session {
@@ -79,6 +79,50 @@ fn basis_extract_copies_member_tags() {
         assert_eq!(found["handle"], handle);
         assert!(found.get("id").is_none(), "{found}");
     }
+}
+
+#[test]
+fn basis_extract_lists_members_drawn_by_mark() {
+    let mut s = metric();
+    let schedule = json!({
+        "op": "schedule", "id": "bt1", "kind": "members", "at": [20000, 0],
+        "source": {"system": "ubotbuild", "project_id": 7, "jobs": ["123"], "calculation_ids": [], "reviewed": false},
+        "rows": [
+            {"key": "C1", "cells": {"member": "column", "b": 220, "h": 300, "concrete": "B20", "rebar": "4Ø16", "element": "C1", "module": "M-COL"}},
+            {"key": "D1", "cells": {"member": "beam", "b": 220, "h": 400, "concrete": "B20", "rebar": "3Ø18", "element": "D1", "module": "M10"}},
+            {"key": "M1", "cells": {"member": "footing", "B": 1500, "L": 1200, "H": 500, "concrete": "B20", "rebar": "Ø12a150", "element": "M1", "module": "M01"}},
+        ],
+    });
+    apply(
+        &mut s,
+        json!([
+            plan_op("S-T2", ("L2", 3600.0, Some(3300.0)), [0.0, 0.0], "structure"),
+            plan_op("S-MONG", ("M", -1500.0, Some(1500.0)), [0.0, 0.0], "structure"),
+            schedule,
+            {"op": "column", "mark": "C1", "at": [6000, 0], "plan": "S-T2"},
+            {"op": "beam", "mark": "D1", "path": [[0, 0], [6000, 0]], "plan": "S-T2"},
+            {"op": "footing", "mark": "M1", "at": [0, 0], "plan": "S-MONG"},
+        ]),
+    );
+    let r = extract(&mut s, json!({}));
+    let members = list(&r, "members");
+    assert_eq!(members.len(), 3, "one entry per member, not per entity: {r}");
+    let of = |kind: &str| members.iter().find(|m| m["kind"] == kind).unwrap_or_else(|| panic!("no {kind}: {r}"));
+    let column = of("column");
+    assert_eq!((&column["mark"], &column["level"], &column["at"]), (&json!("C1"), &json!("L2"), &json!([6000.0, 0.0])), "{column}");
+    assert_eq!((&column["bx"], &column["by"]), (&json!(220.0), &json!(300.0)), "{column}");
+    let beam = of("beam");
+    assert_eq!(
+        (&beam["mark"], &beam["level"], &beam["from"], &beam["to"]),
+        (&json!("D1"), &json!("L2"), &json!([0.0, 0.0]), &json!([6000.0, 0.0])),
+        "{beam}"
+    );
+    assert_eq!((&beam["b"], &beam["h"]), (&json!(220.0), &json!(400.0)), "{beam}");
+    let footing = of("footing");
+    assert_eq!((&footing["mark"], &footing["at"]), (&json!("M1"), &json!([0.0, 0.0])), "{footing}");
+    assert_eq!((&footing["lx"], &footing["ly"], &footing["h"]), (&json!(1500.0), &json!(1200.0), &json!(500.0)), "{footing}");
+    assert!(footing.get("level").is_none(), "a basis footing has no level: {footing}");
+    assert!(members.iter().all(|m| m["handle"].as_str().is_some_and(|h| !h.is_empty())), "{r}");
 }
 
 #[test]

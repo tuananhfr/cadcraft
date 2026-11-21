@@ -1,18 +1,20 @@
 //! The `column` op: a column's outline and its solid fill (poché), on the column layer, or the
-//! structure column layer on a structure plan. The tagged wall lines under it lose the part inside
-//! its outline, as an opening cuts its gap.
+//! structure column layer on a structure plan, where its size comes from its mark's schedule row.
+//! The tagged wall lines under it lose the part inside its outline, as an opening cuts its gap.
 
 use std::collections::BTreeSet;
 
-use cadcraft_doc::{Circle, Drawing, EntityKind, Handle, Hatch, HatchLoop, LwPolyline, entity_bounds};
+use cadcraft_doc::{Circle, Drawing, EntityKind, HAlign, Handle, Hatch, HatchLoop, LwPolyline, VAlign, entity_bounds};
 use cadcraft_geom::{Bounds2, PolyVertex, Vec2};
 use serde_json::{Value, json};
 
 use super::joins::{clip, edit};
+use super::member::{self, Member};
 use super::ops::{Column, ColumnShape, Discipline};
 use super::tag::{self, read_tag};
+use super::text::label;
 use super::wall::{self, VALID_TOL};
-use super::{Build, Ctx, LIMIT, Role, invalid, plan, positive};
+use super::{Build, Ctx, LIMIT, Role, invalid, plan, positive, units};
 use crate::Result;
 
 pub(crate) const KIND: &str = "column";
@@ -22,6 +24,10 @@ const ROUND_SIDES: usize = 32;
 
 const SIZE_SHAPES: &str = "`size` takes [width, depth] or [diameter]";
 
+/// A member mark's text height and its gap from the outline's corner.
+pub(crate) const MARK_TEXT_MM: f64 = 250.0;
+const MARK_GAP_MM: f64 = 100.0;
+
 /// A column whose outline lies where its tag puts it.
 pub(crate) struct ColumnRec {
     pub id: String,
@@ -30,14 +36,18 @@ pub(crate) struct ColumnRec {
     pub outline: Vec<Vec2>,
     pub base: f64,
     pub height: Option<f64>,
-    #[allow(dead_code, reason = "B-U20: member marks read it")]
     pub mark: Option<String>,
 }
 
 impl Build for Column {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
         let at = self.at.point("at")?;
-        let (shape, size) = sized(self.size.as_deref(), self.shape)?;
+        let on = plan::plan_for(cx.doc, self.plan.as_deref(), at)?;
+        let structure = on.as_ref().is_some_and(|p| p.discipline == Discipline::Structure);
+        let mark = self.mark.as_deref();
+        member::one_source(self.size.is_some(), mark, structure, "size")?;
+        let marked = mark.map(|m| member::member_size(cx.doc, m, Member::Column)).transpose()?;
+        let (shape, size) = sized(marked.as_ref().map(|s| s.0.as_slice()).or(self.size.as_deref()), self.shape)?;
         let angle = self.angle.unwrap_or(0.0);
         if !(angle.is_finite() && angle.abs() <= LIMIT) {
             return Err(invalid("`angle` must be a number of degrees"));
@@ -47,8 +57,7 @@ impl Build for Column {
             return Err(invalid(format!("`base` must be a number within ±{LIMIT:e}")));
         }
         let height = self.height.map(|h| positive("height", h)).transpose()?;
-        let on = plan::plan_for(cx.doc, self.plan.as_deref(), at)?;
-        let role = if on.as_ref().is_some_and(|p| p.discipline == Discipline::Structure) { Role::StructColumn } else { Role::Column };
+        let role = if structure { Role::StructColumn } else { Role::Column };
         let id = tag::new_id(self.id.as_deref(), "c", &tag::ids(cx.doc, KIND), KIND)?;
         let data = json!({
             "id": id,
@@ -59,7 +68,7 @@ impl Build for Column {
             "angle": angle,
             "base": base,
             "height": height,
-            "mark": null,
+            "mark": mark,
         });
         let outline = outline_of(shape, at, &size, angle);
         let mut made = cut_walls(cx, &outline)?;
@@ -102,6 +111,9 @@ impl Build for Column {
             pattern_lines: Vec::new(),
         };
         made.push(cx.add_tagged(role, EntityKind::Hatch(poche), KIND, &data)?);
+        if let Some(mark) = mark {
+            made.push(mark_text(cx, &outline, mark, KIND, &data)?);
+        }
         cx.id = Some(id);
         Ok(made)
     }
@@ -129,8 +141,16 @@ fn shape_name(shape: ColumnShape) -> &'static str {
     }
 }
 
+/// `mark` on the mark layer, beyond the upper-right corner of `outline`'s bounds.
+pub(crate) fn mark_text(cx: &mut Ctx, outline: &[Vec2], mark: &str, kind: &str, data: &Value) -> Result<Handle> {
+    let gap = units::mm(cx.doc, MARK_GAP_MM);
+    let corner = Bounds2::from_points(outline.iter().copied()).max + Vec2::new(gap, gap);
+    let text = label(cx, corner, mark, units::mm(cx.doc, MARK_TEXT_MM), HAlign::Left, VAlign::Baseline);
+    cx.add_tagged(Role::Mark, EntityKind::Text(text), kind, data)
+}
+
 /// The outline counter-clockwise: a rectangle's four corners, or a round column's polygon.
-fn outline_of(shape: ColumnShape, at: Vec2, size: &[f64], angle_deg: f64) -> Vec<Vec2> {
+pub(crate) fn outline_of(shape: ColumnShape, at: Vec2, size: &[f64], angle_deg: f64) -> Vec<Vec2> {
     match (shape, size) {
         (ColumnShape::Rect, [b, h]) => {
             let (sin, cos) = angle_deg.to_radians().sin_cos();
