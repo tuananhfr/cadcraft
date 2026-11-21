@@ -3,13 +3,16 @@
 //! dimension texts that do not match what they measure, wall ends that touch nothing, walls
 //! that run at an odd angle, wall outlines left open, openings against a corner, rooms whose
 //! boundary is not the walls around them, dimensions that measure nothing and objects edited by
-//! hand away from where their tag puts them. `arch.apply` runs it over its bbox.
+//! hand away from where their tag puts them; with a drafting standard, also objects off its
+//! layers, layers that differ from it and rooms under its minimum areas. `arch.apply` runs it
+//! over its bbox.
 
 mod dims;
 mod grid;
 mod openings;
 mod rooms;
 pub(super) mod stale;
+mod standard;
 mod texts;
 mod walls;
 
@@ -18,17 +21,21 @@ use std::collections::{BTreeMap, HashSet};
 use cadcraft_doc::{Drawing, Handle};
 use cadcraft_geom::{Bounds2, Vec2};
 use cadcraft_render::paper::insunits_mm;
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{opening, wall};
 use crate::cmd::inquiry::budget::{Budget, READ_LIMIT};
 use crate::cmd::{CommandSpec, bad, point_value};
 use crate::{Result, Session};
+pub(crate) use standard::CheckStandard;
 
 const ID: &str = "drawing.check";
 
 const PARAMS: &str = "{window?: [[x,y],[x,y]] (crossing), handles?: [hex], rules?: [WALL_GAP | WALL_OVERLAP | OPENING_OFF_WALL | \
-                      DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH | WALL_END_FREE | WALL_ANGLE | WALL_OPEN_END | OPENING_AT_CORNER | ROOM_BOUNDARY_MISMATCH | DIM_OFF_GEOMETRY | ARCH_STALE] (default all), room_min? (m², default 2)} \
+                      DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH | WALL_END_FREE | WALL_ANGLE | WALL_OPEN_END | OPENING_AT_CORNER | ROOM_BOUNDARY_MISMATCH | DIM_OFF_GEOMETRY | LAYER_NONSTANDARD | LAYER_PROPS | ROOM_AREA_MIN | DIM_CHAIN_SUM | GRID_LABEL | ARCH_STALE] (default all), \
+                      room_min? (m², default 2), standard?: {id, layers: [{name, color, linetype?, lineweight? (mm), plot?}], \
+                      room_min?: [{names, min_m2, source}]} (set by pi-core; LAYER_NONSTANDARD, LAYER_PROPS and ROOM_AREA_MIN run only with it)} \
                       → {findings: [{code, severity: error|warning, at, handles, message}], checked, dropped?}: errors first, \
                       under 20,000 bytes";
 
@@ -65,11 +72,16 @@ pub(crate) enum Rule {
     OpeningAtCorner,
     RoomBoundaryMismatch,
     DimOffGeometry,
+    LayerNonstandard,
+    LayerProps,
+    RoomAreaMin,
+    DimChainSum,
+    GridLabel,
     ArchStale,
 }
 
 impl Rule {
-    pub(crate) const ALL: [Rule; 14] = [
+    pub(crate) const ALL: [Rule; 19] = [
         Rule::WallGap,
         Rule::WallOverlap,
         Rule::OpeningOffWall,
@@ -83,6 +95,11 @@ impl Rule {
         Rule::OpeningAtCorner,
         Rule::RoomBoundaryMismatch,
         Rule::DimOffGeometry,
+        Rule::LayerNonstandard,
+        Rule::LayerProps,
+        Rule::RoomAreaMin,
+        Rule::DimChainSum,
+        Rule::GridLabel,
         Rule::ArchStale,
     ];
 
@@ -101,6 +118,11 @@ impl Rule {
             Rule::OpeningAtCorner => "OPENING_AT_CORNER",
             Rule::RoomBoundaryMismatch => "ROOM_BOUNDARY_MISMATCH",
             Rule::DimOffGeometry => "DIM_OFF_GEOMETRY",
+            Rule::LayerNonstandard => "LAYER_NONSTANDARD",
+            Rule::LayerProps => "LAYER_PROPS",
+            Rule::RoomAreaMin => "ROOM_AREA_MIN",
+            Rule::DimChainSum => "DIM_CHAIN_SUM",
+            Rule::GridLabel => "GRID_LABEL",
             Rule::ArchStale => "ARCH_STALE",
         }
     }
@@ -115,6 +137,11 @@ impl Rule {
                 | Rule::OpeningAtCorner
                 | Rule::RoomBoundaryMismatch
                 | Rule::DimOffGeometry
+                | Rule::LayerNonstandard
+                | Rule::LayerProps
+                | Rule::RoomAreaMin
+                | Rule::DimChainSum
+                | Rule::GridLabel
                 | Rule::ArchStale
         )
     }
@@ -196,6 +223,20 @@ impl<'a> Report<'a> {
         self.scope.meets(b)
     }
 
+    /// Whether `h` is among the handles looked at, wherever it lies.
+    pub(super) fn has(&self, h: Handle) -> bool {
+        self.scope.has(h)
+    }
+
+    /// A point of `b` within the window looked at, where a finding about objects reaching
+    /// beyond it is placed.
+    pub(super) fn anchor(&self, b: &Bounds2) -> Vec2 {
+        match self.scope.window {
+            Some(w) if w.intersects(b) => Bounds2 { min: b.min.max(w.min), max: b.max.min(w.max) }.center(),
+            _ => b.center(),
+        }
+    }
+
     /// Whether an object made of `handles` within `b` is looked at.
     pub(super) fn covers(&self, handles: &[Handle], b: &Bounds2) -> bool {
         self.scope.meets(b) && handles.iter().any(|h| self.scope.has(*h))
@@ -233,8 +274,8 @@ impl<'a> Report<'a> {
 }
 
 /// Run `rules` over the drawing's model space within `scope`, reported in at most `limit` bytes;
-/// `room_min` is in m².
-pub(crate) fn check(doc: &Drawing, scope: &Scope, rules: &[Rule], room_min: f64, limit: usize) -> Value {
+/// `room_min` is in m². The rules of the drafting standard run only when it is given.
+pub(crate) fn check(doc: &Drawing, scope: &Scope, rules: &[Rule], room_min: f64, standard: Option<&CheckStandard>, limit: usize) -> Value {
     let mut report = Report::new(scope);
     let on = |r: Rule| rules.contains(&r);
     let shapes = wall::shapes(doc);
@@ -286,6 +327,14 @@ pub(crate) fn check(doc: &Drawing, scope: &Scope, rules: &[Rule], room_min: f64,
     if on(Rule::DimOffGeometry) {
         dims::off_geometry(doc, per_mm, &mut report);
     }
+    if let Some(given) = standard {
+        if on(Rule::LayerNonstandard) || on(Rule::LayerProps) {
+            standard::layers(doc, given, on(Rule::LayerNonstandard), on(Rule::LayerProps), &mut report);
+        }
+        if on(Rule::RoomAreaMin) {
+            standard::room_areas(doc, given, &mut report);
+        }
+    }
     if on(Rule::ArchStale) {
         stale::report(doc, &mut report);
     }
@@ -296,7 +345,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let none = json!({});
     let p = if p.is_null() { &none } else { p };
     let Some(fields) = p.as_object() else { return Err(bad(ID, "the parameters must be an object")) };
-    if let Some(k) = fields.keys().find(|k| !["window", "handles", "rules", "room_min"].contains(&k.as_str())) {
+    if let Some(k) = fields.keys().find(|k| !["window", "handles", "rules", "room_min", "standard"].contains(&k.as_str())) {
         return Err(bad(ID, format!("unknown parameter `{k}`")));
     }
     let scope = Scope { window: window(p)?, handles: handles(p)? };
@@ -305,7 +354,15 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         None => ROOM_MIN_M2,
         Some(v) => v.as_f64().filter(|m| m.is_finite() && *m >= 0.0).ok_or_else(|| bad(ID, "`room_min` must be zero or a positive number of m²"))?,
     };
-    Ok(check(s.doc()?, &scope, &rules, room_min, READ_LIMIT))
+    let standard = check_standard(p)?;
+    Ok(check(s.doc()?, &scope, &rules, room_min, standard.as_ref(), READ_LIMIT))
+}
+
+fn check_standard(p: &Value) -> Result<Option<CheckStandard>> {
+    let Some(v) = p.get("standard").filter(|v| !v.is_null()) else { return Ok(None) };
+    let standard = CheckStandard::deserialize(v).map_err(|e| bad(ID, format!("`standard`: {e}")))?;
+    standard.validate(ID, "standard")?;
+    Ok(Some(standard))
 }
 
 fn window(p: &Value) -> Result<Option<Bounds2>> {

@@ -10,17 +10,17 @@ use super::super::wall::{Face, Shape};
 use super::super::{loops, opening, room};
 use super::{Report, Rule, num, quote};
 
-struct Labels {
-    handles: Vec<Handle>,
-    bounds: Bounds2,
-    name: String,
-    area: Option<f64>,
+pub(super) struct Labels {
+    pub handles: Vec<Handle>,
+    pub bounds: Bounds2,
+    pub name: String,
+    pub area: Option<f64>,
     boundary: Vec<Vec2>,
     close: Vec<(Vec2, Vec2)>,
 }
 
 /// The tagged rooms by id, each label counted as checked when in scope.
-fn labelled(doc: &Drawing, report: &mut Report) -> BTreeMap<String, Labels> {
+pub(super) fn labelled(doc: &Drawing, report: &mut Report) -> BTreeMap<String, Labels> {
     let mut rooms: BTreeMap<String, Labels> = BTreeMap::new();
     for (h, data) in room::members(doc) {
         let Some(e) = doc.entity(h) else { continue };

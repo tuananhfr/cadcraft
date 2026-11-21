@@ -5,7 +5,7 @@ mod common;
 
 use cadcraft_engine::Session;
 use cadcraft_engine::doc::geom::PolyVertex;
-use cadcraft_engine::doc::{Arc, Common, EntityKind, Layer, Line, LwPolyline, RawTag, Space};
+use cadcraft_engine::doc::{Arc, Common, EntityKind, Layer, Line, Lineweight, LwPolyline, RawTag, Space};
 use cadcraft_engine::geom::{Vec2, Vec3};
 use common::arch::{apply, tagged};
 use serde_json::{Value, json};
@@ -552,4 +552,128 @@ fn user_walls_are_not_checked() {
     user_wall(&mut s);
     let r = check(&mut s, json!({}));
     assert!(findings(&r).is_empty(), "{r}");
+}
+
+/// A standard `s` with one layer, `A-WALL`.
+fn wall_standard() -> Value {
+    json!({"id": "s", "layers": [{"name": "A-WALL", "color": 1, "linetype": "Continuous", "lineweight": 0.35, "plot": true}]})
+}
+
+/// `n` lines on `layer`, which is made when missing.
+fn lines_on(s: &mut Session, layer: &str, n: u32) {
+    let d = s.doc_mut().unwrap();
+    d.ensure_layer(layer);
+    for i in 0..n {
+        let y = f64::from(i) * 500.0;
+        let line = Line { a: Vec3::new(0.0, y, 0.0), b: Vec3::new(3000.0, y, 0.0) };
+        d.add(&Space::Model, Common { layer: layer.into(), ..Common::default() }, EntityKind::Line(line)).unwrap();
+    }
+}
+
+#[test]
+fn layer_nonstandard_is_one_finding_per_layer() {
+    let mut s = metric();
+    lines_on(&mut s, "X", 3);
+    let r = check(&mut s, json!({"standard": wall_standard()}));
+    let found = with_code(&r, "LAYER_NONSTANDARD");
+    assert_eq!(found.len(), 1, "{r}");
+    assert_found(&r, "LAYER_NONSTANDARD", "warning");
+    assert!(found[0]["message"].as_str().unwrap().starts_with("3 objects are on layer `X`"), "{r}");
+}
+
+#[test]
+fn layer_zero_and_defpoints_are_not_reported() {
+    let mut s = metric();
+    lines_on(&mut s, "0", 1);
+    lines_on(&mut s, "Defpoints", 1);
+    let r = check(&mut s, json!({"standard": wall_standard()}));
+    assert!(with_code(&r, "LAYER_NONSTANDARD").is_empty(), "{r}");
+}
+
+#[test]
+fn layer_props_lists_the_differences() {
+    let mut s = metric();
+    s.doc_mut().unwrap().layers.push(Layer { lineweight: Lineweight::Mm100(25), ..Layer::new("A-WALL") });
+    lines_on(&mut s, "A-WALL", 1);
+    let r = check(&mut s, json!({"standard": wall_standard()}));
+    assert_found(&r, "LAYER_PROPS", "warning");
+    let message = with_code(&r, "LAYER_PROPS")[0]["message"].as_str().unwrap().to_string();
+    assert!(message.contains("lineweight 0.25 (standard 0.35)") && message.contains("colour 7 (standard 1)"), "{message}");
+}
+
+/// A 2800 × 2800 room (7.84 m²) named `name`.
+fn small_room(s: &mut Session, name: &str) {
+    apply(s, json!([{"op": "room", "name": name, "boundary": [[0, 0], [2800, 0], [2800, 2800], [0, 2800]]}]));
+}
+
+fn bedroom_standard(names: Value) -> Value {
+    json!({"id": "s", "layers": [], "room_min": [{"names": names, "min_m2": 9, "source": "TCVN 13967:2024 §5.10"}]})
+}
+
+#[test]
+fn room_area_min_uses_the_rule() {
+    let mut s = metric();
+    small_room(&mut s, "Phòng ngủ 2");
+    let r = check(&mut s, json!({"standard": bedroom_standard(json!(["phòng ngủ"]))}));
+    assert_found(&r, "ROOM_AREA_MIN", "warning");
+    let found = with_code(&r, "ROOM_AREA_MIN");
+    assert_eq!(found.len(), 1, "{r}");
+    assert!(found[0]["message"].as_str().unwrap().contains("under the 9 m\u{b2} of TCVN 13967:2024 §5.10"), "{r}");
+}
+
+#[test]
+fn room_area_min_matches_without_case() {
+    let mut s = metric();
+    small_room(&mut s, "PHÒNG NGỦ");
+    let r = check(&mut s, json!({"standard": bedroom_standard(json!(["phòng ngủ"]))}));
+    assert_found(&r, "ROOM_AREA_MIN", "warning");
+}
+
+#[test]
+fn room_area_min_matches_decomposed_names() {
+    let mut s = metric();
+    small_room(&mut s, "Pho\u{300}ng ngu\u{309}");
+    let r = check(&mut s, json!({"standard": bedroom_standard(json!(["phòng ngủ"]))}));
+    assert_found(&r, "ROOM_AREA_MIN", "warning");
+}
+
+#[test]
+fn standard_rules_need_a_standard() {
+    let mut s = metric();
+    lines_on(&mut s, "X", 3);
+    s.doc_mut().unwrap().layers.push(Layer { lineweight: Lineweight::Mm100(25), ..Layer::new("A-WALL") });
+    lines_on(&mut s, "A-WALL", 1);
+    small_room(&mut s, "Phòng ngủ");
+    let r = check(&mut s, json!({}));
+    for code in ["LAYER_NONSTANDARD", "LAYER_PROPS", "ROOM_AREA_MIN"] {
+        assert!(with_code(&r, code).is_empty(), "{code}: {r}");
+    }
+}
+
+#[test]
+fn rules_accept_the_standard_codes() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), partition_to(500.0)]));
+    lines_on(&mut s, "X", 3);
+    let codes = ["LAYER_NONSTANDARD", "LAYER_PROPS", "ROOM_AREA_MIN", "DIM_CHAIN_SUM", "GRID_LABEL"];
+    let r = check(&mut s, json!({"rules": codes, "standard": wall_standard()}));
+    assert!(!findings(&r).is_empty(), "{r}");
+    assert!(findings(&r).iter().all(|f| codes.iter().any(|c| f["code"] == *c)), "{r}");
+}
+
+#[test]
+fn arch_apply_check_uses_the_standard() {
+    let mut s = metric();
+    let r = apply(&mut s, json!({"ops": [{"op": "text", "at": [0, 0], "text": "A"}], "standard": {"id": "s", "check": wall_standard()}}));
+    let found = with_code(&r["check"], "LAYER_NONSTANDARD");
+    assert_eq!(found.len(), 1, "{r}");
+    assert!(found[0]["message"].as_str().unwrap().contains("layer `A-ANNO`, which is not in the standard s"), "{r}");
+}
+
+#[test]
+fn symbols_are_judged_by_their_layer() {
+    let mut s = metric();
+    let r = apply(&mut s, json!({"ops": [{"op": "north_arrow", "at": [0, 0]}], "standard": {"id": "s", "check": wall_standard()}}));
+    let found = with_code(&r["check"], "LAYER_NONSTANDARD");
+    assert!(found.iter().any(|f| f["message"].as_str().unwrap().contains("layer `A-SYMB`")), "{r}");
 }

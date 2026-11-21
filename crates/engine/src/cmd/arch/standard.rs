@@ -8,7 +8,8 @@ use cadcraft_doc::Drawing;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use super::{invalid, units};
+use super::check::CheckStandard;
+use super::{ID, invalid, units};
 use crate::Result;
 use crate::cmd::standard::parse_scale;
 
@@ -41,6 +42,9 @@ pub(crate) struct Standard {
     pub schedules: Schedules,
     #[serde(default)]
     pub formats: Formats,
+    /// What `drawing.check` judges the batch's objects by.
+    #[serde(default, rename = "check")]
+    pub check_standard: Option<CheckStandard>,
 }
 
 /// The title and header of each kind of schedule.
@@ -128,6 +132,9 @@ impl Standard {
             && (format.trim().is_empty() || format.chars().count() > MAX_FORMAT || format.chars().any(char::is_control))
         {
             return Err(invalid(format!("`standard.formats.view_title_scale` must be 1 to {MAX_FORMAT} characters on one line")));
+        }
+        if let Some(check) = &self.check_standard {
+            check.validate(ID, "standard.check")?;
         }
         Ok(())
     }

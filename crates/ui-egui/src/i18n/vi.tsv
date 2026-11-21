@@ -5395,6 +5395,9 @@ echo	there is no plot styles folder that can be written here	không có thư m�
 	`handles` holds {h}, which is not a handle	`handles` có {h}, không phải mã đối tượng
 	`rules` must be a list of rule codes	`rules` phải là danh sách mã luật kiểm tra
 	`rules` holds {r}, which is not a rule; the rules are {codes}	`rules` có {r}, không phải luật kiểm tra; các luật là {codes}
+	`standard`: {e}	`standard`: {e}
+	`{field}.id` must be 1 to 120 characters	`{field}.id` phải dài từ 1 đến 120 ký tự
+	`{field}.room_min`: `min_m2` must be zero or a positive number of m²	`{field}.room_min`: `min_m2` phải là 0 hoặc một số m² dương
 	`tag` takes kind, id and region, not `{other}`	`tag` nhận kind, id và region, không phải `{other}`
 	`tag.{key}` must be a string	`tag.{key}` phải là chuỗi
 	Locate in Drawing	Định vị trong bản vẽ

@@ -218,7 +218,7 @@ fn layer_spec(l: RawLayer) -> Result<LayerSpec> {
 }
 
 /// A layer colour as `layer.new` takes it: an index, a colour name or `r,g,b`; never ByLayer or ByBlock.
-fn layer_color(v: &Value) -> Option<Color> {
+pub(crate) fn layer_color(v: &Value) -> Option<Color> {
     let c = match v {
         Value::String(t) => Color::parse(t)?,
         _ => v.as_u64().and_then(|i| u8::try_from(i).ok()).filter(|i| *i > 0).map(Color::Index)?,
@@ -227,7 +227,7 @@ fn layer_color(v: &Value) -> Option<Color> {
 }
 
 /// `mm` when it is one of the lineweights a drawing can hold (a DWG stores only these).
-fn standard_lineweight(mm: f64) -> Option<Lineweight> {
+pub(crate) fn standard_lineweight(mm: f64) -> Option<Lineweight> {
     let hundredths = (mm * 100.0).round();
     let exact = mm.is_finite() && (mm * 100.0 - hundredths).abs() < 1e-6;
     let value = u16::try_from(hundredths as i64).ok().filter(|v| exact && Lineweight::STANDARD.contains(v))?;
