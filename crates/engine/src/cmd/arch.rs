@@ -106,7 +106,7 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       {block, attributes: {field: attribute tag} (door and window tags: mark, size; level: value, name; view_title: number, \
                       title, scale, ref; section_head (drawn arrow up, turned to the look side): label, sheet; elevation: up, down, left, \
                       right, sheet; detail: label, sheet), scaled?}}, schedules?: {door?|window?|all?: {title, header: [4 texts]}}, \
-                      formats?: {view_title_scale?: the scale line with {n} for N}} \
+                      formats?: {view_title_scale?: the scale line with {n} for N}, check?: drawing.check's standard, for the batch's check} \
                       (set by pi-core; layers and styles given above win)}";
 
 /// The most ops one batch takes.
@@ -295,7 +295,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     if s.state().is_ok_and(|st| st.block_edit.is_some()) == editing {
         s.after_edit(Some(&before), Some(uid), true);
     }
-    Ok(outcome(&tab(s, uid)?.doc, applied, &scale.name, batch.standard.as_ref().map(|st| st.id.as_str())))
+    Ok(outcome(&tab(s, uid)?.doc, applied, &scale.name, batch.standard.as_ref()))
 }
 
 /// The tab as the batch found it (Decision 3).
@@ -509,16 +509,17 @@ fn apply(s: &mut Session, entry: &Entry, batch: &Batch, scale: &Scale) -> Result
 
 /// The result of a finished batch on the drawing `doc` it left. Its check looks only at the
 /// batch's own objects in its bbox: the user's earlier work there is not the agent's to fix.
-fn outcome(doc: &Drawing, applied: Applied, scale: &str, standard: Option<&str>) -> Value {
+fn outcome(doc: &Drawing, applied: Applied, scale: &str, standard: Option<&Standard>) -> Value {
     let results = settle(doc, applied.results);
     let batch: HashSet<Handle> = results.iter().flat_map(|m| m.handles.iter().copied()).collect();
     let bbox = batch.iter().filter_map(|h| doc.entity(*h)).fold(applied.swept, |b, e| b.union(&covers(doc, e)));
     let check = if bbox.is_empty() {
         json!({"findings": [], "checked": 0})
     } else {
-        check::check(doc, &check::Scope::batch(bbox, batch), &check::Rule::ALL, check::ROOM_MIN_M2, report::CHECK_LIMIT)
+        let by = standard.and_then(|st| st.check_standard.as_ref());
+        check::check(doc, &check::Scope::batch(bbox, batch), &check::Rule::ALL, check::ROOM_MIN_M2, by, report::CHECK_LIMIT)
     };
-    report::result(results, bbox, &applied.warnings, &applied.fills, check, scale, standard)
+    report::result(results, bbox, &applied.warnings, &applied.fills, check, scale, standard.map(|st| st.id.as_str()))
 }
 
 /// An op's result before the batch is settled; `wall` is the id of the wall a wall op drew.
