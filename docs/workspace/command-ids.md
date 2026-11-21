@@ -90,6 +90,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `bvshow` | `cad.tools.bvshow` | Tools | model, paper | available | edit |  |
 | `bvstate` | `cad.tools.bvstate` | Tools | model, paper | available | edit | bvs, -bvstate |
 | `cal` | `cad.tools.cal` | Tools | model, paper | available | read | quickcalc, qc |
+| `calibrate` | `cad.other.calibrate` | Other | model, paper | available | edit |  |
 | `centerline` | `cad.draw.centerline` | Draw | model, paper | available | edit |  |
 | `centermark` | `cad.draw.centermark` | Draw | model, paper | available | edit |  |
 | `chamfer` | `cad.modify.chamfer` | Modify | model, paper | available | edit | cha |

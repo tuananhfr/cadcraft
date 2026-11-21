@@ -8,6 +8,7 @@ pub(crate) mod arch;
 mod array;
 pub mod audit;
 pub(crate) mod blocks;
+pub(crate) mod calibrate;
 pub mod clipboard;
 pub mod constraints;
 mod draw;
@@ -243,6 +244,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(field::specs());
         v.extend(ucs::specs());
         v.extend(image::specs());
+        v.extend(calibrate::specs());
         v.extend(settings::specs());
         v.extend(options::specs());
         v.extend(fonts::specs());

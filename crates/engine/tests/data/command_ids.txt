@@ -74,6 +74,7 @@ bvhide
 bvshow
 bvstate
 cal
+calibrate
 centerline
 centermark
 chamfer

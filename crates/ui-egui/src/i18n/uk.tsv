@@ -4697,3 +4697,10 @@ echo	there is no plot styles folder that can be written here	тут немає �
 	Hỏi Trợ lý AI về chỗ này	Запитати ШІ-асистента про це місце
 	Đánh dấu của AI	Позначки ШІ
 	Make Sheet	Створити аркуш
+	Pick the first point of a known length	Виберіть першу точку відрізка відомої довжини
+	Pick the second point	Виберіть другу точку
+	Real length	Справжня довжина
+	Select the objects to calibrate first.	Спочатку виберіть об'єкти для калібрування.
+	`p1` and `p2` must differ	`p1` і `p2` мають відрізнятися
+	`distance` must be positive	`distance` має бути додатним
+	`handles` must name at least one object	`handles` має містити принаймні один об'єкт
