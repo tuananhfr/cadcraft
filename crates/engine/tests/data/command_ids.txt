@@ -326,6 +326,7 @@ pasteblock
 pasteclip
 pasteorig
 pdfbook
+pdfimport
 pedit
 pickstyle
 pline

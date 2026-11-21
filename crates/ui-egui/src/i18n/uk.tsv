@@ -4707,3 +4707,17 @@ echo	there is no plot styles folder that can be written here	тут немає �
 	Underlay	Підкладка
 	the underlay picture is missing	зображення-підкладку не знайдено
 	`p1`, `p2` and `distance` are given together	`p1`, `p2` і `distance` задаються разом
+	PDF Import	Імпорт PDF
+	PDF import is not available in this build.	Імпорт PDF недоступний у цій збірці.
+	This page has no vector lines (a scanned PDF); place a picture of it as an underlay instead.	На цій сторінці немає векторних ліній (сканований PDF); натомість розмістіть її зображення як підкладку.
+	`data` (a base64 PDF) is required	потрібен `data` (PDF у base64)
+	`page` must be a page number from 1	`page` має бути номером сторінки від 1
+	Enter a page number from 1 to {pages}.	Введіть номер сторінки від 1 до {pages}.
+	Enter PDF file name	Введіть ім'я файлу PDF
+	Page number	Номер сторінки
+	not a PDF	це не PDF
+	PDF page is too large to import	Сторінка PDF завелика для імпорту
+	the PDF has {count} page(s); there is no page {page}	PDF має сторінок: {count}; сторінки {page} немає
+	the PDF cannot be read: {e}	не вдалося прочитати PDF: {e}
+echo	PDF: {n} paths imported; {t} text blocks and {i} images skipped.	PDF: імпортовано ліній: {n}; пропущено текстових блоків: {t} і зображень: {i}.
+echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдалося прочитати {path}: виберіть файл через Insert > PDF Import...

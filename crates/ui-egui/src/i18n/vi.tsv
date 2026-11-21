@@ -5501,3 +5501,17 @@ echo	at most {MAX_JSON_PICKS} picks	tối đa {MAX_JSON_PICKS} chỉ trỏ
 	Underlay	Ảnh nền
 	the underlay picture is missing	không thấy ảnh nền
 	`p1`, `p2` and `distance` are given together	`p1`, `p2` và `distance` phải cho cùng nhau
+	PDF Import	Nhập PDF
+	PDF import is not available in this build.	Không nhập được PDF trong bản dựng này.
+	This page has no vector lines (a scanned PDF); place a picture of it as an underlay instead.	Trang này không có nét vẽ (PDF scan); hãy đặt ảnh chụp trang làm ảnh nền.
+	`data` (a base64 PDF) is required	cần `data` (tệp PDF dạng base64)
+	`page` must be a page number from 1	`page` phải là số trang từ 1 trở lên
+	Enter a page number from 1 to {pages}.	Nhập số trang từ 1 đến {pages}.
+	Enter PDF file name	Nhập tên tệp PDF
+	Page number	Số trang
+	not a PDF	không phải tệp PDF
+	PDF page is too large to import	Trang PDF quá lớn để nhập
+	the PDF has {count} page(s); there is no page {page}	tệp PDF có {count} trang; không có trang {page}
+	the PDF cannot be read: {e}	không đọc được tệp PDF: {e}
+echo	PDF: {n} paths imported; {t} text blocks and {i} images skipped.	PDF: đã nhập {n} nét; bỏ qua {t} khối chữ và {i} ảnh.
+echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc được {path}: chọn tệp bằng Insert > Nhập PDF...

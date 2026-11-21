@@ -35,6 +35,7 @@ pub(crate) use modify::transform_kind;
 mod modify2;
 mod mtext_opts;
 mod overkill;
+pub(crate) mod pdfimport;
 mod pline_opts;
 pub mod plotters;
 mod props;
@@ -247,6 +248,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(image::specs());
         v.extend(calibrate::specs());
         v.extend(underlay::specs());
+        v.extend(pdfimport::specs());
         v.extend(settings::specs());
         v.extend(options::specs());
         v.extend(fonts::specs());

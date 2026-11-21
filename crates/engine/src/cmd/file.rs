@@ -59,6 +59,30 @@ pub(crate) fn merge_pdf() -> Option<MergePdfHook> {
     MERGE_PDF.get().copied()
 }
 
+/// The vector paths of one PDF page, for PDFIMPORT: each path's points in PDF points (the page's
+/// lower-left corner at the origin) and whether it is closed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PdfPaths {
+    pub pages: u32,
+    pub paths: Vec<(Vec<cadcraft_geom::Vec2>, bool)>,
+    pub skipped_text: usize,
+    pub skipped_images: usize,
+}
+
+/// Read the paths of a PDF page (1-based) from the file's bytes.
+pub type PdfPathsHook = fn(&[u8], u32) -> std::result::Result<PdfPaths, String>;
+
+static PDF_PATHS: OnceLock<PdfPathsHook> = OnceLock::new();
+
+/// Install the host's PDF reader (io, a lower layer); without one PDFIMPORT is not available.
+pub fn set_pdf_paths(h: PdfPathsHook) {
+    let _ = PDF_PATHS.set(h);
+}
+
+pub(crate) fn pdf_paths() -> Option<PdfPathsHook> {
+    PDF_PATHS.get().copied()
+}
+
 static IO: OnceLock<IoHooks> = OnceLock::new();
 
 pub fn set_io(h: IoHooks) {

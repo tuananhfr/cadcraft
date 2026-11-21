@@ -254,6 +254,16 @@ pub fn install_io() {
     cadcraft_engine::cmd::file::set_merge_pdf(|parts, labels, title| {
         cadcraft_io::pdf_merge::merge_own(parts, labels, title).map_err(|error| error.to_string())
     });
+    cadcraft_engine::cmd::file::set_pdf_paths(|bytes, page| {
+        cadcraft_io::pdf_read::read_paths(bytes, page)
+            .map(|p| cadcraft_engine::cmd::file::PdfPaths {
+                pages: p.pages,
+                paths: p.paths.into_iter().map(|q| (q.points, q.closed)).collect(),
+                skipped_text: p.skipped_text,
+                skipped_images: p.skipped_images,
+            })
+            .map_err(|error| error.to_string())
+    });
     cadcraft_engine::cmd::file::set_write_as(|d, name, o| {
         cadcraft_io::write_with(d, name, &cadcraft_io::SaveOptions { version: o.version, binary: o.binary }).map_err(|e| e.to_string())
     });

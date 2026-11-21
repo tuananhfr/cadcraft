@@ -30,6 +30,8 @@ pub const REMOTE_FILE_IDS: &[&str] = &[
     "imageattach",
     // A picture placed by the user from the panel; the AI never places one.
     "underlay",
+    // Imports a PDF the user picked; the AI reads PDFs from the chat instead.
+    "pdfimport",
     "hatch.patterns",
     "aliasedit",
     "reinit",
