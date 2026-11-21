@@ -5,8 +5,8 @@
 mod adopt;
 mod agent;
 mod attach;
-mod beam;
 mod basis;
+mod beam;
 mod check;
 mod column;
 mod context;

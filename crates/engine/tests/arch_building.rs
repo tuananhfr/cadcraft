@@ -602,7 +602,9 @@ fn riser_lines(s: &cadcraft_engine::Session, width: f64) -> Vec<(f64, String)> {
     entities(s, "stair")
         .iter()
         .filter_map(|e| match &e.kind {
-            EntityKind::Line(l) if (l.a.y - l.b.y).abs() < 1e-9 && ((l.a.x - l.b.x).abs() - width).abs() < 1e-9 => Some((l.a.y, e.common.linetype.clone())),
+            EntityKind::Line(l) if (l.a.y - l.b.y).abs() < 1e-9 && ((l.a.x - l.b.x).abs() - width).abs() < 1e-9 => {
+                Some((l.a.y, e.common.linetype.clone()))
+            }
             _ => None,
         })
         .collect()

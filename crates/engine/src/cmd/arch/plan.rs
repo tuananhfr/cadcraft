@@ -235,7 +235,7 @@ pub(crate) fn storey_height(levels: &[LevelRec], id: &str) -> Option<f64> {
     level.height.or_else(|| above(levels, id).map(|next| next.elevation - level.elevation))
 }
 
-#[allow(dead_code, reason = "used by the stair op")]
+#[allow(dead_code, reason = "sections read the level below")]
 pub(crate) fn below<'a>(levels: &'a [LevelRec], id: &str) -> Option<&'a LevelRec> {
     let i = levels.iter().position(|l| l.id == id)?;
     i.checked_sub(1).and_then(|i| levels.get(i))

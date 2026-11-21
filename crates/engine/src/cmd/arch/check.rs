@@ -4,8 +4,9 @@
 //! that run at an odd angle, wall outlines left open, openings against a corner, rooms whose
 //! boundary is not the walls around them, dimensions that measure nothing and objects edited by
 //! hand away from where their tag puts them, overall dimensions that are not the sum of their
-//! chain and grid labels repeated or using a skipped letter; with a drafting standard, also
-//! objects off its layers, layers that differ from it and rooms under its minimum areas.
+//! chain, grid labels repeated or using a skipped letter, and stairs too steep to climb; with a
+//! drafting standard, also objects off its layers, layers that differ from it and rooms under its
+//! minimum areas.
 //! `arch.apply` runs it over its bbox.
 
 pub(super) mod axes;
@@ -14,6 +15,7 @@ mod dims;
 mod grid;
 mod openings;
 mod rooms;
+mod stairs;
 pub(super) mod stale;
 mod standard;
 mod texts;
@@ -36,7 +38,7 @@ pub(crate) use standard::CheckStandard;
 const ID: &str = "drawing.check";
 
 const PARAMS: &str = "{window?: [[x,y],[x,y]] (crossing), handles?: [hex], rules?: [WALL_GAP | WALL_OVERLAP | OPENING_OFF_WALL | \
-                      DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH | WALL_END_FREE | WALL_ANGLE | WALL_OPEN_END | OPENING_AT_CORNER | ROOM_BOUNDARY_MISMATCH | DIM_OFF_GEOMETRY | LAYER_NONSTANDARD | LAYER_PROPS | ROOM_AREA_MIN | DIM_CHAIN_SUM | GRID_LABEL | ARCH_STALE] (default all), \
+                      DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH | WALL_END_FREE | WALL_ANGLE | WALL_OPEN_END | OPENING_AT_CORNER | ROOM_BOUNDARY_MISMATCH | DIM_OFF_GEOMETRY | LAYER_NONSTANDARD | LAYER_PROPS | ROOM_AREA_MIN | DIM_CHAIN_SUM | GRID_LABEL | ARCH_STALE | STAIR_RISER] (default all), \
                       room_min? (m², default 2), standard?: {id, layers: [{name, color, linetype?, lineweight? (mm), plot?}], \
                       room_min?: [{names, min_m2, source}], grid_skip?: [letter] (GRID_LABEL, default [\"I\", \"O\"])} (set by pi-core; LAYER_NONSTANDARD, LAYER_PROPS and ROOM_AREA_MIN run only with it)} \
                       → {findings: [{code, severity: error|warning, at, handles, message}], checked, dropped?}: errors first, \
@@ -81,10 +83,11 @@ pub(crate) enum Rule {
     DimChainSum,
     GridLabel,
     ArchStale,
+    StairRiser,
 }
 
 impl Rule {
-    pub(crate) const ALL: [Rule; 19] = [
+    pub(crate) const ALL: [Rule; 20] = [
         Rule::WallGap,
         Rule::WallOverlap,
         Rule::OpeningOffWall,
@@ -104,6 +107,7 @@ impl Rule {
         Rule::DimChainSum,
         Rule::GridLabel,
         Rule::ArchStale,
+        Rule::StairRiser,
     ];
 
     fn code(self) -> &'static str {
@@ -127,6 +131,7 @@ impl Rule {
             Rule::DimChainSum => "DIM_CHAIN_SUM",
             Rule::GridLabel => "GRID_LABEL",
             Rule::ArchStale => "ARCH_STALE",
+            Rule::StairRiser => "STAIR_RISER",
         }
     }
 
@@ -146,6 +151,7 @@ impl Rule {
                 | Rule::DimChainSum
                 | Rule::GridLabel
                 | Rule::ArchStale
+                | Rule::StairRiser
         )
     }
 }
@@ -347,6 +353,9 @@ pub(crate) fn check(doc: &Drawing, scope: &Scope, rules: &[Rule], room_min: f64,
     }
     if on(Rule::ArchStale) {
         stale::report(doc, &mut report);
+    }
+    if on(Rule::StairRiser) {
+        stairs::steep(doc, &mut report);
     }
     report.finish(limit)
 }

@@ -188,7 +188,6 @@ fn lay_out(start: Vec2, angle: f64, width: f64, risers: u32, riser: f64, going: 
 
 /// The stairs whose first run's outline lies where their tag puts it; the first of a repeated id
 /// wins.
-#[allow(dead_code, reason = "B-U7 API: sections read the layout and the plan")]
 pub(crate) fn stairs(doc: &Drawing) -> Vec<StairRec> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
