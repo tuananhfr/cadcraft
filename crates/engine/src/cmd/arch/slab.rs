@@ -28,7 +28,6 @@ const THICKNESS_MM: f64 = 120.0;
 const STRUCTURE_LAYER: &str = "S-SLAB";
 
 /// A slab whose outline lies where its tag puts it.
-#[allow(dead_code, reason = "B-U6 API: sections and the plan background read it")]
 pub(crate) struct SlabRec {
     pub id: String,
     pub plan: Option<String>,
@@ -253,7 +252,6 @@ fn without_straight_corners(ring: Vec<Vec2>) -> Vec<Vec2> {
 }
 
 /// The slabs whose outline lies where their tag puts it; the first of a repeated id wins.
-#[allow(dead_code, reason = "B-U6 API: sections and the plan background read it")]
 pub(crate) fn slabs(doc: &Drawing) -> Vec<SlabRec> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();

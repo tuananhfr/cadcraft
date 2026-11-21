@@ -158,7 +158,7 @@ fn titles(doc: &Drawing, id: &str) -> Vec<Handle> {
 
 /// The plans whose title lies where its tag puts it, in drawing order: the first of a repeated id
 /// wins.
-fn ordered(doc: &Drawing) -> Vec<PlanRec> {
+pub(crate) fn ordered(doc: &Drawing) -> Vec<PlanRec> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     for e in doc.model.iter() {
@@ -235,7 +235,6 @@ pub(crate) fn storey_height(levels: &[LevelRec], id: &str) -> Option<f64> {
     level.height.or_else(|| above(levels, id).map(|next| next.elevation - level.elevation))
 }
 
-#[allow(dead_code, reason = "sections read the level below")]
 pub(crate) fn below<'a>(levels: &'a [LevelRec], id: &str) -> Option<&'a LevelRec> {
     let i = levels.iter().position(|l| l.id == id)?;
     i.checked_sub(1).and_then(|i| levels.get(i))

@@ -9,7 +9,6 @@ pub(crate) struct Run {
     pub start: Vec2,
     pub u: Vec2,
     pub length: f64,
-    #[allow(dead_code, reason = "stairs in sections read the heights")]
     pub z: (f64, f64),
     pub risers: u32,
 }
@@ -30,7 +29,6 @@ impl Run {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Pad {
     pub ring: Vec<Vec2>,
-    #[allow(dead_code, reason = "stairs in sections read the heights")]
     pub z: f64,
 }
 

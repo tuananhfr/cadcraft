@@ -23,7 +23,6 @@ const ROUND_SIDES: usize = 32;
 const SIZE_SHAPES: &str = "`size` takes [width, depth] or [diameter]";
 
 /// A column whose outline lies where its tag puts it.
-#[allow(dead_code, reason = "B-C2/B-U3 API: sections and member marks read plan, heights and mark")]
 pub(crate) struct ColumnRec {
     pub id: String,
     pub plan: Option<String>,
@@ -31,6 +30,7 @@ pub(crate) struct ColumnRec {
     pub outline: Vec<Vec2>,
     pub base: f64,
     pub height: Option<f64>,
+    #[allow(dead_code, reason = "B-U20: member marks read it")]
     pub mark: Option<String>,
 }
 

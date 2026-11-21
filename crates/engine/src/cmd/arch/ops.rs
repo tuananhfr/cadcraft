@@ -44,6 +44,9 @@ pub(crate) enum Op {
     Beam(Beam),
     Slab(Slab),
     Stair(Stair),
+    Fixture(Fixture),
+    Lift(Lift),
+    Ramp(Ramp),
 }
 
 impl Op {
@@ -73,6 +76,9 @@ impl Op {
             Op::Beam(_) => "beam",
             Op::Slab(_) => "slab",
             Op::Stair(_) => "stair",
+            Op::Fixture(_) => "fixture",
+            Op::Lift(_) => "lift",
+            Op::Ramp(_) => "ramp",
         }
     }
 
@@ -107,6 +113,9 @@ impl Op {
             Op::Beam(b) => b.id.as_deref(),
             Op::Slab(s) => s.id.as_deref(),
             Op::Stair(s) => s.id.as_deref(),
+            Op::Fixture(f) => f.id.as_deref(),
+            Op::Lift(l) => l.id.as_deref(),
+            Op::Ramp(r) => r.id.as_deref(),
             _ => None,
         }
     }
@@ -703,6 +712,63 @@ pub(crate) enum StairShow {
     Base,
     Top,
     Full,
+}
+
+/// An INSERT of `symbol`, a block of the drawing or else a built-in symbol, at `at` turned `angle` degrees.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Fixture {
+    pub symbol: String,
+    pub at: Loc,
+    #[serde(default)]
+    pub angle: Option<f64>,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// A lift shaft from its corner `at`, `size` [width, depth] turned `angle` degrees about `at`, its door
+/// `door_width` wide in the middle of `door_side`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Lift {
+    pub at: Loc,
+    pub size: [f64; 2],
+    #[serde(default)]
+    pub angle: Option<f64>,
+    #[serde(default)]
+    pub door_side: DoorSide,
+    #[serde(default)]
+    pub door_width: Option<f64>,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// The side of a lift shaft its door is on, before the shaft is turned.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum DoorSide {
+    #[default]
+    Bottom,
+    Top,
+    Left,
+    Right,
+}
+
+/// A ramp along its centre line `path`, from the bottom to the top, `width` wide, rising `rise`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Ramp {
+    pub path: Vec<Loc>,
+    pub width: f64,
+    pub rise: f64,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
 }
 
 /// A room is redrawn from its walls or its boundary, never moved on its own.
