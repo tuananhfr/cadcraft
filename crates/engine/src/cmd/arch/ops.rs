@@ -48,6 +48,7 @@ pub(crate) enum Op {
     Lift(Lift),
     Ramp(Ramp),
     Section(Section),
+    Elevation(Elevation),
 }
 
 impl Op {
@@ -81,6 +82,7 @@ impl Op {
             Op::Lift(_) => "lift",
             Op::Ramp(_) => "ramp",
             Op::Section(_) => "section",
+            Op::Elevation(_) => "elevation",
         }
     }
 
@@ -119,6 +121,7 @@ impl Op {
             Op::Lift(l) => l.id.as_deref(),
             Op::Ramp(r) => r.id.as_deref(),
             Op::Section(x) => x.id.as_deref(),
+            Op::Elevation(x) => x.id.as_deref(),
             _ => None,
         }
     }
@@ -792,6 +795,32 @@ pub(crate) struct Section {
     pub replace: bool,
     #[serde(default)]
     pub id: Option<String>,
+}
+
+/// An elevation of the building's `facing` side, seen from outside; its level ±0.000 at the left end
+/// of the view, 1000 mm beyond the building, is drawn at `at`. `plan` gives the grid axes it shows.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Elevation {
+    pub plan: String,
+    pub facing: Facing,
+    pub at: Loc,
+    #[serde(default)]
+    pub ground: Option<f64>,
+    #[serde(default)]
+    pub replace: bool,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// The side of the building an elevation shows, with +y as north.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Facing {
+    South,
+    North,
+    East,
+    West,
 }
 
 /// A room is redrawn from its walls or its boundary, never moved on its own.

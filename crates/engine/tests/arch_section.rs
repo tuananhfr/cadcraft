@@ -315,3 +315,101 @@ fn a_cut_across_a_run_is_one_band() {
     assert_eq!(bands.len(), 1, "{bands:?}");
     assert!((bands[0].0.x - 1500.0).abs() < 1e-6, "{bands:?}");
 }
+
+fn elevation_op() -> Value {
+    json!({"op": "elevation", "id": "MD1", "plan": "A-T1", "facing": "south", "at": [0, -60000]})
+}
+
+fn elevated() -> Session {
+    let mut s = metric();
+    box_building(&mut s);
+    apply(&mut s, json!([elevation_op()]));
+    s
+}
+
+/// The elevation-tagged LINEs on `layer`: their two ends and lineweight.
+fn elevation_lines(s: &Session, layer: &str) -> Vec<(Vec2, Vec2, cadcraft_engine::doc::Lineweight)> {
+    let d = s.doc().unwrap();
+    tagged(s, "elevation")
+        .into_iter()
+        .filter_map(|h| d.entity(h))
+        .filter(|e| e.common.layer == layer)
+        .filter_map(|e| match &e.kind {
+            EntityKind::Line(l) => Some((l.a.xy(), l.b.xy(), e.common.lineweight)),
+            _ => None,
+        })
+        .collect()
+}
+
+const HEAVY: cadcraft_engine::doc::Lineweight = cadcraft_engine::doc::Lineweight::Mm100(70);
+
+#[test]
+fn south_elevation_outline() {
+    let s = elevated();
+    let outline: Vec<(Vec2, Vec2)> = elevation_lines(&s, "A-ELEV-OTLN").into_iter().filter(|(_, _, w)| *w != HEAVY).map(|(a, b, _)| (a, b)).collect();
+    assert!(!outline.is_empty());
+    let lo = outline.iter().flat_map(|(a, b)| [*a, *b]).fold(Vec2::new(f64::INFINITY, f64::INFINITY), |m, p| m.min(p));
+    let hi = outline.iter().flat_map(|(a, b)| [*a, *b]).fold(Vec2::new(f64::NEG_INFINITY, f64::NEG_INFINITY), |m, p| m.max(p));
+    assert!(lo.near(Vec2::new(1000.0, -60120.0), 1e-6) && hi.near(Vec2::new(9220.0, -52200.0), 1e-6), "{lo:?} {hi:?}");
+    let tag = tag_of(&s, tagged(&s, "elevation")[0]).unwrap();
+    assert_eq!((tag["id"].as_str(), tag["plan"].as_str()), (Some("MD1"), Some("A-T1")), "{tag}");
+    assert_eq!(tag["inputs"].as_str().map(str::len), Some(16), "{tag}");
+}
+
+#[test]
+fn windows_appear_on_both_floors() {
+    let s = elevated();
+    let edges: Vec<(Vec2, Vec2)> = elevation_lines(&s, "A-ELEV").into_iter().map(|(a, b, _)| (a, b)).collect();
+    let has = |p: Vec2, q: Vec2| edges.iter().any(|(a, b)| (a.near(p, 1e-6) && b.near(q, 1e-6)) || (a.near(q, 1e-6) && b.near(p, 1e-6)));
+    for (z0, z1) in [(900.0, 2200.0), (4500.0, 5800.0)] {
+        let (y0, y1) = (-60000.0 + z0, -60000.0 + z1);
+        for (p, q) in [
+            (Vec2::new(4510.0, y0), Vec2::new(5710.0, y0)),
+            (Vec2::new(4510.0, y1), Vec2::new(5710.0, y1)),
+            (Vec2::new(4510.0, y0), Vec2::new(4510.0, y1)),
+            (Vec2::new(5710.0, y0), Vec2::new(5710.0, y1)),
+        ] {
+            assert!(has(p, q), "no window edge {p:?}-{q:?}: {edges:?}");
+        }
+    }
+}
+
+#[test]
+fn the_ground_line_is_heavy() {
+    let s = elevated();
+    let heavy: Vec<(Vec2, Vec2)> = elevation_lines(&s, "A-ELEV-OTLN").into_iter().filter(|(_, _, w)| *w == HEAVY).map(|(a, b, _)| (a, b)).collect();
+    assert_eq!(heavy.len(), 1, "{heavy:?}");
+    let (p, q) = (Vec2::new(0.0, -60000.0), Vec2::new(10220.0, -60000.0));
+    let (a, b) = heavy[0];
+    assert!((a.near(p, 1e-6) && b.near(q, 1e-6)) || (a.near(q, 1e-6) && b.near(p, 1e-6)), "{heavy:?}");
+}
+
+#[test]
+fn elevation_title_uses_the_grid() {
+    let s = elevated();
+    assert!(texts(&s, "elevation").iter().any(|(v, _, _)| v == "MẶT ĐỨNG TRỤC 1-2"), "{:?}", texts(&s, "elevation"));
+    let mut bare = metric();
+    apply(
+        &mut bare,
+        json!([
+            plan_op("A-T1", ("L1", 0.0, Some(3600.0)), [0.0, 0.0], "arch"),
+            {"op": "wall", "path": [[0, 0], [8000, 0], [8000, 12000], [0, 12000]], "closed": true, "thickness": 220},
+        ]),
+    );
+    apply(&mut bare, json!([elevation_op()]));
+    assert!(texts(&bare, "elevation").iter().any(|(v, _, _)| v == "MẶT ĐỨNG NAM"), "{:?}", texts(&bare, "elevation"));
+}
+
+#[test]
+fn elevation_ids_are_shared_with_sections() {
+    let mut s = elevated();
+    let count = tagged(&s, "elevation").len();
+    let mut taken = section_op();
+    taken["id"] = json!("MD1");
+    let err = apply_err(&mut s, json!([taken]));
+    assert!(err.contains("an elevation with id `MD1` is already in the drawing"), "{err}");
+    let mut again = elevation_op();
+    again["replace"] = json!(true);
+    apply(&mut s, json!([again]));
+    assert_eq!(tagged(&s, "elevation").len(), count);
+}

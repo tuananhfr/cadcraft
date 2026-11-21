@@ -33,12 +33,14 @@ const CUT_MARK_WEIGHT: Lineweight = Lineweight::Mm100(70);
 const BUBBLE_LABEL: f64 = 0.5;
 
 /// A view drawn from a projection: `(s, z)` is at `at + (s, z)`; the cut runs from `cut.0` to
-/// `cut.1` in model space; `data` is the view's tag.
+/// `cut.1` in model space; `data` is the view's tag. With `whole_axes` a grid axis counts as its
+/// whole line: an elevation's cut lies outside the building, past where the axes are drawn to.
 pub(crate) struct View<'a> {
     pub at: Vec2,
     pub cut: (Vec2, Vec2),
     pub levels: &'a [LevelRec],
     pub axes: &'a [GridAxisLine],
+    pub whole_axes: bool,
     pub ground: f64,
     pub title: &'a str,
     pub kind: &'a str,
@@ -62,14 +64,9 @@ pub(crate) fn annotate(cx: &mut Ctx, p: &Projection, v: &View) -> Result<Vec<Han
         made.extend(level_mark(cx, v.at + Vec2::new(left, e), &value, None)?);
     }
 
-    let (a, b) = v.cut;
-    let along = (b - a).normalized();
-    let mut crossings: Vec<(f64, &str)> =
-        v.axes.iter().filter_map(|axis| crossing(a, b, axis.a, axis.b).map(|p| ((p - a).dot(along), axis.label.as_str()))).collect();
-    crossings.sort_by(|x, y| x.0.total_cmp(&y.0));
     let (bottom, top) = (v.ground - mm(cx, GRID_BELOW_MM), span.max.y + mm(cx, GRID_ABOVE_MM));
     let r = mm(cx, GRID_BUBBLE_MM) / 2.0;
-    for (s, name) in crossings {
+    for (s, name) in crossings(v) {
         let h = cx.add(Role::Grid, line(v.at + Vec2::new(s, bottom), v.at + Vec2::new(s, top)))?;
         cx.doc.modify_entity(h, |x| x.common.ltscale = ltscale)?;
         made.push(h);
@@ -119,7 +116,7 @@ fn tag_all(cx: &mut Ctx, made: &[Handle], kind: &str, data: &Value) -> Result<()
 }
 
 /// The (s, z) bounds of what the projection draws.
-fn extent(p: &Projection) -> Bounds2 {
+pub(crate) fn extent(p: &Projection) -> Bounds2 {
     let rects = p.cut.iter().map(|c| c.rect).chain(p.beyond.iter().map(|b| b.rect));
     let corners = rects
         .flat_map(|r| [r.lo, r.hi])
@@ -129,13 +126,27 @@ fn extent(p: &Projection) -> Bounds2 {
     Bounds2::from_points(corners)
 }
 
-/// Where segments `a`-`b` and `c`-`d` cross, ends included.
-fn crossing(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> Option<Vec2> {
+/// The grid axes `v`'s cut crosses, as their `s` along it and their labels, in `s` order.
+pub(crate) fn crossings<'a>(v: &View<'a>) -> Vec<(f64, &'a str)> {
+    let (a, b) = v.cut;
+    let along = (b - a).normalized();
+    let mut out: Vec<(f64, &str)> = v
+        .axes
+        .iter()
+        .filter_map(|axis| crossing(a, b, axis.a, axis.b, v.whole_axes).map(|p| ((p - a).dot(along), axis.label.as_str())))
+        .collect();
+    out.sort_by(|x, y| x.0.total_cmp(&y.0));
+    out
+}
+
+/// Where segment `a`-`b` crosses segment `c`-`d` (or, when `whole`, the line through them), ends
+/// included.
+fn crossing(a: Vec2, b: Vec2, c: Vec2, d: Vec2, whole: bool) -> Option<Vec2> {
     let (u, w) = (b - a, d - c);
     let den = u.cross(w);
     if den == 0.0 {
         return None;
     }
     let (t, k) = ((c - a).cross(w) / den, (c - a).cross(u) / den);
-    ((0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&k)).then(|| a + u * t)
+    ((0.0..=1.0).contains(&t) && (whole || (0.0..=1.0).contains(&k))).then(|| a + u * t)
 }

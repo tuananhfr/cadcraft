@@ -36,21 +36,7 @@ pub(crate) fn emit(cx: &mut Ctx, p: &Projection, at: Vec2, data: &Value) -> Resu
         add_line(cx, Role::SectionBeyond, seg)?;
     }
     let cut: Vec<Rect> = p.cut.iter().map(|c| c.rect).collect();
-    let mut occlusion = Occlusion::new(&cut);
-    // Nearest first, a stair after what stands as near: it is hidden by nearer things, never hides.
-    let mut seen: Vec<(f64, Option<&Beyond>, Option<&StairBeyond>)> =
-        p.beyond.iter().map(|b| (b.d, Some(b), None)).chain(p.stair_beyond.iter().map(|s| (s.d, None, Some(s)))).collect();
-    seen.sort_by(|x, y| x.0.total_cmp(&y.0));
-    for (_, element, stair) in seen {
-        let segments = match (element, stair) {
-            (Some(b), _) => occlusion.add(b.rect, &b.inner),
-            (None, Some(s)) => s.edges.iter().flat_map(|(a, b)| occlusion.show(*a, *b)).collect(),
-            (None, None) => Vec::new(),
-        };
-        for seg in segments {
-            add_line(cx, Role::SectionBeyond, seg)?;
-        }
-    }
+    made.extend(beyond(cx, p, at, &cut, Role::SectionBeyond, KIND, data)?);
     for ring in &p.stair_cut {
         let placed: Vec<Vec2> = ring.iter().map(|q| at + *q).collect();
         made.push(cx.add_tagged(Role::SectionCut, outline(&placed), KIND, data)?);
@@ -76,6 +62,30 @@ pub(crate) fn emit(cx: &mut Ctx, p: &Projection, at: Vec2, data: &Value) -> Resu
             pattern_lines: Vec::new(),
         };
         made.push(cx.add_tagged(Role::SectionHatch, EntityKind::Hatch(hatch), KIND, data)?);
+    }
+    Ok(made)
+}
+
+/// What lies beyond in `p`, behind the rectangles `first`, nearest first with hidden parts removed,
+/// on `role` and tagged as the view `kind` with `data`.
+pub(crate) fn beyond(cx: &mut Ctx, p: &Projection, at: Vec2, first: &[Rect], role: Role, kind: &str, data: &Value) -> Result<Vec<Handle>> {
+    let mut made = Vec::new();
+    let mut occlusion = Occlusion::new(first);
+    // Nearest first, a stair after what stands as near: it is hidden by nearer things, never hides.
+    let mut seen: Vec<(f64, Option<&Beyond>, Option<&StairBeyond>)> =
+        p.beyond.iter().map(|b| (b.d, Some(b), None)).chain(p.stair_beyond.iter().map(|s| (s.d, None, Some(s)))).collect();
+    seen.sort_by(|x, y| x.0.total_cmp(&y.0));
+    for (_, element, stair) in seen {
+        let segments = match (element, stair) {
+            (Some(b), _) => occlusion.add(b.rect, &b.inner),
+            (None, Some(s)) => s.edges.iter().flat_map(|(a, b)| occlusion.show(*a, *b)).collect(),
+            (None, None) => Vec::new(),
+        };
+        for (a, b) in segments {
+            if a != b {
+                made.push(cx.add_tagged(role, line(at + a, at + b), kind, data)?);
+            }
+        }
     }
     Ok(made)
 }
