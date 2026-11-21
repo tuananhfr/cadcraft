@@ -1,6 +1,7 @@
 //! Sections and elevations drawn from the tagged plans (design §4.3): a 2.5D model of the building,
 //! projected onto a vertical plane with exact hidden-line removal.
 
+mod annotate;
 mod emit;
 mod hidden;
 mod model;
@@ -77,7 +78,13 @@ impl Build for Section {
             "ground": ground,
             "inputs": format!("{:016x}", building.inputs),
         });
-        let made = emit::emit(cx, &projection, at, &data)?;
+        let levels = plan::levels(&plan::plans(cx.doc));
+        let axes = model::grid_axes(cx.doc, &on.extent);
+        let mut made = emit::emit(cx, &projection, at, &data)?;
+        let title = format!("MẶT CẮT {id}");
+        let view = annotate::View { at, cut: (a, b), levels: &levels, axes: &axes, ground, title: &title, kind: KIND, data: &data };
+        made.extend(annotate::annotate(cx, &projection, &view)?);
+        made.extend(annotate::plan_mark(cx, (a, b), look, &id)?);
         cx.id = Some(id);
         Ok(made)
     }

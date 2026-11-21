@@ -10,7 +10,7 @@ use cadcraft_geom::{PolyVertex, Vec2};
 use super::joins::line;
 use super::ops::{DetailMark, ElevationMark, Level, Look, NorthArrow, SectionMark, ViewTitle};
 use super::symbol::{self, SymbolKind};
-use super::text::label;
+use super::text::{label, single_line};
 use super::{Build, Ctx, LIMIT, Role, invalid, place, positive, units};
 use crate::Result;
 use crate::cmd::standard::parse_scale;
@@ -59,32 +59,40 @@ impl Build for Level {
         }
         let name = self.name.as_deref().map(|n| one_line("name", n, MAX_LEVEL_NAME)).transpose()?;
         let value = level_text(self.value / cx.scale.u);
-        // An absent name blanks the block's attribute rather than leaving its default floor name.
-        let fields = [("value", value.clone()), ("name", name.unwrap_or_default().to_string())];
-        let builtin = |cx: &mut Ctx| -> Result<Vec<Handle>> {
-            let (paper, height) = (cx.scale.size(1.0), tag_height(cx));
-            let (half, rise, gap) = (LEVEL_TRIANGLE_MM / 2.0 * paper, LEVEL_TRIANGLE_MM * 3f64.sqrt() / 2.0 * paper, GAP_MM * paper);
-            // The triangle hangs from the leader with its tip on the level; the texts sit past it.
-            let top = at.y + rise;
-            let x = at.x + half + gap;
-            let value = label(cx, Vec2::new(x, top + gap), &value, height, HAlign::Left, VAlign::Baseline);
-            let name = name.map(|n| label(cx, Vec2::new(x, top - gap), n, height, HAlign::Left, VAlign::Top));
-            let widest = std::iter::once(&value).chain(name.as_ref()).map(|t| width(cx, t)).fold(0.0, f64::max);
-            let end = (at.x - half + LEVEL_LEADER_MM * paper).max(x + widest);
-            let mut made = vec![
-                cx.add(Role::Symbol, solid(&[at, at + Vec2::new(half, rise), at + Vec2::new(-half, rise)]))?,
-                cx.add(Role::Symbol, line(Vec2::new(at.x - half, top), Vec2::new(end, top)))?,
-                cx.add(Role::Symbol, EntityKind::Text(value))?,
-            ];
-            if let Some(name) = name {
-                made.push(cx.add(Role::Symbol, EntityKind::Text(name))?);
-            }
-            Ok(made)
-        };
-        let (id, made) = symbol::place(cx, SymbolKind::Level, at, 0.0, &fields, self.id.as_deref(), builtin)?;
+        let id = symbol::claim(cx, self.id.as_deref())?;
+        let made = level_mark(cx, at, &value, name)?;
+        symbol::mark(cx, SymbolKind::Level, &id, &made)?;
         cx.id = Some(id);
         Ok(made)
     }
+}
+
+/// A level mark with its tip on `at`: the standard's level block, else the built-in triangle
+/// with `value` and `name` on its leader. Left untagged, for the caller to tag.
+pub(crate) fn level_mark(cx: &mut Ctx, at: Vec2, value: &str, name: Option<&str>) -> Result<Vec<Handle>> {
+    // An absent name blanks the block's attribute rather than leaving its default floor name.
+    let fields = [("value", value.to_string()), ("name", name.unwrap_or_default().to_string())];
+    let builtin = |cx: &mut Ctx| -> Result<Vec<Handle>> {
+        let (paper, height) = (cx.scale.size(1.0), tag_height(cx));
+        let (half, rise, gap) = (LEVEL_TRIANGLE_MM / 2.0 * paper, LEVEL_TRIANGLE_MM * 3f64.sqrt() / 2.0 * paper, GAP_MM * paper);
+        // The triangle hangs from the leader with its tip on the level; the texts sit past it.
+        let top = at.y + rise;
+        let x = at.x + half + gap;
+        let value = label(cx, Vec2::new(x, top + gap), value, height, HAlign::Left, VAlign::Baseline);
+        let name = name.map(|n| label(cx, Vec2::new(x, top - gap), n, height, HAlign::Left, VAlign::Top));
+        let widest = std::iter::once(&value).chain(name.as_ref()).map(|t| width(cx, t)).fold(0.0, f64::max);
+        let end = (at.x - half + LEVEL_LEADER_MM * paper).max(x + widest);
+        let mut made = vec![
+            cx.add(Role::Symbol, solid(&[at, at + Vec2::new(half, rise), at + Vec2::new(-half, rise)]))?,
+            cx.add(Role::Symbol, line(Vec2::new(at.x - half, top), Vec2::new(end, top)))?,
+            cx.add(Role::Symbol, EntityKind::Text(value))?,
+        ];
+        if let Some(name) = name {
+            made.push(cx.add(Role::Symbol, EntityKind::Text(name))?);
+        }
+        Ok(made)
+    };
+    symbol::draw(cx, SymbolKind::Level, at, 0.0, &fields, builtin)
 }
 
 impl Build for NorthArrow {
@@ -126,47 +134,71 @@ impl Build for ViewTitle {
             Some(text) => parse_scale(text).ok_or_else(|| invalid("`scale` must be \"1:N\" with N from 1 to 100000"))?.to_string(),
             None => cx.scale.n_text(),
         };
-        let scale = cx.standard.and_then(|s| s.formats.view_title_scale.as_deref()).unwrap_or(VIEW_TITLE_SCALE).replace("{n}", &n);
-        let fields = [
-            ("number", number.unwrap_or_default().to_string()),
-            ("title", title.to_string()),
-            ("scale", scale.clone()),
-            ("ref", reference.unwrap_or_default().to_string()),
-        ];
-        let builtin = |cx: &mut Ctx| -> Result<Vec<Handle>> {
-            let (paper, small) = (cx.scale.size(1.0), tag_height(cx));
-            let big = cx.scale.size(cx.standard.and_then(|s| s.text_mm.title).unwrap_or(units::TITLE_MM));
-            let gap = GAP_MM * paper;
-            let mut made = Vec::new();
-            let mut x = at.x;
-            if let Some(number) = number {
-                let r = VIEW_NUMBER_MM / 2.0 * paper;
-                let centre = at + Vec2::new(r, 0.0);
-                made.push(cx.add(Role::Symbol, EntityKind::Circle(Circle { center: centre.to3(0.0), radius: r }))?);
-                let t = label(cx, centre, number, small, HAlign::Center, VAlign::Middle);
-                made.push(cx.add(Role::Symbol, EntityKind::Text(t))?);
-                x += 2.0 * (r + gap);
-            }
-            // The title stands on the underline, the scale and the reference hang under it.
-            let title = label(cx, Vec2::new(x, at.y + gap), title, big, HAlign::Left, VAlign::Baseline);
-            let scale = label(cx, Vec2::new(x, at.y - gap), &scale, small, HAlign::Left, VAlign::Top);
-            let mut length = width(cx, &title).max(width(cx, &scale));
-            let reference = reference.map(|r| label(cx, Vec2::new(x, at.y - gap), r, small, HAlign::Right, VAlign::Top));
-            if let Some(mut r) = reference {
-                length = length.max(width(cx, &scale) + 3.0 * gap + width(cx, &r));
-                let end = Vec2::new(x + length, at.y - gap).to3(0.0);
-                (r.insert, r.align_pt) = (end, Some(end));
-                made.push(cx.add(Role::Symbol, EntityKind::Text(r))?);
-            }
-            made.push(cx.add(Role::Symbol, line(Vec2::new(x, at.y), Vec2::new(x + length, at.y)))?);
-            made.push(cx.add(Role::Symbol, EntityKind::Text(title))?);
-            made.push(cx.add(Role::Symbol, EntityKind::Text(scale))?);
-            Ok(made)
-        };
-        let (id, made) = symbol::place(cx, SymbolKind::ViewTitle, at, 0.0, &fields, self.id.as_deref(), builtin)?;
+        let scale = view_title_scale(cx, &n);
+        let id = symbol::claim(cx, self.id.as_deref())?;
+        let made = view_title(cx, at, title, number, &scale, reference)?;
+        symbol::mark(cx, SymbolKind::ViewTitle, &id, &made)?;
         cx.id = Some(id);
         Ok(made)
     }
+}
+
+/// The scale line of a view title at 1:`n`, in the standard's format when it gives one.
+pub(crate) fn view_title_scale(cx: &Ctx, n: &str) -> String {
+    cx.standard.and_then(|s| s.formats.view_title_scale.as_deref()).unwrap_or(VIEW_TITLE_SCALE).replace("{n}", n)
+}
+
+/// A view title from its left end `at`: the standard's block, else the built-in number circle,
+/// title on its underline and scale line under it. Left untagged, for the caller to tag.
+pub(crate) fn view_title(cx: &mut Ctx, at: Vec2, title: &str, number: Option<&str>, scale: &str, reference: Option<&str>) -> Result<Vec<Handle>> {
+    let fields = [
+        ("number", number.unwrap_or_default().to_string()),
+        ("title", title.to_string()),
+        ("scale", scale.to_string()),
+        ("ref", reference.unwrap_or_default().to_string()),
+    ];
+    let builtin = |cx: &mut Ctx| -> Result<Vec<Handle>> {
+        let (paper, small) = (cx.scale.size(1.0), tag_height(cx));
+        let big = title_height(cx);
+        let gap = GAP_MM * paper;
+        let mut made = Vec::new();
+        let mut x = at.x;
+        if let Some(number) = number {
+            let r = VIEW_NUMBER_MM / 2.0 * paper;
+            let centre = at + Vec2::new(r, 0.0);
+            made.push(cx.add(Role::Symbol, EntityKind::Circle(Circle { center: centre.to3(0.0), radius: r }))?);
+            let t = label(cx, centre, number, small, HAlign::Center, VAlign::Middle);
+            made.push(cx.add(Role::Symbol, EntityKind::Text(t))?);
+            x += 2.0 * (r + gap);
+        }
+        // The title stands on the underline, the scale and the reference hang under it.
+        let title = label(cx, Vec2::new(x, at.y + gap), title, big, HAlign::Left, VAlign::Baseline);
+        let scale = label(cx, Vec2::new(x, at.y - gap), scale, small, HAlign::Left, VAlign::Top);
+        let mut length = width(cx, &title).max(width(cx, &scale));
+        let reference = reference.map(|r| label(cx, Vec2::new(x, at.y - gap), r, small, HAlign::Right, VAlign::Top));
+        if let Some(mut r) = reference {
+            length = length.max(width(cx, &scale) + 3.0 * gap + width(cx, &r));
+            let end = Vec2::new(x + length, at.y - gap).to3(0.0);
+            (r.insert, r.align_pt) = (end, Some(end));
+            made.push(cx.add(Role::Symbol, EntityKind::Text(r))?);
+        }
+        made.push(cx.add(Role::Symbol, line(Vec2::new(x, at.y), Vec2::new(x + length, at.y)))?);
+        made.push(cx.add(Role::Symbol, EntityKind::Text(title))?);
+        made.push(cx.add(Role::Symbol, EntityKind::Text(scale))?);
+        Ok(made)
+    };
+    symbol::draw(cx, SymbolKind::ViewTitle, at, 0.0, &fields, builtin)
+}
+
+/// How wide a built-in view title writes `title`, so a caller can centre it.
+pub(crate) fn view_title_width(cx: &mut Ctx, title: &str) -> f64 {
+    let height = title_height(cx);
+    let t = single_line(cx.doc, cx.styles, Vec2::ZERO, title, height, HAlign::Left, VAlign::Baseline);
+    width(cx, &t)
+}
+
+fn title_height(cx: &Ctx) -> f64 {
+    cx.scale.size(cx.standard.and_then(|s| s.text_mm.title).unwrap_or(units::TITLE_MM))
 }
 
 impl Build for SectionMark {
@@ -179,14 +211,10 @@ impl Build for SectionMark {
         let sheet = optional("sheet", self.sheet.as_deref(), MAX_SHEET)?;
         let along = (to - from).normalized();
         let look = if self.look == Look::Left { along.perp() } else { -along.perp() };
-        let fields = [("label", label.to_string()), ("sheet", sheet.unwrap_or_default().to_string())];
         let id = symbol::claim(cx, self.id.as_deref())?;
         let mut made = vec![cx.add(Role::Symbol, line(from, to))?];
-        // A head block is drawn with its arrow up; its base point is the end of the cut line.
-        let rotation = look.angle() - FRAC_PI_2;
         for (end, out) in [(from, -along), (to, along)] {
-            let builtin = |cx: &mut Ctx| section_head(cx, end, out, look, label, sheet);
-            made.extend(symbol::draw(cx, SymbolKind::SectionHead, end, rotation, &fields, builtin)?);
+            made.extend(section_head_mark(cx, end, out, look, label, sheet)?);
         }
         symbol::mark(cx, SymbolKind::SectionHead, &id, &made)?;
         cx.id = Some(id);
@@ -269,6 +297,15 @@ impl Build for DetailMark {
         cx.id = Some(id);
         Ok(made)
     }
+}
+
+/// One head of a section mark at the cut line's `end`, `out` pointing away from the cut: the
+/// standard's head block turned to `look`, else the built-in one. Left untagged.
+pub(crate) fn section_head_mark(cx: &mut Ctx, end: Vec2, out: Vec2, look: Vec2, label: &str, sheet: Option<&str>) -> Result<Vec<Handle>> {
+    let fields = [("label", label.to_string()), ("sheet", sheet.unwrap_or_default().to_string())];
+    // A head block is drawn with its arrow up; its base point is the end of the cut line.
+    let rotation = look.angle() - FRAC_PI_2;
+    symbol::draw(cx, SymbolKind::SectionHead, end, rotation, &fields, |cx| section_head(cx, end, out, look, label, sheet))
 }
 
 /// A built-in section head past `end` along `out`: the callout circle with a solid arrow toward

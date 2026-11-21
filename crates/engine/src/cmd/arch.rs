@@ -129,7 +129,9 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       elevation (default the lowest architecture level's), replace?: bool (an existing id is refused unless true; \
                       then that section is drawn again), id?} (from the plans' tagged walls, openings, columns, beams and slabs: \
                       what the cut crosses outlined and hatched, masonry ANSI31 and concrete solid, what lies beyond in thin lines \
-                      with hidden parts removed; window glass is opaque; ids mc<n>)), \
+                      with hidden parts removed; window glass is opaque; level lines with their marks, the plan's grid axes it \
+                      crosses, a chain of floor heights, the title MẶT CẮT and its id, and a section head at each end of the cut \
+                      on the plan; ids mc<n>)), \
                       scale?: \"1:N\" (default: the drawing's CANNOSCALE unless 1:1, else 1:100; default sizes are paper mm at this scale, \
                       and CANNOSCALE becomes it), \
                       layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?, symbol?, table? (or schedule?), plan?,                       column?, struct_column?, beam?, slab?, stair?, lift?, ramp?, footing?, fixture?, furniture?, mark?, background?,                       section_cut?, section_hatch?, section_beyond?, elevation_outline?, elevation?, level?, water_cold?, water_hot?,                       drain?, vent?, lighting?, power?: layer name}, \

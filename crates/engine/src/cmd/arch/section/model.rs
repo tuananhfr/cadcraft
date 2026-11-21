@@ -4,15 +4,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cadcraft_doc::Drawing;
-use cadcraft_geom::{Vec2, shoelace};
+use cadcraft_doc::{Drawing, EntityKind};
+use cadcraft_geom::{Bounds2, Vec2, shoelace};
 use serde_json::Value;
 
+use super::super::grid::GRID_KIND;
 use super::super::ops::Discipline;
 use super::super::plan::{self, LevelRec, PlanRec};
 use super::super::stair_layout::Layout;
 use super::super::tag::read_tag;
-use super::super::wall::{self, Shape};
+use super::super::wall::{self, Shape, VALID_TOL};
 use super::super::{beam, column, invalid, opening, slab, stair, units};
 use crate::Result;
 
@@ -271,7 +272,7 @@ pub(crate) fn building(doc: &Drawing) -> Result<Building> {
         });
     }
 
-    let texts: BTreeSet<String> = doc
+    let mut texts: BTreeSet<String> = doc
         .model
         .iter()
         .filter_map(|e| read_tag(&e.common))
@@ -281,8 +282,50 @@ pub(crate) fn building(doc: &Drawing) -> Result<Building> {
             serde_json::to_string(&data).unwrap_or_default()
         })
         .collect();
+    // Sections draw the axes of their plan, so a moved axis makes them stale too.
+    texts.extend(plans.ordered.iter().flat_map(|p| grid_axes(doc, &p.extent)).map(|a| a.tag));
     out.inputs = fnv64(&texts.into_iter().collect::<Vec<_>>());
     Ok(out)
+}
+
+/// A grid axis line in model space, with its label and its tag's text.
+#[derive(Clone, Debug)]
+pub(crate) struct GridAxisLine {
+    pub label: String,
+    pub a: Vec2,
+    pub b: Vec2,
+    pub tag: String,
+}
+
+/// The tagged grid axis lines that lie where their tag puts them and whose middle is in `extent`.
+/// Grids name no plan, so the extent tells which plan an axis belongs to.
+pub(crate) fn grid_axes(doc: &Drawing, extent: &Bounds2) -> Vec<GridAxisLine> {
+    let mut out = Vec::new();
+    for e in doc.model.iter() {
+        let EntityKind::Line(l) = &e.kind else { continue };
+        let Some((kind, mut data)) = read_tag(&e.common) else { continue };
+        if kind != GRID_KIND {
+            continue;
+        }
+        let (Some(label), Some(dir), Some(at)) =
+            (data.get("axis").and_then(Value::as_str), data.get("dir").and_then(Value::as_str), data.get("at").and_then(Value::as_f64))
+        else {
+            continue;
+        };
+        let (a, b) = (l.a.xy(), l.b.xy());
+        let placed = match dir {
+            "x" => (a.x - at).abs() <= VALID_TOL && (b.x - at).abs() <= VALID_TOL,
+            "y" => (a.y - at).abs() <= VALID_TOL && (b.y - at).abs() <= VALID_TOL,
+            _ => false,
+        };
+        if !placed || a == b || !extent.contains(a.mid(b)) {
+            continue;
+        }
+        let label = label.to_string();
+        data["kind"] = Value::String(kind);
+        out.push(GridAxisLine { label, a, b, tag: serde_json::to_string(&data).unwrap_or_default() });
+    }
+    out
 }
 
 /// Add `prism`, refusing a building too big to draw.
@@ -476,6 +519,26 @@ mod tests {
         assert_eq!(building(s.doc().unwrap()).unwrap().inputs, first);
         apply(&mut s, json!([{"op": "opening", "type": "window", "at": [4000, 0], "width": 1200}]));
         assert_ne!(building(s.doc().unwrap()).unwrap().inputs, first);
+    }
+
+    #[test]
+    fn inputs_change_with_the_grid_axes() {
+        let with_grid = |x: f64| {
+            let s = session(json!([
+                plan_op("A-T1", "arch", "L1", 0.0, Some(3600.0), [0.0, 0.0]),
+                wall([0.0, 0.0]),
+                {"op": "grid", "xs": [0, x], "ys": [0]},
+            ]));
+            building(s.doc().unwrap()).unwrap().inputs
+        };
+        assert_ne!(with_grid(8000.0), with_grid(7000.0));
+        let far = session(json!([
+            plan_op("A-T1", "arch", "L1", 0.0, Some(3600.0), [0.0, 0.0]),
+            wall([0.0, 0.0]),
+            {"op": "grid", "xs": [50000, 58000], "ys": [50000]},
+        ]));
+        let bare = session(json!([plan_op("A-T1", "arch", "L1", 0.0, Some(3600.0), [0.0, 0.0]), wall([0.0, 0.0])]));
+        assert_eq!(building(far.doc().unwrap()).unwrap().inputs, building(bare.doc().unwrap()).unwrap().inputs, "an axis on no plan");
     }
 
     #[test]

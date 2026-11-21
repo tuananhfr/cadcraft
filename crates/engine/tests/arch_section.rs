@@ -70,11 +70,12 @@ fn warning<'a>(r: &'a Value, code: &str) -> Option<&'a Value> {
     r["warnings"].as_array().unwrap().iter().find(|w| w["code"] == code)
 }
 
-/// The cut rectangles in model space: the bounds of each section-tagged HATCH.
+/// The cut rectangles in model space: the bounds of each section-tagged HATCH on the hatch layer.
 fn cut_rects(s: &Session) -> Vec<(Vec2, Vec2)> {
     let d = s.doc().unwrap();
     tagged(s, "section")
         .into_iter()
+        .filter(|h| d.entity(*h).is_some_and(|e| e.common.layer == "A-SECT-PATT"))
         .filter_map(|h| match &d.entity(h)?.kind {
             EntityKind::Hatch(hatch) => {
                 let pts: Vec<Vec2> = hatch.loops[0].vertices.iter().map(|v| v.p).collect();
@@ -93,6 +94,7 @@ fn section_hatches_masonry_and_concrete() {
     let d = s.doc().unwrap();
     let hatches: Vec<(String, bool)> = tagged(&s, "section")
         .into_iter()
+        .filter(|h| d.entity(*h).is_some_and(|e| e.common.layer == "A-SECT-PATT"))
         .filter_map(|h| match &d.entity(h)?.kind {
             EntityKind::Hatch(hatch) => Some((hatch.pattern.clone(), hatch.solid)),
             _ => None,
@@ -147,12 +149,14 @@ fn the_door_beyond_is_drawn() {
 fn section_id_is_unique_unless_replaced() {
     let mut s = sectioned();
     let count = tagged(&s, "section").len();
+    let marks = tagged(&s, "section_mark").len();
     let err = apply_err(&mut s, json!([section_op()]));
     assert!(err.contains("already in the drawing"), "{err}");
     let mut again = section_op();
     again["replace"] = json!(true);
     apply(&mut s, json!([again]));
     assert_eq!(tagged(&s, "section").len(), count);
+    assert_eq!(tagged(&s, "section_mark").len(), marks);
 }
 
 #[test]
@@ -173,4 +177,83 @@ fn section_through_nothing_fails() {
     op["cut"] = json!([[50000, 0], [51000, 0]]);
     let err = apply_err(&mut s, json!([op]));
     assert!(err.contains("crosses no wall"), "{err}");
+}
+
+/// The TEXTs tagged `kind`: value, alignment point and layer.
+fn texts(s: &Session, kind: &str) -> Vec<(String, Vec2, String)> {
+    let d = s.doc().unwrap();
+    tagged(s, kind)
+        .into_iter()
+        .filter_map(|h| d.entity(h))
+        .filter_map(|e| match &e.kind {
+            EntityKind::Text(t) => Some((t.value.clone(), t.align_pt.unwrap_or(t.insert).xy(), e.common.layer.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn levels_are_drawn_and_labelled() {
+    let s = sectioned();
+    let levels: Vec<f64> = lines_on(&s, "A-LEVL").into_iter().filter(|(a, b)| a.y == b.y).map(|(a, _)| a.y).collect();
+    assert_eq!(levels.len(), 3, "{levels:?}");
+    for y in [-30000.0, -26400.0, -23100.0] {
+        assert!(levels.iter().any(|l| (l - y).abs() < 1e-6), "no level line at y {y}: {levels:?}");
+    }
+    let values: Vec<String> = texts(&s, "section").into_iter().map(|(v, _, _)| v).collect();
+    for label in ["±0.000", "+3.600", "+6.900"] {
+        assert!(values.iter().any(|v| v == label), "no level label {label}: {values:?}");
+    }
+}
+
+#[test]
+fn grid_axes_cross_the_section() {
+    let s = sectioned();
+    let mut xs: Vec<f64> = lines_on(&s, "A-GRID").into_iter().filter(|(a, b)| a.x == b.x).map(|(a, _)| a.x).collect();
+    xs.sort_by(f64::total_cmp);
+    assert_eq!(xs.len(), 2, "{xs:?}");
+    assert!((xs[0] - 2000.0).abs() < 1e-6 && (xs[1] - 14000.0).abs() < 1e-6, "{xs:?}");
+    let mut labels: Vec<String> = texts(&s, "section").into_iter().filter(|(_, _, layer)| layer == "A-GRID").map(|(v, _, _)| v).collect();
+    labels.sort();
+    assert_eq!(labels, ["A", "B"]);
+}
+
+#[test]
+fn floor_heights_are_dimensioned() {
+    let s = sectioned();
+    let d = s.doc().unwrap();
+    let mut measured: Vec<f64> = tagged(&s, "section")
+        .into_iter()
+        .filter_map(|h| match &d.entity(h)?.kind {
+            EntityKind::Dimension(dm) => Some((dm.p14.xy().dist(dm.p13.xy()) * 1000.0).round() / 1000.0),
+            _ => None,
+        })
+        .collect();
+    measured.sort_by(f64::total_cmp);
+    assert_eq!(measured, [3300.0, 3600.0, 6900.0]);
+}
+
+#[test]
+fn the_title_names_the_section() {
+    let s = sectioned();
+    assert!(texts(&s, "section").iter().any(|(v, _, _)| v == "MẶT CẮT 1-1"));
+}
+
+#[test]
+fn the_plan_shows_the_cut() {
+    let s = sectioned();
+    let d = s.doc().unwrap();
+    let heavy = tagged(&s, "section_mark")
+        .into_iter()
+        .filter_map(|h| d.entity(h))
+        .filter(|e| matches!(e.kind, EntityKind::Line(_)) && e.common.lineweight == cadcraft_engine::doc::Lineweight::Mm100(70))
+        .count();
+    assert_eq!(heavy, 2);
+    let labels: Vec<Vec2> = texts(&s, "section_mark").into_iter().filter(|(v, _, _)| v == "1-1").map(|(_, at, _)| at).collect();
+    assert_eq!(labels.len(), 2, "{labels:?}");
+    for end in [Vec2::new(4000.0, -2000.0), Vec2::new(4000.0, 14000.0)] {
+        assert!(labels.iter().any(|at| at.dist(end) <= 1000.0), "no label near {end:?}: {labels:?}");
+    }
+    let tag = tag_of(&s, tagged(&s, "section_mark")[0]).unwrap();
+    assert_eq!(tag, json!({"kind": "section_mark", "id": "1-1"}));
 }
