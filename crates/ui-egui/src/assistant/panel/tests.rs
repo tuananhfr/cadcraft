@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use cadcraft_engine::Session;
 use craft_ui::docking::{Placement, Zone};
@@ -12,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::Services;
-use crate::assistant::model::{Agent, Approval, ApprovalDecision};
+use crate::assistant::model::{Agent, Approval, ApprovalDecision, Upload};
 use crate::menus::Entry;
 use crate::picore::{PicoreHost, Status};
 
@@ -25,6 +26,10 @@ pub(crate) struct Fake {
     files: RefCell<HashMap<String, FileFetch>>,
     sent: RefCell<Vec<String>>,
     pointings: RefCell<Vec<Option<Value>>>,
+    sent_files: RefCell<Vec<Vec<String>>>,
+    pub(crate) uploads: RefCell<Vec<(String, Arc<[u8]>)>>,
+    pub(crate) upload_states: RefCell<HashMap<u64, Upload>>,
+    pub(crate) forgotten: RefCell<Vec<u64>>,
     opened: RefCell<Vec<Option<String>>>,
     stops: Cell<usize>,
     decisions: RefCell<Vec<(String, ApprovalDecision)>>,
@@ -44,9 +49,21 @@ impl AssistantHost for Fake {
     fn open_chat(&self, id: Option<&str>) {
         self.opened.borrow_mut().push(id.map(str::to_owned));
     }
-    fn send(&self, text: &str, pointing: Option<Value>) {
+    fn send(&self, text: &str, pointing: Option<Value>, files: &[String]) {
         self.sent.borrow_mut().push(text.to_owned());
         self.pointings.borrow_mut().push(pointing);
+        self.sent_files.borrow_mut().push(files.to_vec());
+    }
+    fn upload(&self, name: &str, bytes: Arc<[u8]>) -> u64 {
+        let mut uploads = self.uploads.borrow_mut();
+        uploads.push((name.to_owned(), bytes));
+        uploads.len() as u64
+    }
+    fn upload_state(&self, key: u64) -> Option<Upload> {
+        self.upload_states.borrow().get(&key).cloned()
+    }
+    fn forget_upload(&self, key: u64) {
+        self.forgotten.borrow_mut().push(key);
     }
     fn stop(&self) {
         self.stops.set(self.stops.get() + 1);

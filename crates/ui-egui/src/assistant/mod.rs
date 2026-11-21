@@ -12,4 +12,4 @@ pub mod pointing;
 mod review;
 
 pub use host::AssistantHost;
-pub use model::{Agent, AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch};
+pub use model::{Agent, AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch, Upload, UploadStatus};

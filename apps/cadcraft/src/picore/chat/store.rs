@@ -6,12 +6,21 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use cadcraft_ui_egui::assistant::{AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use cadcraft_ui_egui::assistant::{
+    AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch, Upload, UploadStatus,
+};
 
 use super::frames::{self, ChatRow, Failure, Incoming};
 
 /// Fetched files kept in memory; the oldest go first past this.
 const FILE_CACHE_BYTES: usize = 256 * 1024 * 1024;
+/// pi-core's cap for a panel upload; its base64 must also fit one chat socket frame.
+const UPLOAD_MAX_BYTES: usize = 50 * 1024 * 1024;
+/// `file.progress` of ids not known yet: extraction may end before the upload's answer arrives.
+const EARLY_PROGRESS: usize = 32;
+const OFFLINE: &str = "Mất kết nối pi-core.";
 
 /// One item of the open chat.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +52,8 @@ enum Asked {
         generation: u64,
     },
     File(String),
+    /// `files.upload` of the upload with this local key.
+    Upload(u64),
     /// Abort and approve: pi-core's events report what they changed.
     Other,
 }
@@ -73,8 +84,16 @@ struct Chat {
     error: Option<String>,
     /// A new chat's first run is in flight: until it returns the session id, more texts wait.
     first_run: bool,
-    /// Text, idempotency key and `cadPointing` of each message waiting for the new chat's id.
-    queued: Vec<(String, String, Option<Value>)>,
+    /// Messages waiting for the new chat's id.
+    queued: Vec<Queued>,
+}
+
+/// A message sent before its new chat had an id.
+struct Queued {
+    text: String,
+    key: String,
+    pointing: Option<Value>,
+    files: Vec<String>,
 }
 
 impl Chat {
@@ -101,10 +120,13 @@ impl Chat {
 }
 
 /// `agent.run`'s params. A pi-core that predates pointing ignores `cadPointing`.
-fn run_params(agent_id: &str, text: &str, key: String, pointing: Option<Value>) -> Value {
+fn run_params(agent_id: &str, text: &str, key: String, pointing: Option<Value>, files: &[String]) -> Value {
     let mut params = json!({"agentId": agent_id, "text": text, "idempotencyKey": key});
     if let Some(pointing) = pointing {
         params["cadPointing"] = pointing;
+    }
+    if !files.is_empty() {
+        params["attachments"] = json!(files);
     }
     params
 }
@@ -124,6 +146,12 @@ pub struct Store {
     files: HashMap<String, FileFetch>,
     file_order: VecDeque<String>,
     file_bytes: usize,
+    next_upload: u64,
+    uploads: HashMap<u64, Upload>,
+    /// pi-core file id -> local upload key.
+    upload_ids: HashMap<String, u64>,
+    /// File id, status and error of progress events for ids not known yet, newest last.
+    early_progress: VecDeque<(String, String, Option<String>)>,
 }
 
 impl Store {
@@ -143,6 +171,10 @@ impl Store {
             files: HashMap::new(),
             file_order: VecDeque::new(),
             file_bytes: 0,
+            next_upload: 0,
+            uploads: HashMap::new(),
+            upload_ids: HashMap::new(),
+            early_progress: VecDeque::new(),
         }
     }
 
@@ -188,6 +220,16 @@ impl Store {
 
     pub fn lost(&mut self) {
         self.connection = Connection::Offline;
+        self.fail_uploads_in_flight();
+    }
+
+    /// Uploads whose answer went with the connection.
+    fn fail_uploads_in_flight(&mut self) {
+        for upload in self.uploads.values_mut() {
+            if upload.status == UploadStatus::Uploading {
+                upload.status = UploadStatus::Failed(OFFLINE.to_owned());
+            }
+        }
     }
 
     /// A connection is up: what was asked on the last one is lost, so the list, the agents and
@@ -195,6 +237,7 @@ impl Store {
     pub fn connected(&mut self) {
         self.connection = Connection::Online;
         self.asked.clear();
+        self.fail_uploads_in_flight();
         self.files.retain(|_, fetch| *fetch != FileFetch::Pending);
         self.ask(Asked::List, "sessions.list", json!({}));
         self.ask(Asked::Agents, "agents.cad", json!({}));
@@ -256,12 +299,13 @@ impl Store {
         }
     }
 
-    /// Sends `text` with `key` as its idempotency key and what the user pointed at; a new chat
-    /// starts when none is open.
-    pub fn send(&mut self, text: &str, key: String, pointing: Option<Value>) {
-        if !self.online() || text.trim().is_empty() {
+    /// Sends `text` with `key` as its idempotency key, what the user pointed at and the ready
+    /// uploads `files` (pi-core file ids); a new chat starts when none is open.
+    pub fn send(&mut self, text: &str, key: String, pointing: Option<Value>, files: &[String]) {
+        if !self.online() || (text.trim().is_empty() && files.is_empty()) {
             return;
         }
+        let attached: Vec<ChatMessage> = files.iter().map(|id| self.attached(id)).collect();
         let selected = self.agents.selected.clone();
         let chat = self.chat.get_or_insert_with(|| {
             self.next_generation += 1;
@@ -272,21 +316,112 @@ impl Store {
             return;
         };
         chat.flush_streaming();
-        chat.entries.push(Entry::Shown(ChatMessage::User(text.to_owned())));
+        if !text.trim().is_empty() {
+            chat.entries.push(Entry::Shown(ChatMessage::User(text.to_owned())));
+        }
+        chat.entries.extend(attached.into_iter().map(Entry::Shown));
         chat.error = None;
         if chat.first_run {
-            chat.queued.push((text.to_owned(), key, pointing));
+            chat.queued.push(Queued { text: text.to_owned(), key, pointing, files: files.to_vec() });
             return;
         }
         chat.running = true;
         chat.agent_id = Some(agent_id.clone());
-        let mut params = run_params(&agent_id, text, key, pointing);
+        let mut params = run_params(&agent_id, text, key, pointing, files);
         match &chat.id {
             Some(id) => params["sessionId"] = json!(id),
             None => chat.first_run = true,
         }
         let generation = chat.generation;
         self.ask(Asked::Run { generation }, "agent.run", params);
+    }
+
+    /// The chat item of attached file `id`, from its upload.
+    fn attached(&self, id: &str) -> ChatMessage {
+        let upload = self.upload_ids.get(id).and_then(|key| self.uploads.get(key));
+        ChatMessage::File {
+            id: id.to_owned(),
+            name: upload.map_or_else(|| id.to_owned(), |upload| upload.name.clone()),
+            mime: upload.map(|upload| upload.mime.clone()).unwrap_or_default(),
+            size: upload.map_or(0, |upload| upload.size),
+        }
+    }
+
+    /// Starts uploading `name` for the next message (into the open chat's organisation, else the
+    /// selected agent's); returns the key its state is read by.
+    pub fn upload(&mut self, name: &str, bytes: &[u8]) -> u64 {
+        self.next_upload += 1;
+        let key = self.next_upload;
+        let status = if !self.online() {
+            UploadStatus::Failed(OFFLINE.to_owned())
+        } else if bytes.len() > UPLOAD_MAX_BYTES {
+            UploadStatus::Failed("Tệp lớn hơn 50 MB.".to_owned())
+        } else {
+            UploadStatus::Uploading
+        };
+        let start = status == UploadStatus::Uploading;
+        self.uploads.insert(key, Upload { name: name.to_owned(), mime: String::new(), size: bytes.len() as u64, status });
+        if start {
+            let mut params = json!({"name": name, "data": STANDARD.encode(bytes)});
+            if let Some(id) = self.chat.as_ref().and_then(|chat| chat.id.clone()) {
+                params["sessionId"] = json!(id);
+            }
+            if let Some(agent_id) = self.chat.as_ref().and_then(|chat| chat.agent_id.clone()).or_else(|| self.agents.selected.clone()) {
+                params["agentId"] = json!(agent_id);
+            }
+            self.ask(Asked::Upload(key), "files.upload", params);
+        }
+        key
+    }
+
+    pub fn upload_state(&self, key: u64) -> Option<Upload> {
+        self.uploads.get(&key).cloned()
+    }
+
+    pub fn forget_upload(&mut self, key: u64) {
+        self.uploads.remove(&key);
+        self.upload_ids.retain(|_, known| *known != key);
+    }
+
+    fn uploaded(&mut self, key: u64, payload: &Value) {
+        let Some(upload) = self.uploads.get_mut(&key) else { return };
+        let (id, extract_status) = match frames::uploaded(payload) {
+            Ok(answer) => answer,
+            Err(message) => {
+                upload.status = UploadStatus::Failed(message);
+                return;
+            }
+        };
+        if let Some(mime) = payload.get("mime").and_then(Value::as_str) {
+            upload.mime = mime.to_owned();
+        }
+        if let Some(size) = payload.get("size").and_then(Value::as_u64) {
+            upload.size = size;
+        }
+        upload.status = UploadStatus::Processing;
+        self.upload_ids.insert(id.clone(), key);
+        self.progress(&id, &extract_status, None);
+        let early: Vec<_> = self.early_progress.iter().filter(|(known, ..)| *known == id).cloned().collect();
+        self.early_progress.retain(|(known, ..)| *known != id);
+        for (_, status, error) in early {
+            self.progress(&id, &status, error);
+        }
+    }
+
+    /// File `id`'s extraction reached `status`.
+    fn progress(&mut self, id: &str, status: &str, error: Option<String>) {
+        let Some(upload) = self.upload_ids.get(id).and_then(|key| self.uploads.get_mut(key)) else {
+            if self.early_progress.len() == EARLY_PROGRESS {
+                self.early_progress.pop_front();
+            }
+            self.early_progress.push_back((id.to_owned(), status.to_owned(), error));
+            return;
+        };
+        match status {
+            "ready" => upload.status = UploadStatus::Ready(id.to_owned()),
+            "failed" | "unsupported" => upload.status = UploadStatus::Failed(error.unwrap_or_else(|| "Tệp này không đọc được.".to_owned())),
+            _ => {}
+        }
     }
 
     pub fn stop(&mut self) {
@@ -415,8 +550,8 @@ impl Store {
                     chat.id = payload.get("sessionId").and_then(Value::as_str).map(str::to_owned);
                     let queued = std::mem::take(&mut chat.queued);
                     if let (Some(id), Some(agent_id)) = (chat.id.clone(), chat.agent_id.clone()) {
-                        for (text, key, pointing) in queued {
-                            let mut params = run_params(&agent_id, &text, key, pointing);
+                        for Queued { text, key, pointing, files } in queued {
+                            let mut params = run_params(&agent_id, &text, key, pointing, &files);
                             params["sessionId"] = json!(id);
                             self.ask(Asked::Run { generation }, "agent.run", params);
                         }
@@ -445,6 +580,13 @@ impl Store {
                 };
                 self.keep_file(file_id, fetch);
             }
+            (Asked::Upload(key), Ok(payload)) => self.uploaded(key, &payload),
+            (Asked::Upload(key), Err(failure)) => {
+                if let Some(upload) = self.uploads.get_mut(&key) {
+                    // A pi-core that predates uploads from the panel.
+                    upload.status = if failure.code == "not_found" { UploadStatus::Unsupported } else { UploadStatus::Failed(failure.message) };
+                }
+            }
             (Asked::List | Asked::Agents | Asked::Other, Err(failure)) => {
                 log::warn!("pi-core chat: {} ({})", failure.message, failure.code);
             }
@@ -453,6 +595,13 @@ impl Store {
     }
 
     fn on_event(&mut self, name: &str, payload: &Value) {
+        // Uploads outlive the chat they were added in, or start with none open.
+        if name == "file.progress" {
+            if let Some((id, status, error)) = frames::file_progress(payload) {
+                self.progress(&id, &status, error);
+            }
+            return;
+        }
         let Some(chat) = &mut self.chat else { return };
         let run_id = payload.get("runId").and_then(Value::as_str).unwrap_or_default();
         if name == "run.started" {
@@ -566,7 +715,7 @@ mod tests {
         let mut store = online();
         store.open_chat(Some("s1"));
         store.take_outbox();
-        store.send("Sửa chỗ này", "k1".into(), Some(pointing()));
+        store.send("Sửa chỗ này", "k1".into(), Some(pointing()), &[]);
         let sent = runs(&mut store);
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0]["params"]["cadPointing"], pointing());
@@ -576,7 +725,7 @@ mod tests {
     #[test]
     fn send_without_pointing_has_no_key() {
         let mut store = online();
-        store.send("Chào", "k1".into(), None);
+        store.send("Chào", "k1".into(), None, &[]);
         let sent = runs(&mut store);
         assert_eq!(sent.len(), 1);
         assert!(sent[0]["params"].get("cadPointing").is_none(), "{}", sent[0]);
@@ -585,10 +734,10 @@ mod tests {
     #[test]
     fn queued_message_keeps_its_pointing() {
         let mut store = online();
-        store.send("Vẽ trục", "k1".into(), None);
+        store.send("Vẽ trục", "k1".into(), None, &[]);
         let first = runs(&mut store);
         let id = first[0]["id"].as_str().unwrap().to_owned();
-        store.send("Sửa chỗ này", "k2".into(), Some(pointing()));
+        store.send("Sửa chỗ này", "k2".into(), Some(pointing()), &[]);
         assert!(runs(&mut store).is_empty(), "it waits for the new chat's id");
         store.on_frame(Incoming::Res { id, outcome: Ok(json!({"runId": "r1", "sessionId": "s1"})) });
         let queued = runs(&mut store);

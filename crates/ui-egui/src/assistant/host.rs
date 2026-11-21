@@ -1,9 +1,11 @@
 //! The host side of the assistant panel. Every method returns at once: the host sends requests on
 //! its own thread and the panel sees their outcome in a later frame.
 
+use std::sync::Arc;
+
 use serde_json::Value;
 
-use super::model::{AgentChoice, ApprovalDecision, ChatLink, ChatSummary, Conversation, FileFetch};
+use super::model::{AgentChoice, ApprovalDecision, ChatLink, ChatSummary, Conversation, FileFetch, Upload};
 
 pub trait AssistantHost {
     /// The chat connection's state.
@@ -15,8 +17,14 @@ pub trait AssistantHost {
     /// Opens chat `id` (its history, then its live run), or a new empty chat with `None`.
     fn open_chat(&self, id: Option<&str>);
     /// Sends `text` in the open chat, starting a new chat when none is open; mid-run it steers the run.
-    /// `pointing` is what the user pointed at on the drawing in view (pi-core's `cadPointing`).
-    fn send(&self, text: &str, pointing: Option<Value>);
+    /// `pointing` is what the user pointed at on the drawing in view (pi-core's `cadPointing`); `files`
+    /// are the pi-core ids of ready uploads, and with them `text` may be empty.
+    fn send(&self, text: &str, pointing: Option<Value>, files: &[String]);
+    /// Starts uploading file `name` for the next message; returns the key its state is read by.
+    fn upload(&self, name: &str, bytes: Arc<[u8]>) -> u64;
+    fn upload_state(&self, key: u64) -> Option<Upload>;
+    /// Drops upload `key` (its chip was removed or sent).
+    fn forget_upload(&self, key: u64);
     /// Stops the open chat's run.
     fn stop(&self);
     /// Answers an approval card of the open chat.

@@ -513,7 +513,7 @@ fn input(ui: &mut egui::Ui, app: &mut CadApp, state: &mut State, host: &dyn Assi
     });
     if send {
         let text = state.draft.trim().to_owned();
-        host.send(&text, pointed(app, state));
+        host.send(&text, pointed(app, state), &[]);
         state.draft.clear();
         // The selection chip stays: it follows the selection, not the message.
         state.pointing.items.clear();

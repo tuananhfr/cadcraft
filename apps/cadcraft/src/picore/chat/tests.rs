@@ -2,6 +2,7 @@
 #![expect(clippy::result_large_err, reason = "tungstenite's handshake callback returns its HTTP response as the error")]
 
 use std::net::{TcpListener, TcpStream};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -10,7 +11,7 @@ use tungstenite::protocol::CloseFrame;
 use tungstenite::protocol::frame::coding::CloseCode;
 use tungstenite::{Error, Message, WebSocket};
 
-use cadcraft_ui_egui::assistant::{Agent, AgentChoice, Approval, ApprovalDecision, AssistantHost, ChatLink, ChatMessage, FileFetch};
+use cadcraft_ui_egui::assistant::{Agent, AgentChoice, Approval, ApprovalDecision, AssistantHost, ChatLink, ChatMessage, FileFetch, UploadStatus};
 
 use super::{DesktopAssistant, client};
 
@@ -277,9 +278,9 @@ fn send_on_a_new_chat_adopts_the_returned_session_id() {
     let (_listener, chat, mut peer) = online();
     chat.open_chat(None);
     assert_eq!(chat.current().unwrap().id, None);
-    chat.send("Vẽ trục", None);
+    chat.send("Vẽ trục", None, &[]);
     // A second message before pi-core named the chat waits for the name.
-    chat.send("Thêm cột", None);
+    chat.send("Thêm cột", None, &[]);
     let run = peer.expect(&chat, "agent.run");
     let params = &run["params"];
     assert_eq!((params["agentId"].as_str(), params["text"].as_str()), (Some("a1"), Some("Vẽ trục")), "{run}");
@@ -304,7 +305,7 @@ fn send_on_a_new_chat_adopts_the_returned_session_id() {
     peer.reply(&list, json!({"sessions": [{"sessionId": "s-new", "agentId": "a1", "title": "Trục", "lastActiveAt": "2026-11-12T08:00:00.000Z"}]}));
     wait_for(&chat, "the list", |chat| !chat.chats().is_empty());
     assert_eq!(chat.chats()[0].title, "Trục");
-    chat.send("Đổi màu", None);
+    chat.send("Đổi màu", None, &[]);
     let steer = peer.expect(&chat, "agent.run");
     assert_eq!(steer["params"]["sessionId"], "s-new");
 }
@@ -507,4 +508,82 @@ fn replaced_mirrors_the_device_socket_and_take_over_is_reported_once() {
     assert_eq!(chat.state(), ChatLink::Online);
     let titles = chat.inner.borrow().titles.clone();
     assert_eq!(titles.len(), app.session.docs.len());
+}
+
+fn upload_status(chat: &DesktopAssistant, key: u64) -> Option<UploadStatus> {
+    chat.upload_state(key).map(|upload| upload.status)
+}
+
+/// Uploads "a.png" and answers its `files.upload` with `extract_status`.
+fn uploaded(chat: &DesktopAssistant, peer: &mut Peer, extract_status: &str) -> u64 {
+    let key = chat.upload("a.png", Arc::from(vec![1u8, 2, 3]));
+    let request = peer.expect(chat, "files.upload");
+    peer.reply(&request, json!({"id": "f1", "name": "a.png", "mime": "image/png", "size": 3, "extractStatus": extract_status}));
+    key
+}
+
+#[test]
+fn upload_sends_files_upload_and_follows_progress() {
+    let (_listener, chat, mut peer) = online();
+    let key = chat.upload("a.png", Arc::from(vec![1u8, 2, 3]));
+    assert_eq!(upload_status(&chat, key), Some(UploadStatus::Uploading));
+    let request = peer.expect(&chat, "files.upload");
+    assert_eq!(request["params"]["name"], "a.png");
+    assert_eq!(request["params"]["data"], "AQID");
+    assert_eq!(request["params"]["agentId"], "a1");
+    peer.reply(&request, json!({"id": "f1", "name": "a.png", "mime": "image/png", "size": 3, "extractStatus": "pending"}));
+    wait_for(&chat, "processing", |chat| upload_status(chat, key) == Some(UploadStatus::Processing));
+    let upload = chat.upload_state(key).unwrap();
+    assert_eq!((upload.name.as_str(), upload.mime.as_str(), upload.size), ("a.png", "image/png", 3));
+    peer.event(json!({"type": "file.progress", "fileId": "f1", "status": "ready", "done": 1, "total": 1}));
+    wait_for(&chat, "ready", |chat| upload_status(chat, key) == Some(UploadStatus::Ready("f1".into())));
+}
+
+#[test]
+fn a_failed_extraction_fails_the_upload() {
+    let (_listener, chat, mut peer) = online();
+    let key = uploaded(&chat, &mut peer, "pending");
+    wait_for(&chat, "processing", |chat| upload_status(chat, key) == Some(UploadStatus::Processing));
+    peer.event(json!({"type": "file.progress", "fileId": "f1", "status": "failed", "done": 1, "total": 1, "error": "bad scan"}));
+    wait_for(&chat, "failed", |chat| upload_status(chat, key) == Some(UploadStatus::Failed("bad scan".into())));
+}
+
+#[test]
+fn an_old_pi_core_without_files_upload_is_unsupported() {
+    let (_listener, chat, mut peer) = online();
+    let key = chat.upload("a.png", Arc::from(vec![1u8, 2, 3]));
+    let request = peer.expect(&chat, "files.upload");
+    peer.fail(&request, "not_found", "Unknown method: files.upload");
+    wait_for(&chat, "unsupported", |chat| upload_status(chat, key) == Some(UploadStatus::Unsupported));
+}
+
+#[test]
+fn an_upload_over_50_mib_fails_without_a_request() {
+    let (_listener, chat, mut peer) = online();
+    let key = chat.upload("big.pdf", Arc::from(vec![0u8; 50 * 1024 * 1024 + 1]));
+    assert_eq!(upload_status(&chat, key), Some(UploadStatus::Failed("Tệp lớn hơn 50 MB.".into())));
+    assert!(peer.next_within(&chat, Duration::from_millis(200)).is_none(), "a request went out");
+}
+
+#[test]
+fn file_progress_is_handled_with_no_chat_open() {
+    let (_listener, chat, mut peer) = online();
+    assert!(chat.current().is_none());
+    let key = uploaded(&chat, &mut peer, "pending");
+    wait_for(&chat, "processing", |chat| upload_status(chat, key) == Some(UploadStatus::Processing));
+    peer.event(json!({"type": "file.progress", "fileId": "f1", "status": "ready", "done": 1, "total": 1}));
+    wait_for(&chat, "ready", |chat| upload_status(chat, key) == Some(UploadStatus::Ready("f1".into())));
+}
+
+#[test]
+fn send_with_files_puts_them_in_attachments() {
+    let (_listener, chat, mut peer) = online();
+    let key = uploaded(&chat, &mut peer, "ready");
+    wait_for(&chat, "ready", |chat| upload_status(chat, key) == Some(UploadStatus::Ready("f1".into())));
+    chat.send("", None, &["f1".to_owned()]);
+    let run = peer.expect(&chat, "agent.run");
+    assert_eq!(run["params"]["attachments"], json!(["f1"]));
+    assert_eq!(run["params"]["text"], "");
+    let last = messages(&chat).last().cloned();
+    assert!(matches!(&last, Some(ChatMessage::File { id, name, .. }) if id == "f1" && name == "a.png"), "{last:?}");
 }
