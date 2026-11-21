@@ -14,9 +14,9 @@ use cadcraft_ui_egui::picore::{PicoreHost, Status};
 use super::*;
 use crate::picore::drawing_ref::window_id;
 use crate::picore::pairing::Opener;
-use crate::picore::{DesktopPicore, Picore};
 use crate::picore::protocol::PROTOCOL_3;
 use crate::picore::token_store::{Device, FileStore, TokenStore};
+use crate::picore::{DesktopPicore, Picore};
 
 fn fast() -> Timing {
     Timing {
@@ -329,7 +329,13 @@ fn revoke(socket: &mut WebSocket<TcpStream>) {
 }
 
 /// A host paired as `device`, its device socket accepted and greeted.
-fn paired_host(listener: &TcpListener, server: &str, store: Arc<FileStore>, device: &Device, chats: &mut Vec<WebSocket<TcpStream>>) -> (DesktopPicore, WebSocket<TcpStream>) {
+fn paired_host(
+    listener: &TcpListener,
+    server: &str,
+    store: Arc<FileStore>,
+    device: &Device,
+    chats: &mut Vec<WebSocket<TcpStream>>,
+) -> (DesktopPicore, WebSocket<TcpStream>) {
     store.save(device).unwrap();
     let open: Opener = Arc::new(|_: &str| Err("no browser in tests".to_owned()));
     let host = DesktopPicore::new(egui::Context::default(), store, open, server);

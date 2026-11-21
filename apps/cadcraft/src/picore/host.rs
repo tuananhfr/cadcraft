@@ -135,7 +135,9 @@ impl DesktopPicore {
         match stored {
             Some(device) if device.token != inner.picore.token() && device.server == inner.server => self.connect_with(inner, device),
             stored => {
-                if stored.is_some_and(|device| device.token == inner.picore.token()) && let Err(e) = self.store.clear() {
+                if stored.is_some_and(|device| device.token == inner.picore.token())
+                    && let Err(e) = self.store.clear()
+                {
                     log::error!("pi-core: the revoked device token could not be removed: {e}");
                 }
                 self.assistant.disconnect();
