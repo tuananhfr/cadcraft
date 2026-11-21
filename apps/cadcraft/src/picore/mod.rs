@@ -75,6 +75,8 @@ pub struct Picore {
     runner: runner::Runner,
     /// The state last sent on this connection.
     sent_state: Option<State>,
+    /// The device token of the latest connect: a revoke names this token.
+    token: String,
     /// This process's window id, the same on every connection.
     window: String,
     /// The AI summary of the tab in view, for its `(uid, revision)`: counting walks every entity.
@@ -109,6 +111,7 @@ impl Picore {
             link: None,
             runner: runner::Runner::default(),
             sent_state: None,
+            token: String::new(),
             window,
             ai_cache: None,
             protocol: Arc::new(AtomicU32::new(protocol::PROTOCOL_LATEST)),
@@ -121,6 +124,7 @@ impl Picore {
     /// `name` is the computer's name in pi-core's device list; empty means this computer's own.
     pub fn connect(&mut self, server: &str, token: &str, name: &str) {
         self.disconnect();
+        token.clone_into(&mut self.token);
         let url = match socket::ws_url(server) {
             Ok(url) => url,
             Err(message) => {
@@ -151,6 +155,11 @@ impl Picore {
 
     pub fn status(&self) -> PicoreStatus {
         self.shared.status()
+    }
+
+    /// The device token this window connected with.
+    pub fn token(&self) -> &str {
+        &self.token
     }
 
     /// Runs once pi-core revokes this app's device token.

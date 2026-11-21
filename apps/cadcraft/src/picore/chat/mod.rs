@@ -56,8 +56,9 @@ impl DesktopAssistant {
         DesktopAssistant { ctx, timing, inner: RefCell::new(inner) }
     }
 
-    /// Connects with the device socket's server and token; the same pair again keeps a live connection.
-    pub fn connect(&self, server: &str, token: &str) {
+    /// Connects with the device socket's server and token as this process's `window`; the same
+    /// pair again keeps a live connection.
+    pub fn connect(&self, server: &str, token: &str, window: &str) {
         let Ok(mut inner) = self.inner.try_borrow_mut() else { return };
         let credentials = (server.to_owned(), token.to_owned());
         let live = inner.link.as_ref().is_some_and(|link| !link.ended);
@@ -69,7 +70,7 @@ impl DesktopAssistant {
         if inner.credentials.as_ref() != Some(&credentials) {
             inner.store = Store::new(true);
         }
-        let url = match client::chat_url(server) {
+        let url = match client::chat_url(server, window) {
             Ok(url) => url,
             Err(message) => {
                 log::warn!("pi-core chat: {message}");

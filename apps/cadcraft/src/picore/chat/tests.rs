@@ -18,6 +18,8 @@ use cadcraft_ui_egui::assistant::{
 
 use super::{DesktopAssistant, client};
 
+const WINDOW: &str = "0123456789abcdef0123456789abcdef";
+
 fn fast() -> client::Timing {
     client::Timing {
         backoff_start: Duration::from_millis(50),
@@ -120,7 +122,7 @@ fn wait_for(chat: &DesktopAssistant, what: &str, want: impl Fn(&DesktopAssistant
 fn online() -> (TcpListener, DesktopAssistant, Peer) {
     let (listener, server) = listen();
     let chat = DesktopAssistant::with_timing(egui::Context::default(), fast());
-    chat.connect(&server, "device-token-1");
+    chat.connect(&server, "device-token-1", WINDOW);
     let (mut peer, _) = Peer::accept(&listener);
     wait_for(&chat, "online", |chat| chat.state() == ChatLink::Online);
     for _ in 0..2 {
@@ -161,7 +163,7 @@ fn connects_with_the_device_bearer_and_no_origin() {
     let (listener, server) = listen();
     let chat = DesktopAssistant::with_timing(egui::Context::default(), fast());
     assert_eq!(chat.state(), ChatLink::Unpaired);
-    chat.connect(&server, "device-token-1");
+    chat.connect(&server, "device-token-1", WINDOW);
     assert_eq!(chat.state(), ChatLink::Connecting);
     let (mut peer, upgraded) = Peer::accept(&listener);
     assert_eq!(upgraded.path, "/ws");
@@ -173,14 +175,19 @@ fn connects_with_the_device_bearer_and_no_origin() {
     asked.sort();
     assert_eq!(asked, ["agents.cad", "sessions.list"]);
     // The same server and token again keeps the live connection.
-    chat.connect(&server, "device-token-1");
+    chat.connect(&server, "device-token-1", WINDOW);
     listener.set_nonblocking(true).unwrap();
     std::thread::sleep(Duration::from_millis(200));
     assert!(listener.accept().is_err(), "a second connection was made");
-    assert_eq!(client::chat_url("https://pi-core.tekshot.ai/").unwrap(), "wss://pi-core.tekshot.ai/ws");
-    assert!(client::chat_url("http://example.com").is_err());
+    assert!(client::chat_url("http://example.com", WINDOW).is_err());
     chat.disconnect();
     assert_eq!(chat.state(), ChatLink::Unpaired);
+}
+
+#[test]
+fn chat_url_names_the_window() {
+    assert_eq!(client::chat_url("https://pi.example", WINDOW).unwrap(), format!("wss://pi.example/ws?window={WINDOW}"));
+    assert_eq!(client::chat_url("https://pi-core.tekshot.ai/", WINDOW).unwrap(), format!("wss://pi-core.tekshot.ai/ws?window={WINDOW}"));
 }
 
 #[test]
@@ -441,7 +448,7 @@ fn files_read_fills_the_cache_once() {
 fn agents_cad_selects_the_default() {
     let (listener, server) = listen();
     let chat = DesktopAssistant::with_timing(egui::Context::default(), fast());
-    chat.connect(&server, "t");
+    chat.connect(&server, "t", WINDOW);
     let (mut peer, _) = Peer::accept(&listener);
     assert_eq!(chat.agents(), AgentChoice::default());
     let agents = peer.expect(&chat, "agents.cad");
@@ -456,7 +463,7 @@ fn agents_cad_selects_the_default() {
     // A pi-core without the panel's methods.
     let (listener, server) = listen();
     let old = DesktopAssistant::with_timing(egui::Context::default(), fast());
-    old.connect(&server, "t");
+    old.connect(&server, "t", WINDOW);
     let (mut peer, _) = Peer::accept(&listener);
     let agents = peer.expect(&old, "agents.cad");
     peer.fail(&agents, "not_found", "Unknown method: agents.cad");
@@ -484,7 +491,7 @@ fn a_web_only_message_kind_maps_to_unsupported() {
 fn a_server_that_refuses_the_bearer_is_unsupported() {
     let (listener, server) = listen();
     let chat = DesktopAssistant::with_timing(egui::Context::default(), fast());
-    chat.connect(&server, "t");
+    chat.connect(&server, "t", WINDOW);
     let (stream, _) = listener.accept().unwrap();
     let refused = tungstenite::accept_hdr(stream, |_: &Upgrade, _: Response| {
         let mut response = ErrorResponse::new(Some("Not signed in".into()));
@@ -936,7 +943,7 @@ fn run_end_error_is_shown_in_vietnamese() {
 fn no_agent_text_is_vietnamese() {
     let (listener, server) = listen();
     let chat = DesktopAssistant::with_timing(egui::Context::default(), fast());
-    chat.connect(&server, "device-token-1");
+    chat.connect(&server, "device-token-1", WINDOW);
     let (mut peer, _) = Peer::accept(&listener);
     wait_for(&chat, "online", |chat| chat.state() == ChatLink::Online);
     for _ in 0..2 {
