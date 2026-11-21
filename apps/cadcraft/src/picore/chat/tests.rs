@@ -776,7 +776,10 @@ fn live_delegate_events_build_the_card() {
     peer.event(json!({"type": "delegate.started", "runId": "r1", "toolCallId": "t1", "index": 0, "agentName": "cad-drafter", "childSessionId": "x"}));
     peer.event(delegate_event(0, "cad_apply", "running"));
     peer.event(delegate_event(0, "cad_apply", "done"));
-    wait_for(&chat, "the step", |chat| last_delegate(chat).is_some_and(|card| card.tasks.first().is_some_and(|task| task.steps.first().is_some_and(|step| step.1 == StepStatus::Done))));
+    wait_for(&chat, "the step", |chat| {
+        last_delegate(chat)
+            .is_some_and(|card| card.tasks.first().is_some_and(|task| task.steps.first().is_some_and(|step| step.1 == StepStatus::Done)))
+    });
     let card = last_delegate(&chat).unwrap();
     assert_eq!(card.tasks.len(), 1);
     let task = &card.tasks[0];
