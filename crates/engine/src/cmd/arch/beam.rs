@@ -85,7 +85,9 @@ pub(crate) fn beams(doc: &Drawing) -> Vec<BeamRec> {
         }
         let Some(rec) = from_tag(&data) else { continue };
         let (p, q) = (l.a.xy(), l.b.xy());
-        let placed = sides(rec.a, rec.b, rec.width).iter().any(|(s, t)| (p.near(*s, VALID_TOL) && q.near(*t, VALID_TOL)) || (p.near(*t, VALID_TOL) && q.near(*s, VALID_TOL)));
+        let placed = sides(rec.a, rec.b, rec.width)
+            .iter()
+            .any(|(s, t)| (p.near(*s, VALID_TOL) && q.near(*t, VALID_TOL)) || (p.near(*t, VALID_TOL) && q.near(*s, VALID_TOL)));
         if placed && !seen.contains(&rec.id) {
             seen.insert(rec.id.clone());
             out.push(rec);
