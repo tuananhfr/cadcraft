@@ -35,6 +35,7 @@ mod rebuild;
 mod report;
 mod room;
 mod schedule;
+mod section;
 mod slab;
 mod stair;
 mod stair_layout;
