@@ -11,6 +11,44 @@ pub fn apply(s: &mut Session, ops: Value) -> Value {
     s.execute("arch.apply", &params).unwrap_or_else(|e| panic!("arch.apply failed: {e}"))
 }
 
+/// A session holding one new metric drawing.
+pub fn metric() -> Session {
+    let mut s = Session::new();
+    s.new_drawing(true);
+    s
+}
+
+/// The `plan` op of [`plan`]: its extent reaches from 3000 left of and below `origin` to 15000
+/// right of and above it.
+pub fn plan_op(id: &str, (level, elevation, height): (&str, f64, Option<f64>), origin: [f64; 2], discipline: &str) -> Value {
+    let [x, y] = origin;
+    json!({
+        "op": "plan", "id": id, "discipline": discipline,
+        "level": {"id": level, "name": level, "elevation": elevation, "height": height},
+        "origin": origin,
+        "extent": [[x - 3000.0, y - 3000.0], [x + 15000.0, y + 15000.0]],
+    })
+}
+
+/// Declares plan `id` of `level` (id, elevation, height) at `origin`.
+pub fn plan(s: &mut Session, id: &str, level: (&str, f64, Option<f64>), origin: [f64; 2], discipline: &str) {
+    apply(s, json!([plan_op(id, level, origin, discipline)]));
+}
+
+/// Runs `arch.apply`, which must fail and leave the drawing and its undo history as they were;
+/// returns the error text.
+pub fn apply_err(s: &mut Session, ops: Value) -> String {
+    let params = if ops.is_array() { json!({ "ops": ops }) } else { ops };
+    let (count, undo) = (s.doc().unwrap().model.len(), s.state().unwrap().undo.len());
+    let err = match s.execute("arch.apply", &params) {
+        Ok(r) => panic!("arch.apply should fail: {r}"),
+        Err(e) => e.to_string(),
+    };
+    assert_eq!(s.doc().unwrap().model.len(), count, "the failed batch changed the drawing: {err}");
+    assert_eq!(s.state().unwrap().undo.len(), undo, "the failed batch changed the undo history: {err}");
+    err
+}
+
 /// Model-space entities whose `PICORE_ARCH` tag has this `kind`.
 pub fn tagged(s: &Session, kind: &str) -> Vec<Handle> {
     let d = s.doc().unwrap();

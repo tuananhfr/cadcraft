@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::budget::{Budget, READ_LIMIT};
 use super::query::{num, point_json, text_parts, truncated};
-use crate::cmd::arch::agent_section;
+use crate::cmd::arch::{agent_section, building_section};
 use crate::ucs;
 use crate::{Result, Session};
 
@@ -229,6 +229,9 @@ pub(super) fn run(s: &mut Session, _p: &Value) -> Result<Value> {
     // Before the size of the fixed part is taken, so the lists shrink to leave it room.
     if let (Some(agent), Some(o)) = (agent_section(d), out.as_object_mut()) {
         o.insert("agent".into(), agent);
+    }
+    if let (Some(building), Some(o)) = (building_section(d), out.as_object_mut()) {
+        o.insert("building".into(), building);
     }
     if let (Some(ucs), Some(o)) = (ucs_row(d), out.as_object_mut()) {
         o.insert("ucs".into(), ucs);

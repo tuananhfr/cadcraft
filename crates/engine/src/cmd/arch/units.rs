@@ -28,3 +28,22 @@ pub(crate) fn linetype_scale(d: &Drawing, scale: f64) -> f64 {
     let per_mm = model_per_paper_mm(d, scale);
     if d.header.i64("MEASUREMENT", 0) == 1 { per_mm } else { per_mm * 25.4 }
 }
+
+/// `v` millimetres of the building in drawing units: a real size, drawn 1:1.
+pub(crate) fn mm(d: &Drawing, v: f64) -> f64 {
+    v * model_per_paper_mm(d, 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mm_follows_insunits() {
+        let mut d = Drawing::default();
+        for (insunits, want) in [(4, 1000.0), (6, 1.0), (0, 1000.0)] {
+            d.header.set_i64("INSUNITS", insunits);
+            assert_eq!(mm(&d, 1000.0), want, "INSUNITS {insunits}");
+        }
+    }
+}

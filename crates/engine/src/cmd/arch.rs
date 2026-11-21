@@ -23,6 +23,7 @@ pub(crate) mod names;
 mod opening;
 mod ops;
 mod place;
+mod plan;
 mod raw;
 mod rebuild;
 mod report;
@@ -53,6 +54,7 @@ pub(crate) use layers::{Layers, Role};
 use locate::FrameName;
 pub use marks::level_text;
 use ops::{Op, Pt, Raw};
+pub(crate) use plan::building_section;
 use standard::{Scale, Standard};
 pub(crate) use styles::ensure_vn;
 use styles::{StyleNames, Styles};
@@ -65,7 +67,7 @@ use crate::{EngineError, Result, Session, Snapshot};
 
 const ID: &str = "arch.apply";
 
-const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title|section_mark|elevation_mark|detail_mark|schedule|block, ...}] (1 to 500; all or nothing, one undo step; \
+const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title|section_mark|elevation_mark|detail_mark|schedule|block|plan, ...}] (1 to 500; all or nothing, one undo step; \
                       opening: {..., mark?: 1 to 16 characters (a door or window tag beside it, reading the mark and width x height \
                       in mm), height?, sill?}; \
                       move: {kind: wall|opening|dims, id, by: [dx, dy]}; \
@@ -92,10 +94,10 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       block: {name (a block the drawing has; the standard's blocks are added to it when pi-core applies the standard), \
                       at (its insertion point), rotation?: degrees, attributes?: {TAG: value}, scaled?: bool (default true: \
                       times the plot scale, for blocks drawn at paper size), layer?: layer name (default the symbol layer; \
-                      created when missing), id?} (its id as a symbol's)), \
+                      created when missing), id?} (its id as a symbol's);                       plan: {id, level: {id, name, elevation, height?: floor to floor} (drawing units; plans naming one level id                       must give it the same values, and two level ids never share an elevation), origin: [x, y] (the plan's                       building 0,0), extent: [[x0,y0],[x1,y1]] (the region it takes; objects drawn later without `plan` belong to                       the plan holding their first point), discipline?: arch|structure|water|electrical (default arch),                       title?: 1 line (default MẶT BẰNG and the level name), base?: plan id, replace?: bool (an existing id is                       refused unless true)} (its title centred under the extent)), \
                       scale?: \"1:N\" (default: the drawing's CANNOSCALE unless 1:1, else 1:100; default sizes are paper mm at this scale, \
                       and CANNOSCALE becomes it), \
-                      layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?, symbol?, table?: layer name}, \
+                      layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?, symbol?, table? (or schedule?), plan?,                       column?, struct_column?, beam?, slab?, stair?, lift?, ramp?, footing?, fixture?, furniture?, mark?, background?,                       section_cut?, section_hatch?, section_beyond?, elevation_outline?, elevation?, level?, water_cold?, water_hot?,                       drain?, vent?, lighting?, power?: layer name}, \
                       wall_fill?: \"solid\" (default) | \"none\" | hatch pattern name (cut walls around the batch are filled again; \
                       adopted walls stay unfilled unless wall_fill is given), \
                       styles?: {text?: text style name (default PICORE-VN, Arial, added when missing), \
@@ -371,6 +373,7 @@ fn step(op: &Op) -> Step<'_> {
         Op::DetailMark(o) => Step::Build(o),
         Op::Schedule(o) => Step::Build(o),
         Op::Block(o) => Step::Build(o),
+        Op::Plan(o) => Step::Build(o),
     }
 }
 

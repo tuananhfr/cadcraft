@@ -39,6 +39,7 @@ pub(crate) enum Op {
     DetailMark(DetailMark),
     Schedule(Schedule),
     Block(Block),
+    Plan(Plan),
 }
 
 impl Op {
@@ -63,6 +64,7 @@ impl Op {
             Op::DetailMark(_) => "detail_mark",
             Op::Schedule(_) => "schedule",
             Op::Block(_) => "block",
+            Op::Plan(_) => "plan",
         }
     }
 
@@ -92,6 +94,7 @@ impl Op {
             Op::DetailMark(m) => m.id.as_deref(),
             Op::Schedule(s) => s.id.as_deref(),
             Op::Block(b) => b.id.as_deref(),
+            Op::Plan(p) => Some(&p.id),
             _ => None,
         }
     }
@@ -519,6 +522,58 @@ pub(crate) struct Block {
     pub layer: Option<String>,
     #[serde(default)]
     pub id: Option<String>,
+}
+
+/// A floor plan: the region `extent` it occupies, its building origin and the level it shows.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Plan {
+    pub id: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub discipline: Discipline,
+    pub level: PlanLevel,
+    pub origin: Loc,
+    pub extent: [Pt; 2],
+    /// The plan drawn as this one's background.
+    #[serde(default)]
+    pub base: Option<String>,
+    #[serde(default)]
+    pub replace: bool,
+}
+
+/// A level as a plan names it: `elevation` above ±0.000 and `height` floor to floor, in drawing
+/// units.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PlanLevel {
+    pub id: String,
+    pub name: String,
+    pub elevation: f64,
+    #[serde(default)]
+    pub height: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Discipline {
+    #[default]
+    Arch,
+    Structure,
+    Water,
+    Electrical,
+}
+
+impl Discipline {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Discipline::Arch => "arch",
+            Discipline::Structure => "structure",
+            Discipline::Water => "water",
+            Discipline::Electrical => "electrical",
+        }
+    }
 }
 
 /// A room is redrawn from its walls or its boundary, never moved on its own.
