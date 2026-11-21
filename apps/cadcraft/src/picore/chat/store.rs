@@ -10,9 +10,10 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use cadcraft_ui_egui::assistant::{
     AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, DelegateCard, DelegateStatus, FileFetch, FormState,
-    StepStatus, Upload, UploadStatus,
+    SearchHit, StepStatus, Upload, UploadStatus,
 };
 
+use super::errors;
 use super::frames::{self, ChatRow, Failure, Incoming};
 
 /// Fetched files kept in memory; the oldest go first past this.
@@ -62,6 +63,11 @@ enum Asked {
     Upload(u64),
     /// `forms.submit` of the form card with this instance id.
     Form(String),
+    Renamed,
+    /// `sessions.delete` of the chat with this id.
+    Deleted(String),
+    /// `sessions.search`, with the search's generation: only the latest search's answer is shown.
+    Search(u64),
     /// Abort and approve: pi-core's events report what they changed.
     Other,
 }
@@ -218,6 +224,8 @@ pub struct Store {
     early_progress: VecDeque<(String, String, Option<String>)>,
     /// Form card instance id -> how its answer stands.
     forms: HashMap<String, FormState>,
+    search_generation: u64,
+    search_results: Option<Vec<SearchHit>>,
 }
 
 impl Store {
@@ -242,6 +250,8 @@ impl Store {
             upload_ids: HashMap::new(),
             early_progress: VecDeque::new(),
             forms: HashMap::new(),
+            search_generation: 0,
+            search_results: None,
         }
     }
 
@@ -372,6 +382,33 @@ impl Store {
         }
     }
 
+    pub fn rename_chat(&mut self, id: &str, title: &str) {
+        let title = title.trim();
+        if self.online() && !title.is_empty() {
+            self.ask(Asked::Renamed, "sessions.rename", json!({"sessionId": id, "title": title}));
+        }
+    }
+
+    pub fn delete_chat(&mut self, id: &str) {
+        if self.online() {
+            self.ask(Asked::Deleted(id.to_owned()), "sessions.delete", json!({"sessionId": id}));
+        }
+    }
+
+    /// Searches the user's chats; an empty query only clears the results (pi-core refuses it).
+    pub fn search(&mut self, query: &str) {
+        self.search_generation += 1;
+        self.search_results = None;
+        let query = query.trim();
+        if self.online() && !query.is_empty() {
+            self.ask(Asked::Search(self.search_generation), "sessions.search", json!({"query": query}));
+        }
+    }
+
+    pub fn search_results(&self) -> Option<Vec<SearchHit>> {
+        self.search_results.clone()
+    }
+
     /// Sends `text` with `key` as its idempotency key, what the user pointed at and the ready
     /// uploads `files` (pi-core file ids); a new chat starts when none is open.
     pub fn send(&mut self, text: &str, key: String, pointing: Option<Value>, files: &[String]) {
@@ -385,7 +422,7 @@ impl Store {
             Chat { generation: self.next_generation, ..Chat::default() }
         });
         let Some(agent_id) = chat.agent_id.clone().or(selected) else {
-            chat.error = Some("No agent with the UbotCAD tools is available.".to_owned());
+            chat.error = Some(errors::NO_AGENT.to_owned());
             return;
         };
         chat.flush_streaming();
@@ -545,7 +582,7 @@ impl Store {
                 FormState::Submitted
             }
             Some("invalid") => FormState::Invalid(frames::field_errors(payload)),
-            _ => FormState::Failed("pi-core sent an unknown answer to the form.".to_owned()),
+            _ => FormState::Failed(errors::FORM_ANSWER_UNKNOWN.to_owned()),
         }
     }
 
@@ -691,15 +728,15 @@ impl Store {
                 }
                 chat.first_run = false;
                 chat.queued.clear();
-                chat.error = Some(failure.message);
+                chat.error = Some(failure.shown());
             }
             (Asked::History { generation, .. } | Asked::Attach { generation }, Err(failure)) => {
                 let Some(chat) = self.chat_of(generation) else { return };
                 chat.loading = false;
-                chat.error = Some(failure.message);
+                chat.error = Some(failure.shown());
             }
             (Asked::File(file_id), outcome) => {
-                let fetch = match outcome.map_err(|failure| failure.message).and_then(|payload| frames::file(&payload)) {
+                let fetch = match outcome.map_err(|failure| failure.shown()).and_then(|payload| frames::file(&payload)) {
                     Ok((bytes, mime)) => FileFetch::Ready(Arc::from(bytes), mime),
                     Err(message) => FileFetch::Failed(message),
                 };
@@ -709,7 +746,7 @@ impl Store {
             (Asked::Upload(key), Err(failure)) => {
                 if let Some(upload) = self.uploads.get_mut(&key) {
                     // A pi-core that predates uploads from the panel.
-                    upload.status = if failure.code == "not_found" { UploadStatus::Unsupported } else { UploadStatus::Failed(failure.message) };
+                    upload.status = if failure.code == "not_found" { UploadStatus::Unsupported } else { UploadStatus::Failed(failure.shown()) };
                 }
             }
             (Asked::Form(instance_id), Ok(payload)) => {
@@ -721,15 +758,35 @@ impl Store {
                     // Answered on the web, or cancelled: the card closes.
                     "form_not_pending" => {
                         self.close_form(&instance_id, "");
-                        FormState::Failed(failure.message)
+                        FormState::Failed(failure.shown())
                     }
                     // A pi-core that predates form answers from the panel; a deleted form is `not_found` too.
                     "not_found" if failure.message.starts_with("Unknown method") => FormState::Failed(FORMS_UNSUPPORTED.to_owned()),
-                    _ => FormState::Failed(failure.message),
+                    "not_found" => FormState::Failed(errors::FORM_NOT_FOUND.to_owned()),
+                    _ => FormState::Failed(failure.shown()),
                 };
                 self.forms.insert(instance_id, state);
             }
-            (Asked::List | Asked::Agents | Asked::Other, Err(failure)) => {
+            (Asked::Renamed, Ok(_)) => self.ask(Asked::List, "sessions.list", json!({})),
+            (Asked::Deleted(id), Ok(_)) => {
+                if self.chat.as_ref().and_then(|chat| chat.id.as_deref()) == Some(id.as_str()) {
+                    self.open_chat(None);
+                }
+                self.chats.retain(|row| row.summary.id != id);
+                if let Some(hits) = &mut self.search_results {
+                    hits.retain(|hit| hit.id != id);
+                }
+                self.ask(Asked::List, "sessions.list", json!({}));
+            }
+            (Asked::Search(generation), outcome) => {
+                if generation == self.search_generation {
+                    self.search_results = Some(outcome.map(|payload| frames::search_hits(&payload)).unwrap_or_else(|failure| {
+                        log::warn!("pi-core chat search: {} ({})", failure.message, failure.code);
+                        Vec::new()
+                    }));
+                }
+            }
+            (Asked::List | Asked::Agents | Asked::Other | Asked::Renamed | Asked::Deleted(_), Err(failure)) => {
                 log::warn!("pi-core chat: {} ({})", failure.message, failure.code);
             }
             (Asked::Other, Ok(_)) => {}
@@ -832,8 +889,12 @@ impl Store {
         chat.running = false;
         chat.approvals.clear();
         if payload.get("status").and_then(Value::as_str) == Some("error") {
-            let message = payload.get("error").and_then(|error| error.get("message")).and_then(Value::as_str);
-            chat.error = Some(message.unwrap_or("The run failed.").to_owned());
+            let error = payload.get("error").filter(|error| error.is_object());
+            let text = |key: &str| error.and_then(|error| error.get(key)).and_then(Value::as_str).unwrap_or_default();
+            chat.error = Some(match error {
+                Some(_) => errors::shown(text("code"), text("message")),
+                None => errors::RUN_FAILED.to_owned(),
+            });
         }
         let (generation, id) = (chat.generation, chat.id.clone());
         self.ask(Asked::List, "sessions.list", json!({}));

@@ -4765,3 +4765,30 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	Vừa khung	Вмістити
 	Lưu ảnh…	Зберегти зображення…
 	Bấm để phóng to	Натисніть, щоб збільшити
+	Tìm chat…	Пошук чатів…
+	Không tìm thấy chat nào.	Чатів не знайдено.
+	Đổi tên	Перейменувати
+	Xoá	Видалити
+	Xoá chat này? Không hoàn tác được.	Видалити цей чат? Це не можна скасувати.
+	Thôi	Скасувати
+	pi-core gặp lỗi. Thử lại sau.	pi-core має помилку. Спробуйте пізніше.
+	Không tìm thấy cuộc trò chuyện hoặc tệp này.	Цю розмову або файл не знайдено.
+	Yêu cầu không hợp lệ: {message}	Недійсний запит: {message}
+	Máy này chưa được liên kết lại với pi-core.	Цей комп’ютер ще не прив’язано до pi-core знову.
+	pi-core đang chuyển máy chủ cho cuộc trò chuyện này. Thử lại sau giây lát.	pi-core переносить цю розмову на інший сервер. Спробуйте за мить.
+	Trợ lý chưa có tài khoản mô hình. Nhờ quản trị kiểm tra.	Помічник ще не має облікового запису моделі. Попросіть адміністратора перевірити.
+	Tệp lớn hơn 50 MB.	Файл більший за 50 МБ.
+	Loại tệp này chưa được hỗ trợ.	Цей тип файлу ще не підтримується.
+	Biểu mẫu này đã được gửi hoặc đã hủy.	Цю форму вже надіслано або скасовано.
+	pi-core trả lời quá lâu. Thử lại.	pi-core відповідає надто довго. Спробуйте ще раз.
+	pi-core báo lỗi: {message}	pi-core повідомляє про помилку: {message}
+	pi-core báo lỗi.	pi-core повідомляє про помилку.
+	Chưa có agent nào bật công cụ UbotCAD.	Жоден агент не має інструментів UbotCAD.
+	Lượt trả lời bị lỗi.	Відповідь завершилася помилкою.
+	pi-core không gửi dữ liệu tệp.	pi-core не надіслав даних файлу.
+	Dữ liệu tệp từ pi-core không đọc được ({e}).	Не вдалося прочитати дані файлу від pi-core ({e}).
+	Không tìm thấy biểu mẫu này.	Цю форму не знайдено.
+	pi-core trả lời biểu mẫu không rõ.	pi-core надіслав незрозумілу відповідь на форму.
+	pi-core không gửi mã tệp.	pi-core не надіслав ідентифікатор файлу.
+	Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.	Помічник ШІ чекає, поки ви завершите команду {command}. Завершіть команду або натисніть Esc, щоб помічник креслив далі.
+	Huỷ lệnh của tôi	Скасувати мою команду

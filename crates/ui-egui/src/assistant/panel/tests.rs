@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 use super::*;
 use crate::Services;
 use crate::assistant::model::{
-    Agent, Approval, ApprovalDecision, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField, FormState, StepStatus, Upload,
-    UploadStatus,
+    Agent, Approval, ApprovalDecision, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField, FormState, SearchHit, StepStatus,
+    Upload, UploadStatus,
 };
 use crate::menus::Entry;
 use crate::picore::{PicoreHost, Status};
@@ -39,6 +39,10 @@ pub(crate) struct Fake {
     take_overs: Cell<usize>,
     pub(crate) forms: RefCell<Vec<(String, Value)>>,
     pub(crate) form_states: RefCell<HashMap<String, FormState>>,
+    renamed: RefCell<Vec<(String, String)>>,
+    deleted: RefCell<Vec<String>>,
+    searches: RefCell<Vec<String>>,
+    hits: RefCell<Option<Vec<SearchHit>>>,
 }
 
 impl AssistantHost for Fake {
@@ -91,6 +95,22 @@ impl AssistantHost for Fake {
     }
     fn form_state(&self, instance_id: &str) -> FormState {
         self.form_states.borrow().get(instance_id).cloned().unwrap_or_default()
+    }
+    fn rename_chat(&self, id: &str, title: &str) {
+        self.renamed.borrow_mut().push((id.to_owned(), title.to_owned()));
+    }
+    fn delete_chat(&self, id: &str) {
+        self.deleted.borrow_mut().push(id.to_owned());
+    }
+    fn search(&self, query: &str) {
+        if query.is_empty() {
+            *self.hits.borrow_mut() = None;
+        } else {
+            self.searches.borrow_mut().push(query.to_owned());
+        }
+    }
+    fn search_results(&self) -> Option<Vec<SearchHit>> {
+        self.hits.borrow().clone()
     }
 }
 
@@ -1556,4 +1576,107 @@ fn the_viewer_places_the_picture_as_underlay() {
     h.get_by_label("Đặt làm ảnh nền").click();
     h.run_steps(2);
     assert_eq!(running_id(h.state()), Some("underlay"));
+}
+
+fn two_chats(fake: &Fake) {
+    *fake.chats.borrow_mut() = vec![
+        ChatSummary { id: "c1".into(), title: "Nhà phố".into(), updated: "2026-11-20T08:00:00Z".into() },
+        ChatSummary { id: "c2".into(), title: "Biệt thự".into(), updated: "2026-11-19T08:00:00Z".into() },
+    ];
+}
+
+/// The panel with chats `Nhà phố` (open) and `Biệt thự`, showing the chat list.
+fn chat_history(fake: &Rc<Fake>) -> Harness<'static, CadApp> {
+    two_chats(fake);
+    let mut h = harness(app_with(fake), 400.0);
+    h.get_by_label("Lịch sử chat").click();
+    h.run_steps(2);
+    h
+}
+
+fn type_in_search(h: &mut Harness<'_, CadApp>, text: &str) {
+    h.get_by_role(Role::TextInput).focus();
+    h.run_steps(1);
+    h.get_by_role(Role::TextInput).type_text(text);
+    h.run_steps(2);
+}
+
+#[test]
+fn typing_filters_titles() {
+    let fake = online();
+    let mut h = chat_history(&fake);
+    assert!(h.query_by_label("Biệt thự").is_some());
+    type_in_search(&mut h, "phố");
+    assert!(h.query_by_label("Nhà phố").is_some());
+    assert!(h.query_by_label("Biệt thự").is_none());
+}
+
+#[test]
+fn enter_searches_and_hits_show_their_snippet() {
+    let fake = online();
+    let mut h = chat_history(&fake);
+    type_in_search(&mut h, "cầu thang");
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    assert_eq!(*fake.searches.borrow(), ["cầu thang"]);
+    *fake.hits.borrow_mut() = Some(vec![SearchHit { id: "c2".into(), title: "Biệt thự".into(), snippet: "…cầu thang gỗ…".into() }]);
+    h.run_steps(2);
+    assert!(h.query_by_label("Biệt thự").is_some());
+    assert!(h.query_by_label("…cầu thang gỗ…").is_some());
+    h.get_by_label("Biệt thự").click();
+    h.run_steps(2);
+    assert_eq!(*fake.opened.borrow(), [Some("c2".to_owned())]);
+}
+
+#[test]
+fn rename_saves_on_enter() {
+    let fake = online();
+    let mut h = chat_history(&fake);
+    h.get_by_label("Nhà phố").click_secondary();
+    h.run_steps(2);
+    h.get_by_label("Đổi tên").click();
+    h.run_steps(2);
+    let focused = h.query_all_by_role(Role::TextInput).find(|node| node.is_focused()).expect("the name box takes the keys");
+    focused.type_text("Tầng 2");
+    h.run_steps(1);
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    assert_eq!(*fake.renamed.borrow(), [("c1".to_owned(), "Tầng 2".to_owned())]);
+}
+
+#[test]
+fn delete_asks_first() {
+    let fake = online();
+    let mut h = chat_history(&fake);
+    let confirm = "Xoá chat này? Không hoàn tác được.";
+    h.get_by_label("Nhà phố").click_secondary();
+    h.run_steps(2);
+    h.get_by_label("Xoá").click();
+    h.run_steps(2);
+    assert!(h.query_by_label(confirm).is_some());
+    h.get_by_label("Thôi").click();
+    h.run_steps(2);
+    assert!(fake.deleted.borrow().is_empty());
+    assert!(h.query_by_label(confirm).is_none());
+    h.get_by_label("Nhà phố").click_secondary();
+    h.run_steps(2);
+    h.get_by_label("Xoá").click();
+    h.run_steps(2);
+    h.get_by_label("Xoá").click();
+    h.run_steps(2);
+    assert_eq!(*fake.deleted.borrow(), ["c1"]);
+}
+
+#[test]
+fn the_banner_cancels_the_users_command() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    assert!(app.cmdline("line").is_none());
+    crate::picore::waiting(&mut app, "LINE");
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("Trợ lý AI đang chờ bạn xong lệnh LINE. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.").is_some());
+    h.get_by_label("Huỷ lệnh của tôi").click();
+    h.run_steps(2);
+    assert!(!h.state().session.prompting());
+    assert!(h.query_by_label("Huỷ lệnh của tôi").is_none(), "the banner goes with the command");
 }

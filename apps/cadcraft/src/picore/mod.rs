@@ -225,6 +225,7 @@ impl Picore {
                     }
                     let request = &job.request;
                     let answer = self.runner.run(app, ctx, job.protocol, request);
+                    let busy = matches!(answer.reply, protocol::Reply::Refused { error: protocol::ErrorCode::Busy, .. });
                     let tab = answer.drawing;
                     let drawing = tab.map(|uid| uid.to_string());
                     let id = request.id.clone();
@@ -240,7 +241,12 @@ impl Picore {
                             let _ = link.to_socket.send(socket::ToSocket::Reply { id, reply: answer.reply, drawing });
                         }
                     }
-                    if runner::changes_drawing(&request.tool, &request.arguments) {
+                    // A refused call drew nothing: the user hears what the AI waits for instead.
+                    if busy {
+                        if let Some(command) = runner::users_command(app) {
+                            cadcraft_ui_egui::picore::waiting(app, &command);
+                        }
+                    } else if runner::changes_drawing(&request.tool, &request.arguments) {
                         cadcraft_ui_egui::picore::drawing(app, tab);
                     }
                     ctx.request_repaint();

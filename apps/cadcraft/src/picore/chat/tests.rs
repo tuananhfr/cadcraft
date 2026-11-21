@@ -13,7 +13,7 @@ use tungstenite::{Error, Message, WebSocket};
 
 use cadcraft_ui_egui::assistant::{
     Agent, AgentChoice, Approval, ApprovalDecision, AssistantHost, ChatLink, ChatMessage, DelegateCard, DelegateStatus, DelegateTask, FieldKind,
-    FileFetch, FormCard, FormField, FormState, StepStatus, UploadStatus,
+    FileFetch, FormCard, FormField, FormState, SearchHit, StepStatus, UploadStatus,
 };
 
 use super::{DesktopAssistant, client};
@@ -434,7 +434,7 @@ fn files_read_fills_the_cache_once() {
     let refused = peer.expect(&chat, "files.read");
     peer.fail(&refused, "too_large", "File is larger than 50 MiB");
     wait_for(&chat, "the refusal", |chat| chat.file("big") != FileFetch::Pending);
-    assert_eq!(chat.file("big"), FileFetch::Failed("File is larger than 50 MiB".into()));
+    assert_eq!(chat.file("big"), FileFetch::Failed("Tệp lớn hơn 50 MB.".into()));
 }
 
 #[test]
@@ -746,12 +746,12 @@ fn an_old_pi_core_without_forms_submit_says_to_use_the_web() {
 }
 
 #[test]
-fn a_deleted_form_shows_pi_cores_message() {
+fn a_deleted_form_says_it_is_not_found() {
     let (_listener, chat, mut peer) = online();
     let request = submitted_form(&chat, &mut peer);
     peer.fail(&request, "not_found", "Form not found");
     wait_for(&chat, "failed", |chat| chat.form_state("i1") != FormState::Sending);
-    assert_eq!(chat.form_state("i1"), FormState::Failed("Form not found".into()));
+    assert_eq!(chat.form_state("i1"), FormState::Failed("Không tìm thấy biểu mẫu này.".into()));
 }
 
 /// The delegate card the open chat ends with.
@@ -877,4 +877,77 @@ fn update_plan_stays_web_only() {
     let messages_ = json!([{"role": "assistant", "content": [{"type": "toolCall", "id": "p1", "name": "update_plan", "arguments": {}}]}]);
     open(&chat, &mut peer, "s1", messages_, Value::Null);
     assert_eq!(messages(&chat), [ChatMessage::Unsupported]);
+}
+
+#[test]
+fn search_sends_sessions_search_and_lists_hits() {
+    let (_listener, chat, mut peer) = online();
+    assert_eq!(chat.search_results(), None);
+    chat.search("cầu thang");
+    let request = peer.expect(&chat, "sessions.search");
+    assert_eq!(request["params"], json!({"query": "cầu thang"}));
+    assert_eq!(chat.search_results(), None, "none until answered");
+    let hit = json!({"sessionId": "c2", "agentId": "a1", "title": "Nhà phố", "lastActiveAt": "2026-11-20T08:00:00.000Z",
+        "snippet": {"text": "…cầu thang…", "highlights": []}, "channel": "web", "surface": "dm"});
+    peer.reply(&request, json!({"results": [hit]}));
+    wait_for(&chat, "the hits", |chat| chat.search_results().is_some());
+    assert_eq!(chat.search_results(), Some(vec![SearchHit { id: "c2".into(), title: "Nhà phố".into(), snippet: "…cầu thang…".into() }]));
+    chat.search("");
+    assert_eq!(chat.search_results(), None, "an empty query clears the hits");
+    assert!(peer.next_within(&chat, Duration::from_millis(200)).is_none(), "an empty query asks nothing");
+}
+
+#[test]
+fn rename_sends_sessions_rename_then_refreshes_the_list() {
+    let (_listener, chat, mut peer) = online();
+    chat.rename_chat("c1", "Tầng 2");
+    let rename = peer.expect(&chat, "sessions.rename");
+    assert_eq!(rename["params"], json!({"sessionId": "c1", "title": "Tầng 2"}));
+    peer.reply(&rename, json!({}));
+    let list = peer.expect(&chat, "sessions.list");
+    peer.reply(&list, json!({"sessions": [{"sessionId": "c1", "agentId": "a1", "title": "Tầng 2", "lastActiveAt": "2026-11-20T08:00:00.000Z"}]}));
+    wait_for(&chat, "the renamed list", |chat| chat.chats().first().is_some_and(|row| row.title == "Tầng 2"));
+}
+
+#[test]
+fn deleting_the_open_chat_opens_a_new_one() {
+    let (_listener, chat, mut peer) = online();
+    open(&chat, &mut peer, "c1", json!([]), Value::Null);
+    chat.delete_chat("c1");
+    let delete = peer.expect(&chat, "sessions.delete");
+    assert_eq!(delete["params"], json!({"sessionId": "c1"}));
+    assert_eq!(chat.current().unwrap().id.as_deref(), Some("c1"), "the chat stays until pi-core has deleted it");
+    peer.reply(&delete, json!({}));
+    let list = peer.expect(&chat, "sessions.list");
+    peer.reply(&list, json!({"sessions": []}));
+    wait_for(&chat, "a new empty chat", |chat| chat.current().is_some_and(|open| open.id.is_none() && open.messages.is_empty()));
+}
+
+#[test]
+fn run_end_error_is_shown_in_vietnamese() {
+    let (_listener, chat, mut peer) = online();
+    open(&chat, &mut peer, "s1", json!([]), active_run("r1", ""));
+    peer.event(json!({"type": "run.end", "runId": "r1", "status": "error", "error": {"code": "internal", "message": "Internal server error"}}));
+    wait_for(&chat, "the run's end", |chat| chat.current().is_some_and(|open| !open.running));
+    assert_eq!(chat.current().unwrap().error.as_deref(), Some("pi-core gặp lỗi. Thử lại sau."));
+}
+
+#[test]
+fn no_agent_text_is_vietnamese() {
+    let (listener, server) = listen();
+    let chat = DesktopAssistant::with_timing(egui::Context::default(), fast());
+    chat.connect(&server, "device-token-1");
+    let (mut peer, _) = Peer::accept(&listener);
+    wait_for(&chat, "online", |chat| chat.state() == ChatLink::Online);
+    for _ in 0..2 {
+        let frame = peer.next_within(&chat, Duration::from_secs(10)).unwrap();
+        match frame["method"].as_str().unwrap() {
+            "sessions.list" => peer.reply(&frame, json!({"sessions": []})),
+            "agents.cad" => peer.reply(&frame, json!({"agents": []})),
+            other => panic!("unexpected start-up request {other}"),
+        }
+    }
+    wait_for(&chat, "the agents", |chat| chat.agents().loaded);
+    chat.send("x", None, &[]);
+    assert_eq!(chat.current().unwrap().error.as_deref(), Some("Chưa có agent nào bật công cụ UbotCAD."));
 }

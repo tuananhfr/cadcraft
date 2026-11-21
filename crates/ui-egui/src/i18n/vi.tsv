@@ -5559,3 +5559,30 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc
 	Vừa khung	Vừa khung
 	Lưu ảnh…	Lưu ảnh…
 	Bấm để phóng to	Bấm để phóng to
+	Tìm chat…	Tìm chat…
+	Không tìm thấy chat nào.	Không tìm thấy chat nào.
+	Đổi tên	Đổi tên
+	Xoá	Xoá
+	Xoá chat này? Không hoàn tác được.	Xoá chat này? Không hoàn tác được.
+	Thôi	Thôi
+	pi-core gặp lỗi. Thử lại sau.	pi-core gặp lỗi. Thử lại sau.
+	Không tìm thấy cuộc trò chuyện hoặc tệp này.	Không tìm thấy cuộc trò chuyện hoặc tệp này.
+	Yêu cầu không hợp lệ: {message}	Yêu cầu không hợp lệ: {message}
+	Máy này chưa được liên kết lại với pi-core.	Máy này chưa được liên kết lại với pi-core.
+	pi-core đang chuyển máy chủ cho cuộc trò chuyện này. Thử lại sau giây lát.	pi-core đang chuyển máy chủ cho cuộc trò chuyện này. Thử lại sau giây lát.
+	Trợ lý chưa có tài khoản mô hình. Nhờ quản trị kiểm tra.	Trợ lý chưa có tài khoản mô hình. Nhờ quản trị kiểm tra.
+	Tệp lớn hơn 50 MB.	Tệp lớn hơn 50 MB.
+	Loại tệp này chưa được hỗ trợ.	Loại tệp này chưa được hỗ trợ.
+	Biểu mẫu này đã được gửi hoặc đã hủy.	Biểu mẫu này đã được gửi hoặc đã hủy.
+	pi-core trả lời quá lâu. Thử lại.	pi-core trả lời quá lâu. Thử lại.
+	pi-core báo lỗi: {message}	pi-core báo lỗi: {message}
+	pi-core báo lỗi.	pi-core báo lỗi.
+	Chưa có agent nào bật công cụ UbotCAD.	Chưa có agent nào bật công cụ UbotCAD.
+	Lượt trả lời bị lỗi.	Lượt trả lời bị lỗi.
+	pi-core không gửi dữ liệu tệp.	pi-core không gửi dữ liệu tệp.
+	Dữ liệu tệp từ pi-core không đọc được ({e}).	Dữ liệu tệp từ pi-core không đọc được ({e}).
+	Không tìm thấy biểu mẫu này.	Không tìm thấy biểu mẫu này.
+	pi-core trả lời biểu mẫu không rõ.	pi-core trả lời biểu mẫu không rõ.
+	pi-core không gửi mã tệp.	pi-core không gửi mã tệp.
+	Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.	Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.
+	Huỷ lệnh của tôi	Huỷ lệnh của tôi

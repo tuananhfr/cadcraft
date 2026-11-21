@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 use cadcraft_ui_egui::assistant::pointing::payload::summary_line;
 use cadcraft_ui_egui::assistant::{
-    Agent, Approval, ChatMessage, ChatSummary, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField,
+    Agent, Approval, ChatMessage, ChatSummary, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField, SearchHit,
 };
 
 use super::store::Entry;
@@ -39,6 +39,13 @@ pub fn request(id: &str, method: &str, params: Value) -> String {
 pub struct Failure {
     pub code: String,
     pub message: String,
+}
+
+impl Failure {
+    /// The text the panel shows for it.
+    pub fn shown(&self) -> String {
+        super::errors::shown(&self.code, &self.message)
+    }
 }
 
 #[derive(Debug)]
@@ -107,6 +114,20 @@ pub fn chat_list(payload: &Value) -> Vec<ChatRow> {
                     updated: str_at(row, "lastActiveAt").unwrap_or_default().to_owned(),
                 },
                 agent_id: str_at(row, "agentId").unwrap_or_default().to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// `sessions.search`: the chats whose messages match, with the matching text.
+pub fn search_hits(payload: &Value) -> Vec<SearchHit> {
+    items(payload, "results")
+        .filter_map(|row| {
+            let id = str_at(row, "sessionId").filter(|id| !id.is_empty())?;
+            Some(SearchHit {
+                id: id.to_owned(),
+                title: str_at(row, "title").unwrap_or_default().to_owned(),
+                snippet: row.get("snippet").and_then(|snippet| str_at(snippet, "text")).unwrap_or_default().to_owned(),
             })
         })
         .collect()
@@ -454,14 +475,14 @@ pub fn attach(payload: &Value) -> Option<ActiveRun> {
 
 /// `files.read`: the file's bytes and MIME type.
 pub fn file(payload: &Value) -> Result<(Vec<u8>, String), String> {
-    let data = str_at(payload, "data").ok_or("pi-core sent no file data")?;
-    let bytes = STANDARD.decode(data).map_err(|e| format!("pi-core sent unreadable file data ({e})"))?;
+    let data = str_at(payload, "data").ok_or("pi-core không gửi dữ liệu tệp.")?;
+    let bytes = STANDARD.decode(data).map_err(|e| format!("Dữ liệu tệp từ pi-core không đọc được ({e})."))?;
     Ok((bytes, str_at(payload, "mime").unwrap_or("application/octet-stream").to_owned()))
 }
 
 /// `files.upload`'s answer: the new file's id and its extraction status.
 pub fn uploaded(payload: &Value) -> Result<(String, String), String> {
-    let id = str_at(payload, "id").filter(|id| !id.is_empty()).ok_or("pi-core sent no file id")?;
+    let id = str_at(payload, "id").filter(|id| !id.is_empty()).ok_or("pi-core không gửi mã tệp.")?;
     Ok((id.to_owned(), str_at(payload, "extractStatus").unwrap_or("pending").to_owned()))
 }
 

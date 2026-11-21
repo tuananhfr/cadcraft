@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use super::model::{AgentChoice, ApprovalDecision, ChatLink, ChatSummary, Conversation, FileFetch, FormState, Upload};
+use super::model::{AgentChoice, ApprovalDecision, ChatLink, ChatSummary, Conversation, FileFetch, FormState, SearchHit, Upload};
 
 pub trait AssistantHost {
     /// The chat connection's state.
@@ -41,4 +41,12 @@ pub trait AssistantHost {
     fn submit_form(&self, instance_id: &str, values: Value);
     /// How the answer to form card `instance_id` stands.
     fn form_state(&self, instance_id: &str) -> FormState;
+    /// Renames chat `id`; the list is asked again once pi-core has renamed it.
+    fn rename_chat(&self, id: &str, title: &str);
+    /// Deletes chat `id`; when it is the open chat, a new empty chat opens.
+    fn delete_chat(&self, id: &str);
+    /// Searches the user's chats for `query`; an empty query clears the results.
+    fn search(&self, query: &str);
+    /// The last search's results: `None` until pi-core answers.
+    fn search_results(&self) -> Option<Vec<SearchHit>>;
 }

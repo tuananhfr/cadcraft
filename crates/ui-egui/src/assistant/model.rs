@@ -31,6 +31,17 @@ pub struct ChatSummary {
     pub updated: String,
 }
 
+/// A chat whose messages match a search (`sessions.search`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SearchHit {
+    /// pi-core's session id.
+    pub id: String,
+    /// Empty until pi-core names the chat.
+    pub title: String,
+    /// The matching text with some context around it.
+    pub snippet: String,
+}
+
 /// The open chat.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Conversation {
