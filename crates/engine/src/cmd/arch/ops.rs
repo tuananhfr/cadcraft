@@ -29,6 +29,12 @@ pub(crate) enum Op {
     NorthArrow(NorthArrow),
     #[serde(rename = "view_title")]
     ViewTitle(ViewTitle),
+    #[serde(rename = "section_mark")]
+    SectionMark(SectionMark),
+    #[serde(rename = "elevation_mark")]
+    ElevationMark(ElevationMark),
+    #[serde(rename = "detail_mark")]
+    DetailMark(DetailMark),
 }
 
 impl Op {
@@ -48,6 +54,9 @@ impl Op {
             Op::Level(_) => "level",
             Op::NorthArrow(_) => "north_arrow",
             Op::ViewTitle(_) => "view_title",
+            Op::SectionMark(_) => "section_mark",
+            Op::ElevationMark(_) => "elevation_mark",
+            Op::DetailMark(_) => "detail_mark",
         }
     }
 
@@ -72,13 +81,16 @@ impl Op {
             Op::Level(l) => l.id.as_deref(),
             Op::NorthArrow(n) => n.id.as_deref(),
             Op::ViewTitle(v) => v.id.as_deref(),
+            Op::SectionMark(m) => m.id.as_deref(),
+            Op::ElevationMark(m) => m.id.as_deref(),
+            Op::DetailMark(m) => m.id.as_deref(),
             _ => None,
         }
     }
 
     /// Whether the op draws a drafting symbol, whose objects carry their own `symbol` tag and id.
     pub(crate) fn draws_symbol(&self) -> bool {
-        matches!(self, Op::Level(_) | Op::NorthArrow(_) | Op::ViewTitle(_))
+        matches!(self, Op::Level(_) | Op::NorthArrow(_) | Op::ViewTitle(_) | Op::SectionMark(_) | Op::ElevationMark(_) | Op::DetailMark(_))
     }
 }
 
@@ -370,6 +382,77 @@ pub(crate) struct ViewTitle {
     pub reference: Option<String>,
     #[serde(default)]
     pub id: Option<String>,
+}
+
+/// A section's cut line from `from` to `to`, its heads pointing to the `look` side.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SectionMark {
+    pub from: Loc,
+    pub to: Loc,
+    pub label: String,
+    #[serde(default)]
+    pub sheet: Option<String>,
+    #[serde(default)]
+    pub look: Look,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// The side of the line from → to a section looks toward.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Look {
+    #[default]
+    Left,
+    Right,
+}
+
+/// An elevation marker: an arrow for each direction it names a view for.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ElevationMark {
+    pub at: Loc,
+    pub labels: ElevationLabels,
+    #[serde(default)]
+    pub sheet: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// The elevation seen in each direction, on the drawing's axes.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ElevationLabels {
+    #[serde(default)]
+    pub up: Option<String>,
+    #[serde(default)]
+    pub down: Option<String>,
+    #[serde(default)]
+    pub left: Option<String>,
+    #[serde(default)]
+    pub right: Option<String>,
+}
+
+/// A detail callout at `at`, with a circle `around` the area the detail shows.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DetailMark {
+    pub at: Loc,
+    pub label: String,
+    #[serde(default)]
+    pub sheet: Option<String>,
+    #[serde(default)]
+    pub around: Option<Around>,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Around {
+    pub center: Loc,
+    pub radius: f64,
 }
 
 /// A room is redrawn from its walls or its boundary, never moved on its own.

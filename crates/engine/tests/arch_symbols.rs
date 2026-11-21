@@ -1,5 +1,6 @@
 //! Drafting symbols drawn by `arch.apply` (design §4.5): the door and window tags of marked
-//! openings, level marks, the north arrow and view titles, from the standard's block or built in.
+//! openings, level marks, the north arrow, view titles and section, elevation and detail marks,
+//! from the standard's block or built in.
 
 mod common;
 
@@ -371,4 +372,121 @@ fn symbols_join_the_batch_region() {
     let made = symbols(&s);
     assert!(!made.is_empty());
     assert!(made.iter().all(|e| tag_of(&s, e.handle).unwrap()["region"] == "T1"));
+}
+
+fn section_a() -> Value {
+    json!({"op": "section_mark", "from": [0, 0], "to": [6000, 0], "label": "A", "sheet": "KT-201"})
+}
+
+/// The corners of each solid fill among the symbols.
+fn arrow_fills(s: &Session) -> Vec<Vec<[f64; 2]>> {
+    symbols(s)
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Hatch(h) if h.solid => Some(h.loops.iter().flat_map(|l| l.vertices.iter().map(|v| [v.p.x, v.p.y])).collect()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn refusal(ops: Value) -> String {
+    let mut s = metric();
+    let e = s.execute("arch.apply", &json!({"ops": ops})).unwrap_err().to_string();
+    assert!(s.doc().unwrap().model.is_empty(), "nothing is drawn");
+    e
+}
+
+#[test]
+fn section_mark_draws_two_heads_and_a_line() {
+    let mut s = metric();
+    apply(&mut s, json!([section_a()]));
+    let texts = symbol_texts(&s);
+    assert_eq!(texts.iter().filter(|t| t.value == "A").count(), 2, "{texts:?}");
+    let made = symbols(&s);
+    let cut = made.iter().any(|e| {
+        matches!(&e.kind, EntityKind::Line(l) if l.a.xy().near(cadcraft_engine::geom::Vec2::new(0.0, 0.0), TOL)
+            && l.b.xy().near(cadcraft_engine::geom::Vec2::new(6000.0, 0.0), TOL))
+    });
+    assert!(cut, "no cut line from [0,0] to [6000,0]");
+    for e in &made {
+        assert_eq!(tag_of(&s, e.handle).unwrap()["symbol"], "section");
+    }
+}
+
+#[test]
+fn section_look_right_flips_the_heads() {
+    for (look, up) in [("left", true), ("right", false)] {
+        let mut s = metric();
+        let mut op = section_a();
+        op["look"] = json!(look);
+        apply(&mut s, json!([op]));
+        let fills = arrow_fills(&s);
+        assert_eq!(fills.len(), 2, "{look}: {fills:?}");
+        for corners in &fills {
+            let tip = corners.iter().copied().max_by(|a, b| a[1].abs().total_cmp(&b[1].abs())).unwrap();
+            assert_eq!(tip[1] > 0.0, up, "{look}: tip {tip:?}");
+            assert!(tip[1].abs() > TOL, "{look}: tip {tip:?}");
+        }
+    }
+}
+
+#[test]
+fn section_with_the_standard_head_block() {
+    let mut s = metric();
+    let id = |v: Value| v["handle"].as_str().or_else(|| v["handles"][0].as_str()).unwrap().to_string();
+    let circle = id(s.execute("circle", &json!({"center": [0, 0], "radius": 5})).unwrap());
+    let label = id(s.execute("attdef", &json!({"tag": "VIEW-NUMBER1", "at": [0, 1], "height": 2.5})).unwrap());
+    let sheet = id(s.execute("attdef", &json!({"tag": "SHEET-NUMBER1", "at": [0, -4], "height": 2.5})).unwrap());
+    s.execute("block", &json!({"name": "HEAD", "base": [0, 0], "handles": [circle, label, sheet], "keep": "delete"})).unwrap();
+    let standard = json!({
+        "id": "lpc",
+        "symbols": {"section_head": {"block": "HEAD", "attributes": {"label": "VIEW-NUMBER1", "sheet": "SHEET-NUMBER1"}, "scaled": false}},
+    });
+    apply(&mut s, json!({"standard": standard, "ops": [section_a()]}));
+    let heads = inserts_of(&s, "HEAD");
+    assert_eq!(heads.len(), 2);
+    for head in &heads {
+        let EntityKind::Insert(i) = &head.kind else { unreachable!() };
+        assert!((i.scale.x - 1.0).abs() <= TOL && (i.scale.y - 1.0).abs() <= TOL, "{:?}", i.scale);
+        let value = |tag: &str| i.attribs.iter().find(|a| a.tag == tag).map(|a| a.text.value.clone());
+        assert_eq!(value("VIEW-NUMBER1").as_deref(), Some("A"));
+        assert_eq!(value("SHEET-NUMBER1").as_deref(), Some("KT-201"));
+        assert_eq!(tag_of(&s, head.handle).unwrap()["symbol"], "section");
+    }
+}
+
+#[test]
+fn elevation_mark_needs_a_label() {
+    let e = refusal(json!([{"op": "elevation_mark", "at": [0, 0], "labels": {}}]));
+    assert!(e.contains("`labels` needs at least one of up, down, left, right"), "{e}");
+}
+
+#[test]
+fn elevation_mark_draws_given_directions() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "elevation_mark", "at": [0, 0], "labels": {"up": "1", "right": "2"}}]));
+    let texts = symbol_texts(&s);
+    for label in ["1", "2"] {
+        assert!(texts.iter().any(|t| t.value == label), "no text {label}: {texts:?}");
+    }
+    assert_eq!(arrow_fills(&s).len(), 2);
+}
+
+#[test]
+fn detail_mark_with_area_circle() {
+    let mut s = metric();
+    let detail = json!({"op": "detail_mark", "at": [5000, 3500], "label": "1", "sheet": "KT-501", "around": {"center": [3000, 2000], "radius": 800}});
+    apply(&mut s, json!({"scale": "1:100", "ops": [detail]}));
+    let circles = tag_circles(&s);
+    assert!(circles.iter().any(|(c, r)| (r - 800.0).abs() <= TOL && (c[0] - 3000.0).abs() <= TOL && (c[1] - 2000.0).abs() <= TOL), "{circles:?}");
+    assert!(circles.iter().any(|(c, r)| (r - 500.0).abs() <= TOL && (c[0] - 5000.0).abs() <= TOL && (c[1] - 3500.0).abs() <= TOL), "{circles:?}");
+    let texts = symbol_texts(&s);
+    assert!(texts.iter().any(|t| t.value == "1") && texts.iter().any(|t| t.value == "KT-501"), "{texts:?}");
+    assert!(symbols(&s).iter().all(|e| tag_of(&s, e.handle).unwrap()["symbol"] == "detail"));
+}
+
+#[test]
+fn section_from_equal_to_is_refused() {
+    let e = refusal(json!([{"op": "section_mark", "from": [100, 100], "to": [100, 100], "label": "A"}]));
+    assert!(e.contains("`from` and `to` must differ"), "{e}");
 }
