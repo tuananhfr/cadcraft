@@ -131,7 +131,7 @@ pub(super) fn off_geometry(doc: &Drawing, per_mm: f64, report: &mut Report) {
 
 /// The values the numbers in a text may stand for. A separator is read both as a decimal point
 /// and as a thousands mark ("4.000" is 4 or 4000), so only a value matching neither is wrong.
-fn numbers(text: &str) -> Vec<f64> {
+pub(super) fn numbers(text: &str) -> Vec<f64> {
     let mut out = Vec::new();
     let mut rest = text;
     while let Some(start) = rest.find(|c: char| c.is_ascii_digit()) {

@@ -7,7 +7,7 @@ use cadcraft_engine::Session;
 use cadcraft_engine::doc::geom::PolyVertex;
 use cadcraft_engine::doc::{Arc, Common, EntityKind, Layer, Line, Lineweight, LwPolyline, RawTag, Space};
 use cadcraft_engine::geom::{Vec2, Vec3};
-use common::arch::{apply, tagged};
+use common::arch::{apply, tag_of, tagged};
 use serde_json::{Value, json};
 
 fn metric() -> Session {
@@ -676,4 +676,103 @@ fn symbols_are_judged_by_their_layer() {
     let r = apply(&mut s, json!({"ops": [{"op": "north_arrow", "at": [0, 0]}], "standard": {"id": "s", "check": wall_standard()}}));
     let found = with_code(&r["check"], "LAYER_NONSTANDARD");
     assert!(found.iter().any(|f| f["message"].as_str().unwrap().contains("layer `A-SYMB`")), "{r}");
+}
+
+/// A 0–9000 overall below the chains `dims` draws at -800, reading `text` when given.
+fn overall(text: Option<&str>) -> Value {
+    let mut params = json!({"p1": [0, 0], "p2": [9000, 0], "at": [4500, -1600]});
+    if let Some(t) = text {
+        params["text"] = json!(t);
+    }
+    raw("dimlinear", params)
+}
+
+#[test]
+fn dim_chain_sum_reports_a_wrong_overall() {
+    let mut s = metric();
+    apply(&mut s, json!([dims(json!([[0, 0], [3000, 0], [6000, 0], [9000, 0]]), -800.0), overall(Some("9100"))]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "DIM_CHAIN_SUM", "warning");
+    let found = with_code(&r, "DIM_CHAIN_SUM");
+    assert_eq!(found.len(), 1, "{r}");
+    let message = found[0]["message"].as_str().unwrap();
+    assert!(message.contains("sums to 9000") && message.contains("reads 9100"), "{message}");
+}
+
+#[test]
+fn a_correct_chain_is_clean() {
+    let mut s = metric();
+    apply(&mut s, json!([dims(json!([[0, 0], [3000, 0], [6000, 0], [9000, 0]]), -800.0), overall(None)]));
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "DIM_CHAIN_SUM").is_empty(), "{r}");
+}
+
+#[test]
+fn a_broken_chain_is_not_a_chain() {
+    let mut s = metric();
+    apply(&mut s, json!([dims(json!([[0, 0], [3000, 0]]), -800.0), dims(json!([[4000, 0], [9000, 0]]), -800.0), overall(None)]));
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "DIM_CHAIN_SUM").is_empty(), "{r}");
+}
+
+#[test]
+fn grid_label_duplicate() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "grid", "xs": [0, 3000], "labels_x": ["1", "1"], "ys": [0]}]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "GRID_LABEL", "warning");
+    assert!(with_code(&r, "GRID_LABEL").iter().any(|f| f["message"].as_str().unwrap().contains("is used twice")), "{r}");
+}
+
+#[test]
+fn grid_label_skipped_letter() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "grid", "xs": [0], "ys": [0, 3000, 6000], "labels_y": ["H", "I", "K"]}]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "GRID_LABEL", "warning");
+    let found = with_code(&r, "GRID_LABEL");
+    assert_eq!(found.len(), 1, "{r}");
+    assert!(found[0]["message"].as_str().unwrap().contains("the letter I"), "{r}");
+}
+
+#[test]
+fn grid_label_reads_the_standard_skip() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "grid", "xs": [0], "ys": [0, 3000], "labels_y": ["I", "Z"]}]));
+    let r = check(&mut s, json!({"standard": {"id": "s", "layers": [], "grid_skip": ["Z"]}}));
+    let found = with_code(&r, "GRID_LABEL");
+    assert_eq!(found.len(), 1, "{r}");
+    assert!(found[0]["message"].as_str().unwrap().contains("the letter Z"), "{r}");
+    let r = check(&mut s, json!({"standard": {"id": "s", "layers": [], "grid_skip": []}}));
+    assert!(with_code(&r, "GRID_LABEL").is_empty(), "{r}");
+}
+
+#[test]
+fn grid_axes_are_tagged() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "grid", "xs": [0, 3000], "ys": [0]}]));
+    let mut axes: Vec<(String, String)> = tagged(&s, "grid")
+        .into_iter()
+        .filter_map(|h| tag_of(&s, h))
+        .filter(|t| t.get("axis").is_some())
+        .map(|t| {
+            assert!(t["dir"].is_string() && t["at"].is_number(), "{t}");
+            (t["id"].as_str().unwrap().to_string(), t["axis"].as_str().unwrap().to_string())
+        })
+        .collect();
+    axes.sort();
+    let want: Vec<(String, String)> = ["1", "2", "A"].iter().map(|l| ("g1".to_string(), l.to_string())).collect();
+    assert_eq!(axes, want);
+}
+
+#[test]
+fn wall_end_free_ignores_axes() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall(), partition_to(2200.0), {"op": "grid", "xs": [4000], "ys": [2200]}]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "WALL_END_FREE", "warning");
+    assert!(with_code(&r, "WALL_GAP").is_empty(), "{r}");
+    let found = with_code(&r, "WALL_END_FREE");
+    assert!(found.iter().any(|f| f["at"] == json!([4000.0, 2200.0])), "{r}");
+    assert!(found[0]["message"].as_str().unwrap().contains("touches no other wall"), "{r}");
 }
