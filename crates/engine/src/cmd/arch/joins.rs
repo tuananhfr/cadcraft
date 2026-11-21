@@ -1,7 +1,8 @@
 //! Joins between a new wall and the tagged walls it touches. Two free ends that meet are mitred
 //! into an L; an end that reaches into another wall within its own thickness is carried into it;
 //! then every face running inside the other wall is cut away, which makes T and X joins.
-//! Untagged objects on the wall layer are never edited; they raise `WALL_JOIN_SKIPPED`.
+//! An end still free then butts against a wall of the user's ahead of it, or inside it, with no
+//! end line. Untagged objects are never edited; on the wall layer they raise `WALL_JOIN_SKIPPED`.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -9,9 +10,11 @@ use cadcraft_doc::{Drawing, Entity, EntityKind, Handle, Line, Space, entity_boun
 use cadcraft_geom::{Bounds2, Vec2, shoelace};
 use serde_json::Value;
 
+use super::context::{Context, context};
+use super::modify::coord;
 use super::tag::{ADOPTED, FILL, read_tag, tag};
 use super::wall::{self, KIND, Shape, meet};
-use super::{Ctx, Role, opening, room};
+use super::{Ctx, Role, detect, opening, room};
 use crate::Result;
 
 /// Geometric tolerance, as a part of the thinnest wall's thickness.
@@ -22,6 +25,9 @@ const MAX_MITRE: f64 = 10.0;
 const MIN_CROSSING_SIN: f64 = 0.5;
 /// Past this cosine between the two directions an L doubles back over itself.
 const MIN_TURN_COS: f64 = -0.98;
+/// How far, in mm, a free end looks ahead for a wall of the user's to end against (at least its
+/// own thickness).
+const BUTT_REACH_MM: f64 = 300.0;
 
 /// The area a wall segment covers: its two face lines and the corners joining them.
 pub(crate) struct Band {
@@ -123,9 +129,19 @@ pub(crate) fn reach(s: &Shape) -> Bounds2 {
     bands_bounds(&bands(s, &[None, None])).expand(2.0 * s.thickness)
 }
 
-/// Draw `new` and join it to the tagged walls it touches. Returns the new wall's lines and the
-/// lines of other walls it changed or split off.
-pub(crate) fn join(cx: &mut Ctx, mut new: Shape) -> Result<Vec<Handle>> {
+/// Draw `new`, join it to the tagged walls it touches and butt its free ends against the user's
+/// walls. Returns the new wall's lines and the lines of other walls it changed or split off.
+pub(crate) fn join(cx: &mut Ctx, new: Shape) -> Result<Vec<Handle>> {
+    join_walls(cx, new, true)
+}
+
+/// [`join`] without the butt against the user's walls, for a wall drawn again where the user drew
+/// it (`adopt`): its ends stay where they were.
+pub(crate) fn join_in_place(cx: &mut Ctx, new: Shape) -> Result<Vec<Handle>> {
+    join_walls(cx, new, false)
+}
+
+fn join_walls(cx: &mut Ctx, mut new: Shape, butt_users: bool) -> Result<Vec<Handle>> {
     let near = reach(&new);
     let mut by_wall: BTreeMap<String, Vec<Piece>> = BTreeMap::new();
     for f in wall::wall_faces(cx.doc) {
@@ -142,6 +158,8 @@ pub(crate) fn join(cx: &mut Ctx, mut new: Shape) -> Result<Vec<Handle>> {
     let mut corners = [None, None];
     let mut caps = [!new.closed, !new.closed];
     let mut cap_keep = Vec::new();
+    let mut users: Option<(Context, f64)> = None;
+    let mut butts: Vec<Butted> = Vec::new();
     if !new.closed {
         for (k, side) in ENDS.into_iter().enumerate() {
             let Some(end) = end_at(&new, side) else { continue };
@@ -160,8 +178,28 @@ pub(crate) fn join(cx: &mut Ctx, mut new: Shape) -> Result<Vec<Handle>> {
                 caps[k] = false;
             } else if other_bands.iter().any(|b| inside(end.at, &b.corners, -eps)) {
                 caps[k] = false;
+            } else if butt_users {
+                let (user, reach) = users.get_or_insert_with(|| user_walls(cx, &new));
+                if let Some(b) = butt(&new, side, &end, user, *reach, eps) {
+                    extend(&mut new.path, side, end.out * b.by);
+                    corners[k] = Some(b.faces);
+                    caps[k] = false;
+                    butts.push(b);
+                }
             }
         }
+    }
+    for b in &butts {
+        cx.warn(
+            "WALL_BUTTED",
+            format!(
+                "wall `{}` ends against the existing wall on layer {} at [{}, {}], which was left as drawn; adopt that wall to join it",
+                new.id,
+                b.layer,
+                coord(b.at.x),
+                coord(b.at.y)
+            ),
+        );
     }
     let new_bands = bands(&new, &corners);
 
@@ -207,7 +245,8 @@ pub(crate) fn join(cx: &mut Ctx, mut new: Shape) -> Result<Vec<Handle>> {
         }
     }
 
-    skipped(cx, &new, &new_bands, eps);
+    let met: HashSet<Handle> = butts.iter().map(|b| b.handle).collect();
+    skipped(cx, &new, &new_bands, eps, &met);
     let data = new.data();
     let mut made = Vec::new();
     for p in &lines {
@@ -380,6 +419,56 @@ fn carry(at: Vec2, out: Vec2, reach: f64, bands: &[Band], eps: f64) -> Option<f6
         .map(|(_, mid)| mid)
 }
 
+/// The user's walls around `new` on the wall layers (those `drawing.detect` reads and the batch's),
+/// and how far ahead of an end they are looked for.
+fn user_walls(cx: &Ctx, new: &Shape) -> (Context, f64) {
+    let mut layers = detect::wall_layers(cx.doc, None);
+    let own = cx.layers.name(Role::Wall);
+    if !layers.iter().any(|l| l.eq_ignore_ascii_case(own)) {
+        layers.push(own.to_string());
+    }
+    let ahead = (BUTT_REACH_MM * detect::units_per_mm(cx.doc)).max(new.thickness);
+    (context(cx.doc, &layers, reach(new).expand(ahead)), ahead)
+}
+
+/// A free end put against a wall of the user's: how far it moves out of the wall (back when
+/// negative), its face points there, and where and what it met.
+struct Butted {
+    by: f64,
+    faces: [Vec2; 2],
+    at: Vec2,
+    layer: String,
+    handle: Handle,
+}
+
+/// The user's face the free `end` of `new` ends against: the first one its centre line crosses
+/// at 30° or more within `reach`, or, when the end lies inside a user's wall, the face it went in
+/// through (only while the end segment stays longer than the wall is thick).
+fn butt(new: &Shape, side: Side, end: &EndAt, user: &Context, reach: f64, eps: f64) -> Option<Butted> {
+    if user.is_empty() {
+        return None;
+    }
+    let (by, hit) = if user.holds(end.at, eps) {
+        let segments = new.segments();
+        let (p, q) = match side {
+            Side::Start => *segments.first()?,
+            Side::End => *segments.last()?,
+        };
+        let room = p.dist(q) - new.thickness;
+        let hit = user.hit(end.at, -end.out, reach.min(room), MIN_CROSSING_SIN, eps)?;
+        (-hit.distance, hit)
+    } else {
+        let hit = user.hit(end.at, end.out, reach, MIN_CROSSING_SIN, eps)?;
+        (hit.distance, hit)
+    };
+    let along = (hit.face.b - hit.face.a).normalized();
+    let faces = end.faces.map(|f| {
+        let p = f + end.out * by;
+        meet(p, end.out, hit.face.a, along).unwrap_or(p)
+    });
+    Some(Butted { by, faces, at: end.at + end.out * by, layer: hit.layer.to_string(), handle: hit.face.handle })
+}
+
 /// Cut away the parts of `lines` that run strictly inside `band`; a line along its edge stays.
 fn cut_inside(lines: &mut [Piece], band: &Band, eps: f64) {
     for p in lines.iter_mut().filter(|p| !p.gone) {
@@ -483,9 +572,10 @@ pub(crate) fn edit(doc: &mut Drawing, h: Handle, rest: Vec<(Vec2, Vec2)>, retag:
     Ok(())
 }
 
-/// Warn about untagged objects on the wall layer that the new wall touches. An object whose tag
-/// no longer matches its place (a copy, say) counts as untagged.
-fn skipped(cx: &mut Ctx, new: &Shape, bands: &[Band], eps: f64) {
+/// Warn about untagged objects on the wall layer that the new wall touches, other than those it
+/// butted against (`met`). An object whose tag no longer matches its place (a copy, say) counts as
+/// untagged.
+fn skipped(cx: &mut Ctx, new: &Shape, bands: &[Band], eps: f64, met: &HashSet<Handle>) {
     let walls = wall::shapes(cx.doc);
     let arch: HashSet<Handle> = wall::wall_faces(cx.doc)
         .into_iter()
@@ -500,7 +590,12 @@ fn skipped(cx: &mut Ctx, new: &Shape, bands: &[Band], eps: f64) {
         .doc
         .model
         .iter()
-        .filter(|e| e.common.layer.eq_ignore_ascii_case(layer) && !arch.contains(&e.handle) && touches(cx.doc, e, bands, area, eps))
+        .filter(|e| {
+            e.common.layer.eq_ignore_ascii_case(layer)
+                && !arch.contains(&e.handle)
+                && !met.contains(&e.handle)
+                && touches(cx.doc, e, bands, area, eps)
+        })
         .map(|e| e.handle.hex())
         .collect();
     if hit.is_empty() {

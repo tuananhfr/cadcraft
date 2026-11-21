@@ -1,14 +1,16 @@
-//! WALL_GAP, WALL_OVERLAP, WALL_END_FREE, WALL_ANGLE and WALL_OPEN_END over the tagged walls.
+//! WALL_GAP, WALL_OVERLAP, WALL_END_FREE, WALL_ANGLE and WALL_OPEN_END over the tagged walls. A
+//! wall of the user's ahead of a free end counts for WALL_GAP; the user's walls are not checked.
 
 use std::collections::{BTreeMap, HashSet};
 
-use cadcraft_doc::{Common, Drawing, EntityKind};
+use cadcraft_doc::{Common, Drawing, EntityKind, Handle};
 use cadcraft_geom::{Bounds2, Vec2};
 
+use super::super::context::{Seg, context};
 use super::super::joins::clip;
-use super::super::opening;
 use super::super::tag::read_tag;
 use super::super::wall::{Face, Shape, VALID_TOL, end_caps, free_ends};
+use super::super::{detect, opening};
 use super::{Report, Rule, num};
 
 /// A wall end closer than this to another wall touches it.
@@ -26,7 +28,7 @@ pub(super) fn examine(faces: &[Face], report: &mut Report) {
 
 /// A free end of an open wall, one that still has the line across it, with another wall ahead
 /// of it within [`GAP_MAX_MM`]: the wall was meant to reach that wall and stops short.
-pub(super) fn gaps(shapes: &BTreeMap<String, Shape>, faces: &[Face], per_mm: f64, report: &mut Report) {
+pub(super) fn gaps(shapes: &BTreeMap<String, Shape>, faces: &[Face], existing: &[(Seg, String)], per_mm: f64, report: &mut Report) {
     let (min_gap, max_gap) = (GAP_MIN_MM * per_mm, GAP_MAX_MM * per_mm);
     for shape in shapes.values().filter(|s| !s.closed) {
         let tol = (shape.thickness * 0.05).min(VALID_TOL);
@@ -36,10 +38,10 @@ pub(super) fn gaps(shapes: &BTreeMap<String, Shape>, faces: &[Face], per_mm: f64
                 continue;
             }
             let mid = p.mid(q);
-            let Some((d, other)) = gap_ahead(shape, faces, (p, q, out), (min_gap, max_gap), tol) else { continue };
-            let handles: Vec<_> = caps.iter().map(|f| f.handle).chain([other.handle]).collect();
-            report.add(Rule::WallGap, mid, &handles, || {
-                format!(
+            let Some((d, other)) = gap_ahead(shape, faces, existing, (p, q, out), (min_gap, max_gap), tol) else { continue };
+            let handles: Vec<_> = caps.iter().map(|f| f.handle).chain([other.handle()]).collect();
+            report.add(Rule::WallGap, mid, &handles, || match other {
+                Ahead::Wall(other) => format!(
                     "the end of wall `{}` at [{}, {}] stops {} short of wall `{}` and does not join it; extend the wall into `{}`",
                     shape.id,
                     num(mid.x),
@@ -47,28 +49,71 @@ pub(super) fn gaps(shapes: &BTreeMap<String, Shape>, faces: &[Face], per_mm: f64
                     num(d),
                     other.wall,
                     other.wall
-                )
+                ),
+                Ahead::Existing(_, layer) => format!(
+                    "the end of wall `{}` at [{}, {}] stops {} short of the existing wall on layer {layer}; extend the wall to it",
+                    shape.id,
+                    num(mid.x),
+                    num(mid.y),
+                    num(d)
+                ),
             });
         }
     }
 }
 
-/// The nearest line of another wall ahead of the end `p`-`q`, with its distance, when that
-/// distance is a gap worth reporting.
-fn gap_ahead<'a>(shape: &Shape, faces: &'a [Face], end: (Vec2, Vec2, Vec2), (min_gap, max_gap): (f64, f64), tol: f64) -> Option<(f64, &'a Face)> {
+/// What a free end stops short of: a line of another tagged wall, or one of the user's walls.
+#[derive(Clone, Copy)]
+enum Ahead<'a> {
+    Wall(&'a Face),
+    Existing(&'a Seg, &'a str),
+}
+
+impl Ahead<'_> {
+    fn handle(self) -> Handle {
+        match self {
+            Ahead::Wall(f) => f.handle,
+            Ahead::Existing(s, _) => s.handle,
+        }
+    }
+}
+
+/// The user's wall lines a free end of the tagged walls may stop short of.
+pub(super) fn existing(doc: &Drawing, shapes: &BTreeMap<String, Shape>, per_mm: f64) -> Vec<(Seg, String)> {
+    let near =
+        shapes.values().fold(Bounds2::EMPTY, |b, s| b.union(&Bounds2::from_points(s.path.iter().copied()).expand(s.thickness + GAP_MAX_MM * per_mm)));
+    if near.is_empty() {
+        return Vec::new();
+    }
+    context(doc, &detect::wall_layers(doc, None), near).faces
+}
+
+/// The nearest line of another wall, or of the user's walls, ahead of the end `p`-`q`, with its
+/// distance, when that distance is a gap worth reporting.
+fn gap_ahead<'a>(
+    shape: &Shape,
+    faces: &'a [Face],
+    existing: &'a [(Seg, String)],
+    end: (Vec2, Vec2, Vec2),
+    (min_gap, max_gap): (f64, f64),
+    tol: f64,
+) -> Option<(f64, Ahead<'a>)> {
     let (p, q, out) = end;
     let mid = p.mid(q);
     // What lies ahead of the end, as wide as the wall.
     let ahead = [p, q, q + out * max_gap, p + out * max_gap];
-    let (d, other) = faces
+    let distance = |a: Vec2, b: Vec2| {
+        let (t0, t1) = clip(a, b, &ahead, tol)?;
+        Some([t0, t1].map(|t| (a.lerp(b, t) - mid).dot(out)).into_iter().fold(f64::INFINITY, f64::min))
+    };
+    let walls = faces.iter().filter(|f| f.wall != shape.id).filter_map(|f| Some((distance(f.a, f.b)?, Ahead::Wall(f))));
+    // A wall edited by hand counts as the user's, but its own end line is not ahead of it.
+    let own: HashSet<Handle> = faces.iter().filter(|f| f.wall == shape.id).map(|f| f.handle).collect();
+    let theirs = existing
         .iter()
-        .filter(|f| f.wall != shape.id)
-        .filter_map(|f| {
-            let (t0, t1) = clip(f.a, f.b, &ahead, tol)?;
-            let d = [t0, t1].map(|t| (f.a.lerp(f.b, t) - mid).dot(out)).into_iter().fold(f64::INFINITY, f64::min);
-            Some((d, f))
-        })
-        .min_by(|x, y| x.0.total_cmp(&y.0))?;
+        .filter(|(s, _)| !own.contains(&s.handle))
+        .filter_map(|(s, layer)| Some((distance(s.a, s.b)?, Ahead::Existing(s, layer.as_str()))));
+    let (d, other) = walls.chain(theirs).min_by(|x, y| x.0.total_cmp(&y.0))?;
     (d >= min_gap && d <= max_gap).then_some((d, other))
 }
 
@@ -143,7 +188,14 @@ const ANGLE_MIN_SEGMENTS: usize = 3;
 
 /// A free end of an open wall that touches no other wall, line or polyline, and has no wall
 /// ahead of it for [`gaps`] to report.
-pub(super) fn free_ends_alone(doc: &Drawing, shapes: &BTreeMap<String, Shape>, faces: &[Face], per_mm: f64, report: &mut Report) {
+pub(super) fn free_ends_alone(
+    doc: &Drawing,
+    shapes: &BTreeMap<String, Shape>,
+    faces: &[Face],
+    existing: &[(Seg, String)],
+    per_mm: f64,
+    report: &mut Report,
+) {
     let (min_gap, max_gap) = (GAP_MIN_MM * per_mm, GAP_MAX_MM * per_mm);
     let reach = shapes.values().map(|s| s.thickness).fold(per_mm, f64::max);
     let strokes = strokes(doc, reach, report);
@@ -151,7 +203,7 @@ pub(super) fn free_ends_alone(doc: &Drawing, shapes: &BTreeMap<String, Shape>, f
         let tol = (shape.thickness * 0.05).min(VALID_TOL);
         for (p, q, out) in free_ends(shape) {
             let caps = end_caps(shape, faces, p, q, tol);
-            if caps.is_empty() || gap_ahead(shape, faces, (p, q, out), (min_gap, max_gap), tol).is_some() {
+            if caps.is_empty() || gap_ahead(shape, faces, existing, (p, q, out), (min_gap, max_gap), tol).is_some() {
                 continue;
             }
             let mid = p.mid(q);

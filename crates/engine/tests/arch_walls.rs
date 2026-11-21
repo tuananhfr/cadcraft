@@ -7,7 +7,8 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 use std::sync::Arc;
 
 use cadcraft_engine::Session;
-use cadcraft_engine::doc::{Common, DimKind, Entity, EntityKind, Handle, Hatch, Line, Space, entity_bounds};
+use cadcraft_engine::doc::geom::PolyVertex;
+use cadcraft_engine::doc::{Common, DimKind, Entity, EntityKind, Handle, Hatch, Line, LwPolyline, Space, entity_bounds};
 use cadcraft_engine::geom::{Bounds2, Vec2, shoelace};
 use common::arch::{apply, tag_of, tagged};
 use serde_json::{Value, json};
@@ -765,4 +766,68 @@ fn wall_with_one_point_or_zero_thickness_errors() {
     let e = error(&mut s, json!([{"op": "wall", "path": [[0, 0], [1000, 0]], "thickness": 0}]));
     assert!(e.contains("op 0 (wall)") && e.contains("thickness"), "{e}");
     assert!(tagged(&s, "wall").is_empty());
+}
+
+/// The user's 6000 × 110 wall outline on `LPC Tuong`, untagged.
+fn user_wall(s: &mut Session) -> Handle {
+    let d = s.doc_mut().unwrap();
+    d.ensure_layer("LPC Tuong");
+    let vertices =
+        [[0.0, 0.0], [6000.0, 0.0], [6000.0, 110.0], [0.0, 110.0]].iter().map(|&[x, y]| PolyVertex::with_bulge(Vec2::new(x, y), 0.0)).collect();
+    let outline = EntityKind::LwPolyline(LwPolyline { vertices, closed: true, const_width: 0.0, elevation: 0.0, plinegen: false });
+    d.add(&Space::Model, Common { layer: "LPC Tuong".into(), ..Common::default() }, outline).unwrap()
+}
+
+fn path_of(s: &Session, id: &str) -> Vec<Vec2> {
+    let h = wall_handles(s, id)[0];
+    tag_of(s, h).unwrap()["path"].as_array().unwrap().iter().map(|p| Vec2::new(p[0].as_f64().unwrap(), p[1].as_f64().unwrap())).collect()
+}
+
+fn warnings_with(r: &Value, code: &str) -> Vec<String> {
+    r["warnings"].as_array().unwrap().iter().filter(|w| w["code"] == code).map(|w| w["message"].as_str().unwrap().to_string()).collect()
+}
+
+/// Whether a line tagged `id` runs across the wall end from [2950, y] to [3050, y].
+fn capped_at(s: &Session, id: &str, y: f64) -> bool {
+    let lines: Vec<(Vec2, Vec2)> = wall_handles(s, id).into_iter().filter_map(|h| segment(s, h)).collect();
+    along_y(&lines, y).iter().any(|(a, b)| (a - 2950.0).abs() < TOL && (b - 3050.0).abs() < TOL)
+}
+
+#[test]
+fn a_new_wall_butts_against_an_existing_wall_face() {
+    let mut s = metric();
+    let h = user_wall(&mut s);
+    let before = s.doc().unwrap().entity(h).unwrap().clone();
+    let r = apply(&mut s, json!([{"op": "wall", "path": [[3000, 2000], [3000, 300]], "thickness": 100}]));
+    let path = path_of(&s, "w1");
+    assert!(path.last().unwrap().dist(Vec2::new(3000.0, 110.0)) < TOL, "{path:?}");
+    assert!(!capped_at(&s, "w1", 110.0), "{r}");
+    assert_eq!(
+        warnings_with(&r, "WALL_BUTTED"),
+        ["wall `w1` ends against the existing wall on layer LPC Tuong at [3000, 110], which was left as drawn; adopt that wall to join it"],
+        "{r}"
+    );
+    assert_eq!(s.doc().unwrap().entity(h).unwrap(), &before);
+}
+
+#[test]
+fn a_wall_ending_inside_a_user_wall_is_trimmed_to_its_face() {
+    let mut s = metric();
+    user_wall(&mut s);
+    let r = apply(&mut s, json!([{"op": "wall", "path": [[3000, 2000], [3000, 50]], "thickness": 100}]));
+    let path = path_of(&s, "w1");
+    assert!(path.last().unwrap().dist(Vec2::new(3000.0, 110.0)) < TOL, "{path:?}");
+    assert!(!capped_at(&s, "w1", 110.0), "{r}");
+    assert!(!capped_at(&s, "w1", 50.0), "{r}");
+}
+
+#[test]
+fn a_far_wall_is_not_butted() {
+    let mut s = metric();
+    user_wall(&mut s);
+    let r = apply(&mut s, json!([{"op": "wall", "path": [[3000, 2000], [3000, 600]], "thickness": 100}]));
+    let path = path_of(&s, "w1");
+    assert!(path.last().unwrap().dist(Vec2::new(3000.0, 600.0)) < TOL, "{path:?}");
+    assert!(capped_at(&s, "w1", 600.0), "{r}");
+    assert!(!has_warning(&r, "WALL_BUTTED"), "{r}");
 }

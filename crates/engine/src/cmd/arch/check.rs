@@ -243,14 +243,15 @@ pub(crate) fn check(doc: &Drawing, scope: &Scope, rules: &[Rule], room_min: f64,
     if on(Rule::WallGap) || on(Rule::WallOverlap) {
         walls::examine(&faces, &mut report);
     }
+    let existing = if on(Rule::WallGap) || on(Rule::WallEndFree) { walls::existing(doc, &shapes, per_mm) } else { Vec::new() };
     if on(Rule::WallGap) {
-        walls::gaps(&shapes, &faces, per_mm, &mut report);
+        walls::gaps(&shapes, &faces, &existing, per_mm, &mut report);
     }
     if on(Rule::WallOverlap) {
         walls::overlaps(&shapes, &faces, per_mm, &mut report);
     }
     if on(Rule::WallEndFree) {
-        walls::free_ends_alone(doc, &shapes, &faces, per_mm, &mut report);
+        walls::free_ends_alone(doc, &shapes, &faces, &existing, per_mm, &mut report);
     }
     if on(Rule::WallAngle) {
         walls::odd_angles(&shapes, &faces, per_mm, &mut report);

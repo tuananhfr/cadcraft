@@ -94,8 +94,11 @@ pub(crate) fn rebuild(
     let base = cx.layers;
     let mut made = Vec::new();
     for shape in kept {
-        let layers = looks.get(&shape.id).map(|c| base.with(Role::Wall, &c.layer));
-        made.extend(joins::join(&mut cx.on_layers(layers.as_ref().unwrap_or(base)), shape)?);
+        let look = looks.get(&shape.id);
+        let layers = look.map(|c| base.with(Role::Wall, &c.layer));
+        let mut on = cx.on_layers(layers.as_ref().unwrap_or(base));
+        // An adopted wall stays where the user drew it.
+        made.extend(if look.is_some_and(tag::is_adopted) { joins::join_in_place(&mut on, shape)? } else { joins::join(&mut on, shape)? });
     }
     let mut cuts: Vec<(u64, String, Value, Old, Option<(Vec2, Vec2)>, bool)> = Vec::new();
     for (id, mut old) in openings {
