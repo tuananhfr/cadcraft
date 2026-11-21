@@ -537,7 +537,7 @@ fn defaults_follow_the_units_of_a_metre_drawing() {
 #[test]
 fn defaults_follow_the_scale() {
     let mut s = metric();
-    apply(&mut s, json!({"scale": 50, "ops": [{"op": "grid", "xs": [0, 6000], "ys": [0, 6000]}, {"op": "text", "at": [0, 0], "text": "A"}]}));
+    apply(&mut s, json!({"scale": "1:50", "ops": [{"op": "grid", "xs": [0, 6000], "ys": [0, 6000]}, {"op": "text", "at": [0, 0], "text": "A"}]}));
     let (lo, hi) = axis_at_x0(&s);
     assert!(near(lo, -750.0, 1e-9) && near(hi, 6750.0, 1e-9), "axis runs {lo} → {hi}");
     let radii = bubble_radii(&s);
@@ -557,7 +557,7 @@ fn explicit_sizes_are_drawing_units() {
 fn scale_must_be_in_range() {
     let mut s = metric();
     let before = count(&s);
-    let e = s.execute("arch.apply", &json!({"scale": 0, "ops": [{"op": "text", "at": [0, 0], "text": "A"}]})).unwrap_err();
+    let e = s.execute("arch.apply", &json!({"scale": "1:0", "ops": [{"op": "text", "at": [0, 0], "text": "A"}]})).unwrap_err();
     assert!(e.to_string().contains("`scale`"), "{e}");
     assert_eq!(count(&s), before);
 }
@@ -812,7 +812,7 @@ fn grid_axes(s: &Session) -> Vec<Handle> {
 
 #[test]
 fn grid_lines_scale_their_linetype() {
-    let axes = json!({"scale": 100, "ops": [{"op": "grid", "xs": [0, 6000], "ys": [0, 4000]}]});
+    let axes = json!({"scale": "1:100", "ops": [{"op": "grid", "xs": [0, 6000], "ys": [0, 4000]}]});
     let mut s = metric();
     apply(&mut s, axes.clone());
     let got = axis_ltscales(&s);

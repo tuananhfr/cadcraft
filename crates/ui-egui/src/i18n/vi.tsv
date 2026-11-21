@@ -5373,6 +5373,7 @@ echo	{path} is in a folder UbotCAD only reads; delete the file there	{path} nằ
 echo	there is no plot styles folder that can be written here	không có thư mục nét in (Plot Styles) nào ghi được ở đây
 	Architectural Batch	Lô vẽ kiến trúc
 	`layers`: {n:?} is not a valid layer name	`layers`: {n:?} không phải tên lớp hợp lệ
+	`standard.layers`: {n:?} is not a valid layer name	`standard.layers`: {n:?} không phải tên lớp hợp lệ
 	`path` point {} is the same as the point before it	điểm {} của `path` trùng với điểm trước nó
 	`path` turns back on itself at point {}	`path` quay ngược lại chính nó tại điểm {}
 	the closed `path` encloses no area	`path` khép kín không bao diện tích nào

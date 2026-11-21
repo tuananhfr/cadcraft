@@ -128,6 +128,32 @@ fn outside_model_is_false_for_a_plain_arch_apply() {
 }
 
 #[test]
+fn discard_puts_back_the_annotation_scale_the_turn_drew_at() {
+    let mut s = metric();
+    let uid = tab(&s);
+    let mut turn = ledger(&s);
+    ai_edit(&mut s, &mut turn, "arch.apply", json!({"scale": "1:50", "ops": [{"op": "text", "at": [0, 0], "text": "A"}]}));
+    assert_eq!(s.doc().unwrap().header.str("CANNOSCALE", "1:1"), "1:50");
+    users_line(&mut s, [100.0, 100.0], [200.0, 100.0]);
+    ai_circle(&mut s, &mut turn, 20.0);
+    assert!(s.ai_group_end(uid, "s"));
+    let report = s.ai_turn_discard(uid, &turn).unwrap();
+    assert!(!report.exact && !report.partial, "{report:?}");
+    assert_eq!(s.doc().unwrap().header.str("CANNOSCALE", "1:1"), "1:1");
+    assert_eq!(count(&s, "circle"), 0);
+    assert_eq!(count(&s, "line"), 1);
+}
+
+#[test]
+fn a_standard_scale_is_not_outside_model() {
+    let mut s = metric();
+    let mut turn = ledger(&s);
+    ai_edit(&mut s, &mut turn, "standard.apply", json!({"id": "t", "scale": "1:200"}));
+    assert_eq!(s.doc().unwrap().header.str("CANNOSCALE", "1:1"), "1:200");
+    assert!(!turn.outside_model(), "a scale the turn added and made current is the turn's record");
+}
+
+#[test]
 fn outside_model_is_true_when_a_layout_changes() {
     let before = Drawing::new_metric();
     let mut after = before.clone();

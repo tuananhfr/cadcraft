@@ -11,10 +11,6 @@ pub(crate) const ROOM_TEXT_MM: f64 = 3.0;
 pub(crate) const TEXT_MM: f64 = 2.5;
 pub(crate) const DIM_TEXT_MM: f64 = 2.5;
 
-/// Plot scale denominator when the batch gives none.
-pub(crate) const DEFAULT_SCALE: f64 = 100.0;
-pub(crate) const MAX_SCALE: f64 = 10_000.0;
-
 /// Drawing units per paper millimetre at 1:`scale`. A unitless drawing counts as millimetres, as
 /// `UNITS_ASSUMED` tells the caller.
 pub(crate) fn model_per_paper_mm(d: &Drawing, scale: f64) -> f64 {

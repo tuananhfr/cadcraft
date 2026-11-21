@@ -12,7 +12,16 @@ use crate::cmd::inquiry::budget::{Budget, READ_LIMIT};
 /// The share of the read limit the embedded check may take; the ops and warnings get the rest.
 pub(super) const CHECK_LIMIT: usize = READ_LIMIT / 2;
 
-pub(super) fn result(made: Vec<Made>, bbox: Bounds2, warnings: &[Warning], fills: &[Handle], check: Value) -> Value {
+/// The batch's result; it also names the plot `scale` it drew at and the `standard` it drew by.
+pub(super) fn result(
+    made: Vec<Made>,
+    bbox: Bounds2,
+    warnings: &[Warning],
+    fills: &[Handle],
+    check: Value,
+    scale: &str,
+    standard: Option<&str>,
+) -> Value {
     let bbox = if bbox.is_empty() { Value::Null } else { json!([[bbox.min.x, bbox.min.y], [bbox.max.x, bbox.max.y]]) };
     let mut warnings: Vec<Value> = warnings.iter().map(|w| json!({"code": w.code, "op": w.op, "message": w.message})).collect();
     let mut fills: Vec<String> = fills.iter().map(|h| h.hex()).collect();
@@ -30,7 +39,7 @@ pub(super) fn result(made: Vec<Made>, bbox: Bounds2, warnings: &[Warning], fills
         })
         .collect();
     let frame = json!({
-        "ops": [], "bbox": bbox, "warnings": [], "fills": [], "check": check,
+        "ops": [], "bbox": bbox, "warnings": [], "fills": [], "check": check, "scale": scale, "standard": standard,
         "dropped": {"handles": most, "warnings": most, "fills": most, "ops": most},
     });
     let fixed = frame.to_string().len();
@@ -60,7 +69,7 @@ pub(super) fn result(made: Vec<Made>, bbox: Bounds2, warnings: &[Warning], fills
             dropped_handles += list.len() - n;
         }
     }
-    let mut out = json!({"ops": entries, "bbox": bbox, "warnings": warnings, "fills": fills, "check": check});
+    let mut out = json!({"ops": entries, "bbox": bbox, "warnings": warnings, "fills": fills, "check": check, "scale": scale, "standard": standard});
     if dropped_handles > 0 || dropped_warnings > 0 || dropped_fills > 0 || dropped_ops > 0 {
         out["dropped"] = json!({"handles": dropped_handles, "warnings": dropped_warnings, "fills": dropped_fills, "ops": dropped_ops});
     }

@@ -14,7 +14,8 @@ const MAX_CHARS: usize = 500;
 impl Build for Text {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
         let at = self.at.point("at")?;
-        let height = positive("height", self.height.unwrap_or(units::TEXT_MM * cx.paper))?;
+        let paper = cx.standard.and_then(|s| s.text_mm.text).unwrap_or(units::TEXT_MM);
+        let height = positive("height", self.height.unwrap_or(cx.scale.size(paper)))?;
         let value = line("text", &self.text)?;
         let mut t = label(cx, at, value, height, HAlign::Left, VAlign::Baseline);
         let want = place::text_box(cx.doc, &t);

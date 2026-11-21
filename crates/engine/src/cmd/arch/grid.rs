@@ -25,8 +25,8 @@ impl Build for Grid {
         let id = tag::new_id(self.id.as_deref(), "g", &tag::ids(cx.doc, GRID_KIND), GRID_KIND)?;
         let labels_x = labels("labels_x", self.labels_x.as_deref(), xs.len(), |i| (i + 1).to_string())?;
         let labels_y = labels("labels_y", self.labels_y.as_deref(), ys.len(), letters)?;
-        let extend = non_negative("extend", self.extend.unwrap_or(units::GRID_EXTEND_MM * cx.paper))?;
-        let bubble = positive("bubble", self.bubble.unwrap_or(units::GRID_BUBBLE_MM * cx.paper))?;
+        let extend = non_negative("extend", self.extend.unwrap_or(cx.scale.size(units::GRID_EXTEND_MM)))?;
+        let bubble = positive("bubble", self.bubble.unwrap_or(cx.scale.size(units::GRID_BUBBLE_MM)))?;
         let (x0, x1) = span(&xs);
         let (y0, y1) = span(&ys);
         let r = bubble / 2.0;
@@ -47,7 +47,7 @@ impl Build for Grid {
             }
         }
         // The axis dash reads at its paper size once plotted at the batch's scale.
-        let ltscale = units::linetype_scale(cx.doc, cx.scale);
+        let ltscale = units::linetype_scale(cx.doc, cx.scale.k);
         let mut out = Vec::with_capacity(axis_lines.len() + marks.len() * 2 + 2 * (xs.len() + ys.len()));
         for l in &axis_lines {
             let axis = EntityKind::Line(Line { a: l.a.to3(0.0), b: l.b.to3(0.0) });
@@ -62,7 +62,6 @@ impl Build for Grid {
             out.push(cx.add(Role::Grid, EntityKind::Text(t))?);
         }
         if self.dims {
-            let text_height = units::DIM_TEXT_MM * cx.paper;
             let mut sorted_x = xs.clone();
             sorted_x.sort_by(f64::total_cmp);
             let mut sorted_y = ys.clone();
@@ -78,12 +77,12 @@ impl Build for Grid {
             for (axis_end_y, axis_end_x, toward_grid) in sides {
                 if sorted_x.len() > 1 {
                     let pts: Vec<Vec2> = sorted_x.iter().map(|x| Vec2::new(*x, axis_end_y)).collect();
-                    out.extend(axis_dims(cx, &pts, toward_grid * extend / 2.0, text_height)?);
+                    out.extend(axis_dims(cx, &pts, toward_grid * extend / 2.0)?);
                 }
                 if sorted_y.len() > 1 {
                     let pts: Vec<Vec2> = sorted_y.iter().map(|y| Vec2::new(axis_end_x, *y)).collect();
                     // Going up the chain, its left is -x.
-                    out.extend(axis_dims(cx, &pts, -toward_grid * extend / 2.0, text_height)?);
+                    out.extend(axis_dims(cx, &pts, -toward_grid * extend / 2.0)?);
                 }
             }
         }
@@ -141,10 +140,10 @@ fn axis_lines(xs: &[f64], ys: &[f64], labels_x: &[String], labels_y: &[String], 
 /// The axis chain `offset` from the axis ends `pts` (half the extend in, between the outer axes
 /// and the bubbles) and, with three or more axes, the overall half as far in: outside the chain
 /// yet short of the bubbles. Two axes make the chain itself the overall.
-fn axis_dims(cx: &mut Ctx, pts: &[Vec2], offset: f64, text_height: f64) -> Result<Vec<Handle>> {
-    let mut out = dims::chain(cx, pts, offset, false, text_height)?;
+fn axis_dims(cx: &mut Ctx, pts: &[Vec2], offset: f64) -> Result<Vec<Handle>> {
+    let mut out = dims::chain(cx, pts, offset, false, None)?;
     if let (true, Some(&first), Some(&last)) = (pts.len() > 2, pts.first(), pts.last()) {
-        out.extend(dims::chain(cx, &[first, last], offset / 2.0, false, text_height)?);
+        out.extend(dims::chain(cx, &[first, last], offset / 2.0, false, None)?);
     }
     Ok(out)
 }
