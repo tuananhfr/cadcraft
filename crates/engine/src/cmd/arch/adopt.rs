@@ -2,7 +2,11 @@
 //! arch.apply walls on their own layer and look, so they join, cut and check like the AI's. Each
 //! doorway becomes an opening that keeps the user's door block or window lines, and an opening
 //! of an AI wall edited by hand moves to the wall that takes it back. It replaces the user's
-//! objects with lines where they were, so the erase guard lets it through.
+//! objects with lines where they were, so the erase guard lets it through. The user's axes and
+//! room names are only tagged, where they are.
+
+mod axes;
+mod rooms;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -10,7 +14,7 @@ use cadcraft_doc::{Common, Drawing, Entity, EntityKind, Handle, Space, entity_bo
 use cadcraft_geom::{Bounds2, Vec2};
 use serde_json::{Value, json};
 
-use super::detect::{self, Found, Gap, Hint, Mass};
+use super::detect::{self, Axis, Found, Gap, Hint, Mass, Room};
 use super::joins::{self, line};
 use super::modify::coord;
 use super::ops::{self, Adopt, AdoptKind, Justify, OpeningKind};
@@ -42,28 +46,46 @@ enum Target {
     Window(Bounds2),
 }
 
-/// Something at the target: a wall to redraw, or one left as drawn, with the reason.
+/// What `at` measures its distance to.
+#[derive(Clone, Copy)]
+enum Spot {
+    Box(Bounds2),
+    Line(Vec2, Vec2),
+}
+
+impl Spot {
+    fn distance(&self, p: Vec2) -> f64 {
+        match *self {
+            Spot::Box(b) => box_distance(&b, p),
+            Spot::Line(a, b) => segment_distance(p, a, b),
+        }
+    }
+}
+
+/// Something at the target: a wall to redraw, an axis or room name to tag, or one left as drawn,
+/// with the reason. `area` is what a window must cross; a room is reached by its name.
 enum Candidate {
     Wall(Found),
-    Skip { handles: Vec<Handle>, why: &'static str, area: Bounds2 },
+    Axis(Axis),
+    Room { room: Room, name: Bounds2, area: Bounds2 },
+    Skip { handles: Vec<Handle>, why: &'static str, area: Bounds2, near: Spot },
 }
 
 impl Candidate {
     fn area(&self) -> Bounds2 {
         match self {
             Candidate::Wall(w) => band(w),
-            Candidate::Skip { area, .. } => *area,
+            Candidate::Axis(a) => Bounds2::new(a.a, a.b),
+            Candidate::Room { area, .. } | Candidate::Skip { area, .. } => *area,
         }
     }
 
     fn distance(&self, p: Vec2) -> f64 {
         match self {
             Candidate::Wall(w) => (segment_distance(p, w.path[0], w.path[1]) - w.thickness / 2.0).max(0.0),
-            Candidate::Skip { area, .. } => {
-                let dx = (area.min.x - p.x).max(p.x - area.max.x).max(0.0);
-                let dy = (area.min.y - p.y).max(p.y - area.max.y).max(0.0);
-                dx.hypot(dy)
-            }
+            Candidate::Axis(a) => segment_distance(p, a.a, a.b),
+            Candidate::Room { name, .. } => box_distance(name, p),
+            Candidate::Skip { near, .. } => near.distance(p),
         }
     }
 }
@@ -77,9 +99,23 @@ impl Build for Adopt {
             (None, None) => return Err(invalid("`adopt` needs `at` or `window`")),
         };
         let kinds = self.kinds.as_deref().unwrap_or(&ALL_KINDS);
+        let wanted = |k: AdoptKind| kinds.contains(&k);
         let mm = detect::units_per_mm(cx.doc);
         let layers = self.wall_layers(cx);
-        let candidates = if kinds.contains(&AdoptKind::Wall) { candidates(cx.doc, &layers) } else { Vec::new() };
+        // Rooms close across the gaps of the walls found, so both are read before any is redrawn.
+        let (found, masses) = if (wanted(AdoptKind::Wall) || wanted(AdoptKind::Room)) && !layers.is_empty() {
+            let (pieces, masses) = detect::pieces(cx.doc, &layers, None, true);
+            (detect::walls(pieces, cx.doc), masses)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let room_names = if wanted(AdoptKind::Room) { rooms::candidates(cx.doc, &found, &layers) } else { Vec::new() };
+        // In this order, so a wall wins a tie with the axis along its centre line.
+        let mut candidates = if wanted(AdoptKind::Wall) { candidates(cx.doc, found, masses, &layers) } else { Vec::new() };
+        if wanted(AdoptKind::Axis) {
+            candidates.extend(axes::candidates(cx.doc));
+        }
+        candidates.extend(room_names);
         let picked: Vec<Candidate> = match target {
             Target::At(at) => {
                 let reach = REACH_MM * mm;
@@ -96,16 +132,25 @@ impl Build for Adopt {
             }
             Target::Window(w) => candidates.into_iter().filter(|c| c.area().intersects(&w)).collect(),
         };
-        let mut walls = Vec::new();
+        let (mut walls, mut axis_lines, mut room_names) = (Vec::new(), Vec::new(), Vec::new());
         let mut skipped = Vec::new();
         for c in picked {
             match c {
                 Candidate::Wall(w) => walls.push(w),
+                Candidate::Axis(a) => axis_lines.push(a),
+                Candidate::Room { room, .. } => room_names.push(room),
                 Candidate::Skip { handles, why, .. } => skipped.push(json!({"handles": hexes(&handles), "why": why})),
             }
         }
         walls.sort_by(|p, q| p.layer.cmp(&q.layer).then(by_place(p.path[0], q.path[0])).then(by_place(p.path[1], q.path[1])));
-        let (adopted, made) = if walls.is_empty() { (Vec::new(), Vec::new()) } else { redraw(cx, walls, &layers, mm)? };
+        let (mut adopted, mut made) = if walls.is_empty() { (Vec::new(), Vec::new()) } else { redraw(cx, walls, &layers, mm)? };
+        let (axes_adopted, axes_skipped, axes_made) = axes::adopt(cx, axis_lines)?;
+        adopted.extend(axes_adopted);
+        skipped.extend(axes_skipped);
+        made.extend(axes_made);
+        let (rooms_adopted, rooms_made) = rooms::adopt(cx, room_names)?;
+        adopted.extend(rooms_adopted);
+        made.extend(rooms_made);
         cx.facts.insert("adopted".into(), json!(adopted));
         cx.facts.insert("skipped".into(), json!(skipped));
         Ok(made)
@@ -126,16 +171,17 @@ impl Adopt {
     }
 }
 
-fn candidates(d: &Drawing, layers: &[String]) -> Vec<Candidate> {
+/// The walls `found` on `layers`, the `masses` and MLINEs there left as drawn.
+fn candidates(d: &Drawing, found: Vec<Found>, masses: Vec<Mass>, layers: &[String]) -> Vec<Candidate> {
     if layers.is_empty() {
         return Vec::new();
     }
-    let (pieces, masses) = detect::pieces(d, layers, None, true);
-    let mut out: Vec<Candidate> = detect::walls(pieces, d)
+    let mut out: Vec<Candidate> = found
         .into_iter()
         .map(|w| {
             if w.pieces.iter().any(|p| p.nested) {
-                Candidate::Skip { handles: piece_handles(&w), why: IN_BLOCK, area: band(&w) }
+                let area = band(&w);
+                Candidate::Skip { handles: piece_handles(&w), why: IN_BLOCK, area, near: Spot::Box(area) }
             } else {
                 Candidate::Wall(w)
             }
@@ -143,12 +189,10 @@ fn candidates(d: &Drawing, layers: &[String]) -> Vec<Candidate> {
         .collect();
     out.extend(masses.into_iter().map(|m| mass(d, m)));
     let wanted = lower(layers);
-    out.extend(
-        d.model
-            .iter()
-            .filter(|e| matches!(e.kind, EntityKind::MLine(_)) && wanted.contains(&e.common.layer.to_ascii_lowercase()))
-            .map(|e| Candidate::Skip { handles: vec![e.handle], why: MLINE, area: entity_bounds(d, e, 0) }),
-    );
+    out.extend(d.model.iter().filter(|e| matches!(e.kind, EntityKind::MLine(_)) && wanted.contains(&e.common.layer.to_ascii_lowercase())).map(|e| {
+        let area = entity_bounds(d, e, 0);
+        Candidate::Skip { handles: vec![e.handle], why: MLINE, area, near: Spot::Box(area) }
+    }));
     out
 }
 
@@ -159,7 +203,7 @@ fn mass(d: &Drawing, m: Mass) -> Candidate {
         Some(e) if matches!(&e.kind, EntityKind::LwPolyline(pl) if pl.vertices.iter().any(|v| v.bulge != 0.0)) => CURVED,
         Some(_) => NOT_STRAIGHT,
     };
-    Candidate::Skip { handles: m.handles, why, area: m.bbox }
+    Candidate::Skip { handles: m.handles, why, area: m.bbox, near: Spot::Box(m.bbox) }
 }
 
 /// A wall's centre line as a frame: `u` along it, `n` across, the line at `offset` along `n`.
@@ -570,6 +614,12 @@ fn piece_handles(w: &Found) -> Vec<Handle> {
         }
     }
     out
+}
+
+fn box_distance(b: &Bounds2, p: Vec2) -> f64 {
+    let dx = (b.min.x - p.x).max(p.x - b.max.x).max(0.0);
+    let dy = (b.min.y - p.y).max(p.y - b.max.y).max(0.0);
+    dx.hypot(dy)
 }
 
 fn segment_distance(p: Vec2, a: Vec2, b: Vec2) -> f64 {

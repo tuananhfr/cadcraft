@@ -10,7 +10,8 @@ use cadcraft_render::paper::insunits_mm;
 use serde_json::Value;
 
 use super::super::grid::GRID_KIND;
-use super::super::tag::read_tag;
+use super::super::names::{Axis as Dir, upright_or_level};
+use super::super::tag::{ADOPTED, read_tag};
 use super::layers::fold;
 use crate::cmd::inquiry::leaves::{Leaf, leaves};
 use crate::cmd::inquiry::readable::{readable, readable_mtext};
@@ -140,9 +141,16 @@ fn tagged(d: &Drawing) -> Vec<Axis> {
 }
 
 /// Whether the line from `a` to `b` is the line x = `at` (`dir` x) or y = `at` (`dir` y) its tag says.
+/// A user's axis `adopt` tagged may lean a little: its mean coordinate is `at`.
 fn in_place(data: &Value, a: Vec2, b: Vec2) -> bool {
     let (Some(dir), Some(at)) = (data.get("dir").and_then(Value::as_str), data.get("at").and_then(Value::as_f64)) else { return false };
     let tol = REL_TOL * (1.0 + at.abs().max(a.x.abs()).max(a.y.abs()).max(b.x.abs()).max(b.y.abs()));
+    if data.get(ADOPTED) == Some(&Value::Bool(true)) {
+        return upright_or_level(a, b).is_some_and(|(axis, mean)| {
+            let along = matches!((dir, axis), ("x", Dir::X) | ("y", Dir::Y));
+            along && (mean - at).abs() <= tol
+        });
+    }
     match dir {
         "x" => (a.x - at).abs() <= tol && (b.x - at).abs() <= tol,
         "y" => (a.y - at).abs() <= tol && (b.y - at).abs() <= tol,

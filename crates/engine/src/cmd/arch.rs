@@ -59,7 +59,9 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       {kind: room, id, name?, boundary?, pick?, text_height?}; \
                       delete: {kind: wall|opening|room|dims, id}; \
                       adopt: {at?: [x, y] | window?: [[x0,y0],[x1,y1]], kinds?: [wall|axis|room], layers?: [layer names]} \
-                      (the user's walls there redrawn in place as arch.apply walls)), \
+                      (the user's walls there redrawn in place as arch.apply walls; their labelled upright and level \
+                      axes tagged as one new grid, ids g<n>:<label>; their room names inside closed loops of walls tagged \
+                      as rooms, the loop as boundary; axes and texts stay as drawn)), \
                       scale?: plot scale denominator, 1 to 10000 (default 100; default sizes are paper mm at this scale), \
                       layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?: layer name}, \
                       wall_fill?: \"solid\" (default) | \"none\" | hatch pattern name (cut walls around the batch are filled again; \
