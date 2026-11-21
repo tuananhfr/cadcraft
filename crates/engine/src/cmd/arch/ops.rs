@@ -5,6 +5,8 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
+pub(crate) use super::locate::Loc;
+
 /// A point `[x, y]` in drawing units.
 pub(crate) type Pt = [f64; 2];
 
@@ -100,7 +102,7 @@ pub(crate) enum Bubbles {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Wall {
-    pub path: Vec<Pt>,
+    pub path: Vec<Loc>,
     pub thickness: f64,
     #[serde(default)]
     pub closed: bool,
@@ -128,7 +130,7 @@ pub(crate) enum Justify {
 pub(crate) struct Opening {
     #[serde(rename = "type")]
     pub kind: OpeningKind,
-    pub at: Pt,
+    pub at: Loc,
     pub width: f64,
     #[serde(default)]
     pub wall: Option<String>,
@@ -138,10 +140,10 @@ pub(crate) struct Opening {
     pub side: Option<Side>,
     /// A point on the side a door's leaf opens to; it picks `side` whatever way the wall was drawn.
     #[serde(default)]
-    pub into: Option<Pt>,
+    pub into: Option<Loc>,
     /// A point the door's hinge jamb is nearer to; it picks `hinge`.
     #[serde(default)]
-    pub hinge_toward: Option<Pt>,
+    pub hinge_toward: Option<Loc>,
     #[serde(default)]
     pub id: Option<String>,
 }
@@ -176,12 +178,12 @@ pub(crate) enum Side {
 pub(crate) struct Room {
     pub name: String,
     #[serde(default)]
-    pub boundary: Option<Vec<Pt>>,
+    pub boundary: Option<Vec<Loc>>,
     #[serde(default)]
-    pub pick: Option<Pt>,
+    pub pick: Option<Loc>,
     /// Lines added to the pick's walls, not drawn: they close an open passage.
     #[serde(default)]
-    pub close: Option<Vec<[Pt; 2]>>,
+    pub close: Option<Vec<[Loc; 2]>>,
     #[serde(default)]
     pub text_height: Option<f64>,
     /// A room already drawn with this id is replaced.
@@ -192,7 +194,7 @@ pub(crate) struct Room {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Dims {
-    pub points: Vec<Pt>,
+    pub points: Vec<Loc>,
     /// Signed distance of the dimension line from the points, perpendicular to first → last
     /// (positive to the left of that direction).
     pub offset: f64,
@@ -206,7 +208,7 @@ pub(crate) struct Dims {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Text {
-    pub at: Pt,
+    pub at: Loc,
     pub text: String,
     #[serde(default)]
     pub height: Option<f64>,
@@ -247,6 +249,7 @@ pub(crate) struct Move {
     #[serde(deserialize_with = "movable")]
     pub kind: Kind,
     pub id: String,
+    /// A vector: under `frame: "ucs"` it turns with the UCS, never shifts with its origin.
     pub by: Pt,
 }
 
@@ -289,7 +292,7 @@ pub(crate) struct Delete {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Adopt {
     #[serde(default)]
-    pub at: Option<Pt>,
+    pub at: Option<Loc>,
     #[serde(default)]
     pub window: Option<[Pt; 2]>,
     #[serde(default)]

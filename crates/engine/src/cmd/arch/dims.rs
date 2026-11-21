@@ -48,7 +48,7 @@ impl Build for Dims {
         if self.points.len() > MAX_POINTS {
             return Err(invalid(format!("`points` holds more than {MAX_POINTS} points")));
         }
-        let pts = self.points.iter().map(|p| point("points", *p)).collect::<Result<Vec<_>>>()?;
+        let pts = self.points.iter().map(|p| p.point("points")).collect::<Result<Vec<_>>>()?;
         if !(self.offset.is_finite() && self.offset.abs() <= super::LIMIT) {
             return Err(invalid("`offset` must be a finite number"));
         }

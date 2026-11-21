@@ -14,6 +14,7 @@ pub(crate) mod follow;
 mod grid;
 mod joins;
 mod layers;
+mod locate;
 mod loops;
 mod modify;
 pub(crate) mod names;
@@ -44,6 +45,7 @@ pub use agent::{AgentSummary, agent_summary};
 use fill::WallFill;
 use layers::LayerNames;
 pub(crate) use layers::{Layers, Role};
+use locate::FrameName;
 use ops::{Op, Pt, Raw};
 use styles::{StyleNames, Styles};
 pub(crate) use tag::is_adopted;
@@ -173,10 +175,15 @@ struct Params {
     wall_fill: Option<WallFill>,
     #[serde(default)]
     region: Option<RegionSpec>,
+    #[serde(default)]
+    frame: FrameName,
+    #[serde(default)]
+    grid_window: Option<[Pt; 2]>,
 }
 
 /// A parsed batch: its ops, the layers by role, the plot scale denominator, the styles named, how
-/// cut walls are filled (`None`: not given) and the region it draws in.
+/// cut walls are filled (`None`: not given), the region it draws in, the frame its points are
+/// given in and the window that picks among repeated axis names.
 struct Batch {
     ops: Vec<Op>,
     layers: Layers,
@@ -184,6 +191,8 @@ struct Batch {
     styles: StyleNames,
     wall_fill: Option<WallFill>,
     region: Option<AgentRegion>,
+    frame: FrameName,
+    grid_window: Option<[Vec2; 2]>,
 }
 
 fn parse(p: &Value) -> Result<Batch> {
@@ -199,6 +208,7 @@ fn parse(p: &Value) -> Result<Batch> {
         fill.check()?;
     }
     let region = params.region.map(RegionSpec::check).transpose()?;
+    let grid_window = params.grid_window.map(|[a, b]| Ok::<_, EngineError>([point("grid_window", a)?, point("grid_window", b)?])).transpose()?;
     let ops = params
         .ops
         .iter()
@@ -207,12 +217,22 @@ fn parse(p: &Value) -> Result<Batch> {
             Op::deserialize(v).map_err(|e| e.to_string()).and_then(|op| op.check().map(|()| op)).map_err(|e| invalid(format!("op {i}: {e}")))
         })
         .collect::<Result<_>>()?;
-    Ok(Batch { ops, layers: Layers::new(&params.layers).map_err(invalid)?, scale, styles: params.styles, wall_fill: params.wall_fill, region })
+    Ok(Batch {
+        ops,
+        layers: Layers::new(&params.layers).map_err(invalid)?,
+        scale,
+        styles: params.styles,
+        wall_fill: params.wall_fill,
+        region,
+        frame: params.frame,
+        grid_window,
+    })
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    let batch = parse(p)?;
+    let mut batch = parse(p)?;
     let entry = Entry::take(s)?;
+    locate::resolve(&entry.doc, &mut batch.ops, batch.frame, batch.grid_window, batch.scale)?;
     let (before, uid, editing) = (entry.doc.clone(), entry.uid, entry.editing);
     let applied = apply(s, &entry, &batch);
     entry.restore(s, applied.is_err());
@@ -299,7 +319,7 @@ struct Applied {
 }
 
 fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
-    let Batch { ops, layers, scale, styles: names, wall_fill, region } = batch;
+    let Batch { ops, layers, scale, styles: names, wall_fill, region, .. } = batch;
     let mut warnings: Vec<Warning> = units_warning(&entry.doc).into_iter().collect();
     let guard = crate::remote::turn_base(tab(s, entry.uid)?);
     // Built ops go into one copy of the drawing; it is put in place before a raw op so the raw

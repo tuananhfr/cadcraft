@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::ops::{Justify, Wall};
 use super::tag::{self, read_tag};
-use super::{Build, Ctx, LIMIT, invalid, joins, point, positive};
+use super::{Build, Ctx, LIMIT, invalid, joins, positive};
 use crate::Result;
 
 pub(crate) const KIND: &str = "wall";
@@ -65,7 +65,7 @@ impl Shape {
         if w.path.len() > MAX_POINTS {
             return Err(invalid(format!("`path` holds more than {MAX_POINTS} points")));
         }
-        let mut path = w.path.iter().map(|p| point("path", *p)).collect::<Result<Vec<_>>>()?;
+        let mut path = w.path.iter().map(|p| p.point("path")).collect::<Result<Vec<_>>>()?;
         let mut closed = w.closed;
         // A path that comes back to its start is a closed wall, without a doubled corner.
         if path.len() > 3 && path.first().zip(path.last()).is_some_and(|(a, b)| a.near(*b, thickness * TOL)) {

@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use super::detect::{self, Axis, Found, Gap, Hint, Mass, Room};
 use super::joins::{self, line};
 use super::modify::coord;
-use super::ops::{self, Adopt, AdoptKind, Justify, OpeningKind};
+use super::ops::{self, Adopt, AdoptKind, Justify, Loc, OpeningKind};
 use super::rebuild::{self, Old};
 use super::tag::{self, has_tag, read_tag};
 use super::wall::{self, Shape};
@@ -92,8 +92,8 @@ impl Candidate {
 
 impl Build for Adopt {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
-        let target = match (self.at, self.window) {
-            (Some(at), None) => Target::At(point("at", at)?),
+        let target = match (&self.at, self.window) {
+            (Some(at), None) => Target::At(at.point("at")?),
             (None, Some([a, b])) => Target::Window(Bounds2::new(point("window", a)?, point("window", b)?)),
             (Some(_), Some(_)) => return Err(invalid("give `at` or `window`, not both")),
             (None, None) => return Err(invalid("`adopt` needs `at` or `window`")),
@@ -322,7 +322,7 @@ fn redraw(cx: &mut Ctx, walls: Vec<Found>, layers: &[String], mm: f64) -> Result
     let mut made = Vec::new();
     for (p, look) in plans.iter().zip(&looks) {
         let op = ops::Wall {
-            path: p.path.iter().map(|v| [v.x, v.y]).collect(),
+            path: p.path.iter().map(|v| Loc::At([v.x, v.y])).collect(),
             thickness: p.found.thickness,
             closed: false,
             justify: Justify::Center,

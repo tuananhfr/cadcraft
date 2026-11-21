@@ -14,11 +14,11 @@ use serde_json::{Map, Value, json};
 use super::joins::clip;
 use super::loops::RoomFace;
 use super::modify::coord;
-use super::ops::{Pt, Room};
+use super::ops::{Loc, Room};
 use super::tag::read_tag;
 use super::text::{label, line};
 use super::wall::{Face, Shape};
-use super::{Build, Ctx, LIMIT, Role, invalid, loops, opening, place, point, positive, tag, units, wall};
+use super::{Build, Ctx, LIMIT, Role, invalid, loops, opening, place, positive, tag, units, wall};
 use crate::Result;
 use crate::cmd::inquiry::readable::{legacy_style, writable};
 
@@ -59,13 +59,13 @@ impl Room {
     fn outline(&self, cx: &mut Ctx) -> Result<RoomFace> {
         let name = line("name", &self.name)?;
         positive("text_height", self.text_height.unwrap_or(units::ROOM_TEXT_MM * cx.paper))?;
-        let face = match (&self.boundary, self.pick, &self.close) {
+        let face = match (&self.boundary, &self.pick, &self.close) {
             (Some(_), None, Some(_)) => return Err(invalid("`close` needs `pick`")),
             (Some(b), None, None) => RoomFace { outer: boundary(b)?, holes: Vec::new() },
             (None, Some(p), close) => {
                 let shapes = wall::shapes(cx.doc);
                 let faces = wall::wall_faces(cx.doc);
-                let face = picked(cx.doc, &shapes, &faces, point("pick", p)?, close.as_deref().unwrap_or_default())?;
+                let face = picked(cx.doc, &shapes, &faces, p.point("pick")?, close.as_deref().unwrap_or_default())?;
                 for (wall, at) in passages(&shapes, &faces, &face.outer) {
                     cx.warn(
                         "ROOM_THROUGH_PASSAGE",
@@ -148,7 +148,7 @@ fn put(cx: &mut Ctx, room: &Room, face: RoomFace, old: Option<&Old>) -> Result<(
         "text_height": height,
     });
     // A picked room is picked again when its walls change; a given boundary stays as given.
-    if let Some(p) = room.pick {
+    if let Some(p) = &room.pick {
         data["pick"] = json!(p);
     }
     // drawing.check measures the room again from the walls, which need the same lines.
@@ -319,11 +319,11 @@ fn replace(cx: &mut Ctx, given: Option<&str>, outline: &[Vec2]) -> Option<String
     Some(id.clone())
 }
 
-fn boundary(points: &[Pt]) -> Result<Vec<Vec2>> {
+fn boundary(points: &[Loc]) -> Result<Vec<Vec2>> {
     if points.len() > MAX_POINTS {
         return Err(invalid(format!("`boundary` holds more than {MAX_POINTS} points")));
     }
-    let mut pts = points.iter().map(|p| point("boundary", *p)).collect::<Result<Vec<_>>>()?;
+    let mut pts = points.iter().map(|p| p.point("boundary")).collect::<Result<Vec<_>>>()?;
     if pts.len() > 3 && pts.first() == pts.last() {
         pts.pop();
     }
@@ -344,7 +344,7 @@ fn boundary(points: &[Pt]) -> Result<Vec<Vec2>> {
     Ok(pts)
 }
 
-fn picked(doc: &Drawing, shapes: &BTreeMap<String, Shape>, faces: &[Face], p: Vec2, close: &[[Pt; 2]]) -> Result<RoomFace> {
+fn picked(doc: &Drawing, shapes: &BTreeMap<String, Shape>, faces: &[Face], p: Vec2, close: &[[Loc; 2]]) -> Result<RoomFace> {
     if close.len() > MAX_CLOSE {
         return Err(invalid(format!("`close` holds more than {MAX_CLOSE} lines")));
     }
@@ -353,7 +353,7 @@ fn picked(doc: &Drawing, shapes: &BTreeMap<String, Shape>, faces: &[Face], p: Ve
     segments.extend(opening::gaps(doc, shapes));
     segments.extend(island_segments(doc));
     for [a, b] in close {
-        segments.push((point("close", *a)?, point("close", *b)?));
+        segments.push((a.point("close")?, b.point("close")?));
     }
     if segments.len() > loops::MAX_SEGMENTS {
         return Err(invalid(format!("the drawing has more than {} wall lines to search; give the room a `boundary`", loops::MAX_SEGMENTS)));
