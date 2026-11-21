@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::Services;
-use crate::assistant::model::{Agent, Approval, ApprovalDecision, Upload, UploadStatus};
+use crate::assistant::model::{Agent, Approval, ApprovalDecision, FieldKind, FormCard, FormField, FormState, Upload, UploadStatus};
 use crate::menus::Entry;
 use crate::picore::{PicoreHost, Status};
 
@@ -34,6 +34,8 @@ pub(crate) struct Fake {
     stops: Cell<usize>,
     decisions: RefCell<Vec<(String, ApprovalDecision)>>,
     take_overs: Cell<usize>,
+    pub(crate) forms: RefCell<Vec<(String, Value)>>,
+    pub(crate) form_states: RefCell<HashMap<String, FormState>>,
 }
 
 impl AssistantHost for Fake {
@@ -80,6 +82,12 @@ impl AssistantHost for Fake {
     }
     fn take_over(&self) {
         self.take_overs.set(self.take_overs.get() + 1);
+    }
+    fn submit_form(&self, instance_id: &str, values: Value) {
+        self.forms.borrow_mut().push((instance_id.to_owned(), values));
+    }
+    fn form_state(&self, instance_id: &str) -> FormState {
+        self.form_states.borrow().get(instance_id).cloned().unwrap_or_default()
     }
 }
 
@@ -1126,4 +1134,314 @@ fn an_unsupported_server_hides_the_button() {
     fake.link.set(ChatLink::Online);
     h.run_steps(2);
     assert!(h.query_by_label("Đính kèm…").is_some(), "a new connection may reach a newer server");
+}
+
+/// The apps install the PDF reader (io is a lower layer); the tests do the same.
+fn install_pdf_reader() {
+    cadcraft_engine::cmd::file::set_pdf_paths(|bytes, page| {
+        cadcraft_io::pdf_read::read_paths(bytes, page)
+            .map(|p| cadcraft_engine::cmd::file::PdfPaths {
+                pages: p.pages,
+                paths: p.paths.into_iter().map(|q| (q.points, q.closed)).collect(),
+                skipped_text: p.skipped_text,
+                skipped_images: p.skipped_images,
+            })
+            .map_err(|error| error.to_string())
+    });
+}
+
+/// A one-page PDF with one 72 pt line, an uncompressed content stream and a classic xref table.
+fn line_pdf() -> Vec<u8> {
+    let content = "0 0 m 72 0 l S";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 595 842] >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << >> >>".to_string(),
+        format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+    ];
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, object) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend(format!("{} 0 obj\n{object}\nendobj\n", i + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+    for offset in offsets {
+        out.extend(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1).as_bytes());
+    out
+}
+
+/// Adds file `name` to the next message, ready as pi-core file `f1`; returns its key.
+fn attach_ready(fake: &Fake, app: &mut CadApp, name: &str, bytes: Vec<u8>) -> u64 {
+    let host = app.services.assistant.clone().unwrap();
+    add_draft(&mut app.assistant, host.as_ref(), name, bytes.into());
+    let key = app.assistant.drafts.last().unwrap().key;
+    upload_status(fake, key, UploadStatus::Ready("f1".into()));
+    key
+}
+
+fn running_id(app: &CadApp) -> Option<&str> {
+    app.session.running.as_ref().map(|running| running.id.as_str())
+}
+
+#[test]
+fn the_underlay_button_starts_underlay() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    attach_ready(&fake, &mut app, "plan.png", png(100, 50));
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Đặt làm ảnh nền").click();
+    h.run_steps(2);
+    assert!(h.state().session.prompting());
+    assert_eq!(running_id(h.state()), Some("underlay"));
+    assert_eq!(h.state().assistant.drafts.len(), 1, "the chip stays for the message");
+}
+
+#[test]
+fn a_finished_underlay_adds_its_line_to_the_draft() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    app.assistant.draft = "vẽ theo ảnh".into();
+    let data = cadcraft_engine::cmd::file::base64_encode(&png(100, 50));
+    app.run("underlay", json!({"data": data, "at": [0, 0], "width": 100, "p1": [0, 0], "p2": [10, 0], "distance": 1000})).unwrap();
+    let mut h = harness(app, 400.0);
+    let draft = h.state().assistant.draft.clone();
+    let (first, second) = draft.split_once('\n').unwrap_or_else(|| panic!("one line: {draft:?}"));
+    assert_eq!(first, "vẽ theo ảnh");
+    assert!(second.starts_with("Ảnh nền image.png: góc dưới trái (0, 0), rộng 10000 × cao 5000 mm, 1 px = 100 mm"), "{second}");
+    assert!(h.query_by_label("Đã đặt ảnh nền.").is_some());
+    h.run_steps(2);
+    assert_eq!(h.state().assistant.draft, draft, "the line is added once");
+}
+
+#[test]
+fn an_uncalibrated_underlay_says_so() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    let data = cadcraft_engine::cmd::file::base64_encode(&png(100, 50));
+    app.run("underlay", json!({"data": data, "at": [0, 0], "width": 100})).unwrap();
+    let h = harness(app, 400.0);
+    assert!(h.state().assistant.draft.starts_with("Ảnh nền image.png: "), "an empty draft takes the line alone");
+    assert!(h.query_by_label("Đã đặt ảnh nền (chưa hiệu chỉnh tỷ lệ).").is_some());
+}
+
+#[test]
+fn the_pdf_button_starts_pdfimport() {
+    install_pdf_reader();
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    attach_ready(&fake, &mut app, "plan.pdf", line_pdf());
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("Đặt làm ảnh nền").is_none(), "a PDF is not a picture");
+    h.get_by_label("Nhập nét PDF").click();
+    h.run_steps(2);
+    assert!(h.state().session.prompting());
+    assert_eq!(running_id(h.state()), Some("pdfimport"));
+}
+
+#[test]
+fn no_tab_means_no_underlay() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    attach_ready(&fake, &mut app, "plan.png", png(100, 50));
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Đặt làm ảnh nền").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Mở một bản vẽ trước.").is_some());
+    assert_eq!(running_id(h.state()), None);
+}
+
+#[test]
+fn insert_pdf_import_picks_a_pdf_and_starts_pdfimport() {
+    install_pdf_reader();
+    let fake = online();
+    let dir = scratch_dir("pdfimport");
+    let path = dir.join("mặt bằng.pdf");
+    std::fs::write(&path, line_pdf()).unwrap();
+    let picked = path.to_string_lossy().into_owned();
+    let kinds = Rc::new(RefCell::new(Vec::new()));
+    let log = kinds.clone();
+    let mut app = app_with_drawing(&fake);
+    app.services.pick_open_kind = Some(Box::new(move |kind: &crate::FileKind| {
+        log.borrow_mut().push(kind.extensions.to_vec());
+        Some(picked.clone())
+    }));
+    let insert = crate::menus::tree(&app).into_iter().find(|(menu, _)| menu == "Insert").map(|(_, entries)| entries).unwrap_or_default();
+    assert!(insert.iter().any(|entry| matches!(entry, Entry::Item { id, label, .. } if id == "ui.pdfimport" && label == "PDF Import...")));
+    crate::menus::activate(&mut app, "ui.pdfimport");
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(*kinds.borrow(), [vec!["pdf"]]);
+    assert_eq!(running_id(&app), Some("pdfimport"));
+}
+
+fn scale_card(submitted: Option<&str>) -> FormCard {
+    FormCard {
+        instance_id: "i1".into(),
+        form_id: "F-CAD-DRAWING-START".into(),
+        title: "Thông tin bản vẽ".into(),
+        fields: vec![FormField {
+            id: "cad.scale".into(),
+            label: "Tỷ lệ bản vẽ".into(),
+            kind: FieldKind::Enum,
+            unit: None,
+            options: vec![("1:100".into(), "1:100".into())],
+            why: "AI dùng tỷ lệ…".into(),
+            allow_unknown: true,
+            allow_not_applicable: false,
+        }],
+        known: Vec::new(),
+        submitted: submitted.map(str::to_owned),
+    }
+}
+
+fn show_card(fake: &Fake, card: FormCard) {
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.messages = vec![ChatMessage::Form(card)];
+    }
+}
+
+/// The card's "Gửi": the input below the chat has one too.
+fn card_send<'a>(h: &'a Harness<'_, CadApp>) -> egui_kittest::Node<'a> {
+    h.query_all_by_label("Gửi").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap()
+}
+
+#[test]
+fn the_card_shows_fields_why_and_choices() {
+    let fake = online();
+    show_card(&fake, scale_card(None));
+    let h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Thông tin bản vẽ").is_some());
+    assert!(h.query_by_label("Tỷ lệ bản vẽ").is_some());
+    assert!(h.query_by_label("Vì sao cần: AI dùng tỷ lệ…").is_some());
+    assert!(h.query_by_role_and_label(Role::CheckBox, "Chưa biết").is_some());
+    assert!(h.query_by_label("Không áp dụng").is_none(), "the field does not allow it");
+    assert!(h.query_by_role_and_label(Role::RadioButton, "1:100").is_some(), "a few options are radios");
+    assert_eq!(h.query_all_by_label("Gửi").count(), 2, "the card's and the input's");
+}
+
+#[test]
+fn gui_submit_calls_the_host() {
+    let fake = online();
+    show_card(&fake, scale_card(None));
+    let mut h = harness(app_with(&fake), 400.0);
+    h.get_by_role_and_label(Role::RadioButton, "1:100").click();
+    h.run_steps(2);
+    card_send(&h).click();
+    h.run_steps(2);
+    assert_eq!(*fake.forms.borrow(), [("i1".to_owned(), json!({"cad.scale": {"status": "USER_CONFIRMED", "value": "1:100"}}))]);
+    fake.form_states.borrow_mut().insert("i1".into(), FormState::Sending);
+    h.run_steps(2);
+    assert!(card_send(&h).accesskit_node().is_disabled(), "no second answer while one is sent");
+    fake.form_states.borrow_mut().insert("i1".into(), FormState::Failed("Mất kết nối pi-core.".into()));
+    h.run_steps(2);
+    assert!(!card_send(&h).accesskit_node().is_disabled());
+    assert!(h.query_by_label("Mất kết nối pi-core.").is_some(), "the failure shows under the button");
+}
+
+#[test]
+fn field_errors_show_under_their_field() {
+    let fake = online();
+    show_card(&fake, scale_card(None));
+    fake.form_states.borrow_mut().insert("i1".into(), FormState::Invalid(vec![("cad.scale".into(), "Chưa trả lời trường này.".into())]));
+    let h = harness(app_with(&fake), 400.0);
+    let error = h.get_by_label("Chưa trả lời trường này.").rect();
+    assert!(error.top() > h.get_by_label("Tỷ lệ bản vẽ").rect().bottom());
+    assert!(error.bottom() < card_send(&h).rect().top());
+}
+
+#[test]
+fn a_submitted_card_is_read_only() {
+    let fake = online();
+    show_card(&fake, scale_card(Some("Đã điền Thông tin bản vẽ:\n- Tỷ lệ bản vẽ: 1:100")));
+    let h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Tỷ lệ bản vẽ: 1:100").is_some());
+    assert!(h.query_by_label("Đã gửi").is_some());
+    assert_eq!(h.query_all_by_label("Gửi").count(), 1, "only the input's");
+    assert!(h.query_by_role(Role::RadioButton).is_none());
+    assert!(h.query_by_label("Chưa biết").is_none());
+}
+
+#[test]
+fn levels_follow_the_level_count() {
+    let fake = online();
+    let field = |id: &str, label: &str, kind: FieldKind| FormField {
+        id: id.into(),
+        label: label.into(),
+        kind,
+        unit: (kind == FieldKind::Levels).then_some("mm".into()),
+        options: Vec::new(),
+        why: "AI dựng các tầng.".into(),
+        allow_unknown: true,
+        allow_not_applicable: false,
+    };
+    show_card(
+        &fake,
+        FormCard {
+            instance_id: "i1".into(),
+            form_id: "F-BIM-MODEL-START".into(),
+            title: "Thông tin mô hình".into(),
+            fields: vec![field("bim.level_count", "Số tầng", FieldKind::Number), field("bim.level_heights", "Chiều cao tầng", FieldKind::Levels)],
+            known: vec![("bim.level_count".into(), "2".into())],
+            submitted: None,
+        },
+    );
+    let mut h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Chiều cao tầng (mm)").is_some());
+    assert!(h.query_by_label("Tầng 2").is_some());
+    assert!(h.query_by_label("Tầng 3").is_none());
+    h.state_mut().assistant.forms.get_mut("i1").unwrap().get_mut("bim.level_count").unwrap().text = "3".into();
+    h.run_steps(2);
+    for label in ["Tầng 1", "Tầng 2", "Tầng 3"] {
+        assert!(h.query_by_label(label).is_some(), "{label}");
+    }
+    assert!(h.query_by_label("Tầng 4").is_none());
+}
+
+#[test]
+fn a_file_field_uploads_through_the_host() {
+    let fake = online();
+    show_card(
+        &fake,
+        FormCard {
+            instance_id: "i1".into(),
+            form_id: "F-CAD-DRAWING-START".into(),
+            title: "Thông tin bản vẽ".into(),
+            fields: vec![FormField {
+                id: "cad.reference_files".into(),
+                label: "Tài liệu tham khảo".into(),
+                kind: FieldKind::File,
+                unit: None,
+                options: Vec::new(),
+                why: "AI vẽ theo bản phác.".into(),
+                allow_unknown: false,
+                allow_not_applicable: true,
+            }],
+            known: Vec::new(),
+            submitted: None,
+        },
+    );
+    let dir = scratch_dir("form-file");
+    let path = dir.join("plan.png");
+    std::fs::write(&path, png(20, 10)).unwrap();
+    let picked = path.to_string_lossy().into_owned();
+    let mut app = app_with(&fake);
+    app.services.pick_open_many = Some(Box::new(move |_: &crate::FileKind| vec![picked.clone()]));
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Chọn tệp…").click();
+    h.run_steps(2);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(fake.uploads.borrow().iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["plan.png"]);
+    assert!(h.query_by_label("Đang tải lên…").is_some(), "the file's chip");
+    assert!(card_send(&h).accesskit_node().is_disabled(), "the upload has not finished");
+    fake.upload_states
+        .borrow_mut()
+        .insert(1, Upload { name: "plan.png".into(), mime: "image/png".into(), size: 3, status: UploadStatus::Ready("f1".into()) });
+    h.run_steps(2);
+    assert!(h.query_by_label("plan.png · 3 B").is_some());
+    card_send(&h).click();
+    h.run_steps(2);
+    assert_eq!(*fake.forms.borrow(), [("i1".to_owned(), json!({"cad.reference_files": {"status": "USER_CONFIRMED", "value": ["f1"]}}))]);
 }

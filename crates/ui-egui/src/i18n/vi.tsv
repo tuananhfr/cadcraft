@@ -5525,3 +5525,21 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc
 	Tối đa 10 tệp mỗi tin nhắn.	Tối đa 10 tệp mỗi tin nhắn.
 	Máy chủ pi-core chưa hỗ trợ đính kèm từ UbotCAD.	Máy chủ pi-core chưa hỗ trợ đính kèm từ UbotCAD.
 	Files for the assistant	Tệp gửi Trợ lý AI
+	PDF Import...	Nhập PDF...
+	Đặt làm ảnh nền	Đặt làm ảnh nền
+	Nhập nét PDF	Nhập nét PDF
+	Mở một bản vẽ trước.	Mở một bản vẽ trước.
+	Đã đặt ảnh nền.	Đã đặt ảnh nền.
+	Đã đặt ảnh nền (chưa hiệu chỉnh tỷ lệ).	Đã đặt ảnh nền (chưa hiệu chỉnh tỷ lệ).
+	Chưa biết	Chưa biết
+	Không áp dụng	Không áp dụng
+	Vì sao cần: {why}	Vì sao cần: {why}
+	Chọn…	Chọn…
+	Có	Có
+	Không	Không
+	Tầng {n}	Tầng {n}
+	Trục X	Trục X
+	Trục Y	Trục Y
+	VD: 6000, 6000, 4500	VD: 6000, 6000, 4500
+	Chọn tệp…	Chọn tệp…
+	Đã gửi	Đã gửi

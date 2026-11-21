@@ -7,7 +7,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
 
 use cadcraft_ui_egui::assistant::pointing::payload::summary_line;
-use cadcraft_ui_egui::assistant::{Agent, Approval, ChatMessage, ChatSummary};
+use cadcraft_ui_egui::assistant::{Agent, Approval, ChatMessage, ChatSummary, FieldKind, FormCard, FormField};
 
 use super::store::Entry;
 
@@ -22,6 +22,8 @@ const POINTING_OPEN: &str = "<ubotcad_pointing>";
 const POINTING_CLOSE: &str = "</ubotcad_pointing>";
 /// Tools whose result is a card only the web app draws.
 const WEB_ONLY_TOOLS: [&str; 2] = ["delegate", "update_plan"];
+/// The tool whose result may be a form card.
+const FORM_TOOL: &str = "form_request";
 
 pub fn request(id: &str, method: &str, params: Value) -> String {
     json!({"type": "req", "id": id, "method": method, "params": params}).to_string()
@@ -175,6 +177,7 @@ pub fn history(payload: &Value) -> History {
             _ => entries.push(Entry::Shown(ChatMessage::Unsupported)),
         }
     }
+    mark_submitted(&mut entries);
     entries.dedup_by(|a, b| matches!((a, b), (Entry::Shown(ChatMessage::Unsupported), Entry::Shown(ChatMessage::Unsupported))));
     let approvals = items(payload, "approvals").filter(|approval| str_at(approval, "status") == Some("pending")).filter_map(approval).collect();
     History { session_key: str_at(payload, "sessionKey").map(str::to_owned), entries, approvals }
@@ -241,6 +244,10 @@ fn assistant_entries(message: &Value, results: &std::collections::HashMap<&str, 
             continue;
         }
         let result = results.get(call_id);
+        if let Some(card) = tool_form(name, result.and_then(|result| result.get("details"))) {
+            entries.push(Entry::Shown(ChatMessage::Form(card)));
+            continue;
+        }
         entries.push(Entry::Tool {
             call_id: call_id.to_owned(),
             name: name.to_owned(),
@@ -250,6 +257,91 @@ fn assistant_entries(message: &Value, results: &std::collections::HashMap<&str, 
         });
         entries.extend(files(result.and_then(|result| result.get("details"))).into_iter().map(Entry::Shown));
     }
+}
+
+fn field_kind(name: &str) -> Option<FieldKind> {
+    Some(match name {
+        "text" => FieldKind::Text,
+        "number" => FieldKind::Number,
+        "enum" => FieldKind::Enum,
+        "boolean" => FieldKind::Boolean,
+        "levels" => FieldKind::Levels,
+        "grid" => FieldKind::Grid,
+        "file" => FieldKind::File,
+        _ => return None,
+    })
+}
+
+fn form_field(field: &Value) -> Option<FormField> {
+    let options = match field.get("options") {
+        None => Vec::new(),
+        Some(Value::Array(options)) => {
+            options.iter().filter_map(|option| Some((str_at(option, "value")?.to_owned(), str_at(option, "label")?.to_owned()))).collect()
+        }
+        Some(_) => return None,
+    };
+    Some(FormField {
+        id: str_at(field, "id")?.to_owned(),
+        label: str_at(field, "label")?.to_owned(),
+        kind: field_kind(str_at(field, "type")?)?,
+        unit: str_at(field, "unit").map(str::to_owned),
+        options,
+        why: str_at(field, "why")?.to_owned(),
+        allow_unknown: field.get("allowUnknown") == Some(&Value::Bool(true)),
+        allow_not_applicable: field.get("allowNotApplicable") == Some(&Value::Bool(true)),
+    })
+}
+
+/// A `form_request` result's `details` as a form card. `None` unless it sent a form and the panel
+/// can draw every field (as the web's `formDetails`); a result that only reported known facts has
+/// no instance.
+pub fn form_card(details: &Value) -> Option<FormCard> {
+    let instance_id = str_at(details, "instanceId")?;
+    let form = details.get("form").filter(|form| form.is_object())?;
+    let fields = details.get("fields")?.as_array()?.iter().map(form_field).collect::<Option<Vec<_>>>()?;
+    let form_id = match form.get("id") {
+        Some(Value::String(id)) => id.clone(),
+        Some(id) => id.to_string(),
+        None => String::new(),
+    };
+    let known = details
+        .get("known")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(id, fact)| fact.get("value").filter(|value| !value.is_null()).map(|value| (id.clone(), value.to_string())))
+        .collect();
+    Some(FormCard { instance_id: instance_id.to_owned(), form_id, title: str_at(form, "title")?.to_owned(), fields, known, submitted: None })
+}
+
+/// The form card of tool `name`'s result `details`, if it is one.
+pub fn tool_form(name: &str, details: Option<&Value>) -> Option<FormCard> {
+    details.filter(|_| name == FORM_TOOL).and_then(form_card)
+}
+
+/// Each form card's answer: the first later user message that starts with `Đã điền {title}:`,
+/// unless the same form is asked again first (as the web's `formSubmissionText`).
+fn mark_submitted(entries: &mut [Entry]) {
+    for at in 0..entries.len() {
+        let Entry::Shown(ChatMessage::Form(card)) = &entries[at] else { continue };
+        let heading = format!("Đã điền {}:", card.title);
+        let answer = entries[at + 1..]
+            .iter()
+            .find_map(|entry| match entry {
+                Entry::Shown(ChatMessage::User(text)) if text.starts_with(&heading) => Some(Some(text.clone())),
+                Entry::Shown(ChatMessage::Form(later)) if later.form_id == card.form_id => Some(None),
+                _ => None,
+            })
+            .flatten();
+        if let Entry::Shown(ChatMessage::Form(card)) = &mut entries[at] {
+            card.submitted = answer;
+        }
+    }
+}
+
+/// `forms.submit`'s `{status: "invalid", fieldErrors}`: (field id, message) of each refused answer.
+pub fn field_errors(payload: &Value) -> Vec<(String, String)> {
+    items(payload, "fieldErrors").filter_map(|error| Some((str_at(error, "field")?.to_owned(), str_at(error, "message")?.to_owned()))).collect()
 }
 
 /// `sessions.attach`: the run going on in the chat, if any.

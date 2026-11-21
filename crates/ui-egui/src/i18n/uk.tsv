@@ -4731,3 +4731,21 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	Tối đa 10 tệp mỗi tin nhắn.	Не більше 10 файлів в одному повідомленні.
 	Máy chủ pi-core chưa hỗ trợ đính kèm từ UbotCAD.	Сервер pi-core ще не підтримує вкладення з UbotCAD.
 	Files for the assistant	Файли для ШІ-асистента
+	PDF Import...	Імпорт PDF...
+	Đặt làm ảnh nền	Зробити підкладкою
+	Nhập nét PDF	Імпортувати лінії PDF
+	Mở một bản vẽ trước.	Спочатку відкрийте креслення.
+	Đã đặt ảnh nền.	Підкладку розміщено.
+	Đã đặt ảnh nền (chưa hiệu chỉnh tỷ lệ).	Підкладку розміщено (масштаб не відкалібровано).
+	Chưa biết	Невідомо
+	Không áp dụng	Не застосовується
+	Vì sao cần: {why}	Навіщо потрібно: {why}
+	Chọn…	Виберіть…
+	Có	Так
+	Không	Ні
+	Tầng {n}	Поверх {n}
+	Trục X	Вісь X
+	Trục Y	Вісь Y
+	VD: 6000, 6000, 4500	Напр.: 6000, 6000, 4500
+	Chọn tệp…	Вибрати файли…
+	Đã gửi	Надіслано

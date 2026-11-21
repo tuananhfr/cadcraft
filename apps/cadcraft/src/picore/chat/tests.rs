@@ -11,7 +11,10 @@ use tungstenite::protocol::CloseFrame;
 use tungstenite::protocol::frame::coding::CloseCode;
 use tungstenite::{Error, Message, WebSocket};
 
-use cadcraft_ui_egui::assistant::{Agent, AgentChoice, Approval, ApprovalDecision, AssistantHost, ChatLink, ChatMessage, FileFetch, UploadStatus};
+use cadcraft_ui_egui::assistant::{
+    Agent, AgentChoice, Approval, ApprovalDecision, AssistantHost, ChatLink, ChatMessage, FieldKind, FileFetch, FormCard, FormField, FormState,
+    UploadStatus,
+};
 
 use super::{DesktopAssistant, client};
 
@@ -586,4 +589,167 @@ fn send_with_files_puts_them_in_attachments() {
     assert_eq!(run["params"]["text"], "");
     let last = messages(&chat).last().cloned();
     assert!(matches!(&last, Some(ChatMessage::File { id, name, .. }) if id == "f1" && name == "a.png"), "{last:?}");
+}
+
+/// The `details` of a `form_request` that sent the drawing-start form, with one field of type `kind`.
+fn form_details(kind: &str) -> Value {
+    json!({
+        "instanceId": "i1",
+        "form": {"id": "F-CAD-DRAWING-START", "version": 2, "title": "Thông tin bản vẽ"},
+        "checkpoint": "START_DRAWING",
+        "fields": [{"id": "cad.scale", "label": "Tỷ lệ bản vẽ", "type": kind, "options": [{"value": "1:100", "label": "1:100"}],
+                    "why": "AI dùng tỷ lệ…", "allowUnknown": true, "allowNotApplicable": false, "required": true}],
+        "known": {}
+    })
+}
+
+fn drawing_start_card(submitted: Option<&str>) -> FormCard {
+    FormCard {
+        instance_id: "i1".into(),
+        form_id: "F-CAD-DRAWING-START".into(),
+        title: "Thông tin bản vẽ".into(),
+        fields: vec![FormField {
+            id: "cad.scale".into(),
+            label: "Tỷ lệ bản vẽ".into(),
+            kind: FieldKind::Enum,
+            unit: None,
+            options: vec![("1:100".into(), "1:100".into())],
+            why: "AI dùng tỷ lệ…".into(),
+            allow_unknown: true,
+            allow_not_applicable: false,
+        }],
+        known: Vec::new(),
+        submitted: submitted.map(str::to_owned),
+    }
+}
+
+/// A history whose assistant asked with `form_request` and got `details`, then `after`.
+fn form_history(details: Value, after: Vec<Value>) -> Value {
+    let mut messages = vec![
+        json!({"role": "user", "content": "Vẽ mặt bằng", "attachments": []}),
+        json!({"role": "assistant", "content": [{"type": "toolCall", "id": "fr1", "name": "form_request", "arguments": {"formId": "F-CAD-DRAWING-START"}}]}),
+        json!({"role": "toolResult", "toolCallId": "fr1", "toolName": "form_request", "content": [{"type": "text", "text": "Đã gửi biểu mẫu."}],
+               "isError": false, "details": details}),
+    ];
+    messages.extend(after);
+    Value::Array(messages)
+}
+
+const ANSWER: &str = "Đã điền Thông tin bản vẽ:\n- Tỷ lệ bản vẽ: 1:100";
+
+#[test]
+fn a_form_request_result_becomes_a_form_card() {
+    let (_listener, chat, mut peer) = online();
+    open(&chat, &mut peer, "c1", form_history(form_details("enum"), Vec::new()), Value::Null);
+    assert_eq!(messages(&chat), [ChatMessage::User("Vẽ mặt bằng".into()), ChatMessage::Form(drawing_start_card(None))]);
+    let mut known = form_details("grid");
+    known["known"] = json!({
+        "g": {"value": {"x": [6000], "y": [4500]}, "status": "USER_CONFIRMED", "source": {}},
+        "u": {"value": null, "status": "UNKNOWN", "source": {}}
+    });
+    let card = super::frames::form_card(&known).unwrap();
+    assert_eq!(card.known, [("g".to_owned(), r#"{"x":[6000],"y":[4500]}"#.to_owned())], "the value as compact JSON; none for an unknown fact");
+}
+
+#[test]
+fn a_live_tool_end_with_form_details_becomes_a_card() {
+    let (_listener, chat, mut peer) = online();
+    open(&chat, &mut peer, "c1", json!([]), active_run("r1", ""));
+    peer.event(json!({"type": "tool.start", "runId": "r1", "toolCallId": "fr1", "toolName": "form_request"}));
+    wait_for(&chat, "the tool", |chat| messages(chat).len() == 1);
+    peer.event(json!({"type": "tool.end", "runId": "r1", "toolCallId": "fr1", "toolName": "form_request", "isError": false, "details": form_details("enum")}));
+    wait_for(&chat, "the card", |chat| matches!(messages(chat).last(), Some(ChatMessage::Form(_))));
+    assert_eq!(messages(&chat), [ChatMessage::Form(drawing_start_card(None))]);
+}
+
+#[test]
+fn a_card_with_an_unknown_field_type_stays_a_tool_row() {
+    let (_listener, chat, mut peer) = online();
+    open(&chat, &mut peer, "c1", form_history(form_details("color"), Vec::new()), Value::Null);
+    let shown = messages(&chat);
+    assert!(matches!(shown.last(), Some(ChatMessage::Tool { name, .. }) if name == "form_request"), "{shown:?}");
+}
+
+#[test]
+fn a_later_answer_marks_the_card_submitted() {
+    let (_listener, chat, mut peer) = online();
+    let answered = vec![json!({"role": "user", "content": ANSWER, "attachments": []})];
+    open(&chat, &mut peer, "c1", form_history(form_details("enum"), answered), Value::Null);
+    assert_eq!(messages(&chat)[1], ChatMessage::Form(drawing_start_card(Some(ANSWER))));
+    // Asked again before the answer: the first card was left unanswered.
+    let asked_again = vec![
+        json!({"role": "assistant", "content": [{"type": "toolCall", "id": "fr2", "name": "form_request", "arguments": {}}]}),
+        json!({"role": "toolResult", "toolCallId": "fr2", "toolName": "form_request", "content": [], "isError": false, "details": form_details("enum")}),
+        json!({"role": "user", "content": ANSWER, "attachments": []}),
+    ];
+    open(&chat, &mut peer, "c2", form_history(form_details("enum"), asked_again), Value::Null);
+    let cards: Vec<Option<String>> =
+        messages(&chat).into_iter().filter_map(|message| if let ChatMessage::Form(card) = message { Some(card.submitted) } else { None }).collect();
+    assert_eq!(cards, [None, Some(ANSWER.to_owned())]);
+}
+
+/// Chat `c1` open with the drawing-start card, then `forms.submit` asked for it.
+fn submitted_form(chat: &DesktopAssistant, peer: &mut Peer) -> Value {
+    open(chat, peer, "c1", form_history(form_details("enum"), Vec::new()), Value::Null);
+    let values = json!({"cad.scale": {"status": "USER_CONFIRMED", "value": "1:100"}});
+    chat.submit_form("i1", values.clone());
+    assert_eq!(chat.form_state("i1"), FormState::Sending);
+    let request = peer.expect(chat, "forms.submit");
+    assert_eq!(request["params"], json!({"instanceId": "i1", "values": values}));
+    request
+}
+
+#[test]
+fn submit_form_sends_forms_submit_and_shows_the_answer() {
+    let (_listener, chat, mut peer) = online();
+    let request = submitted_form(&chat, &mut peer);
+    peer.reply(&request, json!({"status": "submitted", "instanceId": "i1", "message": ANSWER, "runId": "r9", "sessionId": "c1", "steered": false}));
+    wait_for(&chat, "submitted", |chat| chat.form_state("i1") == FormState::Submitted);
+    let conversation = chat.current().unwrap();
+    assert_eq!(conversation.messages.last(), Some(&ChatMessage::User(ANSWER.into())));
+    assert_eq!(conversation.messages[1], ChatMessage::Form(drawing_start_card(Some(ANSWER))));
+    assert!(conversation.running);
+    peer.event(json!({"type": "text.delta", "runId": "r9", "delta": "Đã nhận."}));
+    wait_for(&chat, "the reply", |chat| chat.current().unwrap().streaming.as_deref() == Some("Đã nhận."));
+}
+
+#[test]
+fn invalid_answers_come_back_per_field() {
+    let (_listener, chat, mut peer) = online();
+    let request = submitted_form(&chat, &mut peer);
+    peer.reply(
+        &request,
+        json!({"status": "invalid", "fieldErrors": [{"field": "cad.scale", "code": "missing", "message": "Chưa trả lời trường này."}]}),
+    );
+    wait_for(&chat, "invalid", |chat| chat.form_state("i1") != FormState::Sending);
+    assert_eq!(chat.form_state("i1"), FormState::Invalid(vec![("cad.scale".into(), "Chưa trả lời trường này.".into())]));
+    assert!(!chat.current().unwrap().running);
+}
+
+#[test]
+fn a_form_answered_elsewhere_is_closed() {
+    let (_listener, chat, mut peer) = online();
+    let request = submitted_form(&chat, &mut peer);
+    peer.fail(&request, "form_not_pending", "Biểu mẫu này đã được gửi hoặc đã hủy.");
+    wait_for(&chat, "closed", |chat| chat.form_state("i1") != FormState::Sending);
+    assert_eq!(chat.form_state("i1"), FormState::Failed("Biểu mẫu này đã được gửi hoặc đã hủy.".into()));
+    assert_eq!(messages(&chat)[1], ChatMessage::Form(drawing_start_card(Some(""))), "the card closes");
+}
+
+#[test]
+fn an_old_pi_core_without_forms_submit_says_to_use_the_web() {
+    let (_listener, chat, mut peer) = online();
+    let request = submitted_form(&chat, &mut peer);
+    peer.fail(&request, "not_found", "Unknown method: forms.submit");
+    wait_for(&chat, "failed", |chat| chat.form_state("i1") != FormState::Sending);
+    assert_eq!(chat.form_state("i1"), FormState::Failed("Máy chủ pi-core chưa nhận biểu mẫu từ UbotCAD; điền trên web.".into()));
+}
+
+#[test]
+fn a_deleted_form_shows_pi_cores_message() {
+    let (_listener, chat, mut peer) = online();
+    let request = submitted_form(&chat, &mut peer);
+    peer.fail(&request, "not_found", "Form not found");
+    wait_for(&chat, "failed", |chat| chat.form_state("i1") != FormState::Sending);
+    assert_eq!(chat.form_state("i1"), FormState::Failed("Form not found".into()));
 }

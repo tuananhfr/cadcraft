@@ -1,5 +1,6 @@
 //! The files added to the next message, one chip each above the input: a picture's thumbnail or
-//! the file's name and size, how its upload goes, and a button that takes it off the message.
+//! the file's name and size, how its upload goes, a button that places a picture as an underlay
+//! or imports a PDF's lines, and one that takes it off the message.
 
 use std::collections::HashMap;
 
@@ -14,6 +15,16 @@ const THUMBNAIL_HEIGHT: f32 = 48.0;
 const THUMBNAIL_MAX_WIDTH: f32 = 160.0;
 const PICTURES: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 
+/// What the user did with a chip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ChipAction {
+    Remove(u64),
+    /// "Đặt làm ảnh nền": UNDERLAY with the picture.
+    Underlay(u64),
+    /// "Nhập nét PDF": PDFIMPORT with the PDF.
+    PdfImport(u64),
+}
+
 /// Where a draft's thumbnail is kept among the panel's decoded images.
 pub(super) fn thumbnail_key(key: u64) -> String {
     format!("draft:{key}")
@@ -25,28 +36,37 @@ fn is_picture(name: &str) -> bool {
 }
 
 /// Draws the chips of `drafts` (with their `statuses`, `None` while the host has not reported);
-/// returns the key of the one the user removed.
+/// returns what the user did with one of them.
 pub(super) fn row(
     ui: &mut egui::Ui,
     drafts: &[DraftFile],
     statuses: &[Option<UploadStatus>],
     thumbnails: &mut HashMap<String, Option<egui::TextureHandle>>,
-) -> Option<u64> {
+) -> Option<ChipAction> {
     if drafts.is_empty() {
         return None;
     }
-    let mut removed = None;
+    let mut action = None;
     ui.horizontal_wrapped(|ui| {
         for (draft, status) in drafts.iter().zip(statuses) {
-            if chip(ui, draft, status.as_ref(), thumbnails) {
-                removed = Some(draft.key);
+            if let Some(chosen) = chip(ui, draft, status.as_ref(), thumbnails) {
+                action = Some(chosen);
             }
         }
     });
-    removed
+    action
 }
 
-fn chip(ui: &mut egui::Ui, draft: &DraftFile, status: Option<&UploadStatus>, thumbnails: &mut HashMap<String, Option<egui::TextureHandle>>) -> bool {
+fn is_pdf(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".pdf")
+}
+
+fn chip(
+    ui: &mut egui::Ui,
+    draft: &DraftFile,
+    status: Option<&UploadStatus>,
+    thumbnails: &mut HashMap<String, Option<egui::TextureHandle>>,
+) -> Option<ChipAction> {
     let t = crate::theme::Tokens::get();
     egui::Frame::NONE
         .fill(t.control)
@@ -75,7 +95,18 @@ fn chip(ui: &mut egui::Ui, draft: &DraftFile, status: Option<&UploadStatus>, thu
                 if let Some((text, color)) = progress {
                     ui.label(RichText::new(text).small().color(color));
                 }
-                ui.small_button("×").on_hover_text(crate::tl!("Bỏ tệp này")).clicked()
+                let mut action = None;
+                // UNDERLAY reads PNG and JPEG only.
+                if crate::image_attach::is_image_name(&draft.name) && ui.small_button(crate::tl!("Đặt làm ảnh nền")).clicked() {
+                    action = Some(ChipAction::Underlay(draft.key));
+                }
+                if is_pdf(&draft.name) && ui.small_button(crate::tl!("Nhập nét PDF")).clicked() {
+                    action = Some(ChipAction::PdfImport(draft.key));
+                }
+                if ui.small_button("×").on_hover_text(crate::tl!("Bỏ tệp này")).clicked() {
+                    action = Some(ChipAction::Remove(draft.key));
+                }
+                action
             })
             .inner
         })
