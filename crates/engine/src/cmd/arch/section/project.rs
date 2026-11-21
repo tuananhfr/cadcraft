@@ -43,6 +43,7 @@ pub(crate) struct Beyond {
     pub rect: Rect,
     pub inner: Vec<Rect>,
     pub d: f64,
+    #[allow(dead_code, reason = "names the element in debug output; nothing reads it yet")]
     pub source: String,
 }
 

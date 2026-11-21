@@ -1,0 +1,176 @@
+//! `arch.apply` sections and elevations generated from the plans.
+
+mod common;
+
+use cadcraft_engine::Session;
+use cadcraft_engine::doc::EntityKind;
+use cadcraft_engine::geom::Vec2;
+use common::arch::{apply, apply_err, metric, plan_op, tag_of, tagged};
+use serde_json::{Value, json};
+
+/// Three plans side by side: two storeys of one box with a window in the front wall (and a door
+/// in the left wall below), and a roof slab with its parapet.
+fn box_building(s: &mut Session) {
+    let floor = |s: &mut Session, id: &str, level: (&str, f64, Option<f64>), ox: f64| {
+        let at = |x: f64, y: f64| json!([ox + x, y]);
+        apply(
+            s,
+            json!([
+                plan_op(id, level, [ox, 0.0], "arch"),
+                {"op": "grid", "xs": [ox, ox + 8000.0], "ys": [0, 12000]},
+                {"op": "wall", "path": [at(0.0, 0.0), at(8000.0, 0.0), at(8000.0, 12000.0), at(0.0, 12000.0)], "closed": true,
+                 "thickness": 220, "justify": "center"},
+                {"op": "slab", "from_walls": true},
+                {"op": "opening", "type": "window", "at": at(4000.0, 0.0), "width": 1200},
+            ]),
+        );
+    };
+    floor(s, "A-T1", ("L1", 0.0, Some(3600.0)), 0.0);
+    apply(s, json!([{"op": "opening", "type": "door", "at": [0, 6000], "width": 900}]));
+    floor(s, "A-T2", ("L2", 3600.0, Some(3300.0)), 20000.0);
+    let ox = 40000.0;
+    let ring = json!([[ox, 0.0], [ox + 8000.0, 0.0], [ox + 8000.0, 12000.0], [ox, 12000.0]]);
+    apply(
+        s,
+        json!([
+            plan_op("A-R", ("R", 6900.0, Some(900.0)), [ox, 0.0], "arch"),
+            {"op": "grid", "xs": [ox, ox + 8000.0], "ys": [0, 12000]},
+            {"op": "slab", "boundary": [[ox - 110.0, -110.0], [ox + 8110.0, 12110.0]]},
+            {"op": "wall", "path": ring, "closed": true, "thickness": 110, "height": 900},
+        ]),
+    );
+}
+
+fn section_op() -> Value {
+    json!({"op": "section", "id": "1-1", "plan": "A-T1", "cut": [[4000, -2000], [4000, 14000]], "look": "left", "at": [0, -30000]})
+}
+
+fn sectioned() -> Session {
+    let mut s = metric();
+    box_building(&mut s);
+    apply(&mut s, json!([section_op()]));
+    s
+}
+
+/// The section-tagged LINEs on `layer`, as their two ends.
+fn lines_on(s: &Session, layer: &str) -> Vec<(Vec2, Vec2)> {
+    let d = s.doc().unwrap();
+    tagged(s, "section")
+        .into_iter()
+        .filter_map(|h| d.entity(h))
+        .filter(|e| e.common.layer == layer)
+        .filter_map(|e| match &e.kind {
+            EntityKind::Line(l) => Some((l.a.xy(), l.b.xy())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn warning<'a>(r: &'a Value, code: &str) -> Option<&'a Value> {
+    r["warnings"].as_array().unwrap().iter().find(|w| w["code"] == code)
+}
+
+/// The cut rectangles in model space: the bounds of each section-tagged HATCH.
+fn cut_rects(s: &Session) -> Vec<(Vec2, Vec2)> {
+    let d = s.doc().unwrap();
+    tagged(s, "section")
+        .into_iter()
+        .filter_map(|h| match &d.entity(h)?.kind {
+            EntityKind::Hatch(hatch) => {
+                let pts: Vec<Vec2> = hatch.loops[0].vertices.iter().map(|v| v.p).collect();
+                let lo = pts.iter().fold(pts[0], |a, b| a.min(*b));
+                let hi = pts.iter().fold(pts[0], |a, b| a.max(*b));
+                Some((lo, hi))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn section_hatches_masonry_and_concrete() {
+    let s = sectioned();
+    let d = s.doc().unwrap();
+    let hatches: Vec<(String, bool)> = tagged(&s, "section")
+        .into_iter()
+        .filter_map(|h| match &d.entity(h)?.kind {
+            EntityKind::Hatch(hatch) => Some((hatch.pattern.clone(), hatch.solid)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(hatches.iter().filter(|(p, solid)| p == "ANSI31" && !solid).count(), 8, "{hatches:?}");
+    assert_eq!(hatches.iter().filter(|(_, solid)| *solid).count(), 3, "{hatches:?}");
+    let tag = tag_of(&s, tagged(&s, "section")[0]).unwrap();
+    assert_eq!(tag["id"], "1-1");
+    assert_eq!(tag["plan"], "A-T1");
+    assert_eq!(tag["look"], "left");
+    assert_eq!(tag["depth"], Value::Null);
+    assert_eq!(tag["ground"], 0.0);
+    assert_eq!(tag["inputs"].as_str().map(str::len), Some(16));
+}
+
+#[test]
+fn section_cut_outline_of_the_front_wall() {
+    let s = sectioned();
+    let cut = lines_on(&s, "A-SECT-MCUT");
+    for x in [1890.0, 2110.0] {
+        let found = cut.iter().any(|(a, b)| {
+            let (lo, hi) = (a.y.min(b.y), a.y.max(b.y));
+            (a.x - x).abs() < 1e-6 && (b.x - x).abs() < 1e-6 && (lo + 30000.0).abs() < 1e-6 && (hi + 29100.0).abs() < 1e-6
+        });
+        assert!(found, "no cut line at x {x}: {cut:?}");
+    }
+}
+
+#[test]
+fn no_beyond_line_inside_a_cut() {
+    let s = sectioned();
+    let rects = cut_rects(&s);
+    let beyond = lines_on(&s, "A-SECT-MBND");
+    assert!(!beyond.is_empty());
+    for (a, b) in beyond {
+        let m = a.mid(b);
+        let inside = rects.iter().any(|(lo, hi)| m.x > lo.x + 1e-6 && m.x < hi.x - 1e-6 && m.y > lo.y + 1e-6 && m.y < hi.y - 1e-6);
+        assert!(!inside, "beyond line {a:?}-{b:?} lies inside a cut");
+    }
+}
+
+#[test]
+fn the_door_beyond_is_drawn() {
+    let s = sectioned();
+    let (p, q) = (Vec2::new(7550.0, -27800.0), Vec2::new(8450.0, -27800.0));
+    let beyond = lines_on(&s, "A-SECT-MBND");
+    assert!(beyond.iter().any(|(a, b)| (a.near(p, 1e-6) && b.near(q, 1e-6)) || (a.near(q, 1e-6) && b.near(p, 1e-6))), "{beyond:?}");
+}
+
+#[test]
+fn section_id_is_unique_unless_replaced() {
+    let mut s = sectioned();
+    let count = tagged(&s, "section").len();
+    let err = apply_err(&mut s, json!([section_op()]));
+    assert!(err.contains("already in the drawing"), "{err}");
+    let mut again = section_op();
+    again["replace"] = json!(true);
+    apply(&mut s, json!([again]));
+    assert_eq!(tagged(&s, "section").len(), count);
+}
+
+#[test]
+fn section_reports_unplaced() {
+    let mut s = metric();
+    box_building(&mut s);
+    apply(&mut s, json!([{"op": "wall", "path": [[100000, 0], [102000, 0]], "thickness": 200}]));
+    let r = apply(&mut s, json!([section_op()]));
+    let w = warning(&r, "SECTION_UNPLACED").unwrap_or_else(|| panic!("no SECTION_UNPLACED: {r}"));
+    assert!(w["message"].as_str().unwrap().contains("1 walls"), "{w}");
+}
+
+#[test]
+fn section_through_nothing_fails() {
+    let mut s = metric();
+    box_building(&mut s);
+    let mut op = section_op();
+    op["cut"] = json!([[50000, 0], [51000, 0]]);
+    let err = apply_err(&mut s, json!([op]));
+    assert!(err.contains("crosses no wall"), "{err}");
+}

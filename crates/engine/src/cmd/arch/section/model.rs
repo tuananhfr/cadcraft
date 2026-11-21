@@ -35,6 +35,7 @@ pub(crate) enum PrismKind {
     Column,
     Beam,
     Slab,
+    #[allow(dead_code, reason = "B-U20 adds footings to the building")]
     Footing,
 }
 
@@ -53,6 +54,7 @@ pub(crate) struct WallOpening {
 #[derive(Clone, Debug)]
 pub(crate) struct Prism {
     pub source: String,
+    #[allow(dead_code, reason = "only tests tell prisms apart by kind so far")]
     pub kind: PrismKind,
     pub footprint: Vec<Vec2>,
     pub holes: Vec<Vec<Vec2>>,
@@ -65,6 +67,7 @@ pub(crate) struct Prism {
 }
 
 #[derive(Clone, Debug)]
+#[allow(dead_code, reason = "B-U16 draws the stairs in sections")]
 pub(crate) struct StairPrism {
     pub source: String,
     pub layout: Layout,
