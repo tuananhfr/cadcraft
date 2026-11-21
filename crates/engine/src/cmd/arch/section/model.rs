@@ -68,7 +68,6 @@ pub(crate) struct Prism {
 }
 
 #[derive(Clone, Debug)]
-#[allow(dead_code, reason = "B-U16 draws the stairs in sections")]
 pub(crate) struct StairPrism {
     pub source: String,
     pub layout: Layout,

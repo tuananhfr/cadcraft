@@ -127,7 +127,8 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       (the side of the cut line's first -> last point it looks toward, default left), depth?: how far beyond the cut \
                       it shows (default all), at: [x, y] (where level +-0.000 meets the cut's first point), ground?: the ground \
                       elevation (default the lowest architecture level's), replace?: bool (an existing id is refused unless true; \
-                      then that section is drawn again), id?} (from the plans' tagged walls, openings, columns, beams and slabs: \
+                      then that section is drawn again), id?} (from the plans' tagged walls, openings, columns, beams, slabs and stairs \
+                      (a flight cut along its run shows its steps; stairs hide nothing): \
                       what the cut crosses outlined and hatched, masonry ANSI31 and concrete solid, what lies beyond in thin lines \
                       with hidden parts removed; window glass is opaque; level lines with their marks, the plan's grid axes it \
                       crosses, a chain of floor heights, the title MẶT CẮT and its id, and a section head at each end of the cut \

@@ -257,3 +257,61 @@ fn the_plan_shows_the_cut() {
     let tag = tag_of(&s, tagged(&s, "section_mark")[0]).unwrap();
     assert_eq!(tag, json!({"kind": "section_mark", "id": "1-1"}));
 }
+
+/// `box_building` with a U stair of 21 risers on `A-T1`: a first run up x 2000 from y 1000 to
+/// 3600, a half landing, and a second run down x 1000 to y 1260.
+fn with_stair() -> Session {
+    let mut s = metric();
+    box_building(&mut s);
+    apply(&mut s, json!([{"op": "stair", "start": [2000, 1000], "angle": 90, "width": 1000, "landings": [{"at": 11, "turn": 180}], "plan": "A-T1"}]));
+    let st = tagged(&s, "stair");
+    assert_eq!(tag_of(&s, st[0]).unwrap()["risers"], 21);
+    s
+}
+
+fn stair_section(cut: Value) -> Session {
+    let mut s = with_stair();
+    let mut op = section_op();
+    op["cut"] = cut;
+    apply(&mut s, json!([op]));
+    s
+}
+
+#[test]
+fn a_cut_along_the_first_run_draws_its_steps() {
+    let s = stair_section(json!([[2000, -2000], [2000, 14000]]));
+    let d = s.doc().unwrap();
+    let outlines: Vec<usize> = tagged(&s, "section")
+        .into_iter()
+        .filter_map(|h| d.entity(h))
+        .filter(|e| e.common.layer == "A-SECT-MCUT")
+        .filter_map(|e| match &e.kind {
+            EntityKind::LwPolyline(p) if p.closed => Some(p.vertices.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(outlines, [24]);
+}
+
+#[test]
+fn the_second_run_beyond_shows_its_steps() {
+    let s = stair_section(json!([[2000, -2000], [2000, 14000]]));
+    // The second run spans y 1260 to 3600, so s 3260 to 5600 from the cut's first point.
+    let (lo, hi) = (3260.0 - 1e-6, 5600.0 + 1e-6);
+    let steps = lines_on(&s, "A-SECT-MBND")
+        .into_iter()
+        .filter(|(a, b)| {
+            let m = a.mid(*b);
+            m.x > lo && m.x < hi
+        })
+        .count();
+    assert!(steps >= 20, "{steps}");
+}
+
+#[test]
+fn a_cut_across_a_run_is_one_band() {
+    let s = stair_section(json!([[0, 1100], [8000, 1100]]));
+    let bands: Vec<(Vec2, Vec2)> = cut_rects(&s).into_iter().filter(|(lo, hi)| ((hi.x - lo.x) - 1000.0).abs() < 1e-6).collect();
+    assert_eq!(bands.len(), 1, "{bands:?}");
+    assert!((bands[0].0.x - 1500.0).abs() < 1e-6, "{bands:?}");
+}

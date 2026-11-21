@@ -6,6 +6,7 @@ use cadcraft_geom::Vec2;
 
 use super::hidden::{self, Rect};
 use super::model::{Building, Material, Prism};
+use super::stairs::{self, StairBeyond};
 
 /// The section plane in building coordinates: the cut runs from `origin` along unit `along` for
 /// `length`; the viewer looks toward unit `look` and sees `depth` beyond the cut.
@@ -19,11 +20,11 @@ pub(crate) struct Frame {
 }
 
 impl Frame {
-    fn s(&self, p: Vec2) -> f64 {
+    pub(super) fn s(&self, p: Vec2) -> f64 {
         (p - self.origin).dot(self.along)
     }
 
-    fn d(&self, p: Vec2) -> f64 {
+    pub(super) fn d(&self, p: Vec2) -> f64 {
         (p - self.origin).dot(self.look)
     }
 }
@@ -48,12 +49,15 @@ pub(crate) struct Beyond {
 }
 
 /// The cut rectangles (concrete first, masonry less the concrete), the frame lines of the
-/// openings the cut passes through, and what lies beyond, nearest first.
+/// openings the cut passes through, and what lies beyond, nearest first; the flights the cut runs
+/// along as closed outlines of their steps, and the stairs beyond, which hide nothing.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Projection {
     pub cut: Vec<CutRect>,
     pub frames: Vec<(Vec2, Vec2)>,
     pub beyond: Vec<Beyond>,
+    pub stair_cut: Vec<Vec<Vec2>>,
+    pub stair_beyond: Vec<StairBeyond>,
 }
 
 /// The parts of `a`-`b` inside `ring` and outside every hole, as distances from `a`.
@@ -120,6 +124,10 @@ pub(crate) fn project(b: &Building, f: &Frame) -> Projection {
         }
         out.beyond.extend(beyond(prism, f));
     }
+    let stair = stairs::project(b, f);
+    out.cut.extend(stair.cut);
+    out.stair_cut = stair.outlines;
+    out.stair_beyond = stair.beyond;
     let concrete: Vec<Rect> = out.cut.iter().map(|c| c.rect).collect();
     for m in masonry {
         let mut pieces = vec![m.rect];
@@ -132,7 +140,7 @@ pub(crate) fn project(b: &Building, f: &Frame) -> Projection {
     out
 }
 
-fn rect(s0: f64, s1: f64, z0: f64, z1: f64) -> Option<Rect> {
+pub(super) fn rect(s0: f64, s1: f64, z0: f64, z1: f64) -> Option<Rect> {
     (s1 > s0 && z1 > z0).then_some(Rect { lo: Vec2::new(s0, z0), hi: Vec2::new(s1, z1) })
 }
 
@@ -164,12 +172,7 @@ fn cut(prism: &Prism, f: &Frame) -> (Vec<Rect>, Vec<(Vec2, Vec2)>) {
 /// `prism` as seen beyond the cut: its footprint within `0 < d ≤ depth` spans `[min s, max s]`;
 /// a wall turned within 45° of the cut also shows its openings.
 fn beyond(prism: &Prism, f: &Frame) -> Option<Beyond> {
-    let mut ring = clip(&prism.footprint, |p| f.d(p));
-    if f.depth.is_finite() {
-        ring = clip(&ring, |p| f.depth - f.d(p));
-    }
-    let d = ring.iter().map(|p| f.d(*p)).fold(f64::INFINITY, f64::min);
-    let (s0, s1) = ring.iter().map(|p| f.s(*p)).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), s| (lo.min(s), hi.max(s)));
+    let (d, s0, s1) = seen(&prism.footprint, f)?;
     let r = rect(s0, s1, prism.z0, prism.z1)?;
     let mut inner = Vec::new();
     if let Some((a, b)) = prism.axis {
@@ -182,6 +185,21 @@ fn beyond(prism: &Prism, f: &Frame) -> Option<Beyond> {
         }
     }
     Some(Beyond { rect: r, inner, d, source: prism.source.clone() })
+}
+
+/// How near the part of `ring` within `0 < d ≤ depth` comes, and the `s` it spans; `None` when
+/// none of it lies there.
+pub(super) fn seen(ring: &[Vec2], f: &Frame) -> Option<(f64, f64, f64)> {
+    let mut ring = clip(ring, |p| f.d(p));
+    if f.depth.is_finite() {
+        ring = clip(&ring, |p| f.depth - f.d(p));
+    }
+    if ring.is_empty() {
+        return None;
+    }
+    let d = ring.iter().map(|p| f.d(*p)).fold(f64::INFINITY, f64::min);
+    let (s0, s1) = ring.iter().map(|p| f.s(*p)).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), s| (lo.min(s), hi.max(s)));
+    Some((d, s0, s1))
 }
 
 /// The part of `ring` where `side` is positive (Sutherland–Hodgman against one line).

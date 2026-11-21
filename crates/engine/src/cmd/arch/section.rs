@@ -6,6 +6,7 @@ mod emit;
 mod hidden;
 mod model;
 mod project;
+mod stairs;
 
 use cadcraft_doc::{Drawing, Handle};
 use serde_json::{Value, json};
@@ -56,7 +57,7 @@ impl Build for Section {
         };
         let frame = Frame { origin: a - on.origin, along, look, depth: depth.unwrap_or(f64::INFINITY), length: a.dist(b) };
         let projection = project::project(&building, &frame);
-        if projection.cut.is_empty() {
+        if projection.cut.is_empty() && projection.stair_cut.is_empty() {
             return Err(invalid("the section `cut` crosses no wall, slab, column or beam"));
         }
         if building.unplaced > 0 {

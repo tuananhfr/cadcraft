@@ -121,7 +121,11 @@ fn tag_all(cx: &mut Ctx, made: &[Handle], kind: &str, data: &Value) -> Result<()
 /// The (s, z) bounds of what the projection draws.
 fn extent(p: &Projection) -> Bounds2 {
     let rects = p.cut.iter().map(|c| c.rect).chain(p.beyond.iter().map(|b| b.rect));
-    let corners = rects.flat_map(|r| [r.lo, r.hi]).chain(p.frames.iter().flat_map(|(a, b)| [*a, *b]));
+    let corners = rects
+        .flat_map(|r| [r.lo, r.hi])
+        .chain(p.frames.iter().flat_map(|(a, b)| [*a, *b]))
+        .chain(p.stair_cut.iter().flatten().copied())
+        .chain(p.stair_beyond.iter().flat_map(|s| s.edges.iter().flat_map(|(a, b)| [*a, *b])));
     Bounds2::from_points(corners)
 }
 
