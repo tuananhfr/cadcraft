@@ -72,8 +72,53 @@ pub enum ChatMessage {
     File { id: String, name: String, mime: String, size: u64 },
     /// A form the assistant asked the user to fill (`form_request`).
     Form(FormCard),
-    /// Something only the web app can show (a plan card, a delegated task, a notice…).
+    /// Tasks the assistant handed to other assistants (`delegate`).
+    Delegate(DelegateCard),
+    /// Something only the web app can show (a plan card, a notice…).
     Unsupported,
+}
+
+/// Where a delegated task stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DelegateStatus {
+    Running,
+    Completed,
+    /// Stopped before the end; pi-core's reason (`quota`, `loop_guard`, `connectivity`) when it gave one.
+    Partial(Option<String>),
+    NeedsInput,
+    Failed,
+    Interrupted,
+}
+
+/// One tool call of a delegated task.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepStatus {
+    Running,
+    Done,
+    Error,
+}
+
+/// One task of a `delegate` call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DelegateTask {
+    pub agent: String,
+    /// The region id the task was limited to.
+    pub region: Option<String>,
+    pub status: DelegateStatus,
+    /// Its tool calls, oldest first; only seen live, never in history.
+    pub steps: Vec<(String, StepStatus)>,
+    /// When the panel saw it start (Unix ms).
+    pub started_ms: Option<u64>,
+    /// How long it ran, as pi-core measured it.
+    pub elapsed_ms: Option<u64>,
+    pub answer: String,
+}
+
+/// A `delegate` call and its tasks, in the call's order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DelegateCard {
+    pub call_id: String,
+    pub tasks: Vec<DelegateTask>,
 }
 
 /// What a form field takes.

@@ -476,7 +476,7 @@ fn conversation(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dyn A
                     pick_form_files(app, state, host, &card.instance_id, &field_id);
                 }
             }
-            ChatMessage::Unsupported => web_only(ui, app, chat.id.as_deref()),
+            ChatMessage::Delegate(_) | ChatMessage::Unsupported => web_only(ui, app, chat.id.as_deref()),
         });
         ui.add_space(6.0);
     }

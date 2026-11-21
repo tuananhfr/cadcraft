@@ -12,8 +12,8 @@ use tungstenite::protocol::frame::coding::CloseCode;
 use tungstenite::{Error, Message, WebSocket};
 
 use cadcraft_ui_egui::assistant::{
-    Agent, AgentChoice, Approval, ApprovalDecision, AssistantHost, ChatLink, ChatMessage, FieldKind, FileFetch, FormCard, FormField, FormState,
-    UploadStatus,
+    Agent, AgentChoice, Approval, ApprovalDecision, AssistantHost, ChatLink, ChatMessage, DelegateCard, DelegateStatus, DelegateTask, FieldKind,
+    FileFetch, FormCard, FormField, FormState, StepStatus, UploadStatus,
 };
 
 use super::{DesktopAssistant, client};
@@ -469,7 +469,7 @@ fn a_web_only_message_kind_maps_to_unsupported() {
     let messages_ = json!([
         {"role": "user", "content": "Lập kế hoạch", "attachments": []},
         {"role": "researchCard", "content": []},
-        {"role": "assistant", "content": [{"type": "text", "text": "Kết quả"}, {"type": "toolCall", "id": "d1", "name": "delegate", "arguments": {}}]},
+        {"role": "assistant", "content": [{"type": "text", "text": "Kết quả"}]},
         {"role": "user", "notice": "Calculation job finished", "content": "job done"},
         {"role": "assistant", "content": [{"type": "toolCall", "id": "p1", "name": "update_plan", "arguments": {}}]}
     ]);
@@ -752,4 +752,126 @@ fn a_deleted_form_shows_pi_cores_message() {
     peer.fail(&request, "not_found", "Form not found");
     wait_for(&chat, "failed", |chat| chat.form_state("i1") != FormState::Sending);
     assert_eq!(chat.form_state("i1"), FormState::Failed("Form not found".into()));
+}
+
+/// The delegate card the open chat ends with.
+fn last_delegate(chat: &DesktopAssistant) -> Option<DelegateCard> {
+    match messages(chat).last() {
+        Some(ChatMessage::Delegate(card)) => Some(card.clone()),
+        _ => None,
+    }
+}
+
+fn delegate_event(index: u64, tool: &str, status: &str) -> Value {
+    json!({"type": "delegate.event", "runId": "r1", "toolCallId": "t1", "index": index, "toolName": tool, "status": status})
+}
+
+#[test]
+fn live_delegate_events_build_the_card() {
+    let (_listener, chat, mut peer) = online();
+    open(&chat, &mut peer, "s1", json!([]), active_run("r1", ""));
+    peer.event(json!({"type": "tool.start", "runId": "r1", "toolCallId": "t1", "toolName": "delegate"}));
+    wait_for(&chat, "the card", |chat| last_delegate(chat).is_some());
+    assert_eq!(last_delegate(&chat).unwrap(), DelegateCard { call_id: "t1".into(), tasks: Vec::new() });
+    peer.event(json!({"type": "delegate.started", "runId": "r1", "toolCallId": "t1", "index": 0, "agentName": "cad-drafter", "childSessionId": "x"}));
+    peer.event(delegate_event(0, "cad_apply", "running"));
+    peer.event(delegate_event(0, "cad_apply", "done"));
+    wait_for(&chat, "the step", |chat| last_delegate(chat).is_some_and(|card| card.tasks.first().is_some_and(|task| task.steps.first().is_some_and(|step| step.1 == StepStatus::Done))));
+    let card = last_delegate(&chat).unwrap();
+    assert_eq!(card.tasks.len(), 1);
+    let task = &card.tasks[0];
+    assert_eq!(task.agent, "cad-drafter");
+    assert_eq!(task.status, DelegateStatus::Running);
+    assert_eq!(task.steps, [("cad_apply".to_owned(), StepStatus::Done)]);
+    assert!(task.started_ms.is_some());
+}
+
+#[test]
+fn tool_end_details_set_status_and_elapsed() {
+    let (_listener, chat, mut peer) = online();
+    open(&chat, &mut peer, "s1", json!([]), active_run("r1", ""));
+    peer.event(json!({"type": "tool.start", "runId": "r1", "toolCallId": "t1", "toolName": "delegate"}));
+    let details = json!([{"agent": "cad-drafter", "status": "partial", "reason": "quota", "answer": "T1 xong", "childSessionId": "x", "elapsedMs": 102000, "region": "T1"}]);
+    peer.event(json!({"type": "tool.end", "runId": "r1", "toolCallId": "t1", "toolName": "delegate", "isError": false, "details": details}));
+    wait_for(&chat, "the result", |chat| last_delegate(chat).is_some_and(|card| !card.tasks.is_empty()));
+    let card = last_delegate(&chat).unwrap();
+    assert_eq!(card.tasks.len(), 1, "{card:?}");
+    let task = &card.tasks[0];
+    assert_eq!(task.agent, "cad-drafter");
+    assert_eq!(task.status, DelegateStatus::Partial(Some("quota".into())));
+    assert_eq!(task.elapsed_ms, Some(102000));
+    assert_eq!(task.answer, "T1 xong");
+    assert_eq!(task.region.as_deref(), Some("T1"));
+}
+
+/// A history whose assistant delegated two tasks (call `d1`), with the result `details` when given.
+fn delegate_history(details: Option<Value>) -> Value {
+    let tasks = json!([
+        {"agent": "cad-drafter", "task": "Vẽ T1", "region": {"id": "T1"}},
+        {"agent": "qs", "task": "Bóc khối lượng"}
+    ]);
+    let mut messages = vec![
+        json!({"role": "user", "content": "Giao việc", "attachments": []}),
+        json!({"role": "assistant", "content": [{"type": "toolCall", "id": "d1", "name": "delegate", "arguments": {"tasks": tasks}}]}),
+    ];
+    if let Some(details) = details {
+        messages.push(json!({"role": "toolResult", "toolCallId": "d1", "toolName": "delegate", "content": [{"type": "text", "text": "…"}],
+                             "isError": false, "details": details}));
+    }
+    Value::Array(messages)
+}
+
+fn history_task(agent: &str, region: Option<&str>, status: DelegateStatus, elapsed_ms: Option<u64>, answer: &str) -> DelegateTask {
+    DelegateTask {
+        agent: agent.into(),
+        region: region.map(str::to_owned),
+        status,
+        steps: Vec::new(),
+        started_ms: None,
+        elapsed_ms,
+        answer: answer.into(),
+    }
+}
+
+#[test]
+fn history_delegate_becomes_a_card_with_final_statuses() {
+    let (_listener, chat, mut peer) = online();
+    let details = json!([
+        {"agent": "cad-drafter", "status": "completed", "answer": "Đã vẽ T1", "childSessionId": "c1", "elapsedMs": 5000},
+        {"agent": "qs", "status": "failed", "answer": "Không đọc được bản vẽ", "childSessionId": null}
+    ]);
+    open(&chat, &mut peer, "s1", delegate_history(Some(details)), Value::Null);
+    assert_eq!(
+        last_delegate(&chat).unwrap(),
+        DelegateCard {
+            call_id: "d1".into(),
+            tasks: vec![
+                history_task("cad-drafter", Some("T1"), DelegateStatus::Completed, Some(5000), "Đã vẽ T1"),
+                history_task("qs", None, DelegateStatus::Failed, None, "Không đọc được bản vẽ"),
+            ],
+        }
+    );
+}
+
+#[test]
+fn a_delegate_without_a_result_in_history_is_running() {
+    let (_listener, chat, mut peer) = online();
+    let active = json!({"runId": "r1", "streamingText": "", "pendingApprovals": [], "runningToolCallIds": ["d1"]});
+    open(&chat, &mut peer, "s1", delegate_history(None), active);
+    let card = last_delegate(&chat).unwrap();
+    let read: Vec<_> = card.tasks.iter().map(|task| (task.agent.as_str(), task.status.clone())).collect();
+    assert_eq!(read, [("cad-drafter", DelegateStatus::Running), ("qs", DelegateStatus::Running)]);
+    // No run going: the call never finished (as a tool row without a result).
+    open(&chat, &mut peer, "s2", delegate_history(None), Value::Null);
+    wait_for(&chat, "the attach", |chat| {
+        last_delegate(chat).is_some_and(|card| card.tasks.iter().all(|task| task.status == DelegateStatus::Interrupted))
+    });
+}
+
+#[test]
+fn update_plan_stays_web_only() {
+    let (_listener, chat, mut peer) = online();
+    let messages_ = json!([{"role": "assistant", "content": [{"type": "toolCall", "id": "p1", "name": "update_plan", "arguments": {}}]}]);
+    open(&chat, &mut peer, "s1", messages_, Value::Null);
+    assert_eq!(messages(&chat), [ChatMessage::Unsupported]);
 }
