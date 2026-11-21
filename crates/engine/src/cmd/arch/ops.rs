@@ -47,6 +47,7 @@ pub(crate) enum Op {
     Fixture(Fixture),
     Lift(Lift),
     Ramp(Ramp),
+    Section(Section),
 }
 
 impl Op {
@@ -79,6 +80,7 @@ impl Op {
             Op::Fixture(_) => "fixture",
             Op::Lift(_) => "lift",
             Op::Ramp(_) => "ramp",
+            Op::Section(_) => "section",
         }
     }
 
@@ -116,6 +118,7 @@ impl Op {
             Op::Fixture(f) => f.id.as_deref(),
             Op::Lift(l) => l.id.as_deref(),
             Op::Ramp(r) => r.id.as_deref(),
+            Op::Section(x) => x.id.as_deref(),
             _ => None,
         }
     }
@@ -767,6 +770,26 @@ pub(crate) struct Ramp {
     pub rise: f64,
     #[serde(default)]
     pub plan: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// A section of the building cut along `cut`, given in `plan`'s coordinates, seen toward the `look`
+/// side up to `depth` beyond it; level ±0.000 at the cut's first point is drawn at `at`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Section {
+    pub plan: String,
+    pub cut: [Loc; 2],
+    #[serde(default)]
+    pub look: Look,
+    #[serde(default)]
+    pub depth: Option<f64>,
+    pub at: Loc,
+    #[serde(default)]
+    pub ground: Option<f64>,
+    #[serde(default)]
+    pub replace: bool,
     #[serde(default)]
     pub id: Option<String>,
 }

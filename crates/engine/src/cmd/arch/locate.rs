@@ -294,6 +294,7 @@ fn visit(op: &mut Op, f: &mut dyn FnMut(Slot) -> Result<()>) -> Result<()> {
         Op::Fixture(x) => f(Slot::Loc(&mut x.at)),
         Op::Lift(l) => f(Slot::Loc(&mut l.at)),
         Op::Ramp(r) => r.path.iter_mut().try_for_each(|l| f(Slot::Loc(l))),
+        Op::Section(x) => x.cut.iter_mut().chain(std::iter::once(&mut x.at)).try_for_each(|l| f(Slot::Loc(l))),
         Op::Plan(p) => {
             f(Slot::Loc(&mut p.origin))?;
             f(Slot::Window(&mut p.extent))

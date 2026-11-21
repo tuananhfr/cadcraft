@@ -47,6 +47,11 @@ impl Occlusion {
         self.placed.push(r);
         out
     }
+
+    /// The visible parts of `a`-`b`, which hides nothing behind it: a stair is only ever hidden.
+    pub(crate) fn show(&self, a: Vec2, b: Vec2) -> Vec<(Vec2, Vec2)> {
+        if a == b { Vec::new() } else { visible(a, b, &self.placed) }
+    }
 }
 
 /// The parts of `a`-`b` that lie strictly inside none of `occluders`; a part on an occluder's

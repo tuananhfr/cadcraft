@@ -39,7 +39,7 @@ pub(crate) struct StairRec {
     pub layout: Layout,
     pub riser: f64,
     pub going: f64,
-    #[allow(dead_code, reason = "B-U16: stairs in sections count the risers")]
+    #[allow(dead_code, reason = "sections count each run's own risers; nothing reads the total yet")]
     pub risers: u32,
     /// `None` in a tag written without it.
     pub waist: Option<f64>,
