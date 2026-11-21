@@ -49,7 +49,12 @@ const SYMBOLS: [Symbol; 16] = [
         family: Sanitary,
         prims: &[R([-250.0, 0.0, 250.0, 200.0]), L([-150.0, 200.0, -150.0, 330.0]), L([150.0, 200.0, 150.0, 330.0]), C([0.0, 480.0, 200.0])],
     },
-    Symbol { name: "lavabo", legend: "Chậu rửa mặt", family: Sanitary, prims: &[R([-300.0, 0.0, 300.0, 450.0]), C([0.0, 250.0, 160.0]), C([0.0, 60.0, 25.0])] },
+    Symbol {
+        name: "lavabo",
+        legend: "Chậu rửa mặt",
+        family: Sanitary,
+        prims: &[R([-300.0, 0.0, 300.0, 450.0]), C([0.0, 250.0, 160.0]), C([0.0, 60.0, 25.0])],
+    },
     Symbol {
         name: "shower",
         legend: "Vòi sen",
@@ -62,8 +67,18 @@ const SYMBOLS: [Symbol; 16] = [
         family: Sanitary,
         prims: &[R([-500.0, 0.0, 500.0, 500.0]), R([-450.0, 60.0, -30.0, 450.0]), R([30.0, 60.0, 450.0, 450.0]), C([0.0, 30.0, 20.0])],
     },
-    Symbol { name: "bathtub", legend: "Bồn tắm", family: Sanitary, prims: &[R([-850.0, 0.0, 850.0, 750.0]), R([-780.0, 70.0, 780.0, 680.0]), C([-650.0, 375.0, 30.0])] },
-    Symbol { name: "urinal", legend: "Tiểu nam", family: Sanitary, prims: &[L([-200.0, 0.0, 200.0, 0.0]), A([0.0, 0.0, 200.0, 0.0, 180.0]), C([0.0, 110.0, 25.0])] },
+    Symbol {
+        name: "bathtub",
+        legend: "Bồn tắm",
+        family: Sanitary,
+        prims: &[R([-850.0, 0.0, 850.0, 750.0]), R([-780.0, 70.0, 780.0, 680.0]), C([-650.0, 375.0, 30.0])],
+    },
+    Symbol {
+        name: "urinal",
+        legend: "Tiểu nam",
+        family: Sanitary,
+        prims: &[L([-200.0, 0.0, 200.0, 0.0]), A([0.0, 0.0, 200.0, 0.0, 180.0]), C([0.0, 110.0, 25.0])],
+    },
     Symbol {
         name: "floor_drain",
         legend: "Phễu thu sàn",
@@ -77,14 +92,24 @@ const SYMBOLS: [Symbol; 16] = [
         family: Electrical,
         prims: &[C([0.0, 0.0, 150.0]), L([-106.066, -106.066, 106.066, 106.066]), L([-106.066, 106.066, 106.066, -106.066])],
     },
-    Symbol { name: "light_wall", legend: "Đèn tường", family: Electrical, prims: &[L([-150.0, 0.0, 150.0, 0.0]), A([0.0, 0.0, 150.0, 0.0, 180.0]), L([0.0, 0.0, 0.0, 150.0])] },
+    Symbol {
+        name: "light_wall",
+        legend: "Đèn tường",
+        family: Electrical,
+        prims: &[L([-150.0, 0.0, 150.0, 0.0]), A([0.0, 0.0, 150.0, 0.0, 180.0]), L([0.0, 0.0, 0.0, 150.0])],
+    },
     Symbol {
         name: "socket",
         legend: "Ổ cắm đôi",
         family: Electrical,
         prims: &[L([-120.0, 0.0, 120.0, 0.0]), A([0.0, 0.0, 120.0, 0.0, 180.0]), L([-40.0, 113.137, -40.0, 220.0]), L([40.0, 113.137, 40.0, 220.0])],
     },
-    Symbol { name: "switch", legend: "Công tắc đơn", family: Electrical, prims: &[C([0.0, 0.0, 60.0]), L([42.426, 42.426, 180.0, 180.0]), L([180.0, 180.0, 230.0, 130.0])] },
+    Symbol {
+        name: "switch",
+        legend: "Công tắc đơn",
+        family: Electrical,
+        prims: &[C([0.0, 0.0, 60.0]), L([42.426, 42.426, 180.0, 180.0]), L([180.0, 180.0, 230.0, 130.0])],
+    },
     Symbol {
         name: "switch_2",
         legend: "Công tắc đôi",
@@ -130,7 +155,9 @@ fn piece(prim: &Prim) -> EntityKind {
     match *prim {
         Prim::Line([x0, y0, x1, y1]) => line(p(x0, y0), p(x1, y1)),
         Prim::Circle([x, y, r]) => EntityKind::Circle(cadcraft_doc::Circle { center: p(x, y).to3(0.0), radius: r }),
-        Prim::Arc([x, y, r, a0, a1]) => EntityKind::Arc(cadcraft_doc::Arc { center: p(x, y).to3(0.0), radius: r, start: a0.to_radians(), end: a1.to_radians() }),
+        Prim::Arc([x, y, r, a0, a1]) => {
+            EntityKind::Arc(cadcraft_doc::Arc { center: p(x, y).to3(0.0), radius: r, start: a0.to_radians(), end: a1.to_radians() })
+        }
         Prim::Rect([x0, y0, x1, y1]) => EntityKind::LwPolyline(LwPolyline {
             vertices: [p(x0, y0), p(x1, y0), p(x1, y1), p(x0, y1)].into_iter().map(PolyVertex::new).collect(),
             closed: true,
