@@ -2,19 +2,22 @@
 //! cuts a gap in both faces with a jamb line at each side, and draws a door leaf with its 90°
 //! swing, or a window's three lines. A gap (from `adopt`) has its jambs only. An opening that
 //! `adopt` made of the user's door block or window lines keeps them (`keep` in its tag): they
-//! move with it and stand for its leaf or glass.
+//! move with it and stand for its leaf or glass. An opening with a `mark` has a door or window
+//! tag beside it, which belongs to it: drawn again with it, and gone with it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cadcraft_doc::{Drawing, EntityKind, Handle, entity_bounds};
-use cadcraft_geom::{Mat3, Vec2};
+use cadcraft_doc::{Circle, Drawing, EntityKind, HAlign, Handle, LwPolyline, VAlign, entity_bounds};
+use cadcraft_geom::{Bounds2, Mat3, PolyVertex, Vec2};
 use serde_json::{Value, json};
 
 use super::joins::{edit, line};
 use super::ops::{Hinge, Kind, Opening, OpeningKind, Side};
+use super::symbol::{self, SymbolKind};
 use super::tag::{self, read_tag};
+use super::text::label;
 use super::wall::{self, Shape, VALID_TOL};
-use super::{Build, Ctx, LIMIT, Role, invalid, modify, point, positive};
+use super::{Build, Ctx, LIMIT, Role, invalid, modify, non_negative, place, point, positive, units};
 use crate::cmd::modify::transform_kind;
 use crate::{EngineError, Result};
 
@@ -22,6 +25,16 @@ pub(crate) const KIND: &str = "opening";
 
 /// Geometric tolerance, as a part of the wall thickness.
 pub(crate) const TOL: f64 = 1e-4;
+
+/// Longest mark a tag shows.
+const MAX_MARK: usize = 16;
+
+/// How far a tag's centre lies outside the wall's face, on paper (design §4.5).
+const TAG_OFFSET_MM: f64 = 6.0;
+
+/// A built-in door tag's circle diameter, and a window tag's box, on paper.
+const DOOR_TAG_MM: f64 = 8.0;
+const WINDOW_TAG_MM: [f64; 2] = [10.0, 6.0];
 
 /// A place on a wall's centre line: a segment of the wall and how far along it.
 pub(crate) struct Spot<'a> {
@@ -81,12 +94,19 @@ struct Cut<'a> {
     keep: &'a [Handle],
     /// Where `keep` stood: the point on the centre line and the wall's direction there.
     kept_at: Option<(Vec2, Vec2)>,
+    /// Fields a new opening's tag holds for its door or window tag and the schedules.
+    mark: Option<&'a str>,
+    height: Option<f64>,
+    sill: Option<f64>,
 }
 
 impl Build for Opening {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
         let at = self.at.point("at")?;
         let width = positive("width", self.width)?;
+        let mark = self.mark.as_deref().map(checked_mark).transpose()?;
+        let height = self.height.map(|h| positive("height", h)).transpose()?;
+        let sill = self.sill.map(|s| non_negative("sill", s)).transpose()?;
         if self.kind == OpeningKind::Window && (self.into.is_some() || self.hinge_toward.is_some()) {
             return Err(invalid("`into` and `hinge_toward` are for doors"));
         }
@@ -98,7 +118,7 @@ impl Build for Opening {
         }
         let into = self.into.as_ref().map(|p| p.point("into")).transpose()?;
         let hinge_toward = self.hinge_toward.as_ref().map(|p| p.point("hinge_toward")).transpose()?;
-        let id = tag::new_id(self.id.as_deref(), "o", &tag::ids(cx.doc, KIND), KIND)?;
+        let id = tag::new_id(self.id.as_deref(), "o", &taken_ids(cx.doc), KIND)?;
         let wanted = Cut {
             id: &id,
             wall: self.wall.as_deref(),
@@ -112,6 +132,9 @@ impl Build for Opening {
             stored: None,
             keep: &[],
             kept_at: None,
+            mark,
+            height,
+            sill,
         };
         let made = cut(cx, &wanted)?;
         cx.id = Some(id);
@@ -146,6 +169,9 @@ pub(crate) fn redraw(cx: &mut Ctx, data: &Value, keep: &[Handle], kept_at: Optio
         stored: Some(data),
         keep,
         kept_at,
+        mark: None,
+        height: None,
+        sill: None,
     };
     cut(cx, &stored)
 }
@@ -153,7 +179,7 @@ pub(crate) fn redraw(cx: &mut Ctx, data: &Value, keep: &[Handle], kept_at: Optio
 /// Cut an opening of `kind` for `adopt` in wall `wall` at `at`, tagging `keep` (the user's door
 /// block or window lines there, left as drawn) as its door or window. Returns its id and objects.
 pub(crate) fn adopt(cx: &mut Ctx, wall: &str, at: Vec2, width: f64, kind: OpeningKind, keep: &[Handle]) -> Result<(String, Vec<Handle>)> {
-    let id = tag::new_id(None, "o", &tag::ids(cx.doc, KIND), KIND)?;
+    let id = tag::new_id(None, "o", &taken_ids(cx.doc), KIND)?;
     let wanted = Cut {
         id: &id,
         wall: Some(wall),
@@ -167,6 +193,9 @@ pub(crate) fn adopt(cx: &mut Ctx, wall: &str, at: Vec2, width: f64, kind: Openin
         stored: None,
         keep,
         kept_at: None,
+        mark: None,
+        height: None,
+        sill: None,
     };
     let made = cut(cx, &wanted)?;
     let ours = |d: &Drawing, h: Handle| {
@@ -318,13 +347,24 @@ fn cut(cx: &mut Ctx, c: &Cut) -> Result<Vec<Handle>> {
             if !c.keep.is_empty() {
                 data["keep"] = json!(true);
             }
+            if let Some(mark) = c.mark {
+                data["mark"] = json!(mark);
+            }
+            if let Some(height) = c.height {
+                data["height"] = json!(height);
+            }
+            if let Some(sill) = c.sill {
+                data["sill"] = json!(sill);
+            }
             data
         }
     };
     for t in [t0, t1] {
         made.push(cx.add_tagged(Role::Wall, line(spot.at(t, l), spot.at(t, r)), KIND, &data)?);
     }
-    if !c.keep.is_empty() {
+    if c.keep.is_empty() {
+        draw_leaf(cx, c, &spot, (t0, t1), (jamb, side), &data, &mut made)?;
+    } else {
         let moved = c.kept_at.map(|(from, dir)| {
             let turn = dir.cross(spot.dir).atan2(dir.dot(spot.dir));
             Mat3::translate(centre).then_before(Mat3::rotate(turn)).then_before(Mat3::translate(-from))
@@ -338,8 +378,25 @@ fn cut(cx: &mut Ctx, c: &Cut) -> Result<Vec<Handle>> {
             })?;
             made.push(*h);
         }
-        return Ok(made);
     }
+    // A redrawn opening's tag goes and is drawn again at its new place, keeping its id.
+    let reuse = if c.stored.is_some() { symbol::remove_of_opening(cx.doc, id) } else { None };
+    made.extend(draw_tag(cx, id, &data, &spot, c.kind, side, reuse)?);
+    Ok(made)
+}
+
+/// The door leaf and its swing, or the window's three lines, in the gap from `t0` to `t1`.
+fn draw_leaf(
+    cx: &mut Ctx,
+    c: &Cut,
+    spot: &Spot,
+    (t0, t1): (f64, f64),
+    (jamb, side): (Hinge, Side),
+    data: &Value,
+    made: &mut Vec<Handle>,
+) -> Result<()> {
+    let width = c.width;
+    let (l, r) = spot.wall.offsets();
     match c.kind {
         OpeningKind::Door => {
             let (hinge_at, shut) = match jamb {
@@ -351,20 +408,106 @@ fn cut(cx: &mut Ctx, c: &Cut) -> Result<Vec<Handle>> {
                 Side::Right => (r, -spot.dir.perp()),
             };
             let hinge = spot.at(hinge_at, face);
-            made.push(cx.add_tagged(Role::Door, line(hinge, hinge + open * width), KIND, &data)?);
+            made.push(cx.add_tagged(Role::Door, line(hinge, hinge + open * width), KIND, data)?);
             // Arcs run counter-clockwise from start to end.
             let (start, end) = if shut.cross(open) > 0.0 { (shut.angle(), open.angle()) } else { (open.angle(), shut.angle()) };
             let swing = cadcraft_doc::Arc { center: hinge.to3(0.0), radius: width, start, end };
-            made.push(cx.add_tagged(Role::Door, EntityKind::Arc(swing), KIND, &data)?);
+            made.push(cx.add_tagged(Role::Door, EntityKind::Arc(swing), KIND, data)?);
         }
         OpeningKind::Window => {
             for off in [l, (l + r) / 2.0, r] {
-                made.push(cx.add_tagged(Role::Window, line(spot.at(t0, off), spot.at(t1, off)), KIND, &data)?);
+                made.push(cx.add_tagged(Role::Window, line(spot.at(t0, off), spot.at(t1, off)), KIND, data)?);
             }
         }
         OpeningKind::Gap => {}
     }
+    Ok(())
+}
+
+/// Draw the tag of opening `id` (tagged `data`) when it has a mark: beside the wall, away from a
+/// door's swing (a window or gap: on its left face's side), centred on the opening and
+/// `thickness/2 + 6 mm` from the centre line, moved off texts already there but never towards
+/// the wall. `reuse` is the symbol id of the tag it had.
+fn draw_tag(cx: &mut Ctx, id: &str, data: &Value, spot: &Spot, kind: OpeningKind, side: Side, reuse: Option<String>) -> Result<Vec<Handle>> {
+    let Some(mark) = data.get("mark").and_then(Value::as_str).map(str::to_string) else { return Ok(Vec::new()) };
+    let wall = spot.wall;
+    let away = if kind == OpeningKind::Door && side == Side::Left { -1.0 } else { 1.0 };
+    let normal = spot.dir.perp() * away;
+    let reach = wall.thickness / 2.0 + cx.scale.size(TAG_OFFSET_MM);
+    let base = spot.at(spot.along, wall.centre());
+    let mut at = base + normal * reach;
+    let height = cx.scale.size(cx.standard.and_then(|s| s.text_mm.tag).unwrap_or(units::TAG_MM));
+    let (symbol_kind, [w, h]) = match kind {
+        OpeningKind::Window => (SymbolKind::WindowTag, WINDOW_TAG_MM),
+        OpeningKind::Door | OpeningKind::Gap => (SymbolKind::DoorTag, [DOOR_TAG_MM, DOOR_TAG_MM]),
+    };
+    let half = Vec2::new(cx.scale.size(w), cx.scale.size(h)) * 0.5;
+    let want = Bounds2::new(at - half, at + half);
+    let taken = cx.texts.near(cx.doc, want.expand(place::search_margin(height, place::TEXT_RINGS)));
+    let eps = wall.thickness * TOL;
+    let outside = |b: &Bounds2| (b.center() - base).dot(normal) >= reach - eps;
+    match place::free_offset(want, &taken, height, &outside, place::TEXT_RINGS) {
+        Some(off) if off == Vec2::ZERO => {}
+        Some(off) => {
+            at += off;
+            cx.warn("LABEL_MOVED", format!("the tag of opening `{id}` was moved by [{}, {}] off a text already there", num(off.x), num(off.y)));
+        }
+        None => cx.warn("LABEL_CROWDED", format!("the tag of opening `{id}` overlaps other texts and was left beside the opening")),
+    }
+    let fields = [("mark", mark.clone()), ("size", size_text(data, cx.scale.u))];
+    let builtin = |cx: &mut Ctx| -> Result<Vec<Handle>> {
+        let outline = match symbol_kind {
+            SymbolKind::DoorTag => EntityKind::Circle(Circle { center: at.to3(0.0), radius: half.x }),
+            SymbolKind::WindowTag => {
+                let corners = [at - half, at + Vec2::new(half.x, -half.y), at + half, at + Vec2::new(-half.x, half.y)];
+                EntityKind::LwPolyline(LwPolyline {
+                    vertices: corners.into_iter().map(PolyVertex::new).collect(),
+                    closed: true,
+                    const_width: 0.0,
+                    elevation: 0.0,
+                    plinegen: false,
+                })
+            }
+        };
+        let text = label(cx, at, &mark, height, HAlign::Center, VAlign::Middle);
+        Ok(vec![cx.add(Role::Symbol, outline)?, cx.add(Role::Symbol, EntityKind::Text(text))?])
+    };
+    let made = symbol::place(cx, symbol_kind, at, 0.0, &fields, builtin)?;
+    for h in &made {
+        cx.doc.modify_entity(*h, |e| {
+            tag::set_field(&mut e.common, symbol::OF, json!(id));
+            if let Some(reused) = &reuse {
+                tag::set_field(&mut e.common, "id", json!(reused));
+            }
+        })?;
+    }
     Ok(made)
+}
+
+/// The tag's size line: width × height in whole millimetres (`900x2200`), or the width alone.
+fn size_text(data: &Value, units_per_mm: f64) -> String {
+    let mm = |v: f64| format!("{}", (v / units_per_mm).round() + 0.0);
+    let width = data.get("width").and_then(Value::as_f64).unwrap_or_default();
+    match data.get("height").and_then(Value::as_f64) {
+        Some(height) => format!("{}x{}", mm(width), mm(height)),
+        None => mm(width),
+    }
+}
+
+/// A mark as the tag shows it: one line of 1 to [`MAX_MARK`] characters.
+pub(crate) fn checked_mark(mark: &str) -> Result<&str> {
+    let n = mark.chars().count();
+    if mark.trim().is_empty() || n > MAX_MARK || mark.chars().any(char::is_control) {
+        return Err(invalid(format!("`mark` must be 1 to {MAX_MARK} characters on one line")));
+    }
+    Ok(mark)
+}
+
+/// The ids a new opening may not take: those of the openings, and those the tags still name.
+fn taken_ids(d: &Drawing) -> BTreeSet<String> {
+    let mut taken = tag::ids(d, KIND);
+    taken.extend(symbol::owners(d));
+    taken
 }
 
 /// An opening drawn again after an edit that its wall has no room for any more.

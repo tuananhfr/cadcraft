@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use super::grid::GRID_KIND;
 use super::tag::{self, read_tag};
-use super::{dims, opening, room, wall};
+use super::{dims, opening, room, symbol, wall};
 use crate::Session;
 use crate::ai_turn::model_diff;
 
@@ -435,6 +435,17 @@ fn transformed(kind: &str, data: &Value, m: &Mat3, link: &dyn Fn(&str, &str) -> 
             }
         }
         GRID_KIND => axis(&mut data, m),
+        // A tag copied with its opening belongs to the copy; copied alone, to no opening.
+        symbol::KIND if copy => {
+            if let Some(of) = data.get(symbol::OF).and_then(Value::as_str).map(str::to_string)
+                && let Value::Object(fields) = &mut data
+            {
+                match link(opening::KIND, &of) {
+                    Some(new) => fields.insert(symbol::OF.into(), json!(new)),
+                    None => fields.remove(symbol::OF),
+                };
+            }
+        }
         _ => {}
     }
     data

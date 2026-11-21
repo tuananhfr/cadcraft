@@ -2,6 +2,8 @@
 //! batch draws at (design §4.4): a default size is given in paper millimetres and drawn at
 //! `paper_mm × k × u`.
 
+use std::collections::BTreeMap;
+
 use cadcraft_doc::Drawing;
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -26,6 +28,20 @@ pub(crate) struct Standard {
     pub dim_styles: Vec<DimEntry>,
     #[serde(default)]
     pub text_mm: TextMm,
+    /// By symbol kind (`door_tag`, …); kinds this engine does not draw are never read.
+    #[serde(default)]
+    pub symbols: BTreeMap<String, SymbolEntry>,
+}
+
+/// The block the standard draws a kind of symbol with: its name, the attribute tag each field of
+/// the symbol fills, and whether it is inserted at the plot scale (the default) or at 1.
+#[derive(Deserialize)]
+pub(crate) struct SymbolEntry {
+    pub block: String,
+    #[serde(default)]
+    pub attributes: BTreeMap<String, String>,
+    #[serde(default)]
+    pub scaled: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -41,6 +57,8 @@ pub(crate) struct TextMm {
     pub text: Option<f64>,
     #[serde(default)]
     pub room: Option<f64>,
+    #[serde(default)]
+    pub tag: Option<f64>,
 }
 
 impl Standard {
@@ -53,7 +71,7 @@ impl Standard {
                 return Err(invalid(format!("`standard.dim_styles`: scale {:?} must be \"1:N\"", e.scale)));
             }
         }
-        for (field, mm) in [("text", self.text_mm.text), ("room", self.text_mm.room)] {
+        for (field, mm) in [("text", self.text_mm.text), ("room", self.text_mm.room), ("tag", self.text_mm.tag)] {
             if mm.is_some_and(|v| !(v.is_finite() && v > 0.0 && v <= 1000.0)) {
                 return Err(invalid(format!("`standard.text_mm.{field}` must be a paper height in mm above 0, at most 1000")));
             }

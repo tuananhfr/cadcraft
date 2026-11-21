@@ -146,6 +146,14 @@ pub(crate) struct Opening {
     pub hinge_toward: Option<Loc>,
     #[serde(default)]
     pub id: Option<String>,
+    /// The opening's tag text (`D1`): a door or window tag is drawn beside it.
+    #[serde(default)]
+    pub mark: Option<String>,
+    /// Drawing units, for the tag's size line and the schedules.
+    #[serde(default)]
+    pub height: Option<f64>,
+    #[serde(default)]
+    pub sill: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -268,7 +276,7 @@ impl Edit {
     fn check(&self) -> std::result::Result<(), String> {
         let known: &[&str] = match self.kind {
             Kind::Wall => &["thickness", "path", "justify", "closed"],
-            Kind::Opening => &["type", "width", "at", "hinge", "side"],
+            Kind::Opening => &["type", "width", "at", "hinge", "side", "mark", "height", "sill"],
             Kind::Room => &["name", "boundary", "pick", "text_height"],
             Kind::Dims => &[],
         };

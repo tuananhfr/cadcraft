@@ -162,6 +162,22 @@ fn adopt_keeps_a_door_block_as_its_opening() {
 }
 
 #[test]
+fn an_adopted_door_can_be_marked() {
+    let (mut s, _) = user_wall();
+    door_block(&mut s, "DOOR");
+    let door = put(&mut s, "A-DOOR", insert_at("DOOR", 440742.0, 27485.0));
+    apply(&mut s, json!([adopt_at(438000.0, 27430.0)]));
+    let before = s.doc().unwrap().entity(door).unwrap().kind.clone();
+    let id = tag_of(&s, door).unwrap()["id"].as_str().unwrap().to_string();
+    apply(&mut s, json!([{"op": "edit", "kind": "opening", "id": id, "mark": "D1"}]));
+    let tags: Vec<Value> = tagged(&s, "symbol").into_iter().filter_map(|h| tag_of(&s, h)).collect();
+    assert!(!tags.is_empty() && tags.iter().all(|t| t["symbol"] == "door_tag" && t["of"] == id.as_str()), "{tags:?}");
+    assert_eq!(s.doc().unwrap().entity(door).map(|e| e.kind.clone()), Some(before), "the user's door block is untouched");
+    let tag = tag_of(&s, door).expect("the door block is still the opening");
+    assert_eq!((tag["keep"].as_bool(), tag["mark"].as_str()), (Some(true), Some("D1")), "{tag}");
+}
+
+#[test]
 fn adopt_nothing_fails() {
     let (mut s, _) = user_wall();
     let n = s.doc().unwrap().model.len();
