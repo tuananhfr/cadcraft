@@ -30,6 +30,8 @@ pub(crate) struct CheckStandard {
     layers: Vec<StandardLayer>,
     #[serde(default)]
     room_min: Vec<RoomMin>,
+    #[serde(default)]
+    grid_skip: Option<Vec<String>>,
 }
 
 /// A layer as the standard defines it; a property it does not give, or gives in a form a layer
@@ -64,6 +66,11 @@ impl CheckStandard {
             return Err(bad(cmd, format!("`{field}.room_min`: `min_m2` must be zero or a positive number of m²")));
         }
         Ok(())
+    }
+
+    /// The letters grid labels leave out, when the standard names them.
+    pub(super) fn grid_skip(&self) -> Option<&[String]> {
+        self.grid_skip.as_deref()
     }
 
     /// The standard's layer `name`, compared without ASCII case as the drawing looks layers up.

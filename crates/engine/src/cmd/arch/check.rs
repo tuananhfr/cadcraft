@@ -3,10 +3,13 @@
 //! dimension texts that do not match what they measure, wall ends that touch nothing, walls
 //! that run at an odd angle, wall outlines left open, openings against a corner, rooms whose
 //! boundary is not the walls around them, dimensions that measure nothing and objects edited by
-//! hand away from where their tag puts them; with a drafting standard, also objects off its
-//! layers, layers that differ from it and rooms under its minimum areas. `arch.apply` runs it
-//! over its bbox.
+//! hand away from where their tag puts them, overall dimensions that are not the sum of their
+//! chain and grid labels repeated or using a skipped letter; with a drafting standard, also
+//! objects off its layers, layers that differ from it and rooms under its minimum areas.
+//! `arch.apply` runs it over its bbox.
 
+mod axes;
+mod chains;
 mod dims;
 mod grid;
 mod openings;
@@ -35,7 +38,7 @@ const ID: &str = "drawing.check";
 const PARAMS: &str = "{window?: [[x,y],[x,y]] (crossing), handles?: [hex], rules?: [WALL_GAP | WALL_OVERLAP | OPENING_OFF_WALL | \
                       DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH | WALL_END_FREE | WALL_ANGLE | WALL_OPEN_END | OPENING_AT_CORNER | ROOM_BOUNDARY_MISMATCH | DIM_OFF_GEOMETRY | LAYER_NONSTANDARD | LAYER_PROPS | ROOM_AREA_MIN | DIM_CHAIN_SUM | GRID_LABEL | ARCH_STALE] (default all), \
                       room_min? (m², default 2), standard?: {id, layers: [{name, color, linetype?, lineweight? (mm), plot?}], \
-                      room_min?: [{names, min_m2, source}]} (set by pi-core; LAYER_NONSTANDARD, LAYER_PROPS and ROOM_AREA_MIN run only with it)} \
+                      room_min?: [{names, min_m2, source}], grid_skip?: [letter] (GRID_LABEL, default [\"I\", \"O\"])} (set by pi-core; LAYER_NONSTANDARD, LAYER_PROPS and ROOM_AREA_MIN run only with it)} \
                       → {findings: [{code, severity: error|warning, at, handles, message}], checked, dropped?}: errors first, \
                       under 20,000 bytes";
 
@@ -326,6 +329,13 @@ pub(crate) fn check(doc: &Drawing, scope: &Scope, rules: &[Rule], room_min: f64,
     }
     if on(Rule::DimOffGeometry) {
         dims::off_geometry(doc, per_mm, &mut report);
+    }
+    if on(Rule::DimChainSum) {
+        chains::sums(doc, per_mm, &mut report);
+    }
+    if on(Rule::GridLabel) {
+        let default = axes::DEFAULT_SKIP.map(String::from);
+        axes::labels(doc, standard.and_then(CheckStandard::grid_skip).unwrap_or(default.as_slice()), &mut report);
     }
     if let Some(given) = standard {
         if on(Rule::LayerNonstandard) || on(Rule::LayerProps) {
