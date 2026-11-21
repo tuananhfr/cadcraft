@@ -508,13 +508,13 @@ fn a_server_that_refuses_the_bearer_is_unsupported() {
 #[test]
 fn replaced_mirrors_the_device_socket_and_take_over_is_reported_once() {
     crate::install_io();
-    let app = cadcraft_ui_egui::CadApp::new(cadcraft_engine::Session::new(), cadcraft_ui_egui::Services::default());
+    let mut app = cadcraft_ui_egui::CadApp::new(cadcraft_engine::Session::new(), cadcraft_ui_egui::Services::default());
     let (_listener, chat, _peer) = online();
-    assert!(!chat.update(&app, true));
+    assert!(!chat.update(&mut app, true));
     assert_eq!(chat.state(), ChatLink::Replaced);
     chat.take_over();
-    assert!(chat.update(&app, true));
-    assert!(!chat.update(&app, false));
+    assert!(chat.update(&mut app, true));
+    assert!(!chat.update(&mut app, false));
     assert_eq!(chat.state(), ChatLink::Online);
     let titles = chat.inner.borrow().titles.clone();
     assert_eq!(titles.len(), app.session.docs.len());
@@ -957,4 +957,90 @@ fn no_agent_text_is_vietnamese() {
     wait_for(&chat, "the agents", |chat| chat.agents().loaded);
     chat.send("x", None, &[]);
     assert_eq!(chat.current().unwrap().error.as_deref(), Some("Chưa có agent nào bật công cụ UbotCAD."));
+}
+
+const KEY: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const KEY_2: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const PATH_HASH: &str = "cccccccccccccccccccccccccccccccc";
+
+/// A store online whose `sessions.list` answered `rows`, and whose agent `a1` is selected.
+fn listed(rows: Value) -> super::store::Store {
+    let mut store = super::store::Store::new(true);
+    store.connected();
+    for frame in store.take_outbox() {
+        let request: Value = serde_json::from_str(&frame).unwrap();
+        let payload = match request["method"].as_str().unwrap() {
+            "sessions.list" => json!({"sessions": rows}),
+            "agents.cad" => json!({"agents": [{"id": "a1", "name": "CAD"}], "defaultId": "a1"}),
+            other => panic!("unexpected start-up request {other}"),
+        };
+        let res = json!({"type": "res", "id": request["id"], "ok": true, "payload": payload});
+        store.on_frame(super::frames::parse(&res.to_string()));
+    }
+    store
+}
+
+fn row(id: &str, at: &str, key: &str, path_hash: Option<&str>) -> Value {
+    json!({"sessionId": id, "agentId": "a1", "title": id, "lastActiveAt": at, "cadDrawing": {"key": key, "pathHash": path_hash, "title": "Nhà A.dwg"}})
+}
+
+#[test]
+fn sessions_list_rows_keep_their_drawing() {
+    let rows = super::frames::chat_list(&json!({"sessions": [
+        {"sessionId": "c1", "agentId": "a1", "title": "Nhà A", "cadDrawing": {"key": KEY, "pathHash": null, "title": "Nhà A.dwg"}},
+        {"sessionId": "c2", "agentId": "a1", "title": "Khác"}
+    ]}));
+    let drawing = rows[0].drawing.as_ref().unwrap();
+    assert_eq!((drawing.key.as_str(), drawing.path_hash.as_deref(), drawing.title.as_str()), (KEY, None, "Nhà A.dwg"));
+    assert_eq!(rows[1].drawing, None);
+}
+
+#[test]
+fn the_newest_chat_of_the_drawing_is_picked() {
+    let store = listed(json!([
+        row("older", "2026-11-20T08:00:00Z", KEY, None),
+        row("newer", "2026-11-21T08:00:00Z", KEY, None),
+        row("other", "2026-11-22T08:00:00Z", KEY_2, None)
+    ]));
+    assert_eq!(store.chat_for_drawing(KEY, None), Some(("newer".to_owned(), None)));
+    assert_eq!(store.chat_for_drawing("dddddddddddddddddddddddddddddddd", None), None);
+}
+
+#[test]
+fn an_unsaved_key_is_matched_by_path() {
+    let store = listed(json!([row("c1", "2026-11-20T08:00:00Z", KEY, Some(PATH_HASH))]));
+    assert_eq!(store.chat_for_drawing(KEY_2, Some(PATH_HASH)), Some(("c1".to_owned(), Some(KEY.to_owned()))));
+    assert_eq!(store.chat_for_drawing(KEY_2, None), None);
+}
+
+#[test]
+fn a_running_chat_is_not_switched() {
+    let mut store = listed(json!([]));
+    assert!(store.idle());
+    store.send("vẽ", "k1".into(), None, &[]);
+    assert!(!store.idle(), "a new chat's first run is in flight");
+}
+
+#[test]
+fn the_drawing_in_view_opens_its_chat_or_offers_it() {
+    crate::install_io();
+    let mut app = cadcraft_ui_egui::CadApp::new(cadcraft_engine::Session::new(), cadcraft_ui_egui::Services::default());
+    app.session.new_drawing(true);
+    let key = app.session.doc().unwrap().agent.key.clone().unwrap();
+    let (_listener, chat, _peer) = online();
+    chat.inner.borrow_mut().store = listed(json!([row("mine", "2026-11-21T08:00:00Z", &key, None)]));
+    chat.update(&mut app, false);
+    assert_eq!(chat.current().and_then(|open| open.id).as_deref(), Some("mine"));
+    assert!(chat.chats()[0].this_drawing);
+    assert_eq!(chat.drawing_chat(), None, "the drawing's chat is open");
+    // Back on the drawing while a new chat's first run is in flight: the chat is offered, not opened.
+    let first = app.session.active;
+    chat.open_chat(None);
+    chat.send("vẽ", None, &[]);
+    app.session.new_drawing(true);
+    chat.update(&mut app, false);
+    app.session.active = first;
+    chat.update(&mut app, false);
+    assert_eq!(chat.current().and_then(|open| open.id), None);
+    assert_eq!(chat.drawing_chat().map(|offered| offered.id).as_deref(), Some("mine"));
 }

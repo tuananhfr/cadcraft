@@ -96,24 +96,42 @@ fn cut(text: &str, chars: usize) -> String {
     }
 }
 
-/// A chat of `sessions.list`, with the agent its runs must name.
+/// A chat of `sessions.list`, with the agent its runs must name and the drawing of its latest message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChatRow {
     pub summary: ChatSummary,
     pub agent_id: String,
+    pub drawing: Option<ChatDrawing>,
+}
+
+/// `sessions.list`'s `cadDrawing`: the drawing key, the path hash while the key was not in the file, and the tab title.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatDrawing {
+    pub key: String,
+    pub path_hash: Option<String>,
+    pub title: String,
 }
 
 pub fn chat_list(payload: &Value) -> Vec<ChatRow> {
     items(payload, "sessions")
         .filter_map(|row| {
             let id = str_at(row, "sessionId").filter(|id| !id.is_empty())?;
+            let drawing = row.get("cadDrawing").and_then(|drawing| {
+                Some(ChatDrawing {
+                    key: str_at(drawing, "key").filter(|key| !key.is_empty())?.to_owned(),
+                    path_hash: str_at(drawing, "pathHash").map(str::to_owned),
+                    title: str_at(drawing, "title").unwrap_or_default().to_owned(),
+                })
+            });
             Some(ChatRow {
                 summary: ChatSummary {
                     id: id.to_owned(),
                     title: str_at(row, "title").unwrap_or_default().to_owned(),
                     updated: str_at(row, "lastActiveAt").unwrap_or_default().to_owned(),
+                    this_drawing: false,
                 },
                 agent_id: str_at(row, "agentId").unwrap_or_default().to_owned(),
+                drawing,
             })
         })
         .collect()

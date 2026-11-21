@@ -1157,6 +1157,22 @@ impl Session {
         true
     }
 
+    /// Gives tab `uid` the drawing key `key` its chats know it by (its file was saved before it
+    /// had a key of its own). Only while the tab is untouched and its key not yet in the file, so
+    /// no undo snapshot keeps the old key; the tab stays clean.
+    pub fn adopt_agent_key(&mut self, uid: u64, key: &str) -> bool {
+        let Some(st) = self.docs.iter_mut().find(|d| d.uid == uid) else { return false };
+        if !st.undo.is_empty() || !st.redo.is_empty() || st.block_edit.is_some() || st.agent_key_saved || !cadcraft_doc::valid_agent_key(key) {
+            return false;
+        }
+        let clean = Arc::ptr_eq(&st.doc, &st.saved);
+        Arc::make_mut(&mut st.doc).agent.key = Some(key.to_owned());
+        if clean {
+            st.saved = st.doc.clone();
+        }
+        true
+    }
+
     /// The active tab's drawing before the first edit of the AI turn now open there.
     pub fn ai_base(&self) -> Option<Arc<Drawing>> {
         self.state().ok()?.ai_base.clone()

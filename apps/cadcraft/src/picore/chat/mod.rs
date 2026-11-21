@@ -20,6 +20,7 @@ use cadcraft_ui_egui::assistant::{
     AgentChoice, ApprovalDecision, AssistantHost, ChatLink, ChatSummary, Conversation, FileFetch, FormState, SearchHit, Upload,
 };
 
+use super::drawing_ref::path_hash;
 use client::{FromClient, ToClient};
 use store::Store;
 
@@ -106,8 +107,9 @@ impl DesktopAssistant {
     }
 
     /// Each frame, on the UI thread: notes the open tabs and whether another window holds the
-    /// drawing socket, then applies what the socket received. True once after [`AssistantHost::take_over`].
-    pub fn update(&self, app: &CadApp, device_replaced: bool) -> bool {
+    /// drawing socket, applies what the socket received, then follows the drawing in view to its
+    /// chat. True once after [`AssistantHost::take_over`].
+    pub fn update(&self, app: &mut CadApp, device_replaced: bool) -> bool {
         let Ok(mut inner) = self.inner.try_borrow_mut() else { return false };
         let docs = &app.session.docs;
         let same = docs.len() == inner.titles.len() && docs.iter().all(|doc| inner.titles.get(&doc.uid.to_string()) == Some(&doc.title));
@@ -117,7 +119,41 @@ impl DesktopAssistant {
         inner.store.set_replaced(device_replaced);
         drop(inner);
         self.poll();
+        self.follow_drawing(app);
         self.inner.try_borrow_mut().is_ok_and(|mut inner| std::mem::take(&mut inner.take_over))
+    }
+
+    /// Once per drawing that comes into view: its newest chat opens when the panel is idle and its
+    /// input empty, else the panel offers it. A file saved before it had a key is matched by its
+    /// path and takes its chat's key while the tab is untouched.
+    fn follow_drawing(&self, app: &mut CadApp) {
+        let Ok(mut inner) = self.inner.try_borrow_mut() else { return };
+        let inner = &mut *inner;
+        let seen = app.session.state().ok().and_then(|st| {
+            let key = st.drawing().agent.key.clone()?;
+            // A saved key names the drawing itself; the path only stands in until then.
+            let path_hash = if st.agent_key_saved { None } else { st.path.as_deref().map(path_hash) };
+            Some((st.uid, key, path_hash))
+        });
+        inner.store.set_drawing(seen.as_ref().map(|(_, key, path_hash)| (key.clone(), path_hash.clone())));
+        let Some((uid, key, path_hash)) = seen else { return };
+        if !inner.store.take_undecided() {
+            return;
+        }
+        let Some((id, adopt)) = inner.store.chat_for_drawing(&key, path_hash.as_deref()) else { return };
+        if let Some(adopt) = adopt
+            && app.session.adopt_agent_key(uid, &adopt)
+        {
+            inner.store.adopted(adopt);
+        }
+        if inner.store.idle() && cadcraft_ui_egui::assistant::panel::input_empty(app) {
+            if inner.store.open_id() != Some(id.as_str()) {
+                inner.store.open_chat(Some(&id));
+            }
+        } else {
+            inner.store.offer_drawing_chat(id);
+        }
+        Self::flush(inner);
     }
 
     /// Applies what the socket thread sent, then sends what the store asked for.
@@ -190,6 +226,10 @@ impl AssistantHost for DesktopAssistant {
 
     fn chats(&self) -> Vec<ChatSummary> {
         self.inner.try_borrow().map(|inner| inner.store.chats()).unwrap_or_default()
+    }
+
+    fn drawing_chat(&self) -> Option<ChatSummary> {
+        self.inner.try_borrow().ok().and_then(|inner| inner.store.drawing_chat())
     }
 
     fn current(&self) -> Option<Conversation> {

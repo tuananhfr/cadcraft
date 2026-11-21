@@ -135,6 +135,11 @@ pub fn input_focused(app: &CadApp) -> bool {
     app.assistant.input_focused && enabled(app) && crate::docking::showing(&app.ui.docking.layout, Panel::Assistant)
 }
 
+/// Nothing typed or attached for the next message, so the host may switch the open chat.
+pub fn input_empty(app: &CadApp) -> bool {
+    app.assistant.draft.trim().is_empty() && app.assistant.drafts.is_empty()
+}
+
 /// Adds a picture pasted into the panel's input to the next message.
 pub fn paste_image(app: &mut CadApp, png: Vec<u8>) {
     let Some(host) = app.services.assistant.clone() else { return };
@@ -439,6 +444,15 @@ fn header(
         && let Some(chat) = open
     {
         ui.add(egui::Label::new(RichText::new(chat_list::title(chat)).strong()).truncate());
+    }
+    if let Some(chat) = host.drawing_chat() {
+        ui.horizontal_wrapped(|ui| {
+            ui.add(egui::Label::new(crate::tf!("Bản vẽ này có chat: {title}", title = chat_list::title(&chat))).wrap());
+            if ui.button(crate::tl!("Mở")).clicked() {
+                host.open_chat(Some(&chat.id));
+                state.show_chats = false;
+            }
+        });
     }
 }
 

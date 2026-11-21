@@ -226,6 +226,14 @@ pub struct Store {
     forms: HashMap<String, FormState>,
     search_generation: u64,
     search_results: Option<Vec<SearchHit>>,
+    /// A `sessions.list` answer has arrived: chats can be matched to the drawing in view.
+    listed: bool,
+    /// The drawing key and, while the key is not in the file, the path hash of the tab in view.
+    drawing: Option<(String, Option<String>)>,
+    /// The chat of the drawing in view the panel offers, when it did not open it.
+    drawing_chat: Option<String>,
+    /// The drawing in view was matched to its chat since it came into view.
+    drawing_decided: bool,
 }
 
 impl Store {
@@ -252,6 +260,10 @@ impl Store {
             forms: HashMap::new(),
             search_generation: 0,
             search_results: None,
+            listed: false,
+            drawing: None,
+            drawing_chat: None,
+            drawing_decided: false,
         }
     }
 
@@ -338,7 +350,70 @@ impl Store {
     }
 
     pub fn chats(&self) -> Vec<ChatSummary> {
-        self.chats.iter().map(|row| row.summary.clone()).collect()
+        self.chats.iter().map(|row| ChatSummary { this_drawing: self.of_drawing(row), ..row.summary.clone() }).collect()
+    }
+
+    /// Whether `row`'s drawing is the one in view: the same key, or the same file before its key was saved.
+    fn of_drawing(&self, row: &ChatRow) -> bool {
+        let (Some((key, path_hash)), Some(drawing)) = (&self.drawing, &row.drawing) else { return false };
+        drawing.key == *key || (path_hash.is_some() && drawing.path_hash == *path_hash)
+    }
+
+    /// The tab in view changed to the drawing `key` (with its path hash while the key is not in the file).
+    pub fn set_drawing(&mut self, drawing: Option<(String, Option<String>)>) {
+        if self.drawing != drawing {
+            self.drawing = drawing;
+            self.drawing_chat = None;
+            self.drawing_decided = false;
+        }
+    }
+
+    /// The tab in view took drawing key `key` from its file's chat; it stays matched.
+    pub fn adopted(&mut self, key: String) {
+        if let Some((current, _)) = &mut self.drawing {
+            *current = key;
+        }
+    }
+
+    /// True once per drawing in view, as soon as the chat list is known: the time to match it to its chat.
+    pub fn take_undecided(&mut self) -> bool {
+        let due = self.listed && self.drawing.is_some() && !self.drawing_decided;
+        self.drawing_decided |= due;
+        due
+    }
+
+    /// The newest chat whose drawing is `key`; else, for a file whose key is not saved yet, the
+    /// newest chat of the same file, with the key to adopt.
+    pub fn chat_for_drawing(&self, key: &str, path_hash: Option<&str>) -> Option<(String, Option<String>)> {
+        let newest = |rows: Vec<&ChatRow>| rows.into_iter().rev().max_by(|a, b| a.summary.updated.cmp(&b.summary.updated)).cloned();
+        let by_key = newest(self.chats.iter().filter(|row| row.drawing.as_ref().is_some_and(|d| d.key == key)).collect());
+        if let Some(row) = by_key {
+            return Some((row.summary.id, None));
+        }
+        let path_hash = path_hash?;
+        let row = newest(self.chats.iter().filter(|row| row.drawing.as_ref().is_some_and(|d| d.path_hash.as_deref() == Some(path_hash))).collect())?;
+        Some((row.summary.id, row.drawing.map(|d| d.key)))
+    }
+
+    /// No chat is running and no new chat's first run is in flight, so the panel may switch chats.
+    pub fn idle(&self) -> bool {
+        self.chat.as_ref().is_none_or(|chat| !chat.running && !chat.first_run)
+    }
+
+    /// The id of the open chat, once pi-core gave it one.
+    pub fn open_id(&self) -> Option<&str> {
+        self.chat.as_ref().and_then(|chat| chat.id.as_deref())
+    }
+
+    /// Offers chat `id` as the drawing's chat instead of opening it.
+    pub fn offer_drawing_chat(&mut self, id: String) {
+        self.drawing_chat = Some(id);
+    }
+
+    /// The offered chat of the drawing in view, while another chat is open.
+    pub fn drawing_chat(&self) -> Option<ChatSummary> {
+        let id = self.drawing_chat.as_deref().filter(|id| self.open_id() != Some(id))?;
+        self.chats().into_iter().find(|chat| chat.id == id)
     }
 
     /// The open chat, with tab ids resolved through `titles` (tab id -> title).
@@ -661,7 +736,10 @@ impl Store {
 
     fn on_res(&mut self, asked: Asked, outcome: Result<Value, Failure>) {
         match (asked, outcome) {
-            (Asked::List, Ok(payload)) => self.chats = frames::chat_list(&payload),
+            (Asked::List, Ok(payload)) => {
+                self.chats = frames::chat_list(&payload);
+                self.listed = true;
+            }
             (Asked::Agents, Ok(payload)) => {
                 let (agents, default) = frames::agents(&payload);
                 let has = |id: &String| agents.iter().any(|agent| &agent.id == id);

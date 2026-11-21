@@ -29,6 +29,8 @@ pub struct ChatSummary {
     pub title: String,
     /// When the chat was last active: an RFC 3339 time as pi-core sent it.
     pub updated: String,
+    /// Its latest message was about the drawing in view.
+    pub this_drawing: bool,
 }
 
 /// A chat whose messages match a search (`sessions.search`).

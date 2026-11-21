@@ -4792,3 +4792,7 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	pi-core không gửi mã tệp.	pi-core не надіслав ідентифікатор файлу.
 	Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.	Помічник ШІ чекає, поки ви завершите команду {command}. Завершіть команду або натисніть Esc, щоб помічник креслив далі.
 	Huỷ lệnh của tôi	Скасувати мою команду
+	Bản vẽ này	Це креслення
+	Chat khác	Інші чати
+	Bản vẽ này có chat: {title}	Це креслення має чат: {title}
+	Mở	Відкрити
