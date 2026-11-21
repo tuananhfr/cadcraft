@@ -15,9 +15,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
 
 use cadcraft_ui_egui::CadApp;
-use cadcraft_ui_egui::assistant::{
-    AgentChoice, ApprovalDecision, AssistantHost, ChatLink, ChatSummary, Conversation, FileFetch, FormState, Upload,
-};
+use cadcraft_ui_egui::assistant::{AgentChoice, ApprovalDecision, AssistantHost, ChatLink, ChatSummary, Conversation, FileFetch, FormState, Upload};
 
 use client::{FromClient, ToClient};
 use store::Store;

@@ -717,7 +717,10 @@ fn submit_form_sends_forms_submit_and_shows_the_answer() {
 fn invalid_answers_come_back_per_field() {
     let (_listener, chat, mut peer) = online();
     let request = submitted_form(&chat, &mut peer);
-    peer.reply(&request, json!({"status": "invalid", "fieldErrors": [{"field": "cad.scale", "code": "missing", "message": "Chưa trả lời trường này."}]}));
+    peer.reply(
+        &request,
+        json!({"status": "invalid", "fieldErrors": [{"field": "cad.scale", "code": "missing", "message": "Chưa trả lời trường này."}]}),
+    );
     wait_for(&chat, "invalid", |chat| chat.form_state("i1") != FormState::Sending);
     assert_eq!(chat.form_state("i1"), FormState::Invalid(vec![("cad.scale".into(), "Chưa trả lời trường này.".into())]));
     assert!(!chat.current().unwrap().running);

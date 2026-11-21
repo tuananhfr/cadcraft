@@ -311,14 +311,7 @@ pub fn form_card(details: &Value) -> Option<FormCard> {
         .flatten()
         .filter_map(|(id, fact)| fact.get("value").filter(|value| !value.is_null()).map(|value| (id.clone(), value.to_string())))
         .collect();
-    Some(FormCard {
-        instance_id: instance_id.to_owned(),
-        form_id,
-        title: str_at(form, "title")?.to_owned(),
-        fields,
-        known,
-        submitted: None,
-    })
+    Some(FormCard { instance_id: instance_id.to_owned(), form_id, title: str_at(form, "title")?.to_owned(), fields, known, submitted: None })
 }
 
 /// The form card of tool `name`'s result `details`, if it is one.
