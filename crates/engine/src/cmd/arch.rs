@@ -1,6 +1,6 @@
 //! ARCH.APPLY: a batch of architectural drawing operations (grids, walls, openings, rooms,
-//! dimensions, text, drafting symbols, schedules and raw engine commands) applied as one command
-//! for agents. The batch is all or nothing, and it is one undo step.
+//! dimensions, text, drafting symbols, schedules, blocks and raw engine commands) applied as one
+//! command for agents. The batch is all or nothing, and it is one undo step.
 
 mod adopt;
 mod agent;
@@ -62,7 +62,7 @@ use crate::{EngineError, Result, Session, Snapshot};
 
 const ID: &str = "arch.apply";
 
-const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title|section_mark|elevation_mark|detail_mark|schedule, ...}] (1 to 500; all or nothing, one undo step; \
+const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title|section_mark|elevation_mark|detail_mark|schedule|block, ...}] (1 to 500; all or nothing, one undo step; \
                       opening: {..., mark?: 1 to 16 characters (a door or window tag beside it, reading the mark and width x height \
                       in mm), height?, sill?}; \
                       move: {kind: wall|opening|dims, id, by: [dx, dy]}; \
@@ -85,7 +85,11 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       (a circle round the detailed area, led to the callout), id?} \
                       (a symbol drawn from the standard's block, else a built-in one; an id another symbol has is refused); \
                       schedule: {kind: door|window|all, at (its top-left corner), id?} (a TABLE of the tagged openings by mark: \
-                      mark, width x height in mm, count, an empty spec column; unmarked ones on rows marked with a dash; its id as a symbol's)), \
+                      mark, width x height in mm, count, an empty spec column; unmarked ones on rows marked with a dash; its id as a symbol's); \
+                      block: {name (a block the drawing has; the standard's blocks are added to it when pi-core applies the standard), \
+                      at (its insertion point), rotation?: degrees, attributes?: {TAG: value}, scaled?: bool (default true: \
+                      times the plot scale, for blocks drawn at paper size), layer?: layer name (default the symbol layer; \
+                      created when missing), id?} (its id as a symbol's)), \
                       scale?: \"1:N\" (default: the drawing's CANNOSCALE unless 1:1, else 1:100; default sizes are paper mm at this scale, \
                       and CANNOSCALE becomes it), \
                       layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?, symbol?, table?: layer name}, \
@@ -362,6 +366,7 @@ fn step(op: &Op) -> Step<'_> {
         Op::ElevationMark(o) => Step::Build(o),
         Op::DetailMark(o) => Step::Build(o),
         Op::Schedule(o) => Step::Build(o),
+        Op::Block(o) => Step::Build(o),
     }
 }
 

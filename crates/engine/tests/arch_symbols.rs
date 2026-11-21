@@ -1,6 +1,7 @@
 //! Drafting symbols drawn by `arch.apply` (design §4.5): the door and window tags of marked
 //! openings, level marks, the north arrow, view titles and section, elevation and detail marks,
-//! from the standard's block or built in, and the door and window schedules.
+//! from the standard's block or built in, the door and window schedules, and blocks inserted by
+//! name.
 
 mod common;
 
@@ -645,4 +646,84 @@ fn a_schedule_is_a_tagged_table_on_the_table_layer() {
     let again = json!({"ops": [{"op": "north_arrow", "at": [0, 0], "id": "DS1"}]});
     let err = s.execute("arch.apply", &again).unwrap_err().to_string();
     assert!(err.contains("a symbol with id `DS1` is already in the drawing"), "{err}");
+}
+
+/// Block `B`: a circle and the attribute definition `MARK`.
+fn with_block_b(s: &mut Session) {
+    let id = |v: Value| v["handle"].as_str().or_else(|| v["handles"][0].as_str()).unwrap().to_string();
+    let circle = id(s.execute("circle", &json!({"center": [0, 0], "radius": 5})).unwrap());
+    let mark = id(s.execute("attdef", &json!({"tag": "MARK", "at": [0, 0], "height": 2.5})).unwrap());
+    s.execute("block", &json!({"name": "B", "base": [0, 0], "handles": [circle, mark], "keep": "delete"})).unwrap();
+}
+
+fn the_insert(s: &Session, block: &str) -> (Entity, cadcraft_engine::doc::Insert) {
+    let inserts = inserts_of(s, block);
+    assert_eq!(inserts.len(), 1, "{inserts:?}");
+    let EntityKind::Insert(i) = &inserts[0].kind else { unreachable!() };
+    (inserts[0].clone(), i.clone())
+}
+
+#[test]
+fn block_inserts_at_annotation_scale() {
+    let mut s = metric();
+    with_block_b(&mut s);
+    apply(&mut s, json!({"scale": "1:100", "ops": [{"op": "block", "name": "B", "at": [100, 200]}]}));
+    let (e, i) = the_insert(&s, "B");
+    assert!((i.insert.x - 100.0).abs() <= TOL && (i.insert.y - 200.0).abs() <= TOL, "{:?}", i.insert);
+    assert!((i.scale.x - 100.0).abs() <= TOL && (i.scale.y - 100.0).abs() <= TOL, "{:?}", i.scale);
+    assert_eq!(e.common.layer, "A-SYMB");
+    assert_eq!(tag_of(&s, e.handle).unwrap()["symbol"], "block");
+}
+
+#[test]
+fn block_unscaled_on_a_layer() {
+    let mut s = metric();
+    with_block_b(&mut s);
+    apply(&mut s, json!({"scale": "1:100", "ops": [{"op": "block", "name": "B", "at": [0, 0], "scaled": false, "layer": "A-FURN"}]}));
+    let (e, i) = the_insert(&s, "B");
+    assert!((i.scale.x - 1.0).abs() <= TOL && (i.scale.y - 1.0).abs() <= TOL, "{:?}", i.scale);
+    assert_eq!(e.common.layer, "A-FURN");
+    assert!(s.doc().unwrap().layer("A-FURN").is_some());
+}
+
+#[test]
+fn block_attributes_are_set() {
+    let mut s = metric();
+    with_block_b(&mut s);
+    apply(&mut s, json!([{"op": "block", "name": "B", "at": [0, 0], "attributes": {"MARK": "X"}}]));
+    let (_, i) = the_insert(&s, "B");
+    assert_eq!(i.attribs.iter().find(|a| a.tag == "MARK").map(|a| a.text.value.as_str()), Some("X"));
+}
+
+#[test]
+fn unknown_attribute_warns() {
+    let mut s = metric();
+    with_block_b(&mut s);
+    let r = apply(&mut s, json!([{"op": "block", "name": "B", "at": [0, 0], "attributes": {"NOPE": "1", "MARK": "X"}}]));
+    let w = warning(&r, "UNKNOWN_ATTRIBUTE").unwrap_or_else(|| panic!("{r}"));
+    assert!(w["message"].as_str().unwrap().contains("NOPE"), "{w}");
+    let (_, i) = the_insert(&s, "B");
+    assert_eq!(i.attribs.iter().find(|a| a.tag == "MARK").map(|a| a.text.value.as_str()), Some("X"));
+}
+
+#[test]
+fn missing_block_is_refused() {
+    let e = refusal(json!([{"op": "block", "name": "NOPE", "at": [0, 0]}]));
+    assert!(e.contains("there is no block `NOPE` in the drawing or the standard"), "{e}");
+}
+
+#[test]
+fn a_block_takes_its_id_as_a_symbol() {
+    let mut s = metric();
+    with_block_b(&mut s);
+    let region = json!({"name": "T1", "origin": [-5000, -5000], "size": [10000, 10000]});
+    let r = apply(&mut s, json!({"region": region, "ops": [{"op": "block", "name": "B", "at": [0, 0], "id": "F1"}]}));
+    assert_eq!(r["ops"][0]["id"], "F1");
+    let (e, _) = the_insert(&s, "B");
+    let tag = tag_of(&s, e.handle).unwrap();
+    assert_eq!((tag["kind"].as_str(), tag["id"].as_str(), tag["block"].as_str()), (Some("symbol"), Some("F1"), Some("B")), "{tag}");
+    assert_eq!(tag["region"], "T1");
+    let again = json!({"ops": [{"op": "block", "name": "B", "at": [500, 0], "id": "F1"}]});
+    let err = s.execute("arch.apply", &again).unwrap_err().to_string();
+    assert!(err.contains("a symbol with id `F1` is already in the drawing"), "{err}");
 }

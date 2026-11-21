@@ -1,6 +1,8 @@
 //! The operations of `arch.apply` as callers send them (contract C1). Unknown fields are refused
 //! so a misspelt option fails loudly instead of being drawn with its default.
 
+use std::collections::BTreeMap;
+
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
@@ -36,6 +38,7 @@ pub(crate) enum Op {
     #[serde(rename = "detail_mark")]
     DetailMark(DetailMark),
     Schedule(Schedule),
+    Block(Block),
 }
 
 impl Op {
@@ -59,6 +62,7 @@ impl Op {
             Op::ElevationMark(_) => "elevation_mark",
             Op::DetailMark(_) => "detail_mark",
             Op::Schedule(_) => "schedule",
+            Op::Block(_) => "block",
         }
     }
 
@@ -87,16 +91,24 @@ impl Op {
             Op::ElevationMark(m) => m.id.as_deref(),
             Op::DetailMark(m) => m.id.as_deref(),
             Op::Schedule(s) => s.id.as_deref(),
+            Op::Block(b) => b.id.as_deref(),
             _ => None,
         }
     }
 
-    /// Whether the op draws a drafting symbol or a schedule, whose objects carry their own `symbol`
-    /// tag and id.
+    /// Whether the op draws a drafting symbol, a schedule or a block, whose objects carry their own
+    /// `symbol` tag and id.
     pub(crate) fn draws_symbol(&self) -> bool {
         matches!(
             self,
-            Op::Level(_) | Op::NorthArrow(_) | Op::ViewTitle(_) | Op::SectionMark(_) | Op::ElevationMark(_) | Op::DetailMark(_) | Op::Schedule(_)
+            Op::Level(_)
+                | Op::NorthArrow(_)
+                | Op::ViewTitle(_)
+                | Op::SectionMark(_)
+                | Op::ElevationMark(_)
+                | Op::DetailMark(_)
+                | Op::Schedule(_)
+                | Op::Block(_)
         )
     }
 }
@@ -488,6 +500,25 @@ impl ScheduleKind {
             ScheduleKind::All => "all",
         }
     }
+}
+
+/// An INSERT of block `name` at `at`, turned `rotation` degrees, its attributes set by tag; at the
+/// plot scale unless `scaled` is false, on `layer` or else the symbol layer.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Block {
+    pub name: String,
+    pub at: Loc,
+    #[serde(default)]
+    pub rotation: Option<f64>,
+    #[serde(default)]
+    pub attributes: BTreeMap<String, String>,
+    #[serde(default)]
+    pub scaled: Option<bool>,
+    #[serde(default)]
+    pub layer: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
 }
 
 /// A room is redrawn from its walls or its boundary, never moved on its own.
