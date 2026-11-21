@@ -6,6 +6,7 @@ mod adopt;
 mod agent;
 mod attach;
 mod check;
+mod context;
 mod detect;
 mod dims;
 mod fill;

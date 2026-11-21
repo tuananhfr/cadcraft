@@ -4,8 +4,9 @@
 mod common;
 
 use cadcraft_engine::Session;
-use cadcraft_engine::doc::{Arc, Common, EntityKind, Layer, Line, RawTag, Space};
-use cadcraft_engine::geom::Vec3;
+use cadcraft_engine::doc::geom::PolyVertex;
+use cadcraft_engine::doc::{Arc, Common, EntityKind, Layer, Line, LwPolyline, RawTag, Space};
+use cadcraft_engine::geom::{Vec2, Vec3};
 use common::arch::{apply, tagged};
 use serde_json::{Value, json};
 
@@ -517,4 +518,38 @@ fn arch_stale_is_the_tenth_rule() {
     check(&mut s, json!({"rules": ["ARCH_STALE"]}));
     let e = s.execute("drawing.check", &json!({"rules": ["X"]})).unwrap_err().to_string();
     assert!(e.trim_end().ends_with("ARCH_STALE"), "{e}");
+}
+
+/// The user's 6000 × 110 wall outline on `LPC Tuong`, untagged.
+fn user_wall(s: &mut Session) {
+    let d = s.doc_mut().unwrap();
+    d.ensure_layer("LPC Tuong");
+    let vertices =
+        [[0.0, 0.0], [6000.0, 0.0], [6000.0, 110.0], [0.0, 110.0]].iter().map(|&[x, y]| PolyVertex::with_bulge(Vec2::new(x, y), 0.0)).collect();
+    let outline = EntityKind::LwPolyline(LwPolyline { vertices, closed: true, const_width: 0.0, elevation: 0.0, plinegen: false });
+    d.add(&Space::Model, Common { layer: "LPC Tuong".into(), ..Common::default() }, outline).unwrap();
+}
+
+#[test]
+fn a_wall_stopping_short_of_a_user_wall_is_a_gap() {
+    let mut s = metric();
+    // Drawn before the user's wall is there, so it is not butted against it.
+    apply(&mut s, json!([{"op": "wall", "path": [[3000.0, 2000.0], [3000.0, 310.0]], "thickness": 100}]));
+    user_wall(&mut s);
+    let r = check(&mut s, json!({}));
+    let gaps = with_code(&r, "WALL_GAP");
+    assert_eq!(gaps.len(), 1, "{r}");
+    assert_eq!(
+        gaps[0]["message"], "the end of wall `w1` at [3000, 310] stops 200 short of the existing wall on layer LPC Tuong; extend the wall to it",
+        "{r}"
+    );
+    assert!(with_code(&r, "WALL_END_FREE").iter().all(|f| f["at"] != json!([3000.0, 310.0])), "{r}");
+}
+
+#[test]
+fn user_walls_are_not_checked() {
+    let mut s = metric();
+    user_wall(&mut s);
+    let r = check(&mut s, json!({}));
+    assert!(findings(&r).is_empty(), "{r}");
 }

@@ -330,7 +330,7 @@ fn redraw(cx: &mut Ctx, walls: Vec<Found>, layers: &[String], mm: f64) -> Result
         };
         let shape = Shape::from_op(&op, p.id.clone(), tag::next_seq(cx.doc))?;
         let layers = cx.layers.with(Role::Wall, &look.layer);
-        made.extend(joins::join(&mut cx.on_layers(&layers), shape)?);
+        made.extend(joins::join_in_place(&mut cx.on_layers(&layers), shape)?);
     }
     for p in &plans {
         uncap(cx.doc, p);
