@@ -5515,3 +5515,13 @@ echo	at most {MAX_JSON_PICKS} picks	tối đa {MAX_JSON_PICKS} chỉ trỏ
 	the PDF cannot be read: {e}	không đọc được tệp PDF: {e}
 echo	PDF: {n} paths imported; {t} text blocks and {i} images skipped.	PDF: đã nhập {n} nét; bỏ qua {t} khối chữ và {i} ảnh.
 echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc được {path}: chọn tệp bằng Insert > Nhập PDF...
+	Đính kèm…	Đính kèm…
+	Đính kèm ảnh, PDF hoặc bản vẽ (Ctrl+V để dán ảnh)	Đính kèm ảnh, PDF hoặc bản vẽ (Ctrl+V để dán ảnh)
+	Đang tải lên…	Đang tải lên…
+	Đang xử lý…	Đang xử lý…
+	Lỗi: {reason}	Lỗi: {reason}
+	Bỏ tệp này	Bỏ tệp này
+	Chờ tệp tải lên xong	Chờ tệp tải lên xong
+	Tối đa 10 tệp mỗi tin nhắn.	Tối đa 10 tệp mỗi tin nhắn.
+	Máy chủ pi-core chưa hỗ trợ đính kèm từ UbotCAD.	Máy chủ pi-core chưa hỗ trợ đính kèm từ UbotCAD.
+	Files for the assistant	Tệp gửi Trợ lý AI

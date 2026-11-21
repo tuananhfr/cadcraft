@@ -1,0 +1,96 @@
+//! The files added to the next message, one chip each above the input: a picture's thumbnail or
+//! the file's name and size, how its upload goes, and a button that takes it off the message.
+
+use std::collections::HashMap;
+
+use egui::load::SizedTexture;
+use egui::{Margin, RichText, vec2};
+
+use super::model::UploadStatus;
+use super::panel::{DraftFile, size_text};
+
+const THUMBNAIL_HEIGHT: f32 = 48.0;
+/// A panorama would push the remove button out of a narrow panel.
+const THUMBNAIL_MAX_WIDTH: f32 = 160.0;
+const PICTURES: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
+
+/// Where a draft's thumbnail is kept among the panel's decoded images.
+pub(super) fn thumbnail_key(key: u64) -> String {
+    format!("draft:{key}")
+}
+
+fn is_picture(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    PICTURES.iter().any(|extension| lower.rsplit_once('.').is_some_and(|(_, ext)| ext == *extension))
+}
+
+/// Draws the chips of `drafts` (with their `statuses`, `None` while the host has not reported);
+/// returns the key of the one the user removed.
+pub(super) fn row(
+    ui: &mut egui::Ui,
+    drafts: &[DraftFile],
+    statuses: &[Option<UploadStatus>],
+    thumbnails: &mut HashMap<String, Option<egui::TextureHandle>>,
+) -> Option<u64> {
+    if drafts.is_empty() {
+        return None;
+    }
+    let mut removed = None;
+    ui.horizontal_wrapped(|ui| {
+        for (draft, status) in drafts.iter().zip(statuses) {
+            if chip(ui, draft, status.as_ref(), thumbnails) {
+                removed = Some(draft.key);
+            }
+        }
+    });
+    removed
+}
+
+fn chip(ui: &mut egui::Ui, draft: &DraftFile, status: Option<&UploadStatus>, thumbnails: &mut HashMap<String, Option<egui::TextureHandle>>) -> bool {
+    let t = crate::theme::Tokens::get();
+    egui::Frame::NONE
+        .fill(t.control)
+        .corner_radius(9.0)
+        .inner_margin(Margin::symmetric(6, 2))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.horizontal(|ui| {
+                match thumbnail(ui.ctx(), draft, thumbnails) {
+                    Some(texture) => {
+                        let size = texture.size_vec2();
+                        let width = (size.x * THUMBNAIL_HEIGHT / size.y.max(1.0)).min(THUMBNAIL_MAX_WIDTH);
+                        ui.add(egui::Image::from_texture(SizedTexture::from_handle(&texture)).fit_to_exact_size(vec2(width, THUMBNAIL_HEIGHT)))
+                            .on_hover_text(&draft.name);
+                    }
+                    None => {
+                        ui.label(RichText::new(format!("{} · {}", draft.name, size_text(draft.bytes.len() as u64))).small().color(t.text));
+                    }
+                }
+                let progress = match status {
+                    None | Some(UploadStatus::Uploading) => Some((crate::tl!("Đang tải lên…").to_owned(), t.text_dim)),
+                    Some(UploadStatus::Processing) => Some((crate::tl!("Đang xử lý…").to_owned(), t.text_dim)),
+                    Some(UploadStatus::Failed(reason)) => Some((crate::tf!("Lỗi: {reason}", reason = reason), t.warn)),
+                    Some(UploadStatus::Ready(_) | UploadStatus::Unsupported) => None,
+                };
+                if let Some((text, color)) = progress {
+                    ui.label(RichText::new(text).small().color(color));
+                }
+                ui.small_button("×").on_hover_text(crate::tl!("Bỏ tệp này")).clicked()
+            })
+            .inner
+        })
+        .inner
+}
+
+fn thumbnail(ctx: &egui::Context, draft: &DraftFile, thumbnails: &mut HashMap<String, Option<egui::TextureHandle>>) -> Option<egui::TextureHandle> {
+    if !is_picture(&draft.name) {
+        return None;
+    }
+    let key = thumbnail_key(draft.key);
+    thumbnails
+        .entry(key.clone())
+        .or_insert_with(|| {
+            crate::canvas::images::decode(&draft.bytes).map(|image| ctx.load_texture(format!("assistant-{key}"), image, egui::TextureOptions::LINEAR))
+        })
+        .clone()
+}

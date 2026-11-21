@@ -1091,6 +1091,8 @@ impl CadApp {
         wsprofile::tick(self, ctx);
         menus::shortcuts(self, ctx);
         #[cfg(not(target_arch = "wasm32"))]
+        assistant::panel::take_drops(self, ctx);
+        #[cfg(not(target_arch = "wasm32"))]
         for f in ctx.input(|i| i.raw.dropped_files.clone()) {
             let p = f.path().to_string_lossy().to_string();
             if !p.is_empty() {

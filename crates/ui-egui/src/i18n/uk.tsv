@@ -4721,3 +4721,13 @@ echo	there is no plot styles folder that can be written here	тут немає �
 	the PDF cannot be read: {e}	не вдалося прочитати PDF: {e}
 echo	PDF: {n} paths imported; {t} text blocks and {i} images skipped.	PDF: імпортовано ліній: {n}; пропущено текстових блоків: {t} і зображень: {i}.
 echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдалося прочитати {path}: виберіть файл через Insert > PDF Import...
+	Đính kèm…	Вкласти…
+	Đính kèm ảnh, PDF hoặc bản vẽ (Ctrl+V để dán ảnh)	Вкласти зображення, PDF або креслення (Ctrl+V вставляє зображення)
+	Đang tải lên…	Вивантаження…
+	Đang xử lý…	Обробка…
+	Lỗi: {reason}	Помилка: {reason}
+	Bỏ tệp này	Прибрати цей файл
+	Chờ tệp tải lên xong	Зачекайте, доки файли вивантажаться
+	Tối đa 10 tệp mỗi tin nhắn.	Не більше 10 файлів в одному повідомленні.
+	Máy chủ pi-core chưa hỗ trợ đính kèm từ UbotCAD.	Сервер pi-core ще не підтримує вкладення з UbotCAD.
+	Files for the assistant	Файли для ШІ-асистента

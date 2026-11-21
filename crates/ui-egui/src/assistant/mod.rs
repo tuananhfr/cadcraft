@@ -3,6 +3,7 @@
 //! hands the panel plain data ([`model`]); [`panel`] draws it.
 
 mod approval;
+mod attachments;
 mod chat_list;
 pub mod host;
 pub mod markdown;
