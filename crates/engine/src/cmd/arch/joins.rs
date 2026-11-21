@@ -14,7 +14,7 @@ use super::context::{Context, context};
 use super::modify::coord;
 use super::tag::{ADOPTED, FILL, read_tag, tag};
 use super::wall::{self, KIND, Shape, meet};
-use super::{Ctx, Role, detect, opening, room};
+use super::{Ctx, Role, column, detect, opening, room};
 use crate::Result;
 
 /// Geometric tolerance, as a part of the thinnest wall's thickness.
@@ -265,6 +265,8 @@ fn join_walls(cx: &mut Ctx, mut new: Shape, butt_users: bool) -> Result<Vec<Hand
             }
         }
     }
+    // Edit, move, delete and adopt draw walls again through here: each stays cut by its columns.
+    column::cut_reached(cx, &mut made)?;
     Ok(made)
 }
 

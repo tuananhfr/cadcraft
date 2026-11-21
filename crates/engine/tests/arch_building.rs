@@ -390,3 +390,50 @@ fn room_pick_goes_round_a_column() {
     let area = tagged(&s, "room").into_iter().find_map(|h| tag_of(&s, h).unwrap()["area"].as_f64()).unwrap();
     assert!((area - 14.4375).abs() < 1e-3, "{area}");
 }
+
+/// Every tagged wall line on y = ±`face` stays out of the column spanning x in ±`half`, and the
+/// face on y = `face` is in two pieces.
+fn assert_cut_by_column(s: &cadcraft_engine::Session, face: f64, half: f64) {
+    for y in [face, -face] {
+        for (a, b) in wall_lines_on(s, y) {
+            assert!(b <= -half + 1e-6 || a >= half - 1e-6, "[{a}, {b}] on y = {y} runs into the column");
+        }
+    }
+    assert_eq!(wall_lines_on(s, face).len(), 2, "{:?}", wall_lines_on(s, face));
+}
+
+#[test]
+fn an_edited_wall_stays_cut_by_its_column() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "wall", "id": "w1", "path": [[-2000, 0], [2000, 0]], "thickness": 220}]));
+    apply(&mut s, json!([{"op": "column", "at": [0, 0], "size": [400, 400]}]));
+    apply(&mut s, json!([{"op": "edit", "kind": "wall", "id": "w1", "thickness": 300}]));
+    assert_cut_by_column(&s, 150.0, 200.0);
+}
+
+#[test]
+fn a_moved_wall_is_cut_by_the_column_it_reaches() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "wall", "id": "w1", "path": [[-2000, 1000], [2000, 1000]], "thickness": 220}]));
+    apply(&mut s, json!([{"op": "column", "at": [0, 0], "size": [400, 400]}]));
+    apply(&mut s, json!([{"op": "move", "kind": "wall", "id": "w1", "by": [0, -1000]}]));
+    assert_cut_by_column(&s, 110.0, 200.0);
+}
+
+#[test]
+fn an_adopted_wall_is_cut_by_the_column_in_it() {
+    use cadcraft_engine::doc::geom::PolyVertex;
+    use cadcraft_engine::doc::{Common, LwPolyline, Space};
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "column", "at": [0, 0], "size": [300, 300]}]));
+    let corners = [[-2000.0, -110.0], [2000.0, -110.0], [2000.0, 110.0], [-2000.0, 110.0]];
+    let vertices = corners.iter().map(|&[x, y]| PolyVertex::with_bulge(Vec2::new(x, y), 0.0)).collect();
+    let outline = EntityKind::LwPolyline(LwPolyline { vertices, closed: true, const_width: 0.0, elevation: 0.0, plinegen: false });
+    s.doc_mut().unwrap().add(&Space::Model, Common { layer: "A-WALL".into(), ..Common::default() }, outline).unwrap();
+    let r = apply(&mut s, json!([{"op": "adopt", "at": [-1000, 0]}]));
+    assert_eq!(r["ops"][0]["adopted"].as_array().map(Vec::len), Some(1), "{r}");
+    assert_cut_by_column(&s, 110.0, 150.0);
+}
