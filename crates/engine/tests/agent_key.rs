@@ -98,3 +98,22 @@ fn saving_marks_the_key_saved_and_saveas_keeps_it() {
     assert!(reopened.state().unwrap().agent_key_saved);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn adopting_a_key_needs_an_untouched_tab() {
+    let mut s = Session::empty();
+    s.open_drawing(Drawing::new_metric(), "a.dxf", None);
+    let uid = s.state().unwrap().uid;
+    assert!(!s.state().unwrap().agent_key_saved, "a file without a key gets a new one");
+    assert!(s.adopt_agent_key(uid, KEY));
+    assert_eq!(key(&s), KEY);
+    assert!(!s.state().unwrap().is_dirty());
+
+    let mut s = Session::empty();
+    s.open_drawing(Drawing::new_metric(), "b.dxf", None);
+    let uid = s.state().unwrap().uid;
+    let before = key(&s);
+    s.execute("line", &json!({ "points": [[0, 0], [10, 0]] })).unwrap();
+    assert!(!s.adopt_agent_key(uid, KEY));
+    assert_eq!(key(&s), before);
+}

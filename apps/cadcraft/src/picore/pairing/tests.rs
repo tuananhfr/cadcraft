@@ -131,6 +131,29 @@ fn pairing_exchanges_code_with_verifier() {
 }
 
 #[test]
+fn pairing_sends_the_token_it_replaces() {
+    const OLD: &str = "b2xkLXRva2VuLW9mLXRoaXMtY29tcHV0ZXI";
+    let (server, requests) = fake_pi_core();
+    let (open, _visits) = browser(None);
+    let (_dir, store) = store();
+    store.save(&Device { server: server.clone(), token: OLD.into(), email: "an@example.com".into() }).unwrap();
+    pair(&server, "PC-1", &open, &store, &NOT_CANCELLED, Duration::from_secs(10)).unwrap();
+    let (_, body) = requests.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(body["replaces"], OLD, "{body}");
+
+    store.clear().unwrap();
+    pair(&server, "PC-1", &open, &store, &NOT_CANCELLED, Duration::from_secs(10)).unwrap();
+    let (_, body) = requests.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(body.get("replaces"), Some(&Value::Null), "an empty store replaces nothing: {body}");
+
+    // A token goes only to the server that issued it.
+    store.save(&Device { server: "https://other.example".into(), token: OLD.into(), email: String::new() }).unwrap();
+    pair(&server, "PC-1", &open, &store, &NOT_CANCELLED, Duration::from_secs(10)).unwrap();
+    let (_, body) = requests.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(body.get("replaces"), Some(&Value::Null), "{body}");
+}
+
+#[test]
 fn pairing_rejects_wrong_state() {
     let (server, requests) = fake_pi_core();
     let (open, visits) = browser(Some("0".repeat(64)));

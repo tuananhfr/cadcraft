@@ -9,11 +9,14 @@ use std::rc::Rc;
 use serde_json::{Value, json};
 use tungstenite::handshake::server::{ErrorResponse, Request as Upgrade, Response};
 
+use cadcraft_ui_egui::picore::{PicoreHost, Status};
+
 use super::*;
-use crate::picore::Picore;
 use crate::picore::drawing_ref::window_id;
+use crate::picore::pairing::Opener;
 use crate::picore::protocol::PROTOCOL_3;
 use crate::picore::token_store::{Device, FileStore, TokenStore};
+use crate::picore::{DesktopPicore, Picore};
 
 fn fast() -> Timing {
     Timing {
@@ -297,6 +300,95 @@ fn replaced_keeps_the_token() {
     assert!(listener.accept().is_err(), "the app connected again after bye replaced");
     assert_eq!(picore.status(), PicoreStatus::Replaced);
     assert_eq!(store.load().unwrap(), Some(device), "the other window's link does not remove this computer's key");
+}
+
+/// Accepts the next device socket with its `Authorization`; the host's chat sockets arriving on
+/// the same listener are kept open in `chats`, unanswered.
+fn accept_device(listener: &TcpListener, chats: &mut Vec<WebSocket<TcpStream>>) -> (WebSocket<TcpStream>, Option<String>) {
+    loop {
+        let (stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let (mut path, mut authorization) = (String::new(), None);
+        let socket = tungstenite::accept_hdr(stream, |request: &Upgrade, response: Response| {
+            path = request.uri().path().to_owned();
+            authorization = request.headers().get("authorization").and_then(|v| v.to_str().ok()).map(str::to_owned);
+            Ok(response)
+        })
+        .unwrap();
+        if path == "/api/cad-device/ws" {
+            return (socket, authorization);
+        }
+        chats.push(socket);
+    }
+}
+
+fn revoke(socket: &mut WebSocket<TcpStream>) {
+    socket.send(Message::text(r#"{"t":"bye","reason":"revoked"}"#)).unwrap();
+    let _ = socket.close(Some(CloseFrame { code: CloseCode::from(CLOSE_REVOKED), reason: Utf8Bytes::from_static("revoked") }));
+    let _ = socket.flush();
+}
+
+/// A host paired as `device`, its device socket accepted and greeted.
+fn paired_host(
+    listener: &TcpListener,
+    server: &str,
+    store: Arc<FileStore>,
+    device: &Device,
+    chats: &mut Vec<WebSocket<TcpStream>>,
+) -> (DesktopPicore, WebSocket<TcpStream>) {
+    store.save(device).unwrap();
+    let open: Opener = Arc::new(|_: &str| Err("no browser in tests".to_owned()));
+    let host = DesktopPicore::new(egui::Context::default(), store, open, server);
+    host.resume();
+    let (mut socket, authorization) = accept_device(listener, chats);
+    assert_eq!(authorization, Some(format!("Bearer {}", device.token)));
+    assert_eq!(read_hello(&mut socket)["t"], "hello");
+    (host, socket)
+}
+
+#[test]
+fn a_revoked_window_picks_up_the_token_another_window_paired() {
+    let (listener, server) = listen();
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(FileStore::new(dir.path().join("picore-token.json")));
+    let mut chats = Vec::new();
+    let first = Device { server: server.clone(), token: "device-token-one-0123456789".into(), email: "an@example.com".into() };
+    let (host, mut socket) = paired_host(&listener, &server, store.clone(), &first, &mut chats);
+    // Another window of this computer paired again: pi-core revoked only the token it replaced.
+    let second = Device { token: "device-token-two-0123456789".into(), ..first.clone() };
+    store.save(&second).unwrap();
+    revoke(&mut socket);
+    let mut app = app();
+    let until = Instant::now() + Duration::from_secs(10);
+    while host.status() != Status::Revoked && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    while host.status() == Status::Revoked && Instant::now() < until {
+        host.drain(&mut app, &egui::Context::default());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let (_socket, authorization) = accept_device(&listener, &mut chats);
+    assert_eq!(authorization, Some(format!("Bearer {}", second.token)));
+    assert_eq!(store.load().unwrap(), Some(second), "the other window's token stays");
+}
+
+#[test]
+fn a_revoked_window_clears_its_own_token() {
+    let (listener, server) = listen();
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(FileStore::new(dir.path().join("picore-token.json")));
+    let mut chats = Vec::new();
+    let device = Device { server: server.clone(), token: "device-token-one-0123456789".into(), email: "an@example.com".into() };
+    let (host, mut socket) = paired_host(&listener, &server, store.clone(), &device, &mut chats);
+    revoke(&mut socket);
+    let mut app = app();
+    let until = Instant::now() + Duration::from_secs(10);
+    while store.load().unwrap().is_some() && Instant::now() < until {
+        host.drain(&mut app, &egui::Context::default());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(store.load().unwrap(), None);
+    assert_eq!(host.status(), Status::Revoked);
 }
 
 #[test]

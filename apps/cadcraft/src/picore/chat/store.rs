@@ -10,7 +10,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use cadcraft_ui_egui::assistant::{
     AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, DelegateCard, DelegateStatus, FileFetch, FormState,
-    SearchHit, StepStatus, Upload, UploadStatus,
+    ProjectChoice, SearchHit, StepStatus, Upload, UploadStatus,
 };
 
 use super::errors;
@@ -48,6 +48,7 @@ pub enum Entry {
 enum Asked {
     List,
     Agents,
+    Projects,
     History {
         generation: u64,
         refresh: bool,
@@ -56,6 +57,10 @@ enum Asked {
         generation: u64,
     },
     Run {
+        generation: u64,
+    },
+    /// `drafts.save` of the chat with this generation.
+    Save {
         generation: u64,
     },
     File(String),
@@ -86,6 +91,10 @@ struct Chat {
     generation: u64,
     /// pi-core refuses a run that names another agent than the chat's own.
     agent_id: Option<String>,
+    /// The CAD project the chat belongs to: only such a chat saves a drawing version.
+    project_id: Option<String>,
+    /// A `drafts.save` is in flight.
+    saving: bool,
     /// Matches `run.started` of runs begun elsewhere (the web app).
     session_key: Option<String>,
     /// Events name only their run.
@@ -212,6 +221,8 @@ pub struct Store {
     outbox: Vec<String>,
     chats: Vec<ChatRow>,
     agents: AgentChoice,
+    /// `locked` is worked out from the open chat when read.
+    projects: ProjectChoice,
     chat: Option<Chat>,
     files: HashMap<String, FileFetch>,
     file_order: VecDeque<String>,
@@ -226,6 +237,16 @@ pub struct Store {
     forms: HashMap<String, FormState>,
     search_generation: u64,
     search_results: Option<Vec<SearchHit>>,
+    /// A `sessions.list` answer has arrived: chats can be matched to the drawing in view.
+    listed: bool,
+    /// The drawing key and, while the key is not in the file, the path hash of the tab in view.
+    drawing: Option<(String, Option<String>)>,
+    /// The chat of the drawing in view the panel offers, when it did not open it.
+    drawing_chat: Option<String>,
+    /// The drawing in view was matched to its chat since it came into view.
+    drawing_decided: bool,
+    /// The gateway on this connection predates `drafts.save`.
+    save_unsupported: bool,
 }
 
 impl Store {
@@ -241,6 +262,7 @@ impl Store {
             outbox: Vec::new(),
             chats: Vec::new(),
             agents: AgentChoice::default(),
+            projects: ProjectChoice::default(),
             chat: None,
             files: HashMap::new(),
             file_order: VecDeque::new(),
@@ -252,6 +274,11 @@ impl Store {
             forms: HashMap::new(),
             search_generation: 0,
             search_results: None,
+            listed: false,
+            drawing: None,
+            drawing_chat: None,
+            drawing_decided: false,
+            save_unsupported: false,
         }
     }
 
@@ -269,6 +296,15 @@ impl Store {
 
     fn online(&self) -> bool {
         self.connection == Connection::Online
+    }
+
+    /// `sessions.list` of the selected project; without one pi-core lists the chats outside any project.
+    fn ask_list(&mut self) {
+        let params = match &self.projects.selected {
+            Some(id) => json!({"projectId": id}),
+            None => json!({}),
+        };
+        self.ask(Asked::List, "sessions.list", params);
     }
 
     pub fn link(&self) -> ChatLink {
@@ -314,16 +350,19 @@ impl Store {
         }
     }
 
-    /// A connection is up: what was asked on the last one is lost, so the list, the agents and
-    /// the open chat are asked again (its history, then attach, which subscribes this connection).
+    /// A connection is up: what was asked on the last one is lost, so the list, the agents, the
+    /// projects and the open chat are asked again (its history, then attach, which subscribes this connection).
     pub fn connected(&mut self) {
         self.connection = Connection::Online;
         self.asked.clear();
         self.fail_in_flight();
         self.files.retain(|_, fetch| *fetch != FileFetch::Pending);
-        self.ask(Asked::List, "sessions.list", json!({}));
+        self.ask_list();
         self.ask(Asked::Agents, "agents.cad", json!({}));
+        self.ask(Asked::Projects, "projects.cad", json!({}));
+        self.save_unsupported = false;
         let Some(chat) = &mut self.chat else { return };
+        chat.saving = false;
         if chat.first_run {
             // Its answer went with the connection; the chat's id is unknown.
             chat.first_run = false;
@@ -338,7 +377,70 @@ impl Store {
     }
 
     pub fn chats(&self) -> Vec<ChatSummary> {
-        self.chats.iter().map(|row| row.summary.clone()).collect()
+        self.chats.iter().map(|row| ChatSummary { this_drawing: self.of_drawing(row), ..row.summary.clone() }).collect()
+    }
+
+    /// Whether `row`'s drawing is the one in view: the same key, or the same file before its key was saved.
+    fn of_drawing(&self, row: &ChatRow) -> bool {
+        let (Some((key, path_hash)), Some(drawing)) = (&self.drawing, &row.drawing) else { return false };
+        drawing.key == *key || (path_hash.is_some() && drawing.path_hash == *path_hash)
+    }
+
+    /// The tab in view changed to the drawing `key` (with its path hash while the key is not in the file).
+    pub fn set_drawing(&mut self, drawing: Option<(String, Option<String>)>) {
+        if self.drawing != drawing {
+            self.drawing = drawing;
+            self.drawing_chat = None;
+            self.drawing_decided = false;
+        }
+    }
+
+    /// The tab in view took drawing key `key` from its file's chat; it stays matched.
+    pub fn adopted(&mut self, key: String) {
+        if let Some((current, _)) = &mut self.drawing {
+            *current = key;
+        }
+    }
+
+    /// True once per drawing in view, as soon as the chat list is known: the time to match it to its chat.
+    pub fn take_undecided(&mut self) -> bool {
+        let due = self.listed && self.drawing.is_some() && !self.drawing_decided;
+        self.drawing_decided |= due;
+        due
+    }
+
+    /// The newest chat whose drawing is `key`; else, for a file whose key is not saved yet, the
+    /// newest chat of the same file, with the key to adopt.
+    pub fn chat_for_drawing(&self, key: &str, path_hash: Option<&str>) -> Option<(String, Option<String>)> {
+        let newest = |rows: Vec<&ChatRow>| rows.into_iter().rev().max_by(|a, b| a.summary.updated.cmp(&b.summary.updated)).cloned();
+        let by_key = newest(self.chats.iter().filter(|row| row.drawing.as_ref().is_some_and(|d| d.key == key)).collect());
+        if let Some(row) = by_key {
+            return Some((row.summary.id, None));
+        }
+        let path_hash = path_hash?;
+        let row = newest(self.chats.iter().filter(|row| row.drawing.as_ref().is_some_and(|d| d.path_hash.as_deref() == Some(path_hash))).collect())?;
+        Some((row.summary.id, row.drawing.map(|d| d.key)))
+    }
+
+    /// No chat is running and no new chat's first run is in flight, so the panel may switch chats.
+    pub fn idle(&self) -> bool {
+        self.chat.as_ref().is_none_or(|chat| !chat.running && !chat.first_run)
+    }
+
+    /// The id of the open chat, once pi-core gave it one.
+    pub fn open_id(&self) -> Option<&str> {
+        self.chat.as_ref().and_then(|chat| chat.id.as_deref())
+    }
+
+    /// Offers chat `id` as the drawing's chat instead of opening it.
+    pub fn offer_drawing_chat(&mut self, id: String) {
+        self.drawing_chat = Some(id);
+    }
+
+    /// The offered chat of the drawing in view, while another chat is open.
+    pub fn drawing_chat(&self) -> Option<ChatSummary> {
+        let id = self.drawing_chat.as_deref().filter(|id| self.open_id() != Some(id))?;
+        self.chats().into_iter().find(|chat| chat.id == id)
     }
 
     /// The open chat, with tab ids resolved through `titles` (tab id -> title).
@@ -372,9 +474,20 @@ impl Store {
     pub fn open_chat(&mut self, id: Option<&str>) {
         self.next_generation += 1;
         let generation = self.next_generation;
-        let agent_id =
-            id.and_then(|id| self.chats.iter().find(|row| row.summary.id == id)).map(|row| row.agent_id.clone()).filter(|id| !id.is_empty());
-        self.chat = Some(Chat { id: id.map(str::to_owned), generation, agent_id, loading: id.is_some(), ..Chat::default() });
+        let row = id.and_then(|id| self.chats.iter().find(|row| row.summary.id == id));
+        let agent_id = row.map(|row| row.agent_id.clone()).filter(|id| !id.is_empty());
+        // An existing chat keeps its project: the picker shows it, and the list follows it.
+        let project = row.map(|row| row.summary.project_id.clone());
+        let project_id = project.clone().flatten();
+        self.chat = Some(Chat { id: id.map(str::to_owned), generation, agent_id, project_id, loading: id.is_some(), ..Chat::default() });
+        if let Some(project) = project
+            && project != self.projects.selected
+        {
+            self.projects.selected = project;
+            if self.online() {
+                self.ask_list();
+            }
+        }
         if let Some(id) = id
             && self.online()
         {
@@ -417,6 +530,7 @@ impl Store {
         }
         let attached: Vec<ChatMessage> = files.iter().map(|id| self.attached(id)).collect();
         let selected = self.agents.selected.clone();
+        let project = self.projects.selected.clone();
         let chat = self.chat.get_or_insert_with(|| {
             self.next_generation += 1;
             Chat { generation: self.next_generation, ..Chat::default() }
@@ -440,7 +554,13 @@ impl Store {
         let mut params = run_params(&agent_id, text, key, pointing, files);
         match &chat.id {
             Some(id) => params["sessionId"] = json!(id),
-            None => chat.first_run = true,
+            None => {
+                chat.first_run = true;
+                if let Some(project) = &project {
+                    params["projectId"] = json!(project);
+                }
+                chat.project_id = project;
+            }
         }
         let generation = chat.generation;
         self.ask(Asked::Run { generation }, "agent.run", params);
@@ -586,6 +706,25 @@ impl Store {
         }
     }
 
+    /// Whether the open chat can save its drawing as a project version now.
+    pub fn can_save_version(&self) -> bool {
+        !self.save_unsupported
+            && self.online()
+            && self.chat.as_ref().is_some_and(|chat| chat.id.is_some() && chat.project_id.is_some() && !chat.running && !chat.saving)
+    }
+
+    /// Saves the open chat's drawing as a version in its project; the answer becomes one entry of the chat.
+    pub fn save_version(&mut self) {
+        if !self.can_save_version() {
+            return;
+        }
+        let Some(chat) = &mut self.chat else { return };
+        let Some(id) = chat.id.clone() else { return };
+        chat.saving = true;
+        let generation = chat.generation;
+        self.ask(Asked::Save { generation }, "drafts.save", json!({"sessionId": id}));
+    }
+
     pub fn stop(&mut self) {
         let Some(id) = self.chat.as_ref().filter(|chat| chat.running).and_then(|chat| chat.id.clone()) else { return };
         if self.online() {
@@ -615,6 +754,26 @@ impl Store {
     pub fn select_agent(&mut self, id: &str) {
         if self.agents.agents.iter().any(|agent| agent.id == id) {
             self.agents.selected = Some(id.to_owned());
+        }
+    }
+
+    pub fn projects(&self) -> ProjectChoice {
+        ProjectChoice { locked: self.project_locked(), ..self.projects.clone() }
+    }
+
+    /// The open chat has an id, or is getting one: it belongs to its project for good.
+    fn project_locked(&self) -> bool {
+        self.chat.as_ref().is_some_and(|chat| chat.id.is_some() || chat.first_run)
+    }
+
+    pub fn select_project(&mut self, id: Option<&str>) {
+        let known = id.is_none_or(|id| self.projects.projects.iter().any(|project| project.id == id));
+        if self.project_locked() || !known || self.projects.selected.as_deref() == id {
+            return;
+        }
+        self.projects.selected = id.map(str::to_owned);
+        if self.online() {
+            self.ask_list();
         }
     }
 
@@ -661,7 +820,10 @@ impl Store {
 
     fn on_res(&mut self, asked: Asked, outcome: Result<Value, Failure>) {
         match (asked, outcome) {
-            (Asked::List, Ok(payload)) => self.chats = frames::chat_list(&payload),
+            (Asked::List, Ok(payload)) => {
+                self.chats = frames::chat_list(&payload);
+                self.listed = true;
+            }
             (Asked::Agents, Ok(payload)) => {
                 let (agents, default) = frames::agents(&payload);
                 let has = |id: &String| agents.iter().any(|agent| &agent.id == id);
@@ -671,6 +833,22 @@ impl Store {
             }
             // A pi-core without the panel's methods.
             (Asked::Agents, Err(failure)) if failure.code == "not_found" => self.unsupported = true,
+            (Asked::Projects, Ok(payload)) => {
+                let projects = frames::projects(&payload);
+                let kept = self.projects.selected.clone().filter(|id| projects.iter().any(|project| &project.id == id));
+                let dropped = kept != self.projects.selected;
+                self.projects = ProjectChoice { projects, selected: kept, loaded: true, available: true, locked: false };
+                if dropped {
+                    self.ask_list();
+                }
+            }
+            (Asked::Projects, Err(failure)) => {
+                // `not_found`: a pi-core that predates projects in the panel.
+                if failure.code != "not_found" {
+                    log::warn!("pi-core CAD projects: {} ({})", failure.message, failure.code);
+                }
+                self.projects = ProjectChoice { loaded: true, ..ProjectChoice::default() };
+            }
             (Asked::History { generation, refresh }, Ok(payload)) => {
                 let Some(chat) = self.chat_of(generation) else { return };
                 // A run started since the refresh was asked: its live items are newer than this history.
@@ -718,7 +896,7 @@ impl Store {
                             self.ask(Asked::Run { generation }, "agent.run", params);
                         }
                     }
-                    self.ask(Asked::List, "sessions.list", json!({}));
+                    self.ask_list();
                 }
             }
             (Asked::Run { generation }, Err(failure)) => {
@@ -729,6 +907,22 @@ impl Store {
                 chat.first_run = false;
                 chat.queued.clear();
                 chat.error = Some(failure.shown());
+            }
+            // A gateway that predates `drafts.save`: the button goes until the next connection.
+            (Asked::Save { generation }, Err(failure)) if failure.code == "not_found" && failure.message.starts_with("Unknown method") => {
+                self.save_unsupported = true;
+                if let Some(chat) = self.chat_of(generation) {
+                    chat.saving = false;
+                }
+            }
+            (Asked::Save { generation }, outcome) => {
+                let Some(chat) = self.chat_of(generation) else { return };
+                chat.saving = false;
+                let text = match outcome {
+                    Ok(payload) => frames::saved_version(&payload),
+                    Err(failure) => errors::save_refused(&failure.code, &failure.message),
+                };
+                chat.entries.push(Entry::Shown(ChatMessage::Assistant(text)));
             }
             (Asked::History { generation, .. } | Asked::Attach { generation }, Err(failure)) => {
                 let Some(chat) = self.chat_of(generation) else { return };
@@ -767,7 +961,7 @@ impl Store {
                 };
                 self.forms.insert(instance_id, state);
             }
-            (Asked::Renamed, Ok(_)) => self.ask(Asked::List, "sessions.list", json!({})),
+            (Asked::Renamed, Ok(_)) => self.ask_list(),
             (Asked::Deleted(id), Ok(_)) => {
                 if self.chat.as_ref().and_then(|chat| chat.id.as_deref()) == Some(id.as_str()) {
                     self.open_chat(None);
@@ -776,7 +970,7 @@ impl Store {
                 if let Some(hits) = &mut self.search_results {
                     hits.retain(|hit| hit.id != id);
                 }
-                self.ask(Asked::List, "sessions.list", json!({}));
+                self.ask_list();
             }
             (Asked::Search(generation), outcome) => {
                 if generation == self.search_generation {
@@ -897,7 +1091,7 @@ impl Store {
             });
         }
         let (generation, id) = (chat.generation, chat.id.clone());
-        self.ask(Asked::List, "sessions.list", json!({}));
+        self.ask_list();
         // History names each call's drawing and holds the results, which live events leave out.
         if let Some(id) = id {
             self.ask(Asked::History { generation, refresh: true }, "sessions.history", json!({"sessionId": id}));

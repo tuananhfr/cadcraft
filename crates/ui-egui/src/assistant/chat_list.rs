@@ -48,11 +48,31 @@ fn rows(chats: &[ChatSummary], query: &str, hits: Option<&[SearchHit]>) -> Vec<(
         chats.iter().filter(|chat| title(chat).to_lowercase().contains(&needle)).map(|chat| (chat.clone(), snippet(&chat.id))).collect();
     for hit in hits.unwrap_or_default() {
         if !rows.iter().any(|(chat, _)| chat.id == hit.id) {
-            let updated = chats.iter().find(|chat| chat.id == hit.id).map(|chat| chat.updated.clone()).unwrap_or_default();
-            rows.push((ChatSummary { id: hit.id.clone(), title: hit.title.clone(), updated }, Some(hit.snippet.clone())));
+            let known = chats.iter().find(|chat| chat.id == hit.id);
+            let updated = known.map(|chat| chat.updated.clone()).unwrap_or_default();
+            let this_drawing = known.is_some_and(|chat| chat.this_drawing);
+            let project_id = known.and_then(|chat| chat.project_id.clone());
+            rows.push((ChatSummary { id: hit.id.clone(), title: hit.title.clone(), updated, this_drawing, project_id }, Some(hit.snippet.clone())));
         }
     }
     rows
+}
+
+/// The chats of the drawing in view first, each group under its header; no headers when no chat is of that drawing.
+fn headed(mut rows: Vec<(ChatSummary, Option<String>)>) -> Vec<(Option<&'static str>, (ChatSummary, Option<String>))> {
+    if !rows.iter().any(|(chat, _)| chat.this_drawing) {
+        return rows.into_iter().map(|row| (None, row)).collect();
+    }
+    rows.sort_by_key(|(chat, _)| !chat.this_drawing);
+    let mut last = None;
+    rows.into_iter()
+        .map(|row| {
+            let group = row.0.this_drawing;
+            let header = (last != Some(group)).then(|| if group { crate::tl!("Bản vẽ này") } else { crate::tl!("Chat khác") });
+            last = Some(group);
+            (header, row)
+        })
+        .collect()
 }
 
 /// Draws the search box and the list; the id of the chat picked this frame.
@@ -74,7 +94,10 @@ pub(super) fn show(
     }
     let t = crate::theme::Tokens::get();
     let mut pick = None;
-    for (chat, snippet) in &rows {
+    for (header, (chat, snippet)) in &headed(rows) {
+        if let Some(header) = header {
+            ui.label(RichText::new(*header).small().strong().color(t.text_dim));
+        }
         ui.push_id(&chat.id, |ui| {
             if state.renaming.as_ref().is_some_and(|(id, _)| *id == chat.id) {
                 rename_box(ui, state, host);
@@ -193,17 +216,35 @@ mod tests {
 
     #[test]
     fn an_unnamed_chat_has_a_stand_in_title() {
-        assert_eq!(title(&ChatSummary { id: "1".into(), title: " ".into(), updated: String::new() }), "Chat chưa đặt tên");
-        assert_eq!(title(&ChatSummary { id: "1".into(), title: "Lưới trục".into(), updated: String::new() }), "Lưới trục");
+        assert_eq!(
+            title(&ChatSummary { id: "1".into(), title: " ".into(), updated: String::new(), this_drawing: false, project_id: None }),
+            "Chat chưa đặt tên"
+        );
+        assert_eq!(
+            title(&ChatSummary { id: "1".into(), title: "Lưới trục".into(), updated: String::new(), this_drawing: false, project_id: None }),
+            "Lưới trục"
+        );
     }
 
     #[test]
     fn title_matches_come_first_then_the_other_hits() {
-        let chat = |id: &str, title: &str| ChatSummary { id: id.into(), title: title.into(), updated: String::new() };
+        let chat =
+            |id: &str, title: &str| ChatSummary { id: id.into(), title: title.into(), updated: String::new(), this_drawing: false, project_id: None };
         let chats = [chat("c1", "Nhà phố"), chat("c2", "Biệt thự"), chat("c3", "Phố cổ")];
         let hits = [SearchHit { id: "c2".into(), title: "Biệt thự".into(), snippet: "…phố…".into() }];
         let ids: Vec<_> = rows(&chats, " PHỐ ", Some(&hits)).into_iter().map(|(chat, snippet)| (chat.id, snippet)).collect();
         assert_eq!(ids, [("c1".to_owned(), None), ("c3".to_owned(), None), ("c2".to_owned(), Some("…phố…".to_owned()))]);
         assert_eq!(rows(&chats, "", None).len(), 3);
+    }
+
+    #[test]
+    fn chats_of_the_drawing_come_first_under_their_header() {
+        let chat = |id: &str, this_drawing: bool| {
+            (ChatSummary { id: id.into(), title: id.into(), updated: String::new(), this_drawing, project_id: None }, None)
+        };
+        let shown: Vec<_> =
+            headed(vec![chat("c1", false), chat("c2", true), chat("c3", false)]).into_iter().map(|(header, (chat, _))| (header, chat.id)).collect();
+        assert_eq!(shown, [(Some("Bản vẽ này"), "c2".to_owned()), (Some("Chat khác"), "c1".to_owned()), (None, "c3".to_owned())]);
+        assert_eq!(headed(vec![chat("c1", false)])[0].0, None, "no headers without a chat of the drawing");
     }
 }

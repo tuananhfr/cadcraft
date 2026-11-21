@@ -2,7 +2,7 @@
 //! device token, and holds the [`Picore`] connection that the app drains every frame, and the
 //! assistant panel's chat connection, which follows the device's server and token.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -41,6 +41,10 @@ pub struct DesktopPicore {
     store: Arc<dyn TokenStore>,
     open: Opener,
     ctx: egui::Context,
+    /// This process's window id, for the chat socket as for the device socket.
+    window: String,
+    /// Set when pi-core revoked the device token; handled after the drain that saw it.
+    revoked: Rc<Cell<bool>>,
 }
 
 fn normalize(server: &str) -> String {
@@ -50,17 +54,14 @@ fn normalize(server: &str) -> String {
 impl DesktopPicore {
     pub fn new(ctx: egui::Context, store: Arc<dyn TokenStore>, open: Opener, server: &str) -> Self {
         // One per process: each UbotCAD window is its own process.
-        let mut picore = Picore::new(ctx.clone(), window_id());
+        let window = window_id();
+        let mut picore = Picore::new(ctx.clone(), window.clone());
         let assistant = Rc::new(DesktopAssistant::new(ctx.clone()));
-        let (revoked, chat) = (store.clone(), assistant.clone());
-        picore.on_revoked(Box::new(move || {
-            if let Err(e) = revoked.clear() {
-                log::error!("pi-core: the revoked device token could not be removed: {e}");
-            }
-            chat.disconnect();
-        }));
+        let revoked = Rc::new(Cell::new(false));
+        let seen = revoked.clone();
+        picore.on_revoked(Box::new(move || seen.set(true)));
         let inner = Inner { picore, server: normalize(server), pairing: None, problem: None, email: String::new() };
-        DesktopPicore { inner: RefCell::new(inner), assistant, store, open, ctx }
+        DesktopPicore { inner: RefCell::new(inner), assistant, store, open, ctx, window, revoked }
     }
 
     /// Connects without asking when a token is stored for the current address.
@@ -78,9 +79,13 @@ impl DesktopPicore {
         if inner.server.is_empty() || device.server != inner.server {
             return;
         }
-        inner.email = device.email;
+        self.connect_with(&mut inner, device);
+    }
+
+    fn connect_with(&self, inner: &mut Inner, device: Device) {
         inner.picore.connect(&device.server, &device.token, "");
-        self.assistant.connect(&device.server, &device.token);
+        self.assistant.connect(&device.server, &device.token, &self.window);
+        inner.email = device.email;
     }
 
     /// Each frame, before [`Self::drain`]: a finished pairing connects.
@@ -94,11 +99,7 @@ impl DesktopPicore {
         };
         inner.pairing = None;
         match outcome {
-            Ok(device) => {
-                inner.email = device.email;
-                inner.picore.connect(&device.server, &device.token, "");
-                self.assistant.connect(&device.server, &device.token);
-            }
+            Ok(device) => self.connect_with(&mut inner, device),
             Err(problem) => inner.problem = Some(problem),
         }
     }
@@ -107,6 +108,9 @@ impl DesktopPicore {
         let replaced = match self.inner.try_borrow_mut() {
             Ok(mut inner) => {
                 inner.picore.drain(app, ctx);
+                if self.revoked.take() {
+                    self.after_revoke(&mut inner);
+                }
                 inner.picore.status() == PicoreStatus::Replaced
             }
             Err(_) => false,
@@ -114,6 +118,30 @@ impl DesktopPicore {
         // The panel's "use this window": connecting again takes the device socket back.
         if self.assistant.update(app, replaced) {
             self.resume();
+        }
+    }
+
+    /// Several windows share this computer's one stored token: when another window paired again,
+    /// pi-core revoked the token this one held, and both sockets move to the new token. Only this
+    /// window's own token is forgotten.
+    fn after_revoke(&self, inner: &mut Inner) {
+        let stored = match self.store.load() {
+            Ok(stored) => stored,
+            Err(e) => {
+                log::warn!("pi-core: {e}");
+                None
+            }
+        };
+        match stored {
+            Some(device) if device.token != inner.picore.token() && device.server == inner.server => self.connect_with(inner, device),
+            stored => {
+                if stored.is_some_and(|device| device.token == inner.picore.token())
+                    && let Err(e) = self.store.clear()
+                {
+                    log::error!("pi-core: the revoked device token could not be removed: {e}");
+                }
+                self.assistant.disconnect();
+            }
         }
     }
 

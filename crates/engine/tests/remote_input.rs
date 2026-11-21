@@ -147,8 +147,9 @@ fn inventory_every_path_command_is_refused() {
     // a path, and LISP, whose own file access is refused inside it.
     const ALLOWED: [&str; 5] = ["open", "new", "document.bytes", "plot", "lisp"];
     // The words match for another meaning: zoom out, a direction, an array along a path object, a field's text template,
-    // a wall's path in arch.apply, a detected wall's centre line in drawing.detect.
-    const NOT_FILES: [&str; 8] = ["zoom", "zoom.realtime", "blocks.reference.grips", "array", "arraypath", "field", "arch.apply", "drawing.detect"];
+    // a wall's path in arch.apply, a detected wall's centre line in drawing.detect, a grid axis's `dir` in drawing.basis_extract.
+    const NOT_FILES: [&str; 9] =
+        ["zoom", "zoom.realtime", "blocks.reference.grips", "array", "arraypath", "field", "arch.apply", "drawing.detect", "drawing.basis_extract"];
     // Allowed because their file access is refused where it happens, not by id.
     const READ_REFUSED_INSIDE: [(&str, &str); 4] = [
         ("insert", "a block already in the drawing; `file` is refused here and by path at the prompt"),

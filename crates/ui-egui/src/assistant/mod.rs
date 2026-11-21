@@ -19,5 +19,5 @@ mod viewer;
 pub use host::AssistantHost;
 pub use model::{
     Agent, AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, DelegateCard, DelegateStatus, DelegateTask,
-    FieldKind, FileFetch, FormCard, FormField, FormState, SearchHit, StepStatus, Upload, UploadStatus,
+    FieldKind, FileFetch, FormCard, FormField, FormState, Project, ProjectChoice, SearchHit, StepStatus, Upload, UploadStatus,
 };

@@ -38,6 +38,8 @@ pub fn pair(server: &str, name: &str, open: &Opener, store: &dyn TokenStore, can
     let state = random_hex(32)?;
     let verifier = random_hex(32)?;
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    // pi-core revokes only the token this computer held; another server's token never goes there.
+    let replaces = store.load().ok().flatten().filter(|device| device.server == server).map(|device| device.token);
     let name = encode(&device_name(name));
     open(&format!("{server}/cad-link?port={port}&state={state}&challenge={challenge}&name={name}")).map_err(|_| Problem::NoBrowser)?;
     let deadline = Instant::now() + wait;
@@ -48,7 +50,7 @@ pub fn pair(server: &str, name: &str, open: &Opener, store: &dyn TokenStore, can
                     let _ = browser.write_all(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
                     continue;
                 };
-                let result = exchange(server, &code, &verifier).and_then(|device| {
+                let result = exchange(server, &code, &verifier, replaces.as_deref()).and_then(|device| {
                     store.save(&device).map_err(|e| {
                         log::error!("pi-core: the device token could not be kept: {e}");
                         Problem::Store
@@ -106,8 +108,9 @@ fn callback_code(request: &str, state: &str) -> Option<String> {
     matched.then_some(code).flatten()
 }
 
-/// `POST /api/cad-device/token`: the code and the verifier its challenge was made from.
-fn exchange(server: &str, code: &str, verifier: &str) -> Result<Device, Problem> {
+/// `POST /api/cad-device/token`: the code, the verifier its challenge was made from, and the
+/// token this pairing replaces (`null`: none, so other windows and computers stay paired).
+fn exchange(server: &str, code: &str, verifier: &str, replaces: Option<&str>) -> Result<Device, Problem> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .https_only(server.starts_with("https://"))
         .max_redirects(0)
@@ -119,7 +122,7 @@ fn exchange(server: &str, code: &str, verifier: &str) -> Result<Device, Problem>
         .header("Content-Type", "application/json")
         .header("Accept", "application/json")
         .header("Cache-Control", "no-store")
-        .send(json!({"code": code, "verifier": verifier}).to_string().as_bytes())
+        .send(json!({"code": code, "verifier": verifier, "replaces": replaces}).to_string().as_bytes())
         .map_err(|e| {
             log::warn!("pi-core: the pairing code was not exchanged: {e}");
             Problem::Denied

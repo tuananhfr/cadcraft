@@ -5586,3 +5586,20 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc
 	pi-core không gửi mã tệp.	pi-core không gửi mã tệp.
 	Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.	Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.
 	Huỷ lệnh của tôi	Huỷ lệnh của tôi
+	Bản vẽ này	Bản vẽ này
+	Chat khác	Chat khác
+	Bản vẽ này có chat: {title}	Bản vẽ này có chat: {title}
+	Dự án	Dự án
+	Không gắn dự án	Không gắn dự án
+	Dự án cho chat mới	Dự án cho chat mới
+	Lưu phiên bản	Lưu phiên bản
+	Lưu bản vẽ đang mở thành một phiên bản trong dự án	Lưu bản vẽ đang mở thành một phiên bản trong dự án
+	Đã lưu {path} phiên bản {revision} · kiểm nhanh: {errors} lỗi, {warnings} cảnh báo · kiểm theo tiêu chuẩn: {deep}	Đã lưu {path} phiên bản {revision} · kiểm nhanh: {errors} lỗi, {warnings} cảnh báo · kiểm theo tiêu chuẩn: {deep}
+	đang chạy	đang chạy
+	không có trên máy chủ	không có trên máy chủ
+	Chat chưa gắn dự án.	Chat chưa gắn dự án.
+	Bản vẽ không mở trên UbotCAD này.	Bản vẽ không mở trên UbotCAD này.
+	Bạn chưa có quyền vẽ trong dự án này.	Bạn chưa có quyền vẽ trong dự án này.
+	Bản vẽ đã duyệt hoặc phát hành; trưởng nhóm CAD phải trả về bản nháp trước.	Bản vẽ đã duyệt hoặc phát hành; trưởng nhóm CAD phải trả về bản nháp trước.
+	Mở	Mở
+	Extract Design Basis	Trích cơ sở thiết kế

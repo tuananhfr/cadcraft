@@ -38,6 +38,18 @@ pub fn shown(code: &str, message: &str) -> String {
     fixed.to_owned()
 }
 
+/// The text the panel shows when pi-core refuses `drafts.save` with `code` and `message`.
+pub fn save_refused(code: &str, message: &str) -> String {
+    let fixed = match code {
+        "bad_request" if message.starts_with("NO_PROJECT:") => "Chat chưa gắn dự án.",
+        "bad_request" if message.starts_with("NOT_LIVE:") => "Bản vẽ không mở trên UbotCAD này.",
+        "forbidden" => "Bạn chưa có quyền vẽ trong dự án này.",
+        "conflict" => "Bản vẽ đã duyệt hoặc phát hành; trưởng nhóm CAD phải trả về bản nháp trước.",
+        _ => return shown(code, message),
+    };
+    fixed.to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

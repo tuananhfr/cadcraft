@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::attachments::ChipAction;
 use super::markdown::{self, Block};
-use super::model::{AgentChoice, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch, Upload, UploadStatus};
+use super::model::{AgentChoice, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch, ProjectChoice, Upload, UploadStatus};
 use super::pointing::payload::{PointedItem, payload};
 use super::viewer::{self, ViewerAction};
 use super::{AssistantHost, approval, attachments, chat_list, delegate, form, pointing, review, underlay_line};
@@ -133,6 +133,11 @@ pub fn route(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value,
 /// The panel's input has the keys, so a picture pasted now is for the next message.
 pub fn input_focused(app: &CadApp) -> bool {
     app.assistant.input_focused && enabled(app) && crate::docking::showing(&app.ui.docking.layout, Panel::Assistant)
+}
+
+/// Nothing typed or attached for the next message, so the host may switch the open chat.
+pub fn input_empty(app: &CadApp) -> bool {
+    app.assistant.draft.trim().is_empty() && app.assistant.drafts.is_empty()
 }
 
 /// Adds a picture pasted into the panel's input to the next message.
@@ -433,6 +438,15 @@ fn header(
                 .response
                 .on_hover_text(crate::tl!("Agent cho chat mới"));
         }
+        let projects = host.projects();
+        if projects.available {
+            project_picker(ui, host, &projects);
+            let hover = crate::tl!("Lưu bản vẽ đang mở thành một phiên bản trong dự án");
+            let save = ui.add_enabled(host.can_save_version(), egui::Button::new(crate::tl!("Lưu phiên bản")));
+            if save.on_hover_text(hover).on_disabled_hover_text(hover).clicked() {
+                host.save_version();
+            }
+        }
     });
     let open = current.and_then(|chat| chat.id.as_deref()).and_then(|id| chats.iter().find(|chat| chat.id == id));
     if !state.show_chats
@@ -440,6 +454,51 @@ fn header(
     {
         ui.add(egui::Label::new(RichText::new(chat_list::title(chat)).strong()).truncate());
     }
+    if let Some(chat) = host.drawing_chat() {
+        ui.horizontal_wrapped(|ui| {
+            ui.add(egui::Label::new(crate::tf!("Bản vẽ này có chat: {title}", title = chat_list::title(&chat))).wrap());
+            if ui.button(crate::tl!("Mở")).clicked() {
+                host.open_chat(Some(&chat.id));
+                state.show_chats = false;
+            }
+        });
+    }
+}
+
+/// The project new chats start in; fixed while the open chat already belongs to one.
+fn project_picker(ui: &mut egui::Ui, host: &dyn AssistantHost, choice: &ProjectChoice) {
+    let none = crate::tl!("Không gắn dự án");
+    let shown = match &choice.selected {
+        None => none.to_owned(),
+        Some(id) => choice.projects.iter().find(|project| &project.id == id).map_or_else(String::new, |project| project.name.clone()),
+    };
+    let room = |ui: &egui::Ui| ui.available_rect_before_wrap().width();
+    if room(ui) < PICKER_WIDTH {
+        ui.end_row();
+    }
+    ui.label(crate::tl!("Dự án"));
+    let width = PICKER_WIDTH.min(room(ui));
+    let hover = crate::tl!("Dự án cho chat mới");
+    ui.add_enabled_ui(!choice.locked, |ui| {
+        egui::ComboBox::from_id_salt("assistant-project")
+            .selected_text(shown)
+            .width(width)
+            .truncate()
+            .show_ui(ui, |ui| {
+                if ui.selectable_label(choice.selected.is_none(), none).clicked() {
+                    host.select_project(None);
+                }
+                for project in &choice.projects {
+                    let on = choice.selected.as_deref() == Some(project.id.as_str());
+                    if ui.selectable_label(on, &project.name).clicked() {
+                        host.select_project(Some(&project.id));
+                    }
+                }
+            })
+            .response
+            .on_hover_text(hover)
+            .on_disabled_hover_text(hover);
+    });
 }
 
 fn banner(ui: &mut egui::Ui, text: &str) {

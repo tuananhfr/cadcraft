@@ -162,6 +162,7 @@ divide	cad.draw.divide
 document.bytes	cad.other.document.bytes
 document.switch	cad.other.document.switch
 donut	cad.draw.donut
+drawing.basis_extract	cad.other.drawing.basis_extract
 drawing.check	cad.other.drawing.check
 drawing.detect	cad.other.drawing.detect
 drawing.inspect	cad.other.drawing.inspect

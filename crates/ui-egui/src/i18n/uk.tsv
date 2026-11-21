@@ -4792,3 +4792,20 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	pi-core không gửi mã tệp.	pi-core не надіслав ідентифікатор файлу.
 	Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.	Помічник ШІ чекає, поки ви завершите команду {command}. Завершіть команду або натисніть Esc, щоб помічник креслив далі.
 	Huỷ lệnh của tôi	Скасувати мою команду
+	Bản vẽ này	Це креслення
+	Chat khác	Інші чати
+	Bản vẽ này có chat: {title}	Це креслення має чат: {title}
+	Dự án	Проєкт
+	Không gắn dự án	Без проєкту
+	Dự án cho chat mới	Проєкт для нових чатів
+	Lưu phiên bản	Зберегти версію
+	Lưu bản vẽ đang mở thành một phiên bản trong dự án	Зберегти відкрите креслення як версію в проєкті
+	Đã lưu {path} phiên bản {revision} · kiểm nhanh: {errors} lỗi, {warnings} cảnh báo · kiểm theo tiêu chuẩn: {deep}	Збережено {path}, версія {revision} · швидка перевірка: помилок {errors}, попереджень {warnings} · перевірка за стандартом: {deep}
+	đang chạy	виконується
+	không có trên máy chủ	немає на сервері
+	Chat chưa gắn dự án.	Чат не прив’язано до проєкту.
+	Bản vẽ không mở trên UbotCAD này.	Креслення не відкрито в цьому UbotCAD.
+	Bạn chưa có quyền vẽ trong dự án này.	Ви ще не маєте права креслити в цьому проєкті.
+	Bản vẽ đã duyệt hoặc phát hành; trưởng nhóm CAD phải trả về bản nháp trước.	Креслення затверджено або випущено; керівник групи CAD має спершу повернути його в чернетку.
+	Mở	Відкрити
+	Extract Design Basis	Витяг основи проєкту

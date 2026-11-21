@@ -178,6 +178,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `document.bytes` | `cad.other.document.bytes` | Other | model, paper | available | read |  |
 | `document.switch` | `cad.other.document.switch` | Other | model, paper | available | read |  |
 | `donut` | `cad.draw.donut` | Draw | model, paper | available | edit | do, doughnut |
+| `drawing.basis_extract` | `cad.other.drawing.basis_extract` | Other | model, paper | available | read |  |
 | `drawing.check` | `cad.other.drawing.check` | Other | model, paper | available | read |  |
 | `drawing.detect` | `cad.other.drawing.detect` | Other | model, paper | available | read |  |
 | `drawing.inspect` | `cad.other.drawing.inspect` | Other | model, paper | available | read |  |

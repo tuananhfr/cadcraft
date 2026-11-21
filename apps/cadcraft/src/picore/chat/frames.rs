@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 use cadcraft_ui_egui::assistant::pointing::payload::summary_line;
 use cadcraft_ui_egui::assistant::{
-    Agent, Approval, ChatMessage, ChatSummary, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField, SearchHit,
+    Agent, Approval, ChatMessage, ChatSummary, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField, Project, SearchHit,
 };
 
 use super::store::Entry;
@@ -96,24 +96,43 @@ fn cut(text: &str, chars: usize) -> String {
     }
 }
 
-/// A chat of `sessions.list`, with the agent its runs must name.
+/// A chat of `sessions.list`, with the agent its runs must name and the drawing of its latest message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChatRow {
     pub summary: ChatSummary,
     pub agent_id: String,
+    pub drawing: Option<ChatDrawing>,
+}
+
+/// `sessions.list`'s `cadDrawing`: the drawing key, the path hash while the key was not in the file, and the tab title.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatDrawing {
+    pub key: String,
+    pub path_hash: Option<String>,
+    pub title: String,
 }
 
 pub fn chat_list(payload: &Value) -> Vec<ChatRow> {
     items(payload, "sessions")
         .filter_map(|row| {
             let id = str_at(row, "sessionId").filter(|id| !id.is_empty())?;
+            let drawing = row.get("cadDrawing").and_then(|drawing| {
+                Some(ChatDrawing {
+                    key: str_at(drawing, "key").filter(|key| !key.is_empty())?.to_owned(),
+                    path_hash: str_at(drawing, "pathHash").map(str::to_owned),
+                    title: str_at(drawing, "title").unwrap_or_default().to_owned(),
+                })
+            });
             Some(ChatRow {
                 summary: ChatSummary {
                     id: id.to_owned(),
                     title: str_at(row, "title").unwrap_or_default().to_owned(),
                     updated: str_at(row, "lastActiveAt").unwrap_or_default().to_owned(),
+                    this_drawing: false,
+                    project_id: str_at(row, "projectId").filter(|id| !id.is_empty()).map(str::to_owned),
                 },
                 agent_id: str_at(row, "agentId").unwrap_or_default().to_owned(),
+                drawing,
             })
         })
         .collect()
@@ -142,6 +161,38 @@ pub fn agents(payload: &Value) -> (Vec<Agent>, Option<String>) {
         })
         .collect();
     (agents, str_at(payload, "defaultId").map(str::to_owned))
+}
+
+/// `drafts.save`'s answer as one line of the chat.
+pub fn saved_version(payload: &Value) -> String {
+    let path = str_at(payload, "path").unwrap_or_default();
+    let revision = match payload.get("revision") {
+        Some(Value::String(revision)) => revision.clone(),
+        Some(Value::Number(revision)) => revision.to_string(),
+        _ => String::new(),
+    };
+    let count = |key: &str| payload.get("checks").and_then(|checks| checks.get(key)).and_then(Value::as_u64).unwrap_or(0);
+    let deep = match str_at(payload, "deep") {
+        Some("queued") => "đang chạy",
+        Some("unavailable") => "không có trên máy chủ",
+        other => other.unwrap_or_default(),
+    };
+    format!("Đã lưu {path} phiên bản {revision} · kiểm nhanh: {} lỗi, {} cảnh báo · kiểm theo tiêu chuẩn: {deep}", count("errors"), count("warnings"))
+}
+
+/// `projects.cad`: the CAD projects the user owns or is a CAD member of.
+pub fn projects(payload: &Value) -> Vec<Project> {
+    items(payload, "projects")
+        .filter_map(|project| {
+            let id = str_at(project, "id").filter(|id| !id.is_empty())?;
+            Some(Project {
+                id: id.to_owned(),
+                name: str_at(project, "name").unwrap_or(id).to_owned(),
+                owner: project.get("owner").and_then(Value::as_bool).unwrap_or(false),
+                roles: items(project, "roles").filter_map(Value::as_str).map(str::to_owned).collect(),
+            })
+        })
+        .collect()
 }
 
 /// A pending approval of `sessions.history`, `sessions.attach` or `approval.requested`.

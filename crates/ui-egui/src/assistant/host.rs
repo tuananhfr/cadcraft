@@ -5,13 +5,16 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use super::model::{AgentChoice, ApprovalDecision, ChatLink, ChatSummary, Conversation, FileFetch, FormState, SearchHit, Upload};
+use super::model::{AgentChoice, ApprovalDecision, ChatLink, ChatSummary, Conversation, FileFetch, FormState, ProjectChoice, SearchHit, Upload};
 
 pub trait AssistantHost {
     /// The chat connection's state.
     fn state(&self) -> ChatLink;
     /// The user's chats, newest first.
     fn chats(&self) -> Vec<ChatSummary>;
+    /// The chat of the drawing in view that the panel offers instead of opening it (a chat was
+    /// running or the input held text when the drawing came into view).
+    fn drawing_chat(&self) -> Option<ChatSummary>;
     /// The open chat, if any.
     fn current(&self) -> Option<Conversation>;
     /// Opens chat `id` (its history, then its live run), or a new empty chat with `None`.
@@ -33,6 +36,15 @@ pub trait AssistantHost {
     fn agents(&self) -> AgentChoice;
     /// Uses agent `id` for new chats; an id not in [`Self::agents`] is ignored.
     fn select_agent(&self, id: &str);
+    /// The CAD projects new chats can belong to and the one they use.
+    fn projects(&self) -> ProjectChoice;
+    /// Starts new chats in project `id` (none with `None`) and lists its chats; ignored while
+    /// locked, and for an id not in [`Self::projects`].
+    fn select_project(&self, id: Option<&str>);
+    /// Saves the drawing of the open chat as a version in its project; the answer joins the chat.
+    fn save_version(&self);
+    /// Online, the open chat has an id and a project, it is not running and no save is in flight.
+    fn can_save_version(&self) -> bool;
     /// File `file_id`'s bytes: asked for on the first call, then kept.
     fn file(&self, file_id: &str) -> FileFetch;
     /// Takes the drawing connection back from another UbotCAD window (after [`ChatLink::Replaced`]).
