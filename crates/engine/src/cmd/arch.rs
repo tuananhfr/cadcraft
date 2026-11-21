@@ -19,6 +19,7 @@ pub(crate) mod follow;
 mod grid;
 mod joins;
 mod layers;
+mod lift;
 mod locate;
 mod loops;
 mod marks;
@@ -28,6 +29,7 @@ mod opening;
 mod ops;
 mod place;
 mod plan;
+mod ramp;
 mod raw;
 mod rebuild;
 mod report;
@@ -74,7 +76,7 @@ use crate::{EngineError, Result, Session, Snapshot};
 
 const ID: &str = "arch.apply";
 
-const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title|section_mark|elevation_mark|detail_mark|schedule|block|plan|column|beam|slab|stair|fixture, ...}] (1 to 500; all or nothing, one undo step; \
+const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title|section_mark|elevation_mark|detail_mark|schedule|block|plan|column|beam|slab|stair|fixture|lift|ramp, ...}] (1 to 500; all or nothing, one undo step; \
                       opening: {..., mark?: 1 to 16 characters (a door or window tag beside it, reading the mark and width x height \
                       in mm), height?, sill?, head? (above the floor: sill 900 mm for a window, else 0; head 2200 mm, or sill + height)}; \
                       wall: {..., plan?: plan id (default the plan whose extent holds its first point), base?: its bottom above \
@@ -119,7 +121,7 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       next level, or the level's height, over 175 mm, rounded up), going? (default 260 mm), landings?: [{at: the riser \
                       it follows, turn: 0|90|-90|180|-180}], show?: base|top|full (default base: cut 1200 mm above the floor, the \
                       treads above it hidden; top: seen from the floor above), plan?: plan id (default the plan holding `start`), id?} \
-                      (runs, landings, a line per riser, the walk line with its arrow and LÊN or XUỐNG; ids st<n>);                       fixture: {symbol: a block the drawing has, else a built-in one: wc, lavabo, shower, kitchen_sink, bathtub,                       urinal, floor_drain, water_point, light, light_wall, socket, switch, switch_2, panel, fan, riser, at, angle?:                       degrees, plan?: plan id (default the plan holding `at`), id?} (one INSERT on the fixture layer, a built-in                       symbol at its real size; ids f<n>)), \
+                      (runs, landings, a line per riser, the walk line with its arrow and LÊN or XUỐNG; ids st<n>);                       fixture: {symbol: a block the drawing has, else a built-in one: wc, lavabo, shower, kitchen_sink, bathtub,                       urinal, floor_drain, water_point, light, light_wall, socket, switch, switch_2, panel, fan, riser, at, angle?:                       degrees, plan?: plan id (default the plan holding `at`), id?} (one INSERT on the fixture layer, a built-in                       symbol at its real size; ids f<n>);                       lift: {at: the shaft's corner, size: [width, depth], angle?: degrees about `at`, door_side?:                       bottom|top|left|right (default bottom), door_width? (default 800 mm), plan?: plan id (default the plan                       holding `at`), id?} (the shaft, its diagonals, a heavy door line and THANG MÁY; ids tm<n>);                       ramp: {path: [[x, y], [x, y]] (its centre line, bottom to top), width, rise, plan?: plan id (default the plan                       holding the first point), id?} (its outline, an arrow up and its slope i = p%; ids dc<n>)), \
                       scale?: \"1:N\" (default: the drawing's CANNOSCALE unless 1:1, else 1:100; default sizes are paper mm at this scale, \
                       and CANNOSCALE becomes it), \
                       layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?, symbol?, table? (or schedule?), plan?,                       column?, struct_column?, beam?, slab?, stair?, lift?, ramp?, footing?, fixture?, furniture?, mark?, background?,                       section_cut?, section_hatch?, section_beyond?, elevation_outline?, elevation?, level?, water_cold?, water_hot?,                       drain?, vent?, lighting?, power?: layer name}, \
@@ -404,6 +406,8 @@ fn step(op: &Op) -> Step<'_> {
         Op::Slab(o) => Step::Build(o),
         Op::Stair(o) => Step::Build(o),
         Op::Fixture(o) => Step::Build(o),
+        Op::Lift(o) => Step::Build(o),
+        Op::Ramp(o) => Step::Build(o),
     }
 }
 

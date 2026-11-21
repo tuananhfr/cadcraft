@@ -753,3 +753,81 @@ fn fixture_in_metres_scales_down() {
     assert_eq!(inserts.len(), 1, "{inserts:?}");
     assert_eq!(inserts[0].1, [0.001, 0.001, 0.001]);
 }
+
+/// The LINEs tagged as `kind`, as (start, end, lineweight).
+fn lines_of(s: &cadcraft_engine::Session, kind: &str) -> Vec<(Vec2, Vec2, cadcraft_engine::doc::Lineweight)> {
+    entities(s, kind)
+        .into_iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Line(l) => Some((l.a.xy(), l.b.xy(), e.common.lineweight)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn has_line(lines: &[(Vec2, Vec2, cadcraft_engine::doc::Lineweight)], p: [f64; 2], q: [f64; 2]) -> bool {
+    let (p, q) = (Vec2::new(p[0], p[1]), Vec2::new(q[0], q[1]));
+    lines.iter().any(|(a, b, _)| (a.near(p, 1e-6) && b.near(q, 1e-6)) || (a.near(q, 1e-6) && b.near(p, 1e-6)))
+}
+
+fn texts_of(s: &cadcraft_engine::Session, kind: &str) -> Vec<(String, Vec2)> {
+    entities(s, kind)
+        .into_iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Text(t) => Some((t.value.clone(), t.align_pt.unwrap_or(t.insert).xy())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn lift_draws_shaft_cross_door_and_label() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "lift", "at": [0, 0], "size": [2000, 2000]}]));
+    let es = entities(&s, "lift");
+    assert!(es.iter().all(|e| e.common.layer == "A-FLOR-EVTR"), "{:?}", es.iter().map(|e| &e.common.layer).collect::<Vec<_>>());
+    let bb = cadcraft_engine::geom::Bounds2::from_points(outline(&es));
+    assert!(bb.min.near(Vec2::ZERO, 1e-6) && bb.max.near(Vec2::new(2000.0, 2000.0), 1e-6), "{bb:?}");
+    let lines = lines_of(&s, "lift");
+    assert!(has_line(&lines, [0.0, 0.0], [2000.0, 2000.0]) && has_line(&lines, [2000.0, 0.0], [0.0, 2000.0]), "{lines:?}");
+    let door: Vec<_> = lines.iter().filter(|(_, _, lw)| *lw == cadcraft_engine::doc::Lineweight::Mm100(50)).cloned().collect();
+    assert_eq!(door.len(), 1, "{lines:?}");
+    assert!(has_line(&door, [600.0, 0.0], [1400.0, 0.0]), "{door:?}");
+    let texts = texts_of(&s, "lift");
+    assert_eq!(texts.len(), 1);
+    assert_eq!(texts[0].0, "THANG MÁY");
+    assert!(texts[0].1.near(Vec2::new(1000.0, 1000.0), 1e-6), "{texts:?}");
+    let tag = tag_of(&s, tagged(&s, "lift")[0]).unwrap();
+    assert_eq!((tag["id"].as_str(), tag["door_side"].as_str(), tag["door_width"].as_f64()), (Some("tm1"), Some("bottom"), Some(800.0)));
+}
+
+#[test]
+fn lift_door_on_the_left() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "lift", "at": [0, 0], "size": [2000, 2000], "door_side": "left"}]));
+    let door: Vec<_> = lines_of(&s, "lift").into_iter().filter(|(_, _, lw)| *lw == cadcraft_engine::doc::Lineweight::Mm100(50)).collect();
+    assert_eq!(door.len(), 1, "{door:?}");
+    assert!(has_line(&door, [0.0, 600.0], [0.0, 1400.0]), "{door:?}");
+}
+
+#[test]
+fn ramp_labels_its_slope() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "ramp", "path": [[0, 0], [0, 6000]], "width": 1200, "rise": 500}]));
+    let bb = cadcraft_engine::geom::Bounds2::from_points(outline(&entities(&s, "ramp")));
+    assert!(bb.min.near(Vec2::new(-600.0, 0.0), 1e-6) && bb.max.near(Vec2::new(600.0, 6000.0), 1e-6), "{bb:?}");
+    let texts: Vec<String> = texts_of(&s, "ramp").into_iter().map(|(t, _)| t).collect();
+    assert_eq!(texts, ["i = 8,3%"]);
+    assert!(has_line(&lines_of(&s, "ramp"), [0.0, 1200.0], [0.0, 4800.0]));
+    let tag = tag_of(&s, tagged(&s, "ramp")[0]).unwrap();
+    assert_eq!((tag["id"].as_str(), tag["plan"].as_str(), tag["rise"].as_f64()), (Some("dc1"), Some("A-T1"), Some(500.0)));
+}
+
+#[test]
+fn ramp_rise_must_be_positive() {
+    let mut s = metric();
+    let err = apply_err(&mut s, json!([{"op": "ramp", "path": [[0, 0], [0, 6000]], "width": 1200, "rise": 0}]));
+    assert!(err.contains("rise"), "{err}");
+}
