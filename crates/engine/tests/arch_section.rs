@@ -11,23 +11,23 @@ use serde_json::{Value, json};
 /// Three plans side by side: two storeys of one box with a window in the front wall (and a door
 /// in the left wall below), and a roof slab with its parapet.
 fn box_building(s: &mut Session) {
-    let floor = |s: &mut Session, id: &str, level: (&str, f64, Option<f64>), ox: f64| {
+    let floor = |s: &mut Session, id: &str, level: (&str, f64, Option<f64>), ox: f64, door: bool| {
         let at = |x: f64, y: f64| json!([ox + x, y]);
-        apply(
-            s,
-            json!([
-                plan_op(id, level, [ox, 0.0], "arch"),
-                {"op": "grid", "xs": [ox, ox + 8000.0], "ys": [0, 12000]},
-                {"op": "wall", "path": [at(0.0, 0.0), at(8000.0, 0.0), at(8000.0, 12000.0), at(0.0, 12000.0)], "closed": true,
-                 "thickness": 220, "justify": "center"},
-                {"op": "slab", "from_walls": true},
-                {"op": "opening", "type": "window", "at": at(4000.0, 0.0), "width": 1200},
-            ]),
-        );
+        let mut ops = vec![
+            plan_op(id, level, [ox, 0.0], "arch"),
+            json!({"op": "grid", "xs": [ox, ox + 8000.0], "ys": [0, 12000]}),
+            json!({"op": "wall", "path": [at(0.0, 0.0), at(8000.0, 0.0), at(8000.0, 12000.0), at(0.0, 12000.0)], "closed": true,
+                   "thickness": 220, "justify": "center"}),
+            json!({"op": "opening", "type": "window", "at": at(4000.0, 0.0), "width": 1200}),
+        ];
+        if door {
+            ops.push(json!({"op": "opening", "type": "door", "at": at(0.0, 6000.0), "width": 900}));
+        }
+        ops.push(json!({"op": "slab", "from_walls": true}));
+        apply(s, Value::Array(ops));
     };
-    floor(s, "A-T1", ("L1", 0.0, Some(3600.0)), 0.0);
-    apply(s, json!([{"op": "opening", "type": "door", "at": [0, 6000], "width": 900}]));
-    floor(s, "A-T2", ("L2", 3600.0, Some(3300.0)), 20000.0);
+    floor(s, "A-T1", ("L1", 0.0, Some(3600.0)), 0.0, true);
+    floor(s, "A-T2", ("L2", 3600.0, Some(3300.0)), 20000.0, false);
     let ox = 40000.0;
     let ring = json!([[ox, 0.0], [ox + 8000.0, 0.0], [ox + 8000.0, 12000.0], [ox, 12000.0]]);
     apply(
