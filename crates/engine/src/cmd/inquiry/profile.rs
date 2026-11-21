@@ -84,16 +84,27 @@ fn unit_name(insunits: i64) -> &'static str {
 fn units(d: &Drawing, longest_side: Option<f64>) -> Value {
     let insunits = d.header.i64("INSUNITS", 0);
     let measurement = d.header.i64("MEASUREMENT", 1);
-    let (name, inferred) = if insunits == 0 {
-        match longest_side {
-            None => ("mm", true),
-            Some(side) if side >= MM_EXTENT => ("mm", true),
-            Some(_) => ("unknown", false),
-        }
-    } else {
-        (unit_name(insunits), false)
-    };
+    let (name, inferred) = named_units(insunits, longest_side);
     json!({ "insunits": insunits, "measurement": measurement, "name": name, "inferred": inferred })
+}
+
+/// The unit name and whether it was inferred: a unitless drawing reads as millimetres when empty or large enough.
+fn named_units(insunits: i64, longest_side: Option<f64>) -> (&'static str, bool) {
+    if insunits != 0 {
+        return (unit_name(insunits), false);
+    }
+    match longest_side {
+        None => ("mm", true),
+        Some(side) if side >= MM_EXTENT => ("mm", true),
+        Some(_) => ("unknown", false),
+    }
+}
+
+/// The drawing's unit name as `drawing.profile` reports it.
+pub(crate) fn units_name(d: &Drawing) -> &'static str {
+    let ext = d.extents(&Space::Model);
+    let longest = (!ext.is_empty()).then(|| ext.width().max(ext.height()));
+    named_units(d.header.i64("INSUNITS", 0), longest).0
 }
 
 /// The model-space UCS, or `None` in the World.

@@ -162,6 +162,7 @@ divide
 document.bytes
 document.switch
 donut
+drawing.basis_extract
 drawing.check
 drawing.detect
 drawing.inspect

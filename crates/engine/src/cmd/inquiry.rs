@@ -14,7 +14,7 @@ pub(crate) mod budget;
 pub(crate) mod leaves;
 pub(super) mod locate;
 pub(super) mod markup;
-mod profile;
+pub(crate) mod profile;
 mod query;
 pub(crate) mod readable;
 mod regions;

@@ -1,0 +1,158 @@
+//! `drawing.basis_extract`: the grid axes, rooms and structural members `arch.apply` tagged, which
+//! pi-core compares against a project's design basis.
+
+mod common;
+
+use cadcraft_engine::Session;
+use cadcraft_engine::doc::{Common, EntityKind, Line, RawTag, Space};
+use cadcraft_engine::geom::Vec3;
+use common::arch::apply;
+use serde_json::{Value, json};
+
+fn metric() -> Session {
+    let mut s = Session::new();
+    s.new_drawing(true);
+    s
+}
+
+fn extract(s: &mut Session, params: Value) -> Value {
+    s.execute("drawing.basis_extract", &params).unwrap_or_else(|e| panic!("drawing.basis_extract failed: {e}"))
+}
+
+/// A model-space line from `a` to `b` carrying `tag` as its `PICORE_ARCH` xdata.
+fn tagged_line(s: &mut Session, a: [f64; 2], b: [f64; 2], tag: &Value) -> String {
+    let xdata = vec![RawTag { code: 1001, value: "PICORE_ARCH".into() }, RawTag { code: 1000, value: tag.to_string() }];
+    let line = Line { a: Vec3::new(a[0], a[1], 0.0), b: Vec3::new(b[0], b[1], 0.0) };
+    let common = Common { xdata, ..Common::default() };
+    s.doc_mut().unwrap().add(&Space::Model, common, EntityKind::Line(line)).unwrap().hex()
+}
+
+fn list<'a>(r: &'a Value, key: &str) -> &'a Vec<Value> {
+    r[key].as_array().unwrap_or_else(|| panic!("no `{key}` list: {r}"))
+}
+
+#[test]
+fn basis_extract_lists_grid_axes() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "grid", "xs": [0, 6000, 12000], "ys": [0, 5000]}]));
+    let r = extract(&mut s, json!({}));
+    let grids = list(&r, "grids");
+    assert_eq!(grids.len(), 5, "{r}");
+    let two = grids.iter().find(|g| g["label"] == "2").unwrap();
+    assert_eq!((&two["label"], &two["dir"], &two["coord"]), (&json!("2"), &json!("X"), &json!(6000.0)), "{two}");
+    assert!(two["handle"].as_str().is_some_and(|h| !h.is_empty()), "{two}");
+    let a = grids.iter().find(|g| g["label"] == "A").unwrap();
+    assert_eq!((&a["dir"], &a["coord"]), (&json!("Y"), &json!(0.0)), "{a}");
+}
+
+#[test]
+fn basis_extract_lists_each_room_once() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "room", "name": "Ngủ 2", "boundary": [[0, 0], [4000, 0], [4000, 3000], [0, 3000]]}]));
+    let r = extract(&mut s, json!({}));
+    let rooms = list(&r, "rooms");
+    assert_eq!(rooms.len(), 1, "the name and area texts are one room: {r}");
+    assert_eq!(rooms[0]["name"], "Ngủ 2");
+    assert!((rooms[0]["areaM2"].as_f64().unwrap() - 12.0).abs() < 1e-9, "{r}");
+    assert!(rooms[0]["handle"].as_str().is_some(), "{r}");
+}
+
+#[test]
+fn basis_extract_copies_member_tags() {
+    let mut s = metric();
+    let column = json!({"kind": "column", "id": "k1", "mark": "C3", "level": "T2", "at": [6000, 0], "bx": 250, "by": 300});
+    let beam = json!({"kind": "beam", "id": "b1", "mark": "B1", "from": [0, 0], "to": [6000, 0], "b": 220, "h": 400});
+    let footing = json!({"kind": "footing", "id": "f1", "mark": "M1", "at": [0, 0], "lx": 1200, "ly": 1500, "h": 500});
+    let handles = [
+        tagged_line(&mut s, [5875.0, -150.0], [6125.0, 150.0], &column),
+        tagged_line(&mut s, [0.0, 0.0], [6000.0, 0.0], &beam),
+        tagged_line(&mut s, [-600.0, -750.0], [600.0, 750.0], &footing),
+    ];
+    let r = extract(&mut s, json!({}));
+    let members = list(&r, "members");
+    assert_eq!(members.len(), 3, "{r}");
+    for (tag, handle) in [column, beam, footing].iter().zip(handles) {
+        let found = members.iter().find(|m| m["mark"] == tag["mark"]).unwrap_or_else(|| panic!("{tag} missing: {r}"));
+        for (key, value) in tag.as_object().unwrap().iter().filter(|(key, _)| key.as_str() != "id") {
+            assert_eq!(&found[key], value, "{key} of {found}");
+        }
+        assert_eq!(found["handle"], handle);
+        assert!(found.get("id").is_none(), "{found}");
+    }
+}
+
+#[test]
+fn basis_extract_skips_members_without_a_mark() {
+    let mut s = metric();
+    tagged_line(&mut s, [0.0, 0.0], [1.0, 1.0], &json!({"kind": "column", "id": "k1", "at": [0, 0], "bx": 250, "by": 250}));
+    let r = extract(&mut s, json!({}));
+    assert!(list(&r, "members").is_empty(), "{r}");
+}
+
+#[test]
+fn basis_extract_window_limits_the_scope() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "grid", "xs": [0, 6000], "ys": [0, 5000]}]));
+    apply(&mut s, json!([{"op": "grid", "xs": [26000, 32000], "ys": [0, 5000], "labels_x": ["5", "6"]}]));
+    let r = extract(&mut s, json!({"window": [[25000, -1000], [33000, 6000]]}));
+    let mut labels: Vec<&str> = list(&r, "grids").iter().map(|g| g["label"].as_str().unwrap()).collect();
+    labels.sort_unstable();
+    // The level axes A and B of the second grid run through the window; the first grid's do not reach it.
+    assert_eq!(labels, ["5", "6", "A", "B"], "{r}");
+}
+
+#[test]
+fn basis_extract_on_an_untagged_drawing_is_empty() {
+    let mut s = metric();
+    s.execute("line", &json!({"points": [[0, 0], [1000, 0]]})).unwrap();
+    s.execute("text", &json!({"at": [0, 500], "height": 250, "text": "A"})).unwrap();
+    let r = extract(&mut s, json!({}));
+    for key in ["grids", "rooms", "members"] {
+        assert!(list(&r, key).is_empty(), "{key}: {r}");
+    }
+    assert_eq!(r["dropped"], 0);
+}
+
+#[test]
+fn basis_extract_reports_mm_per_unit() {
+    let mut s = metric();
+    let r = extract(&mut s, json!({}));
+    assert_eq!((&r["units"], &r["mmPerUnit"]), (&json!("mm"), &json!(1.0)), "{r}");
+    s.doc_mut().unwrap().header.set_i64("INSUNITS", 6);
+    let r = extract(&mut s, json!({}));
+    assert_eq!((&r["units"], &r["mmPerUnit"]), (&json!("m"), &json!(1000.0)), "{r}");
+}
+
+#[test]
+fn basis_extract_stays_under_the_read_limit() {
+    let mut s = metric();
+    for n in 0..3000 {
+        let x = f64::from(n) * 1000.0;
+        let tag = json!({"kind": "column", "id": format!("k{n}"), "mark": format!("C{n}"), "level": "T1", "at": [x, 0], "bx": 250, "by": 250});
+        tagged_line(&mut s, [x, 0.0], [x + 1.0, 1.0], &tag);
+    }
+    let r = extract(&mut s, json!({}));
+    assert!(r.to_string().len() < 20_000, "{} bytes", r.to_string().len());
+    assert!(r["dropped"].as_u64().is_some_and(|n| n > 0), "{}", r["dropped"]);
+    assert!(!list(&r, "members").is_empty());
+}
+
+#[test]
+fn basis_extract_does_not_change_the_drawing() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "grid", "xs": [0, 6000], "ys": [0, 5000]}]));
+    let before = s.doc().unwrap().clone();
+    let undo = s.state().unwrap().undo.len();
+    extract(&mut s, json!({}));
+    assert_eq!(*s.doc().unwrap(), before);
+    assert_eq!(s.state().unwrap().undo.len(), undo);
+}
+
+#[test]
+fn basis_extract_refuses_unknown_parameters() {
+    let mut s = metric();
+    let e = s.execute("drawing.basis_extract", &json!({"rules": []})).unwrap_err().to_string();
+    assert!(e.contains("unknown parameter `rules`"), "{e}");
+    let e = s.execute("drawing.basis_extract", &json!({"window": [[0, 0]]})).unwrap_err().to_string();
+    assert!(e.contains("`window` must be two corner points"), "{e}");
+}
