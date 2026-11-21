@@ -455,6 +455,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `ubplot.templates` | `cad.other.ubplot.templates` | Other | model, paper | available | read |  |
 | `ucs` | `cad.tools.ucs` | Tools | model, paper | available | edit |  |
 | `ucsicon` | `cad.other.ucsicon` | Other | model, paper | available | edit |  |
+| `underlay` | `cad.other.underlay` | Other | model, paper | available | edit |  |
 | `undo` | `cad.other.undo` | Other | model, paper | available | edit |  |
 | `ungroup` | `cad.tools.ungroup` | Tools | model, paper | available | edit |  |
 | `union` | `cad.modify.union` | Modify | model, paper | available | edit | uni |

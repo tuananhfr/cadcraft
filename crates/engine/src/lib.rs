@@ -53,6 +53,7 @@ pub use cadcraft_render as render;
 pub use cmd::aipick::AiPick;
 pub use cmd::hatch::{HatchPicks, PatternChoice, PickMode, dialog_preview as hatch_dialog_preview, pattern_choices, user_patterns};
 pub use cmd::outcome::Outcome;
+pub use cmd::underlay::{UNDERLAY_LAYER, UnderlayDone};
 pub use cmd::{AgentSummary, CommandInfo, CommandSpec, agent_summary, command_specs, find_command};
 pub use licence::{EditPolicy, is_view_only};
 pub use prompt::{Accept, Drag, Input, Interactive, Picker, Prompt, Step};
@@ -771,8 +772,10 @@ pub struct Session {
     pub clipboard_source: Option<cmd::clipboard::ClipSource>,
     /// The file picked for XATTACH (its name and contents) while its name is fed to the prompt.
     pub(crate) xref_picked: Option<(String, Vec<u8>)>,
-    /// The image file (its name and contents) IMAGEATTACH starts with, picked or pasted.
+    /// The image file (its name and contents) IMAGEATTACH or UNDERLAY starts with, picked or pasted.
     pub(crate) image_picked: Option<(String, std::sync::Arc<Vec<u8>>)>,
+    /// What the last UNDERLAY placed, until the assistant panel takes it.
+    pub(crate) underlay_done: Option<UnderlayDone>,
     /// The window last picked with PLOTWINDOW (the Plot dialog's "Window <").
     pub plot_window: Option<cadcraft_geom::Bounds2>,
     pub ubplot: cmd::ubplot::UbplotState,
@@ -841,6 +844,7 @@ impl Session {
             clipboard_source: None,
             xref_picked: None,
             image_picked: None,
+            underlay_done: None,
             plot_window: None,
             ubplot: cmd::ubplot::UbplotState::default(),
             plot_jobs: sheetplan::queue::SessionJobs::default(),
@@ -940,6 +944,25 @@ impl Session {
     }
     pub fn take_ai_picks(&mut self) -> Vec<cmd::aipick::AiPick> {
         std::mem::take(&mut self.ai_picks)
+    }
+    /// Start UNDERLAY with picture file `name` (its bytes, picked or pasted): the prompts ask where
+    /// it goes, then for two points of a known length.
+    pub fn start_underlay_from_bytes(&mut self, name: &str, bytes: Vec<u8>) -> Result<()> {
+        if cadcraft_doc::raster_info(&bytes).is_none() {
+            return Err(EngineError::Other(format!("{name}: not a PNG or JPEG image.")));
+        }
+        self.image_picked = Some((name.to_string(), Arc::new(bytes)));
+        let r = self.start("underlay");
+        self.image_picked = None;
+        r
+    }
+    /// What the last UNDERLAY placed, once. `None` while UNDERLAY still runs: the record is kept
+    /// from the moment the picture is placed but its calibration may still change it.
+    pub fn take_underlay_done(&mut self) -> Option<UnderlayDone> {
+        if self.running.as_ref().is_some_and(|r| r.id == "underlay") {
+            return None;
+        }
+        self.underlay_done.take()
     }
     pub fn set_selection(&mut self, sel: Vec<Handle>) {
         if sel.is_empty() {

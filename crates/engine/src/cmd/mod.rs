@@ -60,6 +60,7 @@ mod tolerance;
 mod trimextend;
 mod txt2mtxt;
 pub mod ubplot;
+pub(crate) mod underlay;
 pub use txt2mtxt::Txt2MtxtOptions;
 mod utility;
 mod vbarun;
@@ -245,6 +246,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(ucs::specs());
         v.extend(image::specs());
         v.extend(calibrate::specs());
+        v.extend(underlay::specs());
         v.extend(settings::specs());
         v.extend(options::specs());
         v.extend(fonts::specs());

@@ -4704,3 +4704,6 @@ echo	there is no plot styles folder that can be written here	тут немає �
 	`p1` and `p2` must differ	`p1` і `p2` мають відрізнятися
 	`distance` must be positive	`distance` має бути додатним
 	`handles` must name at least one object	`handles` має містити принаймні один об'єкт
+	Underlay	Підкладка
+	the underlay picture is missing	зображення-підкладку не знайдено
+	`p1`, `p2` and `distance` are given together	`p1`, `p2` і `distance` задаються разом

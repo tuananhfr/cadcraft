@@ -5498,3 +5498,6 @@ echo	at most {MAX_JSON_PICKS} picks	tối đa {MAX_JSON_PICKS} chỉ trỏ
 	`p1` and `p2` must differ	`p1` và `p2` phải khác nhau
 	`distance` must be positive	`distance` phải dương
 	`handles` must name at least one object	`handles` phải chỉ ra ít nhất một đối tượng
+	Underlay	Ảnh nền
+	the underlay picture is missing	không thấy ảnh nền
+	`p1`, `p2` and `distance` are given together	`p1`, `p2` và `distance` phải cho cùng nhau

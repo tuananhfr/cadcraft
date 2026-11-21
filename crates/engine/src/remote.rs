@@ -28,6 +28,8 @@ pub const PATH_SYSVARS: &[&str] = &["SAVEFILEPATH", "QNEWTEMPLATE"];
 /// stay allowed: their file reads go through `read_support_file`, which refuses.
 pub const REMOTE_FILE_IDS: &[&str] = &[
     "imageattach",
+    // A picture placed by the user from the panel; the AI never places one.
+    "underlay",
     "hatch.patterns",
     "aliasedit",
     "reinit",
