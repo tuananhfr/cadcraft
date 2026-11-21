@@ -683,3 +683,73 @@ fn landing_at_out_of_range() {
     let err = apply_err(&mut s, json!([{"op": "stair", "start": [1000, 0], "angle": 90, "width": 1000, "landings": [{"at": 25, "turn": 0}]}]));
     assert!(err.contains("landings"), "{err}");
 }
+
+/// The INSERTs tagged as fixtures, as (block, scale, layer).
+fn fixture_inserts(s: &cadcraft_engine::Session) -> Vec<(String, [f64; 3], String)> {
+    entities(s, "fixture")
+        .into_iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Insert(i) => Some((i.block.clone(), [i.scale.x, i.scale.y, i.scale.z], e.common.layer.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Makes block `name` of one line in the drawing.
+fn make_block(s: &mut cadcraft_engine::Session, name: &str) {
+    let h = s.execute("line", &json!({"points": [[0, 0], [500, 0]]})).unwrap()["handles"][0].clone();
+    s.execute("-block", &json!({"name": name, "base": [0, 0], "handles": [h]})).unwrap();
+}
+
+#[test]
+fn fixture_inserts_a_builtin_block_once() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "fixture", "symbol": "wc", "at": [1000, 1000]}, {"op": "fixture", "symbol": "wc", "at": [3000, 1000]}]));
+    let d = s.doc().unwrap();
+    assert_eq!(d.blocks.keys().filter(|k| k.eq_ignore_ascii_case("PICORE_WC")).count(), 1);
+    let inserts = fixture_inserts(&s);
+    assert_eq!(inserts.len(), 2, "{inserts:?}");
+    assert!(inserts.iter().all(|(b, _, layer)| b == "PICORE_WC" && layer == "P-SANR-FIXT"), "{inserts:?}");
+    let tag = tag_of(&s, tagged(&s, "fixture")[0]).unwrap();
+    assert_eq!(tag["symbol"], "wc");
+}
+
+#[test]
+fn fixture_prefers_a_block_in_the_drawing() {
+    let mut s = metric();
+    make_block(&mut s, "MY_SINK");
+    apply(&mut s, json!([{"op": "fixture", "symbol": "MY_SINK", "at": [0, 0]}]));
+    let inserts = fixture_inserts(&s);
+    assert_eq!(inserts.len(), 1, "{inserts:?}");
+    assert_eq!(inserts[0].0, "MY_SINK");
+    assert_eq!(inserts[0].1, [1.0, 1.0, 1.0]);
+}
+
+#[test]
+fn fixture_block_named_like_a_builtin_wins() {
+    let mut s = metric();
+    make_block(&mut s, "wc");
+    apply(&mut s, json!([{"op": "fixture", "symbol": "wc", "at": [0, 0]}]));
+    let inserts = fixture_inserts(&s);
+    assert_eq!(inserts.len(), 1, "{inserts:?}");
+    assert_eq!((inserts[0].0.as_str(), inserts[0].1), ("wc", [1.0, 1.0, 1.0]));
+    assert!(s.doc().unwrap().block("PICORE_WC").is_none());
+}
+
+#[test]
+fn fixture_unknown_symbol_lists_builtins() {
+    let mut s = metric();
+    let err = apply_err(&mut s, json!([{"op": "fixture", "symbol": "wcx", "at": [0, 0]}]));
+    assert!(err.contains("no block or built-in symbol `wcx`; the built-in symbols are wc, lavabo"), "{err}");
+}
+
+#[test]
+fn fixture_in_metres_scales_down() {
+    let mut s = metric();
+    s.doc_mut().unwrap().header.set_i64("INSUNITS", 6);
+    apply(&mut s, json!([{"op": "fixture", "symbol": "lavabo", "at": [1, 1]}]));
+    let inserts = fixture_inserts(&s);
+    assert_eq!(inserts.len(), 1, "{inserts:?}");
+    assert_eq!(inserts[0].1, [0.001, 0.001, 0.001]);
+}

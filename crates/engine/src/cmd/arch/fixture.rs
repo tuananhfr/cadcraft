@@ -1,0 +1,51 @@
+//! The `fixture` op: one INSERT of a sanitary, water or electrical symbol on the fixture layer. A
+//! block of that name in the drawing (the org's library, copied in before the batch) wins over the
+//! built-in symbol.
+
+use cadcraft_doc::{EntityKind, Handle};
+use cadcraft_geom::Vec2;
+use serde_json::{Map, json};
+
+use super::fixture_symbols::{self, NAMES};
+use super::ops::Fixture;
+use super::tag;
+use super::{Build, Ctx, LIMIT, Role, invalid, plan, units};
+use crate::Result;
+use crate::cmd::blocks;
+
+pub(crate) const KIND: &str = "fixture";
+
+impl Build for Fixture {
+    fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
+        let at = self.at.point("at")?;
+        let angle = self.angle.unwrap_or(0.0);
+        if !(angle.is_finite() && angle.abs() <= LIMIT) {
+            return Err(invalid("`angle` must be a number of degrees"));
+        }
+        let symbol = self.symbol.trim();
+        // Built-in geometry is in mm; a drawing's own block is already in its units.
+        let (blk, scale) = match cx.doc.block(symbol) {
+            Some(blk) => (blk.clone(), 1.0),
+            None => {
+                let s = fixture_symbols::find(symbol)
+                    .ok_or_else(|| invalid(format!("no block or built-in symbol `{symbol}`; the built-in symbols are {NAMES}")))?;
+                let name = fixture_symbols::ensure_block(cx.doc, s);
+                let blk = cx.doc.block(&name).cloned().ok_or_else(|| invalid(format!("block `{name}` could not be defined")))?;
+                (blk, units::mm(cx.doc, 1.0))
+            }
+        };
+        let on = plan::plan_for(cx.doc, self.plan.as_deref(), at)?;
+        let id = tag::new_id(self.id.as_deref(), "f", &tag::ids(cx.doc, KIND), KIND)?;
+        let data = json!({
+            "id": id,
+            "plan": on.map(|p| p.id),
+            "symbol": symbol,
+            "at": [at.x, at.y],
+            "angle": angle,
+        });
+        let reference = blocks::reference(&blk, at, Vec2::new(scale, scale), angle.to_radians(), None, &Map::new());
+        let h = cx.add_tagged(Role::Fixture, EntityKind::Insert(reference), KIND, &data)?;
+        cx.id = Some(id);
+        Ok(vec![h])
+    }
+}

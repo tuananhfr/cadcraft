@@ -44,6 +44,7 @@ pub(crate) enum Op {
     Beam(Beam),
     Slab(Slab),
     Stair(Stair),
+    Fixture(Fixture),
 }
 
 impl Op {
@@ -73,6 +74,7 @@ impl Op {
             Op::Beam(_) => "beam",
             Op::Slab(_) => "slab",
             Op::Stair(_) => "stair",
+            Op::Fixture(_) => "fixture",
         }
     }
 
@@ -107,6 +109,7 @@ impl Op {
             Op::Beam(b) => b.id.as_deref(),
             Op::Slab(s) => s.id.as_deref(),
             Op::Stair(s) => s.id.as_deref(),
+            Op::Fixture(f) => f.id.as_deref(),
             _ => None,
         }
     }
@@ -703,6 +706,20 @@ pub(crate) enum StairShow {
     Base,
     Top,
     Full,
+}
+
+/// An INSERT of `symbol`, a block of the drawing or else a built-in symbol, at `at` turned `angle` degrees.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Fixture {
+    pub symbol: String,
+    pub at: Loc,
+    #[serde(default)]
+    pub angle: Option<f64>,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
 }
 
 /// A room is redrawn from its walls or its boundary, never moved on its own.
