@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::joins::{self, Band};
 use super::tag::{FILL, read_tag};
 use super::wall::Shape;
-use super::{Ctx, Role, invalid, loops, opening, units, wall};
+use super::{Ctx, Role, column, invalid, loops, opening, units, wall};
 use crate::Result;
 
 pub(crate) const KIND: &str = "wall_fill";
@@ -93,6 +93,9 @@ pub(crate) fn refresh(cx: &mut Ctx, area: Bounds2, mode: &WallFill, bare: &BTree
     let meets = |(a, b): &(Vec2, Vec2)| Bounds2::new(*a, *b).intersects(&area);
     let mut segments: Vec<(Vec2, Vec2)> = wall::wall_faces(cx.doc).iter().map(|f| (f.a, f.b)).filter(meets).collect();
     segments.extend(jambs(cx.doc, &walls).into_iter().filter(meets));
+    // A column closes the wall pieces it cut; its own outline keeps its poché, not a wall fill.
+    let columns: Vec<Vec<Vec2>> = column::columns(cx.doc).into_iter().map(|c| c.outline).collect();
+    segments.extend(column::edges(cx.doc).into_iter().filter(meets));
     if segments.is_empty() {
         return Ok(Vec::new());
     }
@@ -114,7 +117,7 @@ pub(crate) fn refresh(cx: &mut Ctx, area: Bounds2, mode: &WallFill, bare: &BTree
     let mut made = Vec::new();
     for face in loops::bounded_faces(&segments) {
         let Some(p) = inside_point(&face.outer, eps) else { continue };
-        if !bands.iter().any(|(bb, b)| bb.contains(p) && joins::inside(p, &b.corners, 0.0)) {
+        if !bands.iter().any(|(bb, b)| bb.contains(p) && joins::inside(p, &b.corners, 0.0)) || columns.iter().any(|c| joins::inside(p, c, 0.0)) {
             continue;
         }
         let loops = std::iter::once(ring(&face.outer, true)).chain(face.holes.iter().map(|h| ring(h, false))).collect();

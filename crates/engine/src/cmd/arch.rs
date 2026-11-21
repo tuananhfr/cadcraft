@@ -7,6 +7,7 @@ mod agent;
 mod attach;
 mod basis;
 mod check;
+mod column;
 mod context;
 mod detect;
 mod dims;
@@ -67,7 +68,7 @@ use crate::{EngineError, Result, Session, Snapshot};
 
 const ID: &str = "arch.apply";
 
-const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title|section_mark|elevation_mark|detail_mark|schedule|block|plan, ...}] (1 to 500; all or nothing, one undo step; \
+const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title|section_mark|elevation_mark|detail_mark|schedule|block|plan|column, ...}] (1 to 500; all or nothing, one undo step; \
                       opening: {..., mark?: 1 to 16 characters (a door or window tag beside it, reading the mark and width x height \
                       in mm), height?, sill?, head? (above the floor: sill 900 mm for a window, else 0; head 2200 mm, or sill + height)}; \
                       wall: {..., plan?: plan id (default the plan whose extent holds its first point), base?: its bottom above \
@@ -96,7 +97,10 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       block: {name (a block the drawing has; the standard's blocks are added to it when pi-core applies the standard), \
                       at (its insertion point), rotation?: degrees, attributes?: {TAG: value}, scaled?: bool (default true: \
                       times the plot scale, for blocks drawn at paper size), layer?: layer name (default the symbol layer; \
-                      created when missing), id?} (its id as a symbol's);                       plan: {id, level: {id, name, elevation, height?: floor to floor} (drawing units; plans naming one level id                       must give it the same values, and two level ids never share an elevation), origin: [x, y] (the plan's                       building 0,0), extent: [[x0,y0],[x1,y1]] (the region it takes; objects drawn later without `plan` belong to                       the plan holding their first point), discipline?: arch|structure|water|electrical (default arch),                       title?: 1 line (default MẶT BẰNG and the level name), base?: plan id, replace?: bool (an existing id is                       refused unless true)} (its title centred under the extent)), \
+                      created when missing), id?} (its id as a symbol's);                       plan: {id, level: {id, name, elevation, height?: floor to floor} (drawing units; plans naming one level id                       must give it the same values, and two level ids never share an elevation), origin: [x, y] (the plan's                       building 0,0), extent: [[x0,y0],[x1,y1]] (the region it takes; objects drawn later without `plan` belong to                       the plan holding their first point), discipline?: arch|structure|water|electrical (default arch),                       title?: 1 line (default MẶT BẰNG and the level name), base?: plan id, replace?: bool (an existing id is                       refused unless true)} (its title centred under the extent); \
+                      column: {at, size: [width, depth] | [diameter], shape?: rect|round (default rect; one size value is round), \
+                      angle?: degrees, plan?: plan id (default the plan holding `at`), base?, height?, id?} (an outline and a solid fill, \
+                      on the structure column layer on a structure plan; the walls under it are cut at its outline; ids c<n>)), \
                       scale?: \"1:N\" (default: the drawing's CANNOSCALE unless 1:1, else 1:100; default sizes are paper mm at this scale, \
                       and CANNOSCALE becomes it), \
                       layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?, symbol?, table? (or schedule?), plan?,                       column?, struct_column?, beam?, slab?, stair?, lift?, ramp?, footing?, fixture?, furniture?, mark?, background?,                       section_cut?, section_hatch?, section_beyond?, elevation_outline?, elevation?, level?, water_cold?, water_hot?,                       drain?, vent?, lighting?, power?: layer name}, \
@@ -376,6 +380,7 @@ fn step(op: &Op) -> Step<'_> {
         Op::Schedule(o) => Step::Build(o),
         Op::Block(o) => Step::Build(o),
         Op::Plan(o) => Step::Build(o),
+        Op::Column(o) => Step::Build(o),
     }
 }
 

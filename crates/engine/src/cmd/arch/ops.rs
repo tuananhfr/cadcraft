@@ -40,6 +40,7 @@ pub(crate) enum Op {
     Schedule(Schedule),
     Block(Block),
     Plan(Plan),
+    Column(Column),
 }
 
 impl Op {
@@ -65,6 +66,7 @@ impl Op {
             Op::Schedule(_) => "schedule",
             Op::Block(_) => "block",
             Op::Plan(_) => "plan",
+            Op::Column(_) => "column",
         }
     }
 
@@ -95,6 +97,7 @@ impl Op {
             Op::Schedule(s) => s.id.as_deref(),
             Op::Block(b) => b.id.as_deref(),
             Op::Plan(p) => Some(&p.id),
+            Op::Column(c) => c.id.as_deref(),
             _ => None,
         }
     }
@@ -585,6 +588,34 @@ impl Discipline {
             Discipline::Electrical => "electrical",
         }
     }
+}
+
+/// A column at `at`: a rectangle `[width, depth]` turned `angle` degrees, or a circle `[diameter]`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Column {
+    pub at: Loc,
+    #[serde(default)]
+    pub size: Option<Vec<f64>>,
+    #[serde(default)]
+    pub shape: Option<ColumnShape>,
+    #[serde(default)]
+    pub angle: Option<f64>,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub base: Option<f64>,
+    #[serde(default)]
+    pub height: Option<f64>,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ColumnShape {
+    Rect,
+    Round,
 }
 
 /// A room is redrawn from its walls or its boundary, never moved on its own.

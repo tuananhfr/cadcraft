@@ -287,6 +287,7 @@ fn visit(op: &mut Op, f: &mut dyn FnMut(Slot) -> Result<()>) -> Result<()> {
             }
             a.window.as_mut().map_or(Ok(()), |w| f(Slot::Window(w)))
         }
+        Op::Column(c) => f(Slot::Loc(&mut c.at)),
         Op::Plan(p) => {
             f(Slot::Loc(&mut p.origin))?;
             f(Slot::Window(&mut p.extent))

@@ -2,7 +2,7 @@
 
 mod common;
 
-use cadcraft_engine::doc::{EntityKind, Handle};
+use cadcraft_engine::doc::{Entity, EntityKind, Handle};
 use cadcraft_engine::geom::Vec2;
 use common::arch::{apply, apply_err, metric, plan, plan_op, tag_of, tagged};
 use serde_json::{Value, json};
@@ -210,4 +210,139 @@ fn unknown_op_and_field_errors_name_them() {
     let wall = json!({"ops": [{"op": "wall", "path": [[0, 0], [1000, 0]], "thickness": 200, "heigth": 1}]});
     let err = s.execute("arch.apply", &wall).unwrap_err().to_string();
     assert!(err.contains("op 0: unknown field `heigth`"), "{err}");
+}
+
+/// The objects tagged as `kind`.
+fn entities(s: &cadcraft_engine::Session, kind: &str) -> Vec<Entity> {
+    let d = s.doc().unwrap();
+    tagged(s, kind).into_iter().map(|h| d.entity(h).unwrap().as_ref().clone()).collect()
+}
+
+fn outline(es: &[Entity]) -> Vec<Vec2> {
+    let lw: Vec<Vec<Vec2>> = es
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::LwPolyline(p) if p.closed => Some(p.vertices.iter().map(|v| v.p).collect()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lw.len(), 1, "one closed outline");
+    lw[0].clone()
+}
+
+fn solid_hatches(es: &[Entity]) -> usize {
+    es.iter().filter(|e| matches!(&e.kind, EntityKind::Hatch(h) if h.solid)).count()
+}
+
+#[test]
+fn column_draws_outline_and_poche() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "column", "at": [0, 0], "size": [220, 220]}]));
+    let es = entities(&s, "column");
+    let corners = outline(&es);
+    assert_eq!(corners.len(), 4);
+    for want in [[-110.0, -110.0], [110.0, -110.0], [110.0, 110.0], [-110.0, 110.0]] {
+        assert!(corners.iter().any(|c| c.near(Vec2::new(want[0], want[1]), 1e-9)), "{want:?} in {corners:?}");
+    }
+    assert_eq!(solid_hatches(&es), 1);
+    assert!(es.iter().all(|e| e.common.layer == "A-COLS"), "every part on A-COLS");
+    let tag = tag_of(&s, tagged(&s, "column")[0]).unwrap();
+    assert_eq!(tag["size"], json!([220.0, 220.0]));
+    assert_eq!(tag["shape"], "rect");
+    assert_eq!(tag["id"], "c1");
+}
+
+#[test]
+fn round_column() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "column", "at": [0, 0], "size": [300]}]));
+    let es = entities(&s, "column");
+    let circles: Vec<f64> = es
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Circle(c) => Some(c.radius),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(circles, [150.0]);
+    assert_eq!(solid_hatches(&es), 1);
+    assert_eq!(tag_of(&s, tagged(&s, "column")[0]).unwrap()["shape"], "round");
+}
+
+#[test]
+fn rotated_column() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "column", "at": [0, 0], "size": [220, 220], "angle": 45}]));
+    let corners = outline(&entities(&s, "column"));
+    assert!(corners.iter().any(|c| c.near(Vec2::new(0.0, 155.563), 0.001)), "{corners:?}");
+}
+
+/// The tagged wall lines lying on y = `y`, as their x spans.
+fn wall_lines_on(s: &cadcraft_engine::Session, y: f64) -> Vec<(f64, f64)> {
+    entities(s, "wall")
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Line(l) if (l.a.y - y).abs() < 1e-6 && (l.b.y - y).abs() < 1e-6 => Some((l.a.x.min(l.b.x), l.a.x.max(l.b.x))),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn column_cuts_the_wall_under_it() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "wall", "path": [[-2000, 0], [2000, 0]], "thickness": 220}]));
+    apply(&mut s, json!([{"op": "column", "at": [0, 0], "size": [300, 300]}]));
+    for y in [110.0, -110.0] {
+        for (a, b) in wall_lines_on(&s, y) {
+            assert!(b <= -150.0 + 1e-6 || a >= 150.0 - 1e-6, "[{a}, {b}] on y = {y} runs into the column");
+        }
+    }
+    assert_eq!(wall_lines_on(&s, 110.0).len(), 2);
+}
+
+#[test]
+fn column_keeps_the_wall_fill() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "wall", "path": [[-2000, 0], [2000, 0]], "thickness": 220}]));
+    apply(&mut s, json!([{"op": "column", "at": [0, 0], "size": [300, 300]}]));
+    let fills = entities(&s, "wall_fill");
+    assert_eq!(fills.len(), 2, "one fill each side of the column");
+    let d = s.doc().unwrap();
+    for f in &fills {
+        let b = cadcraft_engine::doc::entity_bounds(&d, f, 0);
+        assert!(b.max.x <= -150.0 + 1e-6 || b.min.x >= 150.0 - 1e-6, "a wall fill runs into the column: {b:?}");
+    }
+}
+
+#[test]
+fn column_on_a_structure_plan_uses_s_cols() {
+    let mut s = metric();
+    common::arch::plan(&mut s, "S-T1", ("L1", 0.0, Some(3600.0)), [0.0, 0.0], "structure");
+    apply(&mut s, json!([{"op": "column", "at": [0, 0], "size": [220, 220]}]));
+    assert!(entities(&s, "column").iter().all(|e| e.common.layer == "S-COLS"));
+}
+
+#[test]
+fn column_size_shapes() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    let err = apply_err(&mut s, json!([{"op": "column", "at": [0, 0], "size": [1, 2, 3]}]));
+    assert!(err.contains("[width, depth] or [diameter]"), "{err}");
+    let err = apply_err(&mut s, json!([{"op": "column", "at": [0, 0], "size": [1, 2], "shape": "round"}]));
+    assert!(err.contains("`shape` round needs one `size` value"), "{err}");
+}
+
+#[test]
+fn column_in_metres() {
+    let mut s = metric();
+    s.doc_mut().unwrap().header.set_i64("INSUNITS", 6);
+    apply(&mut s, json!([{"op": "column", "at": [0, 0], "size": [0.22, 0.22]}]));
+    let corners = outline(&entities(&s, "column"));
+    assert!(corners.iter().all(|c| (c.x.abs() - 0.11).abs() < 1e-9 && (c.y.abs() - 0.11).abs() < 1e-9), "{corners:?}");
 }
