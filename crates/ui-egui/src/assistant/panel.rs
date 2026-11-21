@@ -13,11 +13,11 @@ use egui::load::SizedTexture;
 use egui::{Align, Key, KeyboardShortcut, Layout, Margin, Modifiers, RichText, Sense, Stroke, vec2};
 use serde_json::{Value, json};
 
+use super::attachments::ChipAction;
 use super::markdown::{self, Block};
 use super::model::{AgentChoice, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch, Upload, UploadStatus};
-use super::attachments::ChipAction;
 use super::pointing::payload::{PointedItem, payload};
-use super::{AssistantHost, approval, attachments, chat_list, pointing, review, underlay_line};
+use super::{AssistantHost, approval, attachments, chat_list, form, pointing, review, underlay_line};
 use crate::docking::Panel;
 use crate::{CadApp, FileKind};
 
@@ -65,6 +65,8 @@ pub struct State {
     rect: Option<egui::Rect>,
     /// The server refused an upload as unknown: no "Đính kèm…" until the next connection.
     attach_off: bool,
+    /// What the user has entered in each form card: instance id → field id → draft.
+    forms: HashMap<String, HashMap<String, form::FieldDraft>>,
 }
 
 /// A file added to the next message; the host uploads it under `key`.
@@ -212,15 +214,35 @@ fn remove_draft(state: &mut State, host: &dyn AssistantHost, key: u64) {
     state.images.remove(&attachments::thumbnail_key(key));
 }
 
-/// "Đính kèm…": the host's picker chooses the files.
-fn attach_picked(app: &CadApp, state: &mut State, host: &dyn AssistantHost) {
+/// The files the host's picker chooses, read; one that cannot be read is reported and skipped.
+fn read_picked(app: &CadApp, state: &mut State) -> Vec<(String, Arc<[u8]>)> {
+    let mut files = Vec::new();
     for path in app.services.open_files(&ATTACH_KIND) {
         match std::fs::read(&path) {
             Ok(bytes) => {
                 let name = std::path::Path::new(&path).file_name().map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
-                add_draft(state, host, &name, bytes.into());
+                files.push((name, bytes.into()));
             }
             Err(error) => state.notify(crate::tf!("Can't read {path}: {error}", path = path, error = error)),
+        }
+    }
+    files
+}
+
+/// "Đính kèm…": the host's picker chooses the files.
+fn attach_picked(app: &CadApp, state: &mut State, host: &dyn AssistantHost) {
+    for (name, bytes) in read_picked(app, state) {
+        add_draft(state, host, &name, bytes);
+    }
+}
+
+/// A form's "Chọn tệp…": the picked files upload for that field.
+fn pick_form_files(app: &CadApp, state: &mut State, host: &dyn AssistantHost, instance_id: &str, field_id: &str) {
+    for (name, bytes) in read_picked(app, state) {
+        let key = host.upload(&name, bytes);
+        // Key 0: the host was busy and started nothing.
+        if key != 0 {
+            state.forms.entry(instance_id.to_owned()).or_default().entry(field_id.to_owned()).or_default().files.push(key);
         }
     }
 }
@@ -235,7 +257,11 @@ fn take_underlay(app: &mut CadApp) {
         state.draft.push('\n');
     }
     state.draft.push_str(&line);
-    state.notify(if done.calibrated { crate::tl!("Đã đặt ảnh nền.") } else { crate::tl!("Đã đặt ảnh nền (chưa hiệu chỉnh tỷ lệ).") });
+    state.notify(if done.calibrated {
+        crate::tl!("Đã đặt ảnh nền.")
+    } else {
+        crate::tl!("Đã đặt ảnh nền (chưa hiệu chỉnh tỷ lệ).")
+    });
 }
 
 /// "Đặt làm ảnh nền" and "Nhập nét PDF" start their command on the drawing in view with the
@@ -441,7 +467,16 @@ fn conversation(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dyn A
                     file(ui, app, state, host, id, name, *size);
                 }
             }
-            ChatMessage::Form(_) | ChatMessage::Unsupported => web_only(ui, app, chat.id.as_deref()),
+            ChatMessage::Form(card) => {
+                let drafts = state.forms.entry(card.instance_id.clone()).or_insert_with(|| form::initial_drafts(card));
+                if let Some(values) = form::show(ui, card, drafts, &host.form_state(&card.instance_id), host) {
+                    host.submit_form(&card.instance_id, values);
+                }
+                if let Some(field_id) = form::take_pick(ui, card) {
+                    pick_form_files(app, state, host, &card.instance_id, &field_id);
+                }
+            }
+            ChatMessage::Unsupported => web_only(ui, app, chat.id.as_deref()),
         });
         ui.add_space(6.0);
     }

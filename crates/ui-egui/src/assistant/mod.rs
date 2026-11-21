@@ -5,6 +5,7 @@
 mod approval;
 mod attachments;
 mod chat_list;
+mod form;
 pub mod host;
 pub mod markdown;
 pub mod model;
