@@ -7,7 +7,7 @@ use cadcraft_engine::Session;
 use cadcraft_engine::doc::geom::PolyVertex;
 use cadcraft_engine::doc::{Arc, Common, EntityKind, Layer, Line, Lineweight, LwPolyline, RawTag, Space};
 use cadcraft_engine::geom::{Vec2, Vec3};
-use common::arch::{apply, tag_of, tagged};
+use common::arch::{apply, member_schedule, tag_of, tagged};
 use serde_json::{Value, json};
 
 fn metric() -> Session {
@@ -517,7 +517,7 @@ fn arch_stale_is_the_tenth_rule() {
     let mut s = metric();
     check(&mut s, json!({"rules": ["ARCH_STALE"]}));
     let e = s.execute("drawing.check", &json!({"rules": ["X"]})).unwrap_err().to_string();
-    assert!(e.trim_end().ends_with("ARCH_STALE, STAIR_RISER, SECTION_STALE, SECTION_UNPLACED"), "{e}");
+    assert!(e.trim_end().ends_with("ARCH_STALE, STAIR_RISER, SECTION_STALE, SECTION_UNPLACED, MARK_UNKNOWN, BEAM_UNSUPPORTED, COLUMN_STACK"), "{e}");
 }
 
 /// The user's 6000 × 110 wall outline on `LPC Tuong`, untagged.
@@ -873,4 +873,92 @@ fn no_plans_no_unplaced() {
     apply(&mut s, json!([closed_wall()]));
     let r = check(&mut s, json!({}));
     assert!(with_code(&r, "SECTION_UNPLACED").is_empty(), "{r}");
+}
+
+/// Plan `S-T2` (structure, level L2 at 3600) and the member schedule beside it.
+fn structure_with_members(s: &mut Session) {
+    common::arch::plan(s, "S-T2", ("L2", 3600.0, Some(3300.0)), [0.0, 0.0], "structure");
+    let mut schedule = member_schedule();
+    schedule["at"] = json!([60000, 0]);
+    apply(s, json!([schedule]));
+}
+
+#[test]
+fn mark_unknown_after_the_schedule_changes() {
+    let mut s = metric();
+    structure_with_members(&mut s);
+    apply(&mut s, json!([{"op": "column", "mark": "C1", "at": [0, 0], "plan": "S-T2"}]));
+    assert!(with_code(&check(&mut s, json!({})), "MARK_UNKNOWN").is_empty());
+    let mut schedule = member_schedule();
+    schedule["at"] = json!([60000, 0]);
+    schedule["replace"] = json!(true);
+    schedule["rows"].as_array_mut().unwrap().remove(0);
+    apply(&mut s, json!([schedule]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "MARK_UNKNOWN", "error");
+    let found = with_code(&r, "MARK_UNKNOWN");
+    assert_eq!(found.len(), 1, "{r}");
+    assert_eq!(
+        found[0]["message"],
+        "column `c1` has mark `C1`, which is not in the member schedule; redraw the schedule or the member",
+        "{r}"
+    );
+}
+
+#[test]
+fn a_beam_between_columns_is_supported() {
+    let mut s = metric();
+    structure_with_members(&mut s);
+    apply(
+        &mut s,
+        json!([
+            {"op": "column", "mark": "C1", "at": [0, 0], "plan": "S-T2"},
+            {"op": "column", "mark": "C1", "at": [6000, 0], "plan": "S-T2"},
+            {"op": "beam", "mark": "D1", "path": [[0, 0], [6000, 0]], "plan": "S-T2"},
+        ]),
+    );
+    assert!(with_code(&check(&mut s, json!({})), "BEAM_UNSUPPORTED").is_empty());
+    apply(&mut s, json!([{"op": "beam", "id": "d9", "mark": "D1", "path": [[6000, 0], [9000, 0]], "plan": "S-T2"}]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "BEAM_UNSUPPORTED", "warning");
+    let found = with_code(&r, "BEAM_UNSUPPORTED");
+    assert_eq!(found.len(), 1, "{r}");
+    assert_eq!(found[0]["at"], json!([9000.0, 0.0]), "{r}");
+    assert_eq!(found[0]["message"], "an end of beam `d9` at [9000, 0] rests on no column, wall or beam", "{r}");
+}
+
+#[test]
+fn a_column_with_nothing_under_it() {
+    let mut s = metric();
+    structure_with_members(&mut s);
+    common::arch::plan(&mut s, "S-T3", ("L3", 6900.0, Some(3300.0)), [20000.0, 0.0], "structure");
+    apply(
+        &mut s,
+        json!([
+            {"op": "column", "id": "c1", "mark": "C1", "at": [0, 0], "plan": "S-T2"},
+            {"op": "column", "id": "c2", "mark": "C1", "at": [20000, 0], "plan": "S-T3"},
+            {"op": "column", "id": "c3", "mark": "C1", "at": [24000, 0], "plan": "S-T3"},
+        ]),
+    );
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "COLUMN_STACK", "warning");
+    let found = with_code(&r, "COLUMN_STACK");
+    assert_eq!(found.len(), 1, "{r}");
+    assert_eq!(found[0]["message"], "column `c3` has no column under it on plan `S-T2`", "{r}");
+}
+
+#[test]
+fn a_column_on_a_footing_is_stacked() {
+    let mut s = metric();
+    structure_with_members(&mut s);
+    common::arch::plan(&mut s, "S-MONG", ("M", -1500.0, Some(1500.0)), [40000.0, 0.0], "structure");
+    apply(
+        &mut s,
+        json!([
+            {"op": "footing", "mark": "M1", "at": [40000, 0], "plan": "S-MONG"},
+            {"op": "column", "mark": "C1", "at": [0, 0], "plan": "S-T2"},
+        ]),
+    );
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "COLUMN_STACK").is_empty(), "{r}");
 }

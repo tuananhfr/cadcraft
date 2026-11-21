@@ -103,7 +103,7 @@ pub(super) fn unplaced(doc: &Drawing, report: &mut Report) {
 }
 
 /// The entities tagged as one of `kinds`, by kind and id.
-fn tagged(doc: &Drawing, kinds: &[&str]) -> BTreeMap<(String, String), Vec<Handle>> {
+pub(super) fn tagged(doc: &Drawing, kinds: &[&str]) -> BTreeMap<(String, String), Vec<Handle>> {
     let mut out: BTreeMap<(String, String), Vec<Handle>> = BTreeMap::new();
     for e in doc.model.iter() {
         let Some((kind, data)) = read_tag(&e.common) else { continue };
@@ -117,7 +117,7 @@ fn tagged(doc: &Drawing, kinds: &[&str]) -> BTreeMap<(String, String), Vec<Handl
     out
 }
 
-fn examine(doc: &Drawing, handles: &[Handle], report: &mut Report) {
+pub(super) fn examine(doc: &Drawing, handles: &[Handle], report: &mut Report) {
     for h in handles {
         if let Some(e) = doc.model.get(*h) {
             report.examine(*h, &covers(doc, e));

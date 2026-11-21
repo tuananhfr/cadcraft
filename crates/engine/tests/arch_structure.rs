@@ -5,20 +5,8 @@ mod common;
 
 use cadcraft_engine::Session;
 use cadcraft_engine::doc::EntityKind;
-use common::arch::{apply, apply_err, metric, plan, tag_of, tagged};
+use common::arch::{apply, apply_err, member_schedule, metric, plan, tag_of, tagged};
 use serde_json::{Value, json};
-
-fn member_schedule() -> Value {
-    json!({
-        "op": "schedule", "id": "bt1", "kind": "members", "at": [20000, 0],
-        "source": {"system": "ubotbuild", "project_id": 7, "jobs": ["123"], "calculation_ids": ["c-1"], "reviewed": false},
-        "rows": [
-            {"key": "C1", "cells": {"member": "column", "b": 220, "h": 300, "concrete": "B20", "rebar": "4Ø16", "element": "C1", "module": "M-COL"}, "ok": true},
-            {"key": "D1", "cells": {"member": "beam", "b": 220, "h": 400, "concrete": "B20", "rebar": "3Ø18", "element": "D1", "module": "M10"}, "ok": true},
-            {"key": "M1", "cells": {"member": "footing", "B": 1500, "L": 1500, "H": 500, "concrete": "B20", "rebar": "Ø12a150", "element": "M1", "module": "M01"}, "ok": false},
-        ],
-    })
-}
 
 /// Plan `S-T2` (structure, level L2 at 3600, 3300 high) and the member schedule `bt1` beside it.
 fn members(s: &mut Session) {

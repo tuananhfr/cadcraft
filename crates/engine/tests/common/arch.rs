@@ -35,6 +35,20 @@ pub fn plan(s: &mut Session, id: &str, level: (&str, f64, Option<f64>), origin: 
     apply(s, json!([plan_op(id, level, origin, discipline)]));
 }
 
+/// The member schedule `bt1` of rows C1 (column 220x300), D1 (beam 220x400) and M1 (footing
+/// 1500x1500x500, failing its check), as pi-core's `cad_schedule` sends it.
+pub fn member_schedule() -> Value {
+    json!({
+        "op": "schedule", "id": "bt1", "kind": "members", "at": [20000, 0],
+        "source": {"system": "ubotbuild", "project_id": 7, "jobs": ["123"], "calculation_ids": ["c-1"], "reviewed": false},
+        "rows": [
+            {"key": "C1", "cells": {"member": "column", "b": 220, "h": 300, "concrete": "B20", "rebar": "4Ø16", "element": "C1", "module": "M-COL"}, "ok": true},
+            {"key": "D1", "cells": {"member": "beam", "b": 220, "h": 400, "concrete": "B20", "rebar": "3Ø18", "element": "D1", "module": "M10"}, "ok": true},
+            {"key": "M1", "cells": {"member": "footing", "B": 1500, "L": 1500, "H": 500, "concrete": "B20", "rebar": "Ø12a150", "element": "M1", "module": "M01"}, "ok": false},
+        ],
+    })
+}
+
 /// Runs `arch.apply`, which must fail and leave the drawing and its undo history as they were;
 /// returns the error text.
 pub fn apply_err(s: &mut Session, ops: Value) -> String {
