@@ -661,8 +661,8 @@ impl Store {
                         self.close_form(&instance_id, "");
                         FormState::Failed(failure.message)
                     }
-                    // A pi-core that predates form answers from the panel.
-                    "not_found" => FormState::Failed(FORMS_UNSUPPORTED.to_owned()),
+                    // A pi-core that predates form answers from the panel; a deleted form is `not_found` too.
+                    "not_found" if failure.message.starts_with("Unknown method") => FormState::Failed(FORMS_UNSUPPORTED.to_owned()),
                     _ => FormState::Failed(failure.message),
                 };
                 self.forms.insert(instance_id, state);

@@ -741,3 +741,12 @@ fn an_old_pi_core_without_forms_submit_says_to_use_the_web() {
     wait_for(&chat, "failed", |chat| chat.form_state("i1") != FormState::Sending);
     assert_eq!(chat.form_state("i1"), FormState::Failed("Máy chủ pi-core chưa nhận biểu mẫu từ UbotCAD; điền trên web.".into()));
 }
+
+#[test]
+fn a_deleted_form_shows_pi_cores_message() {
+    let (_listener, chat, mut peer) = online();
+    let request = submitted_form(&chat, &mut peer);
+    peer.fail(&request, "not_found", "Form not found");
+    wait_for(&chat, "failed", |chat| chat.form_state("i1") != FormState::Sending);
+    assert_eq!(chat.form_state("i1"), FormState::Failed("Form not found".into()));
+}
