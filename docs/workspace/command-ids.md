@@ -399,6 +399,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `spline` | `cad.draw.spline` | Draw | model, paper | available | edit | spl |
 | `spline.cv` | `cad.draw.spline.cv` | Draw | model, paper | available | edit |  |
 | `splinedit` | `cad.modify.splinedit` | Modify | model, paper | available | edit | spe |
+| `standard.apply` | `cad.other.standard.apply` | Other | model, paper | available | edit |  |
 | `status` | `cad.tools.status` | Tools | model, paper | available | read |  |
 | `stretch` | `cad.modify.stretch` | Modify | model, paper | available | edit | s |
 | `style` | `cad.format.style` | Format | model, paper | available | edit | st |

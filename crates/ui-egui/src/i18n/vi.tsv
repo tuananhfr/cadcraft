@@ -5400,6 +5400,20 @@ echo	there is no plot styles folder that can be written here	không có thư m�
 	Detect in Drawing	Nhận diện trong bản vẽ
 	`kinds` must be a list of walls, axes and rooms	`kinds` phải là danh sách gồm walls, axes và rooms
 	`layers` must be a list of layer names	`layers` phải là danh sách tên lớp
+	Apply Drafting Standard	Áp dụng tiêu chuẩn bản vẽ
+	`id` must be 1 to {max} characters	`id` phải dài từ 1 đến {max} ký tự
+	`{field}` holds more than {max} entries	`{field}` có hơn {max} mục
+	`scale` must be "1:N" with N from 1 to 100000	`scale` phải có dạng "1:N" với N từ 1 đến 100000
+	`{name}` is not a valid layer name	`{name}` không phải tên lớp hợp lệ
+	layer `{name}`: `color` must be 1 to 255, "r,g,b" or a colour name	lớp `{name}`: `color` phải là số từ 1 đến 255, "r,g,b" hoặc tên màu
+	layer `{name}`: `lineweight` must be a standard lineweight in mm, such as 0.13, 0.18, 0.25 or 0.35	lớp `{name}`: `lineweight` phải là một độ dày nét chuẩn tính bằng mm, như 0.13, 0.18, 0.25 hoặc 0.35
+	`{name}` is not a valid text style name	`{name}` không phải tên kiểu chữ hợp lệ
+	text style `{name}` needs a `font`	kiểu chữ `{name}` cần có `font`
+	text style `{name}`: `width_factor` must be above 0 and at most 100	kiểu chữ `{name}`: `width_factor` phải lớn hơn 0 và không quá 100
+	text style `{name}`: `height` must be 0 or more	kiểu chữ `{name}`: `height` phải từ 0 trở lên
+	`{name}` is not a valid dimension style name	`{name}` không phải tên kiểu kích thước hợp lệ
+	dimension style `{name}`: `{key}` is not a DIM* variable	kiểu kích thước `{name}`: `{key}` không phải biến DIM*
+	dimension style `{name}`: unusable values for {values}	kiểu kích thước `{name}`: giá trị không dùng được cho {values}
 	give exactly one of `point`, `window` and `handles`	chỉ đưa một trong `point`, `window` và `handles`
 	`point` must be [x, y]	`point` phải là [x, y]
 	Discard AI Turn	Bỏ lượt vẽ của AI

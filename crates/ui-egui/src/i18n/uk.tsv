@@ -4647,6 +4647,7 @@ echo	there is no plot styles folder that can be written here	тут немає �
 	Check Drawing	Перевірка креслення
 	Locate in Drawing	Пошук місця в кресленні
 	Detect in Drawing	Розпізнавання в кресленні
+	Apply Drafting Standard	Застосувати стандарт креслення
 	Discard AI Turn	Відкинути хід ШІ
 	Point for AI	Вказати для ШІ
 	Chuyển sang Model để chỉ cho AI	Перейдіть у Model, щоб вказати для ШІ
