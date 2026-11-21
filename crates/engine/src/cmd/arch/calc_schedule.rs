@@ -81,6 +81,15 @@ pub(super) fn build(op: &Schedule, cx: &mut Ctx) -> Result<Vec<Handle>> {
 /// The rows of the schedules of `table` in the drawing, by key; a key in two schedules reads from
 /// the one drawn later.
 pub(crate) fn rows(doc: &Drawing, table: ScheduleKind) -> BTreeMap<String, RowRec> {
+    collect(doc, table, None)
+}
+
+/// The rows of the schedules of `table` drawn for plan `plan`, by key, as [`rows`] reads them.
+pub(crate) fn rows_of_plan(doc: &Drawing, table: ScheduleKind, plan: &str) -> BTreeMap<String, RowRec> {
+    collect(doc, table, Some(plan))
+}
+
+fn collect(doc: &Drawing, table: ScheduleKind, plan: Option<&str>) -> BTreeMap<String, RowRec> {
     let mut out = BTreeMap::new();
     for e in doc.model.iter() {
         if !matches!(e.kind, EntityKind::Text(_)) {
@@ -88,6 +97,9 @@ pub(crate) fn rows(doc: &Drawing, table: ScheduleKind) -> BTreeMap<String, RowRe
         }
         let Some((kind, data)) = read_tag(&e.common) else { continue };
         if kind != ROW_KIND || data.get("table").and_then(Value::as_str) != Some(table.name()) {
+            continue;
+        }
+        if plan.is_some_and(|p| data.get("plan").and_then(Value::as_str) != Some(p)) {
             continue;
         }
         let (Some(key), Some(Value::Object(cells))) = (data.get("key").and_then(Value::as_str), data.get("row")) else {

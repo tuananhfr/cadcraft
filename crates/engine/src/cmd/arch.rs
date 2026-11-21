@@ -28,6 +28,7 @@ mod locate;
 mod loops;
 mod marks;
 mod member;
+mod mep;
 mod modify;
 pub(crate) mod names;
 mod opening;
@@ -82,7 +83,7 @@ use crate::{EngineError, Result, Session, Snapshot};
 
 const ID: &str = "arch.apply";
 
-const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title|section_mark|elevation_mark|detail_mark|schedule|block|plan|column|beam|footing|slab|stair|fixture|lift|ramp|section|elevation, ...}] (1 to 500; all or nothing, one undo step; \
+const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title|section_mark|elevation_mark|detail_mark|schedule|block|plan|column|beam|footing|slab|stair|fixture|mep_point|mep_run|lift|ramp|section|elevation, ...}] (1 to 500; all or nothing, one undo step; \
                       opening: {..., mark?: 1 to 16 characters (a door or window tag beside it, reading the mark and width x height \
                       in mm), height?, sill?, head? (above the floor: sill 900 mm for a window, else 0; head 2200 mm, or sill + height)}; \
                       wall: {..., plan?: plan id (default the plan whose extent holds its first point), base?: its bottom above \
@@ -140,7 +141,17 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       next level, or the level's height, over 175 mm, rounded up), going? (default 260 mm), landings?: [{at: the riser \
                       it follows, turn: 0|90|-90|180|-180}], show?: base|top|full (default base: cut 1200 mm above the floor, the \
                       treads above it hidden; top: seen from the floor above), plan?: plan id (default the plan holding `start`), id?} \
-                      (runs, landings, a line per riser, the walk line with its arrow and LÊN or XUỐNG; ids st<n>);                       fixture: {symbol: a block the drawing has, else a built-in one: wc, lavabo, shower, kitchen_sink, bathtub,                       urinal, floor_drain, water_point, light, light_wall, socket, switch, switch_2, panel, fan, riser, at, angle?:                       degrees, plan?: plan id (default the plan holding `at`), id?} (one INSERT on the fixture layer, a built-in                       symbol at its real size; ids f<n>);                       lift: {at: the shaft's corner, size: [width, depth], angle?: degrees about `at`, door_side?:                       bottom|top|left|right (default bottom), door_width? (default 800 mm), plan?: plan id (default the plan                       holding `at`), id?} (the shaft, its diagonals, a heavy door line and THANG MÁY; ids tm<n>);                       ramp: {path: [[x, y], [x, y]] (its centre line, bottom to top), width, rise, plan?: plan id (default the plan                       holding the first point), id?} (its outline, an arrow up and its slope i = p%; ids dc<n>); \
+                      (runs, landings, a line per riser, the walk line with its arrow and LÊN or XUỐNG; ids st<n>);                       fixture: {symbol: a block the drawing has, else a built-in one: wc, lavabo, shower, kitchen_sink, bathtub,                       urinal, floor_drain, water_point, light, light_wall, socket, switch, switch_2, panel, fan, riser, at, angle?:                       degrees, plan?: plan id (default the plan holding `at`), id?} (one INSERT on the fixture layer, a built-in                       symbol at its real size; ids f<n>); \
+                      mep_point: {system: cold|hot|drain|vent|lighting|power, symbol (as fixture's), at, angle?: degrees, ref?: a \
+                      schedule key (a circuit) written beside it, label?: up to 64 characters (sketches only: refused on water and \
+                      electrical plans), plan?: plan id (default the plan holding `at`), id?} (one INSERT on the system's layer; \
+                      ids e<n>); \
+                      mep_run: {system, path: [[x, y], ...], ref?: a key of the plan's water or electrical schedule (required on \
+                      those plans), plan?: plan id (default the plan holding the first point), id?} (a polyline on the system's \
+                      layer; on a water or electrical plan labelled `<key> — <label>` from the row along its longest segment, a \
+                      drain with a flow arrow; water plans take cold, hot, drain and vent, electrical plans lighting and power; \
+                      ids o<n>); \
+                      lift: {at: the shaft's corner, size: [width, depth], angle?: degrees about `at`, door_side?:                       bottom|top|left|right (default bottom), door_width? (default 800 mm), plan?: plan id (default the plan                       holding `at`), id?} (the shaft, its diagonals, a heavy door line and THANG MÁY; ids tm<n>);                       ramp: {path: [[x, y], [x, y]] (its centre line, bottom to top), width, rise, plan?: plan id (default the plan                       holding the first point), id?} (its outline, an arrow up and its slope i = p%; ids dc<n>); \
                       section: {plan: plan id (`cut` is in its coordinates), cut: [[x, y], [x, y]] (the cut line), look?: left|right \
                       (the side of the cut line's first -> last point it looks toward, default left), depth?: how far beyond the cut \
                       it shows (default all), at: [x, y] (where level +-0.000 meets the cut's first point), ground?: the ground \
@@ -445,6 +456,8 @@ fn step(op: &Op) -> Step<'_> {
         Op::Section(o) => Step::Build(o),
         Op::Elevation(o) => Step::Build(o),
         Op::Footing(o) => Step::Build(o),
+        Op::MepPoint(o) => Step::Build(o),
+        Op::MepRun(o) => Step::Build(o),
     }
 }
 

@@ -351,3 +351,103 @@ fn a_later_turn_refreshes_the_background_without_approval() {
     assert_eq!(now.len(), first.len());
     assert!(now.iter().all(|h| !first.contains(h)), "the old copies are gone");
 }
+
+/// Plan `E-T1` (electrical) at the origin and plan `N-T1` (water) at `[40000, 0]`, both of level
+/// L1, and the water schedule `bt2` of `N-T1`: CN1 cold `PPR Ø25`, TN1 drain `uPVC Ø90 i=2%`.
+fn mep_plans(s: &mut Session) {
+    plan(s, "E-T1", ("L1", 0.0, Some(3600.0)), [0.0, 0.0], "electrical");
+    plan(s, "N-T1", ("L1", 0.0, Some(3600.0)), [40000.0, 0.0], "water");
+    let mut op = member_schedule();
+    op["id"] = json!("bt2");
+    op["kind"] = json!("water");
+    op["plan"] = json!("N-T1");
+    op["at"] = json!([80000, 0]);
+    op["rows"] = json!([
+        {"key": "CN1", "cells": {"system": "cold", "label": "PPR Ø25"}},
+        {"key": "TN1", "cells": {"system": "drain", "label": "uPVC Ø90 i=2%"}},
+    ]);
+    apply(s, json!([op]));
+}
+
+#[test]
+fn a_light_on_its_layer() {
+    let mut s = metric();
+    mep_plans(&mut s);
+    apply(&mut s, json!([{"op": "mep_point", "system": "lighting", "symbol": "light", "at": [2000, 2000]}]));
+    let d = s.doc().unwrap();
+    let points = tagged(&s, "mep_point");
+    let inserts: Vec<(String, String)> = points
+        .iter()
+        .filter_map(|h| {
+            let e = d.entity(*h)?;
+            match &e.kind {
+                EntityKind::Insert(i) => Some((i.block.clone(), e.common.layer.clone())),
+                _ => None,
+            }
+        })
+        .collect();
+    assert_eq!(inserts, [("PICORE_LIGHT".to_string(), "E-LITE".to_string())]);
+    let tag = tag_of(&s, points[0]).unwrap();
+    assert_eq!((tag["system"].as_str(), tag["plan"].as_str(), tag["id"].as_str()), (Some("lighting"), Some("E-T1"), Some("e1")), "{tag}");
+}
+
+#[test]
+fn a_water_run_needs_ref() {
+    let mut s = metric();
+    mep_plans(&mut s);
+    let err = apply_err(&mut s, json!([{"op": "mep_run", "system": "cold", "path": [[40000, 0], [43000, 0]]}]));
+    assert!(err.contains("a run on a water plan needs `ref`"), "{err}");
+}
+
+#[test]
+fn the_run_label_comes_from_the_row() {
+    let mut s = metric();
+    mep_plans(&mut s);
+    apply(&mut s, json!([{"op": "mep_run", "system": "cold", "path": [[0, 0], [3000, 0], [3000, 1000]], "ref": "CN1", "plan": "N-T1"}]));
+    let d = s.doc().unwrap();
+    let run = tagged(&s, "mep_run");
+    assert!(
+        run.iter().any(|h| d.entity(*h).is_some_and(|e| matches!(e.kind, EntityKind::LwPolyline(_)) && e.common.layer == "P-DOMW-CWTR")),
+        "no run polyline on P-DOMW-CWTR"
+    );
+    let label = run
+        .iter()
+        .find_map(|h| match &d.entity(*h)?.kind {
+            EntityKind::Text(t) if t.value == "CN1 — PPR Ø25" => Some(t.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no run label: {:?}", placed_texts(&s)));
+    let at = label.align_pt.unwrap_or(label.insert);
+    assert!((at.x - 1500.0).abs() <= 300.0, "{at:?}");
+    assert!(label.rotation.abs() < 1e-9, "{}", label.rotation);
+    let ref_err = apply_err(&mut s, json!([{"op": "mep_run", "system": "cold", "path": [[0, 0], [3000, 0]], "ref": "CN9", "plan": "N-T1"}]));
+    assert!(ref_err.contains("ref `CN9` is not in the water schedule; the keys there are CN1, TN1"), "{ref_err}");
+    let system_err = apply_err(&mut s, json!([{"op": "mep_run", "system": "drain", "path": [[0, 0], [3000, 0]], "ref": "CN1", "plan": "N-T1"}]));
+    assert!(system_err.contains("ref `CN1` is a cold row, not drain"), "{system_err}");
+}
+
+#[test]
+fn a_drain_run_has_a_flow_arrow() {
+    let mut s = metric();
+    mep_plans(&mut s);
+    apply(&mut s, json!([{"op": "mep_run", "system": "drain", "path": [[40000, 0], [40000, 4000]], "ref": "TN1"}]));
+    let d = s.doc().unwrap();
+    let arrows = tagged(&s, "mep_run").into_iter().filter(|h| matches!(&d.entity(*h).unwrap().kind, EntityKind::Hatch(h) if h.solid)).count();
+    assert_eq!(arrows, 1);
+}
+
+#[test]
+fn the_system_must_fit_the_plan() {
+    let mut s = metric();
+    mep_plans(&mut s);
+    let err = apply_err(&mut s, json!([{"op": "mep_point", "system": "lighting", "symbol": "light", "at": [42000, 2000], "plan": "N-T1"}]));
+    assert!(err.contains("system `lighting` does not go on a water plan"), "{err}");
+}
+
+#[test]
+fn free_labels_are_refused_on_discipline_plans() {
+    let mut s = metric();
+    mep_plans(&mut s);
+    let err = apply_err(&mut s, json!([{"op": "mep_point", "system": "lighting", "symbol": "light", "at": [2000, 2000], "label": "2x40W", "plan": "E-T1"}]));
+    assert!(err.contains("free labels are not allowed on water and electrical plans; use `ref`"), "{err}");
+}
