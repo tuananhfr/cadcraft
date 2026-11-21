@@ -9,7 +9,9 @@ use std::sync::Arc;
 use cadcraft_engine::Session;
 use cadcraft_engine::doc::color::Color;
 use cadcraft_engine::doc::geom::{PolyVertex, Vec2, Vec3};
-use cadcraft_engine::doc::{Arc as ArcKind, Block, Common, Entity, EntityKind, Handle, Insert, Line, Lineweight, LwPolyline, Space};
+use cadcraft_engine::doc::{
+    Arc as ArcKind, Attrib, Block, Common, Entity, EntityKind, Handle, Insert, Line, Lineweight, LwPolyline, Space, Text, TextStyle,
+};
 use cadcraft_engine::remote::{with_confirmed, with_remote_input};
 use common::arch::{apply, tag_of, tagged};
 use serde_json::{Value, json};
@@ -354,4 +356,202 @@ fn adopting_a_hand_edited_ai_wall_keeps_its_openings() {
         .filter(|f| f["code"] == "ARCH_STALE" && f["message"].as_str().is_some_and(|m| m.starts_with("opening `d1`")))
         .collect();
     assert!(stale.is_empty(), "{stale:?}");
+}
+
+fn text_at(value: &str, x: f64, y: f64) -> Text {
+    Text {
+        insert: Vec3::new(x, y, 0.0),
+        align_pt: None,
+        height: 350.0,
+        value: value.into(),
+        rotation: 0.0,
+        width_factor: 1.0,
+        oblique: 0.0,
+        style: "Standard".into(),
+        halign: Default::default(),
+        valign: Default::default(),
+    }
+}
+
+fn attrib(tag: &str, text: Text) -> Attrib {
+    Attrib {
+        tag: tag.into(),
+        text,
+        invisible: false,
+        constant: false,
+        prompt: String::new(),
+        props: Default::default(),
+        multiline: None,
+        modes: Default::default(),
+        field: None,
+    }
+}
+
+/// A block `name` holding `kind` on layer `0`.
+fn block_of(s: &mut Session, name: &str, kind: EntityKind) {
+    let d = s.doc_mut().unwrap();
+    let mut b = Block::new(name);
+    let handle = d.new_handle();
+    b.entities.push(Entity { handle, common: Common::default(), kind });
+    d.blocks.insert(name.into(), Arc::new(b));
+}
+
+/// The MR.TRUNG axis bubble: an anonymous block `*U4` on `A-SYMBOLS` whose attribute `X12` holds
+/// the axis label, inserted at `(x, y)`.
+fn bubble(s: &mut Session, label: &str, x: f64, y: f64) {
+    block_of(s, "*U4", EntityKind::AttDef(attrib("X12", text_at("?", 0.0, 0.0))));
+    let EntityKind::Insert(mut ins) = insert_at("*U4", x, y) else { unreachable!() };
+    ins.attribs.push(attrib("X12", text_at(label, x, y)));
+    put(s, "A-SYMBOLS", EntityKind::Insert(ins));
+}
+
+/// Layer `A-GRID` drawn in `CENTER`.
+fn grid_layer(s: &mut Session) {
+    let d = s.doc_mut().unwrap();
+    d.ensure_layer("A-GRID");
+    d.layer_mut("A-GRID").unwrap().linetype = "CENTER".into();
+}
+
+/// The E-U13 axis: a vertical `CENTER` line on `A-GRID` from [0, 0] to [0, 20000], its bubble `B`
+/// 800 beyond its end.
+fn user_axis() -> (Session, Handle) {
+    let mut s = metric();
+    grid_layer(&mut s);
+    let h = put(&mut s, "A-GRID", line(0.0, 0.0, 0.0, 20000.0));
+    bubble(&mut s, "B", 0.0, 20800.0);
+    (s, h)
+}
+
+#[test]
+fn adopt_axes_tags_them() {
+    let (mut s, h) = user_axis();
+    let r = apply(&mut s, json!([{"op": "adopt", "window": [[-1000, -1000], [1000, 22000]], "kinds": ["axis"]}]));
+    assert_eq!(r["ops"][0]["adopted"], json!([{"kind": "axis", "id": "g1:B", "from": [h.hex()]}]), "{r}");
+    let tag = tag_of(&s, h).expect("the axis line is tagged");
+    assert_eq!(
+        (tag["kind"].as_str(), tag["id"].as_str(), tag["axis"].as_str(), tag["dir"].as_str()),
+        (Some("grid"), Some("g1"), Some("B"), Some("x")),
+        "{tag}"
+    );
+    assert!(near(&tag["at"], 0.0), "{tag}");
+    assert_eq!(tag["adopted"], true, "{tag}");
+    let EntityKind::Line(l) = &s.doc().unwrap().entity(h).expect("the same handle").kind else { panic!("not a line") };
+    assert_eq!((l.a, l.b), (Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.0, 20000.0, 0.0)));
+    let out = s.execute("drawing.detect", &json!({"kinds": ["axes"]})).unwrap();
+    assert_eq!(out["axes"].as_array().map(|a| a.iter().map(|x| x["id"].clone()).collect::<Vec<_>>()), Some(vec![json!("g1:B")]), "{out}");
+}
+
+#[test]
+fn adopt_skips_axes_it_cannot_name() {
+    let (mut s, first) = user_axis();
+    let second = put(&mut s, "A-GRID", line(6000.0, 0.0, 6000.0, 20000.0));
+    bubble(&mut s, "B", 6000.0, 20800.0);
+    let oblique = put(&mut s, "A-GRID", line(10000.0, 0.0, 20000.0, 10000.0));
+    put(&mut s, "A-ANNO", EntityKind::Text(text_at("C", 20600.0, 10600.0)));
+    let unlabelled = put(&mut s, "A-GRID", line(0.0, -5000.0, 12000.0, -5000.0));
+    block_of(&mut s, "AXES", line(0.0, 0.0, 0.0, 20000.0));
+    put(&mut s, "A-GRID", insert_at("AXES", 30000.0, 0.0));
+    let r = apply(&mut s, json!([{"op": "adopt", "window": [[-1000, -6000], [35000, 22000]], "kinds": ["axis"]}]));
+    assert_eq!(r["ops"][0]["adopted"], json!([{"kind": "axis", "id": "g1:B", "from": [first.hex()]}]), "{r}");
+    let skipped = r["ops"][0]["skipped"].as_array().unwrap();
+    let why = |h: Handle| skipped.iter().find(|x| x["handles"] == json!([h.hex()])).map(|x| x["why"].clone());
+    assert_eq!(why(second), Some(json!("a second axis labelled B")), "{r}");
+    assert_eq!(why(oblique), Some(json!("an oblique axis")), "{r}");
+    assert_eq!(why(unlabelled), Some(json!("an axis with no label")), "{r}");
+    assert_eq!(skipped.len(), 4, "{r}");
+    assert!(skipped.iter().any(|x| x["why"] == "inside a block"), "{r}");
+    for h in [second, oblique, unlabelled] {
+        assert!(tag_of(&s, h).is_none(), "{h:?} stays untagged");
+    }
+}
+
+/// Four 110 wall outlines on `A-WALL` around a clear 3,000 × 4,000 room from [0, 0] to [3000, 4000],
+/// named `P. NGỦ 1` with its area `S=12.0m2` below; returns the name and the area text.
+fn user_room() -> (Session, [Handle; 2]) {
+    let mut s = metric();
+    s.doc_mut().unwrap().ensure_layer("A-WALL");
+    for [x0, y0, x1, y1] in
+        [[-110.0, -110.0, 3110.0, 0.0], [-110.0, 4000.0, 3110.0, 4110.0], [-110.0, 0.0, 0.0, 4000.0], [3000.0, 0.0, 3110.0, 4000.0]]
+    {
+        put(&mut s, "A-WALL", rect(x0, y0, x1, y1));
+    }
+    let name = put(&mut s, "A-ANNO", EntityKind::Text(text_at("P. NGỦ 1", 1500.0, 2200.0)));
+    let area = put(&mut s, "A-ANNO", EntityKind::Text(text_at("S=12.0m2", 1500.0, 1800.0)));
+    (s, [name, area])
+}
+
+fn text_value(s: &Session, h: Handle) -> String {
+    match &s.doc().unwrap().entity(h).expect("the text is there").kind {
+        EntityKind::Text(t) => t.value.clone(),
+        other => panic!("not a text: {other:?}"),
+    }
+}
+
+#[test]
+fn adopt_a_room_name() {
+    let (mut s, [name, area]) = user_room();
+    let r = apply(&mut s, json!([{"op": "adopt", "at": [1500, 2200], "kinds": ["room"]}]));
+    assert_eq!(r["ops"][0]["adopted"], json!([{"kind": "room", "id": "r1", "from": [name.hex(), area.hex()]}]), "{r}");
+    let tag = tag_of(&s, name).expect("the name is tagged");
+    assert_eq!((tag["kind"].as_str(), tag["id"].as_str(), tag["source"].as_str()), (Some("room"), Some("r1"), Some("boundary")), "{tag}");
+    assert_eq!(tag["name"], "P. NGỦ 1", "{tag}");
+    assert!(near(&tag["area"], 12.0), "{tag}");
+    assert_eq!(tag["adopted"], true, "{tag}");
+    let area_tag = tag_of(&s, area).expect("the area text is tagged");
+    assert_eq!((area_tag["kind"].as_str(), area_tag["id"].as_str()), (Some("room"), Some("r1")), "{area_tag}");
+    assert_eq!((text_value(&s, name).as_str(), text_value(&s, area).as_str()), ("P. NGỦ 1", "S=12.0m2"));
+    assert_eq!(tagged(&s, "wall"), Vec::<Handle>::new(), "the walls are left as drawn");
+    assert!(findings(&mut s).iter().all(|f| f["code"] != "ARCH_STALE"), "the room lies where its tag puts it");
+}
+
+#[test]
+fn adopted_rooms_can_be_renamed() {
+    let (mut s, _) = user_room();
+    apply(&mut s, json!([{"op": "adopt", "at": [1500, 2200], "kinds": ["room"]}]));
+    apply(&mut s, json!([{"op": "edit", "kind": "room", "id": "r1", "name": "P. NGỦ 2"}]));
+    let values: Vec<String> = members(&s, "room", "r1").into_iter().map(|h| text_value(&s, h)).collect();
+    assert!(values.iter().any(|v| v.starts_with("P. NGỦ 2")), "{values:?}");
+}
+
+#[test]
+fn a_slightly_tilted_axis_stays_adopted() {
+    let mut s = metric();
+    grid_layer(&mut s);
+    // About 0.29° off upright, as a customer's axis drawn without ortho.
+    let h = put(&mut s, "A-GRID", line(0.0, 0.0, 100.0, 20000.0));
+    bubble(&mut s, "B", 100.0, 20800.0);
+    let r = apply(&mut s, json!([{"op": "adopt", "window": [[-1000, -1000], [1000, 22000]], "kinds": ["axis"]}]));
+    assert_eq!(r["ops"][0]["adopted"], json!([{"kind": "axis", "id": "g1:B", "from": [h.hex()]}]), "{r}");
+    let out = s.execute("drawing.detect", &json!({"kinds": ["axes"]})).unwrap();
+    assert_eq!(out["axes"].as_array().map(|a| a.iter().map(|x| x["id"].clone()).collect::<Vec<_>>()), Some(vec![json!("g1:B")]), "{out}");
+    assert!(findings(&mut s).iter().all(|f| f["code"] != "ARCH_STALE"), "nothing is stale");
+}
+
+#[test]
+fn renaming_a_tcvn3_room_keeps_its_font() {
+    let mut s = metric();
+    s.doc_mut().unwrap().ensure_layer("A-WALL");
+    for [x0, y0, x1, y1] in
+        [[-110.0, -110.0, 3110.0, 0.0], [-110.0, 4000.0, 3110.0, 4110.0], [-110.0, 0.0, 0.0, 4000.0], [3000.0, 0.0, 3110.0, 4000.0]]
+    {
+        put(&mut s, "A-WALL", rect(x0, y0, x1, y1));
+    }
+    s.doc_mut().unwrap().text_styles.push(TextStyle { name: "VN".into(), font: ".VnTime".into(), ..TextStyle::default() });
+    let mut name = text_at("phßng ngñ", 1500.0, 2000.0);
+    name.style = "VN".into();
+    put(&mut s, "A-ANNO", EntityKind::Text(name));
+    apply(&mut s, json!([{"op": "adopt", "at": [1500, 2000], "kinds": ["room"]}]));
+    apply(&mut s, json!([{"op": "edit", "kind": "room", "id": "r1", "name": "phòng khách"}]));
+    let d = s.doc().unwrap();
+    let names: Vec<(String, String)> = members(&s, "room", "r1")
+        .into_iter()
+        .filter_map(|h| match &d.entity(h)?.kind {
+            EntityKind::Text(t) if !t.value.starts_with('S') => Some((t.value.clone(), t.style.clone())),
+            _ => None,
+        })
+        .collect();
+    // TCVN3: ò is 0xDF, á is 0xB8.
+    assert_eq!(names, vec![("ph\u{DF}ng kh\u{B8}ch".to_string(), "VN".to_string())]);
+    let out = s.execute("drawing.detect", &json!({"kinds": ["rooms"]})).unwrap();
+    assert_eq!(out["rooms"].as_array().map(|r| r.iter().map(|x| x["name"].clone()).collect::<Vec<_>>()), Some(vec![json!("phòng khách")]), "{out}");
 }

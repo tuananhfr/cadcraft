@@ -20,6 +20,7 @@ use super::text::{label, line};
 use super::wall::{Face, Shape};
 use super::{Build, Ctx, LIMIT, Role, invalid, loops, opening, place, point, positive, tag, units, wall};
 use crate::Result;
+use crate::cmd::inquiry::readable::{legacy_style, writable};
 
 pub(crate) const KIND: &str = "room";
 
@@ -122,17 +123,18 @@ fn put(cx: &mut Ctx, room: &Room, face: RoomFace, old: Option<&Old>) -> Result<(
     let height = positive("text_height", room.text_height.unwrap_or(units::ROOM_TEXT_MM * cx.paper))?;
     let area = (shoelace(&outline).abs() - holes.iter().map(|h| shoelace(h).abs()).sum::<f64>()) * square_metres(cx.doc);
     let label = format!("S = {area:.1} m²").replace('.', ",");
-    let (id, looks) = match old {
+    let (id, looks, legacy) = match old {
         None => {
             let replaced = replace(cx, room.id.as_deref(), &outline);
-            (tag::new_id(room.id.as_deref().or(replaced.as_deref()), "r", &tag::ids(cx.doc, KIND), KIND)?, Vec::new())
+            (tag::new_id(room.id.as_deref().or(replaced.as_deref()), "r", &tag::ids(cx.doc, KIND), KIND)?, Vec::new(), None)
         }
         Some(old) => {
             let looks: Vec<Common> = old.texts.iter().filter_map(|h| cx.doc.entity(*h)).map(|e| e.common.clone()).collect();
+            let legacy = old.texts.iter().find_map(|h| legacy_font(cx.doc, *h));
             for h in old.texts {
                 cx.doc.remove_entity(*h);
             }
-            (old.id.to_string(), looks)
+            (old.id.to_string(), looks, legacy)
         }
     };
     let ring = |r: &[Vec2]| r.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>();
@@ -158,7 +160,14 @@ fn put(cx: &mut Ctx, room: &Room, face: RoomFace, old: Option<&Old>) -> Result<(
             fields.entry(k.clone()).or_insert_with(|| v.clone());
         }
     }
-    let [name_text, area_text] = labels(cx, &outline, &holes, name, &label, height);
+    let [mut name_text, mut area_text] = labels(cx, &outline, &holes, name, &label, height);
+    // A user's room in a legacy Vietnamese font stays in it, so their drawing reads alike.
+    if let Some((style, like)) = &legacy {
+        for t in [&mut name_text, &mut area_text] {
+            t.value = writable(cx.doc, &t.value, style, like);
+            t.style.clone_from(style);
+        }
+    }
     let made = vec![
         cx.add_tagged(Role::Room, EntityKind::Text(name_text), KIND, &data)?,
         cx.add_tagged(Role::Room, EntityKind::Text(area_text), KIND, &data)?,
@@ -170,6 +179,14 @@ fn put(cx: &mut Ctx, room: &Room, face: RoomFace, old: Option<&Old>) -> Result<(
         })?;
     }
     Ok((id, area, made))
+}
+
+/// The style and value of the TEXT `h` when its style's font is a legacy Vietnamese one.
+fn legacy_font(d: &Drawing, h: Handle) -> Option<(String, String)> {
+    match &d.entity(h)?.kind {
+        EntityKind::Text(t) if legacy_style(d, &t.style).is_some() => Some((t.style.clone(), t.value.clone())),
+        _ => None,
+    }
 }
 
 /// The tagged rooms still in place, by id: the tag and the texts.

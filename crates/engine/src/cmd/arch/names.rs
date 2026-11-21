@@ -94,19 +94,25 @@ fn tagged_axes(doc: &Drawing) -> Vec<GridAxis> {
 
 /// A detected axis as a grid axis: only a labelled one, since a name needs its label, and only
 /// upright or level, since `GridAxis` is a line x = at or y = at.
-fn placed(a: &detect::Axis) -> Option<GridAxis> {
+pub(super) fn placed(a: &detect::Axis) -> Option<GridAxis> {
     let label = a.label.clone()?;
-    let d = a.b - a.a;
+    let (axis, at) = upright_or_level(a.a, a.b)?;
+    Some(GridAxis { label, axis, at, handle: a.handle })
+}
+
+/// The line x = at (`X`) or y = at (`Y`) the line from `a` to `b` stands for, when it is within
+/// [`MAX_TILT_DEG`] of upright or level: `at` is its mean x or y.
+pub(super) fn upright_or_level(a: Vec2, b: Vec2) -> Option<(Axis, f64)> {
+    let d = b - a;
     let off_upright = d.x.abs().atan2(d.y.abs());
     let tilt = MAX_TILT_DEG.to_radians();
-    let (axis, at) = if off_upright <= tilt {
-        (Axis::X, (a.a.x + a.b.x) / 2.0)
+    if off_upright <= tilt {
+        Some((Axis::X, (a.x + b.x) / 2.0))
     } else if std::f64::consts::FRAC_PI_2 - off_upright <= tilt {
-        (Axis::Y, (a.a.y + a.b.y) / 2.0)
+        Some((Axis::Y, (a.y + b.y) / 2.0))
     } else {
-        return None;
-    };
-    Some(GridAxis { label, axis, at, handle: a.handle })
+        None
+    }
 }
 
 /// The rooms: the tagged ones still in place, one per room id, then the rooms `drawing.detect`

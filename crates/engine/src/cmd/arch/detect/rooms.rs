@@ -43,7 +43,6 @@ pub(crate) struct Room {
     pub area_text: Option<String>,
     pub boundary: Option<Vec<Vec2>>,
     /// The name text, then the area text; a reference holding them as attributes.
-    #[allow(dead_code, reason = "adopt tags these texts as the room")]
     pub handles: Vec<Handle>,
 }
 

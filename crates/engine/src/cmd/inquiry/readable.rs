@@ -1,5 +1,9 @@
 //! Text as a reader sees it: legacy Vietnamese (TCVN3, VNI) decoded to Unicode, and the value a
-//! dimension shows. Stored text never changes; this is for queries and their answers.
+//! dimension shows. Stored text never changes; this is for queries and their answers, and the
+//! way back for text written in the user's legacy font.
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use cadcraft_doc::{DimKind, Dimension, Drawing};
 use cadcraft_fonts::LegacyVi;
@@ -23,12 +27,92 @@ pub(crate) fn readable_mtext(d: &Drawing, contents: &str, style: Option<&str>) -
     decoded(d, contents, &cadcraft_fonts::plain_mtext(contents), style)
 }
 
+/// The legacy Vietnamese encoding the font of text style `name` (family first) implies.
+pub(crate) fn legacy_style(d: &Drawing, name: &str) -> Option<LegacyVi> {
+    d.text_style(name).and_then(|st| LegacyVi::from_name(&st.family).or_else(|| LegacyVi::from_name(&st.font)))
+}
+
+/// Unicode `text` as a TEXT in style `style` stores it so its font draws it: TCVN3 or VNI bytes
+/// for a legacy Vietnamese font, as is for any other. A font that does not say which encoding
+/// takes the one `like`, a text in it, is in: VNI, Unicode, else TCVN3.
+pub(crate) fn writable(d: &Drawing, text: &str, style: &str, like: &str) -> String {
+    let encoding = match legacy_style(d, style) {
+        None => return text.to_string(),
+        Some(LegacyVi::Guess { upper }) => match readable(d, like, Some(style)).legacy {
+            Some("VNI") => LegacyVi::Vni,
+            None if like.chars().any(|c| u32::from(c) > 0xFF) => return text.to_string(),
+            _ => LegacyVi::Tcvn3 { upper },
+        },
+        Some(encoding) => encoding,
+    };
+    encode(encoding, text)
+}
+
+/// `text` in `encoding`'s bytes, each as the Latin-1 character a drawing stores; a character the
+/// encoding has no code for stays as it is. A guessing encoding leaves the text as it is.
+pub(crate) fn encode(encoding: LegacyVi, text: &str) -> String {
+    match encoding {
+        LegacyVi::Tcvn3 { upper } => text.chars().map(|c| LegacyVi::unicode_to_tcvn3(c, upper).unwrap_or(c)).collect(),
+        LegacyVi::Vni => {
+            let codes = vni_codes();
+            let mut out = String::with_capacity(text.len() * 2);
+            for c in text.chars() {
+                match codes.get(&c) {
+                    Some(code) => out.push_str(code),
+                    None => out.push(c),
+                }
+            }
+            out
+        }
+        LegacyVi::Guess { .. } => text.to_string(),
+    }
+}
+
+/// The VNI code of each Unicode letter VNI draws, read off the decoder: a byte it turns into
+/// another letter, else a letter and a mark of the letter's case that it joins into one.
+fn vni_codes() -> &'static HashMap<char, String> {
+    static CODES: OnceLock<HashMap<char, String>> = OnceLock::new();
+    CODES.get_or_init(|| {
+        let latin1 = || (0x20_u8..=0xFF).filter(|b| !(0x7F..0xA0).contains(b)).map(char::from);
+        let mut codes: HashMap<char, String> = HashMap::new();
+        for c in latin1() {
+            let s = c.to_string();
+            if let Some(d) = one_char(&LegacyVi::Vni.decode(&s)).filter(|d| *d != c) {
+                codes.entry(d).or_insert(s);
+            }
+        }
+        // Marks go on letters: a plain one, or one VNI writes as a byte of its own (ơ, ư).
+        let letters: Vec<char> = latin1().filter(|c| c.is_ascii_alphabetic() || codes.values().any(|s| s.starts_with(*c))).collect();
+        let mut pairs: Vec<(char, String, bool)> = Vec::new();
+        for &base in &letters {
+            for mark in latin1().filter(|m| !m.is_ascii()) {
+                let s: String = [base, mark].into_iter().collect();
+                if let Some(d) = one_char(&LegacyVi::Vni.decode(&s)) {
+                    // A capital takes the capital mark (the byte − 0x20), as VNI typing does.
+                    let same_case = d.is_uppercase() == (u32::from(mark) < 0xE0);
+                    pairs.push((d, s, same_case));
+                }
+            }
+        }
+        pairs.sort_by_key(|(_, _, same_case)| !*same_case);
+        for (d, s, _) in pairs {
+            codes.entry(d).or_insert(s);
+        }
+        codes
+    })
+}
+
+fn one_char(s: &str) -> Option<char> {
+    let mut chars = s.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) => Some(c),
+        _ => None,
+    }
+}
+
 fn decoded(d: &Drawing, codes: &str, shown: &str, style: Option<&str>) -> Readable {
     let shown = without_line_codes(shown);
-    let encoding = style
-        .and_then(|name| d.text_style(name))
-        .and_then(|st| LegacyVi::from_name(&st.family).or_else(|| LegacyVi::from_name(&st.font)))
-        .or_else(|| inline_font(codes).and_then(LegacyVi::from_name));
+    let encoding = style.and_then(|name| legacy_style(d, name)).or_else(|| inline_font(codes).and_then(LegacyVi::from_name));
     let Some(encoding) = encoding else { return Readable { text: shown, legacy: None } };
     let text = encoding.decode(&shown).into_owned();
     if text == shown {
@@ -162,6 +246,20 @@ mod tests {
         let r = readable(&d, "Phòng ngủ", Some("Standard"));
         assert_eq!(r.text, "Phòng ngủ");
         assert_eq!(r.legacy, None);
+    }
+
+    #[test]
+    fn encoding_round_trips_through_the_decoder() {
+        let sample = "Phòng khách, mặt bằng tầng để xây, Đường Ơn";
+        for encoding in [LegacyVi::Tcvn3 { upper: false }, LegacyVi::Vni] {
+            let stored = encode(encoding, sample);
+            assert!(stored.chars().all(|c| u32::from(c) <= 0xFF), "{encoding:?}: {stored:?}");
+            assert_eq!(encoding.decode(&stored), sample, "{encoding:?}");
+        }
+        assert_eq!(encode(LegacyVi::Tcvn3 { upper: false }, "phòng"), "phßng");
+        assert_eq!(encode(LegacyVi::Vni, "Mại tới đâu"), bytes(b"Ma\xefi t\xf4\xf9i \xf1a\xe2u"));
+        let d = with_style("VN", ".VnTime");
+        assert_eq!(writable(&d, "phòng", "Standard", ""), "phòng", "a Unicode style is written as is");
     }
 
     #[test]
