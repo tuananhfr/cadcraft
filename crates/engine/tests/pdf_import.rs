@@ -63,7 +63,8 @@ fn on_layer(s: &Session) -> Vec<Entity> {
 }
 
 fn the_line(s: &Session) -> (Vec2, Vec2) {
-    let lines: Vec<_> = on_layer(s).into_iter().filter_map(|e| if let EntityKind::Line(l) = e.kind { Some((l.a.xy(), l.b.xy())) } else { None }).collect();
+    let lines: Vec<_> =
+        on_layer(s).into_iter().filter_map(|e| if let EntityKind::Line(l) = e.kind { Some((l.a.xy(), l.b.xy())) } else { None }).collect();
     assert_eq!(lines.len(), 1, "{lines:?}");
     lines[0]
 }

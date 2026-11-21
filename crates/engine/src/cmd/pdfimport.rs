@@ -82,7 +82,11 @@ fn run_pdfimport(s: &mut Session, p: &Value) -> Result<Value> {
     let bytes = super::file::base64_decode(data).ok_or_else(|| bad("pdfimport", "invalid base64"))?;
     let page = match p.get("page") {
         None | Some(Value::Null) => 1,
-        Some(v) => v.as_u64().and_then(|n| u32::try_from(n).ok()).filter(|n| *n >= 1).ok_or_else(|| bad("pdfimport", "`page` must be a page number from 1"))?,
+        Some(v) => v
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| *n >= 1)
+            .ok_or_else(|| bad("pdfimport", "`page` must be a page number from 1"))?,
     };
     let at = point_param(p, "at").unwrap_or(Vec2::ZERO);
     let scale = match p.get("scale") {

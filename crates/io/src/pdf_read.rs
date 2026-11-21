@@ -318,7 +318,14 @@ impl<'a> Reader<'a> {
         match stream.dict.get(b"Subtype").and_then(Object::as_name) {
             Ok(b"Image") => self.skipped_images += 1,
             Ok(b"Form") if depth < MAX_FORM_DEPTH => {
-                let matrix = stream.dict.get(b"Matrix").ok().and_then(|o| doc.dereference(o).ok()).and_then(|(_, o)| o.as_array().ok()).and_then(|a| Matrix::from_operands(a)).unwrap_or(Matrix::IDENTITY);
+                let matrix = stream
+                    .dict
+                    .get(b"Matrix")
+                    .ok()
+                    .and_then(|o| doc.dereference(o).ok())
+                    .and_then(|(_, o)| o.as_array().ok())
+                    .and_then(|a| Matrix::from_operands(a))
+                    .unwrap_or(Matrix::IDENTITY);
                 let own = stream.dict.get(b"Resources").ok().and_then(|o| dict(doc, o));
                 let content = stream.get_plain_content_with_limit(MAX_CONTENT).map_err(|_| too_large())?;
                 self.run(&content, own.or(resources), matrix.then(ctm), depth + 1)?;
