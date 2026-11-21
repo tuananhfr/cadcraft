@@ -437,3 +437,42 @@ fn an_adopted_wall_is_cut_by_the_column_in_it() {
     assert_eq!(r["ops"][0]["adopted"].as_array().map(Vec::len), Some(1), "{r}");
     assert_cut_by_column(&s, 110.0, 150.0);
 }
+
+#[test]
+fn beam_draws_two_hidden_lines() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "beam", "path": [[0, 0], [6000, 0]], "width": 220, "depth": 400}]));
+    let es = entities(&s, "beam");
+    let mut sides: Vec<(f64, f64, f64)> = es
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Line(l) if (l.a.y - l.b.y).abs() < 1e-9 => Some((l.a.y, l.a.x.min(l.b.x), l.a.x.max(l.b.x))),
+            _ => None,
+        })
+        .collect();
+    sides.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(sides, [(-110.0, 0.0, 6000.0), (110.0, 0.0, 6000.0)], "{es:?}");
+    assert!(es.iter().all(|e| e.common.layer == "S-BEAM"), "every side on S-BEAM");
+    assert_eq!(s.doc().unwrap().layer("S-BEAM").unwrap().linetype, "HIDDEN");
+    let tag = tag_of(&s, tagged(&s, "beam")[0]).unwrap();
+    assert_eq!(tag["top"], json!(0.0));
+    assert_eq!(tag["mark"], Value::Null);
+    assert_eq!(tag["id"], "d1");
+}
+
+#[test]
+fn beam_needs_two_points() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    let err = apply_err(&mut s, json!([{"op": "beam", "path": [[0, 0], [0, 0]], "width": 220, "depth": 400}]));
+    assert!(err.contains("two different points"), "{err}");
+}
+
+#[test]
+fn beam_needs_its_section() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    let err = apply_err(&mut s, json!([{"op": "beam", "path": [[0, 0], [6000, 0]], "width": 220}]));
+    assert!(err.contains("needs `width` and `depth`"), "{err}");
+}

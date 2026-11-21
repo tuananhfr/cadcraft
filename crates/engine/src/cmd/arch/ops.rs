@@ -41,6 +41,7 @@ pub(crate) enum Op {
     Block(Block),
     Plan(Plan),
     Column(Column),
+    Beam(Beam),
 }
 
 impl Op {
@@ -67,6 +68,7 @@ impl Op {
             Op::Block(_) => "block",
             Op::Plan(_) => "plan",
             Op::Column(_) => "column",
+            Op::Beam(_) => "beam",
         }
     }
 
@@ -98,6 +100,7 @@ impl Op {
             Op::Block(b) => b.id.as_deref(),
             Op::Plan(p) => Some(&p.id),
             Op::Column(c) => c.id.as_deref(),
+            Op::Beam(b) => b.id.as_deref(),
             _ => None,
         }
     }
@@ -616,6 +619,23 @@ pub(crate) struct Column {
 pub(crate) enum ColumnShape {
     Rect,
     Round,
+}
+
+/// A beam along `path`, `width` wide and `depth` deep; `top` is its top above where the plan puts beams.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Beam {
+    pub path: Vec<Loc>,
+    #[serde(default)]
+    pub width: Option<f64>,
+    #[serde(default)]
+    pub depth: Option<f64>,
+    #[serde(default)]
+    pub top: Option<f64>,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
 }
 
 /// A room is redrawn from its walls or its boundary, never moved on its own.

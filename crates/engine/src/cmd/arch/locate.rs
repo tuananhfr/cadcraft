@@ -288,6 +288,7 @@ fn visit(op: &mut Op, f: &mut dyn FnMut(Slot) -> Result<()>) -> Result<()> {
             a.window.as_mut().map_or(Ok(()), |w| f(Slot::Window(w)))
         }
         Op::Column(c) => f(Slot::Loc(&mut c.at)),
+        Op::Beam(b) => b.path.iter_mut().try_for_each(|l| f(Slot::Loc(l))),
         Op::Plan(p) => {
             f(Slot::Loc(&mut p.origin))?;
             f(Slot::Window(&mut p.extent))
