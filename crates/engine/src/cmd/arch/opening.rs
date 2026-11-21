@@ -98,6 +98,7 @@ struct Cut<'a> {
     mark: Option<&'a str>,
     height: Option<f64>,
     sill: Option<f64>,
+    head: Option<f64>,
 }
 
 impl Build for Opening {
@@ -107,6 +108,8 @@ impl Build for Opening {
         let mark = self.mark.as_deref().map(checked_mark).transpose()?;
         let height = self.height.map(|h| positive("height", h)).transpose()?;
         let sill = self.sill.map(|s| non_negative("sill", s)).transpose()?;
+        let head = self.head.map(|h| positive("head", h)).transpose()?;
+        let (sill, head) = heights(cx.doc, self.kind, sill, height, head)?;
         if self.kind == OpeningKind::Window && (self.into.is_some() || self.hinge_toward.is_some()) {
             return Err(invalid("`into` and `hinge_toward` are for doors"));
         }
@@ -134,7 +137,8 @@ impl Build for Opening {
             kept_at: None,
             mark,
             height,
-            sill,
+            sill: Some(sill),
+            head: Some(head),
         };
         let made = cut(cx, &wanted)?;
         cx.id = Some(id);
@@ -172,6 +176,7 @@ pub(crate) fn redraw(cx: &mut Ctx, data: &Value, keep: &[Handle], kept_at: Optio
         mark: None,
         height: None,
         sill: None,
+        head: None,
     };
     cut(cx, &stored)
 }
@@ -180,6 +185,7 @@ pub(crate) fn redraw(cx: &mut Ctx, data: &Value, keep: &[Handle], kept_at: Optio
 /// block or window lines there, left as drawn) as its door or window. Returns its id and objects.
 pub(crate) fn adopt(cx: &mut Ctx, wall: &str, at: Vec2, width: f64, kind: OpeningKind, keep: &[Handle]) -> Result<(String, Vec<Handle>)> {
     let id = tag::new_id(None, "o", &taken_ids(cx.doc), KIND)?;
+    let (sill, head) = heights(cx.doc, kind, None, None, None)?;
     let wanted = Cut {
         id: &id,
         wall: Some(wall),
@@ -195,7 +201,8 @@ pub(crate) fn adopt(cx: &mut Ctx, wall: &str, at: Vec2, width: f64, kind: Openin
         kept_at: None,
         mark: None,
         height: None,
-        sill: None,
+        sill: Some(sill),
+        head: Some(head),
     };
     let made = cut(cx, &wanted)?;
     let ours = |d: &Drawing, h: Handle| {
@@ -355,6 +362,9 @@ fn cut(cx: &mut Ctx, c: &Cut) -> Result<Vec<Handle>> {
             }
             if let Some(sill) = c.sill {
                 data["sill"] = json!(sill);
+            }
+            if let Some(head) = c.head {
+                data["head"] = json!(head);
             }
             data
         }
@@ -595,6 +605,24 @@ pub(crate) fn gaps(doc: &Drawing, walls: &BTreeMap<String, Shape>) -> Vec<(Vec2,
         }
     }
     out
+}
+
+/// An opening's sill and head above the floor: as given, else a window's 900 to 2200 mm and a
+/// door's or gap's 0 to 2200 mm. A `height` without `head` puts the head that far above the sill.
+fn heights(doc: &Drawing, kind: OpeningKind, sill: Option<f64>, height: Option<f64>, head: Option<f64>) -> Result<(f64, f64)> {
+    let sill = sill.unwrap_or_else(|| units::mm(doc, if kind == OpeningKind::Window { 900.0 } else { 0.0 }));
+    let head = match (head, height) {
+        (Some(head), Some(height)) if (head - (sill + height)).abs() > head.abs() * 1e-9 => {
+            return Err(invalid("`head` must be `sill` + `height` when both are given"));
+        }
+        (Some(head), _) => head,
+        (None, Some(height)) => sill + height,
+        (None, None) => units::mm(doc, 2200.0),
+    };
+    if head <= sill {
+        return Err(invalid("opening `head` must be above `sill`"));
+    }
+    Ok((sill, head))
 }
 
 /// A length for a message, to a thousandth.

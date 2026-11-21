@@ -327,6 +327,9 @@ fn redraw(cx: &mut Ctx, walls: Vec<Found>, layers: &[String], mm: f64) -> Result
             closed: false,
             justify: Justify::Center,
             id: None,
+            plan: None,
+            base: None,
+            height: None,
         };
         let shape = Shape::from_op(&op, p.id.clone(), tag::next_seq(cx.doc))?;
         let layers = cx.layers.with(Role::Wall, &look.layer);

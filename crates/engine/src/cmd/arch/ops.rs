@@ -39,6 +39,8 @@ pub(crate) enum Op {
     DetailMark(DetailMark),
     Schedule(Schedule),
     Block(Block),
+    Plan(Plan),
+    Column(Column),
 }
 
 impl Op {
@@ -63,6 +65,8 @@ impl Op {
             Op::DetailMark(_) => "detail_mark",
             Op::Schedule(_) => "schedule",
             Op::Block(_) => "block",
+            Op::Plan(_) => "plan",
+            Op::Column(_) => "column",
         }
     }
 
@@ -92,6 +96,8 @@ impl Op {
             Op::DetailMark(m) => m.id.as_deref(),
             Op::Schedule(s) => s.id.as_deref(),
             Op::Block(b) => b.id.as_deref(),
+            Op::Plan(p) => Some(&p.id),
+            Op::Column(c) => c.id.as_deref(),
             _ => None,
         }
     }
@@ -157,6 +163,14 @@ pub(crate) struct Wall {
     pub justify: Justify,
     #[serde(default)]
     pub id: Option<String>,
+    /// The plan it stands on; by default the plan whose extent holds its first point.
+    #[serde(default)]
+    pub plan: Option<String>,
+    /// Bottom above the plan's level, and height (`None`: up to the next level), in drawing units.
+    #[serde(default)]
+    pub base: Option<f64>,
+    #[serde(default)]
+    pub height: Option<f64>,
 }
 
 /// Where the wall lies relative to its path; `left` and `right` follow the path direction,
@@ -201,6 +215,9 @@ pub(crate) struct Opening {
     pub height: Option<f64>,
     #[serde(default)]
     pub sill: Option<f64>,
+    /// The top of the opening above the floor, drawing units.
+    #[serde(default)]
+    pub head: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -519,6 +536,86 @@ pub(crate) struct Block {
     pub layer: Option<String>,
     #[serde(default)]
     pub id: Option<String>,
+}
+
+/// A floor plan: the region `extent` it occupies, its building origin and the level it shows.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Plan {
+    pub id: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub discipline: Discipline,
+    pub level: PlanLevel,
+    pub origin: Loc,
+    pub extent: [Pt; 2],
+    /// The plan drawn as this one's background.
+    #[serde(default)]
+    pub base: Option<String>,
+    #[serde(default)]
+    pub replace: bool,
+}
+
+/// A level as a plan names it: `elevation` above ±0.000 and `height` floor to floor, in drawing
+/// units.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PlanLevel {
+    pub id: String,
+    pub name: String,
+    pub elevation: f64,
+    #[serde(default)]
+    pub height: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Discipline {
+    #[default]
+    Arch,
+    Structure,
+    Water,
+    Electrical,
+}
+
+impl Discipline {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Discipline::Arch => "arch",
+            Discipline::Structure => "structure",
+            Discipline::Water => "water",
+            Discipline::Electrical => "electrical",
+        }
+    }
+}
+
+/// A column at `at`: a rectangle `[width, depth]` turned `angle` degrees, or a circle `[diameter]`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Column {
+    pub at: Loc,
+    #[serde(default)]
+    pub size: Option<Vec<f64>>,
+    #[serde(default)]
+    pub shape: Option<ColumnShape>,
+    #[serde(default)]
+    pub angle: Option<f64>,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub base: Option<f64>,
+    #[serde(default)]
+    pub height: Option<f64>,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ColumnShape {
+    Rect,
+    Round,
 }
 
 /// A room is redrawn from its walls or its boundary, never moved on its own.
