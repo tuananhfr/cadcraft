@@ -14,4 +14,7 @@ mod review;
 mod underlay_line;
 
 pub use host::AssistantHost;
-pub use model::{Agent, AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch, Upload, UploadStatus};
+pub use model::{
+    Agent, AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, FieldKind, FileFetch, FormCard, FormField,
+    FormState, Upload, UploadStatus,
+};

@@ -70,8 +70,66 @@ pub enum ChatMessage {
     },
     /// A file the user attached or a tool produced; [`super::AssistantHost::file`] fetches it.
     File { id: String, name: String, mime: String, size: u64 },
+    /// A form the assistant asked the user to fill (`form_request`).
+    Form(FormCard),
     /// Something only the web app can show (a plan card, a delegated task, a notice…).
     Unsupported,
+}
+
+/// What a form field takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldKind {
+    Text,
+    Number,
+    Enum,
+    Boolean,
+    /// One height per level.
+    Levels,
+    /// Axis spacings in X and in Y.
+    Grid,
+    /// Files the user uploads.
+    File,
+}
+
+/// One question of a form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormField {
+    pub id: String,
+    pub label: String,
+    pub kind: FieldKind,
+    pub unit: Option<String>,
+    /// The choices of an enum field: (value, label).
+    pub options: Vec<(String, String)>,
+    /// Why the assistant needs it, shown under the field.
+    pub why: String,
+    pub allow_unknown: bool,
+    pub allow_not_applicable: bool,
+}
+
+/// A form card: pi-core's `form_request` details.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormCard {
+    /// The id [`super::AssistantHost::submit_form`] takes.
+    pub instance_id: String,
+    pub form_id: String,
+    pub title: String,
+    pub fields: Vec<FormField>,
+    /// field id → the known value as compact JSON
+    pub known: Vec<(String, String)>,
+    /// the user turn that answered it, when the transcript has one
+    pub submitted: Option<String>,
+}
+
+/// How the answer to a form card is getting to pi-core.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum FormState {
+    #[default]
+    Idle,
+    Sending,
+    /// pi-core refused some answers: (field id, why).
+    Invalid(Vec<(String, String)>),
+    Failed(String),
+    Submitted,
 }
 
 /// A tool call waiting for the user's decision.

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::Services;
-use crate::assistant::model::{Agent, Approval, ApprovalDecision, Upload, UploadStatus};
+use crate::assistant::model::{Agent, Approval, ApprovalDecision, FormState, Upload, UploadStatus};
 use crate::menus::Entry;
 use crate::picore::{PicoreHost, Status};
 
@@ -34,6 +34,8 @@ pub(crate) struct Fake {
     stops: Cell<usize>,
     decisions: RefCell<Vec<(String, ApprovalDecision)>>,
     take_overs: Cell<usize>,
+    pub(crate) forms: RefCell<Vec<(String, Value)>>,
+    pub(crate) form_states: RefCell<HashMap<String, FormState>>,
 }
 
 impl AssistantHost for Fake {
@@ -80,6 +82,12 @@ impl AssistantHost for Fake {
     }
     fn take_over(&self) {
         self.take_overs.set(self.take_overs.get() + 1);
+    }
+    fn submit_form(&self, instance_id: &str, values: Value) {
+        self.forms.borrow_mut().push((instance_id.to_owned(), values));
+    }
+    fn form_state(&self, instance_id: &str) -> FormState {
+        self.form_states.borrow().get(instance_id).cloned().unwrap_or_default()
     }
 }
 

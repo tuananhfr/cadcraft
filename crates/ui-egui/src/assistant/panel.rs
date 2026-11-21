@@ -441,7 +441,7 @@ fn conversation(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dyn A
                     file(ui, app, state, host, id, name, *size);
                 }
             }
-            ChatMessage::Unsupported => web_only(ui, app, chat.id.as_deref()),
+            ChatMessage::Form(_) | ChatMessage::Unsupported => web_only(ui, app, chat.id.as_deref()),
         });
         ui.add_space(6.0);
     }

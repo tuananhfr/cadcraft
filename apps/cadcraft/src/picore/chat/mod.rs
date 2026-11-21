@@ -15,7 +15,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
 
 use cadcraft_ui_egui::CadApp;
-use cadcraft_ui_egui::assistant::{AgentChoice, ApprovalDecision, AssistantHost, ChatLink, ChatSummary, Conversation, FileFetch, Upload};
+use cadcraft_ui_egui::assistant::{
+    AgentChoice, ApprovalDecision, AssistantHost, ChatLink, ChatSummary, Conversation, FileFetch, FormState, Upload,
+};
 
 use client::{FromClient, ToClient};
 use store::Store;
@@ -238,6 +240,14 @@ impl AssistantHost for DesktopAssistant {
             inner.take_over = true;
         }
         self.ctx.request_repaint();
+    }
+
+    fn submit_form(&self, instance_id: &str, values: serde_json::Value) {
+        self.with_store((), |store| store.submit_form(instance_id, values));
+    }
+
+    fn form_state(&self, instance_id: &str) -> FormState {
+        self.inner.try_borrow().map(|inner| inner.store.form_state(instance_id)).unwrap_or_default()
     }
 }
 

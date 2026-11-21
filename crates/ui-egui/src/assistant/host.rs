@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use super::model::{AgentChoice, ApprovalDecision, ChatLink, ChatSummary, Conversation, FileFetch, Upload};
+use super::model::{AgentChoice, ApprovalDecision, ChatLink, ChatSummary, Conversation, FileFetch, FormState, Upload};
 
 pub trait AssistantHost {
     /// The chat connection's state.
@@ -37,4 +37,8 @@ pub trait AssistantHost {
     fn file(&self, file_id: &str) -> FileFetch;
     /// Takes the drawing connection back from another UbotCAD window (after [`ChatLink::Replaced`]).
     fn take_over(&self);
+    /// Sends the answers to form card `instance_id`: per field `{status, value?}`, as pi-core's web sends them.
+    fn submit_form(&self, instance_id: &str, values: Value);
+    /// How the answer to form card `instance_id` stands.
+    fn form_state(&self, instance_id: &str) -> FormState;
 }

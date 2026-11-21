@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use cadcraft_ui_egui::assistant::{
-    AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch, Upload, UploadStatus,
+    AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch, FormState, Upload, UploadStatus,
 };
 
 use super::frames::{self, ChatRow, Failure, Incoming};
@@ -21,6 +21,7 @@ const UPLOAD_MAX_BYTES: usize = 50 * 1024 * 1024;
 /// `file.progress` of ids not known yet: extraction may end before the upload's answer arrives.
 const EARLY_PROGRESS: usize = 32;
 const OFFLINE: &str = "Mất kết nối pi-core.";
+const FORMS_UNSUPPORTED: &str = "Máy chủ pi-core chưa nhận biểu mẫu từ UbotCAD; điền trên web.";
 
 /// One item of the open chat.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +55,8 @@ enum Asked {
     File(String),
     /// `files.upload` of the upload with this local key.
     Upload(u64),
+    /// `forms.submit` of the form card with this instance id.
+    Form(String),
     /// Abort and approve: pi-core's events report what they changed.
     Other,
 }
@@ -152,6 +155,8 @@ pub struct Store {
     upload_ids: HashMap<String, u64>,
     /// File id, status and error of progress events for ids not known yet, newest last.
     early_progress: VecDeque<(String, String, Option<String>)>,
+    /// Form card instance id -> how its answer stands.
+    forms: HashMap<String, FormState>,
 }
 
 impl Store {
@@ -175,6 +180,7 @@ impl Store {
             uploads: HashMap::new(),
             upload_ids: HashMap::new(),
             early_progress: VecDeque::new(),
+            forms: HashMap::new(),
         }
     }
 
@@ -220,14 +226,19 @@ impl Store {
 
     pub fn lost(&mut self) {
         self.connection = Connection::Offline;
-        self.fail_uploads_in_flight();
+        self.fail_in_flight();
     }
 
-    /// Uploads whose answer went with the connection.
-    fn fail_uploads_in_flight(&mut self) {
+    /// Uploads and form answers whose answer went with the connection.
+    fn fail_in_flight(&mut self) {
         for upload in self.uploads.values_mut() {
             if upload.status == UploadStatus::Uploading {
                 upload.status = UploadStatus::Failed(OFFLINE.to_owned());
+            }
+        }
+        for state in self.forms.values_mut() {
+            if *state == FormState::Sending {
+                *state = FormState::Failed(OFFLINE.to_owned());
             }
         }
     }
@@ -237,7 +248,7 @@ impl Store {
     pub fn connected(&mut self) {
         self.connection = Connection::Online;
         self.asked.clear();
-        self.fail_uploads_in_flight();
+        self.fail_in_flight();
         self.files.retain(|_, fetch| *fetch != FileFetch::Pending);
         self.ask(Asked::List, "sessions.list", json!({}));
         self.ask(Asked::Agents, "agents.cad", json!({}));
@@ -424,6 +435,58 @@ impl Store {
         }
     }
 
+    /// Sends the answers to form card `instance_id`.
+    pub fn submit_form(&mut self, instance_id: &str, values: Value) {
+        if !self.online() {
+            self.forms.insert(instance_id.to_owned(), FormState::Failed(OFFLINE.to_owned()));
+            return;
+        }
+        self.forms.insert(instance_id.to_owned(), FormState::Sending);
+        self.ask(Asked::Form(instance_id.to_owned()), "forms.submit", json!({"instanceId": instance_id, "values": values}));
+    }
+
+    pub fn form_state(&self, instance_id: &str) -> FormState {
+        self.forms.get(instance_id).cloned().unwrap_or_default()
+    }
+
+    /// The open chat and the position of its card `instance_id`, if it has that card.
+    fn form_card(&mut self, instance_id: &str) -> Option<(&mut Chat, usize)> {
+        let chat = self.chat.as_mut()?;
+        let at = chat.entries.iter().position(|entry| matches!(entry, Entry::Shown(ChatMessage::Form(card)) if card.instance_id == instance_id))?;
+        Some((chat, at))
+    }
+
+    /// Card `instance_id` is answered with `answer` (empty: closed, the answer unknown here).
+    fn close_form(&mut self, instance_id: &str, answer: &str) {
+        if let Some((chat, at)) = self.form_card(instance_id)
+            && let Entry::Shown(ChatMessage::Form(card)) = &mut chat.entries[at]
+        {
+            card.submitted = Some(answer.to_owned());
+        }
+    }
+
+    /// `forms.submit`'s answer: the posted answers start a turn, as a message the user sent.
+    fn form_answered(&mut self, instance_id: &str, payload: &Value) -> FormState {
+        match payload.get("status").and_then(Value::as_str) {
+            Some("submitted") => {
+                let message = payload.get("message").and_then(Value::as_str).unwrap_or_default().to_owned();
+                self.close_form(instance_id, &message);
+                if let Some((chat, _)) = self.form_card(instance_id) {
+                    chat.flush_streaming();
+                    chat.entries.push(Entry::Shown(ChatMessage::User(message)));
+                    if let Some(run_id) = payload.get("runId").and_then(Value::as_str) {
+                        chat.runs.insert(run_id.to_owned());
+                    }
+                    chat.running = true;
+                    chat.error = None;
+                }
+                FormState::Submitted
+            }
+            Some("invalid") => FormState::Invalid(frames::field_errors(payload)),
+            _ => FormState::Failed("pi-core sent an unknown answer to the form.".to_owned()),
+        }
+    }
+
     pub fn stop(&mut self) {
         let Some(id) = self.chat.as_ref().filter(|chat| chat.running).and_then(|chat| chat.id.clone()) else { return };
         if self.online() {
@@ -587,6 +650,23 @@ impl Store {
                     upload.status = if failure.code == "not_found" { UploadStatus::Unsupported } else { UploadStatus::Failed(failure.message) };
                 }
             }
+            (Asked::Form(instance_id), Ok(payload)) => {
+                let state = self.form_answered(&instance_id, &payload);
+                self.forms.insert(instance_id, state);
+            }
+            (Asked::Form(instance_id), Err(failure)) => {
+                let state = match failure.code.as_str() {
+                    // Answered on the web, or cancelled: the card closes.
+                    "form_not_pending" => {
+                        self.close_form(&instance_id, "");
+                        FormState::Failed(failure.message)
+                    }
+                    // A pi-core that predates form answers from the panel.
+                    "not_found" => FormState::Failed(FORMS_UNSUPPORTED.to_owned()),
+                    _ => FormState::Failed(failure.message),
+                };
+                self.forms.insert(instance_id, state);
+            }
             (Asked::List | Asked::Agents | Asked::Other, Err(failure)) => {
                 log::warn!("pi-core chat: {} ({})", failure.message, failure.code);
             }
@@ -633,11 +713,17 @@ impl Store {
             "tool.end" => {
                 let call = text("toolCallId");
                 let failed = payload.get("isError") == Some(&Value::Bool(true));
-                if let Some(Entry::Tool { ok, detail, .. }) =
-                    chat.entries.iter_mut().rev().find(|entry| matches!(entry, Entry::Tool { call_id, .. } if *call_id == call))
-                {
-                    *ok = Some(!failed);
-                    *detail = text("errorText");
+                let at = chat.entries.iter().rposition(|entry| matches!(entry, Entry::Tool { call_id, .. } if *call_id == call));
+                match (frames::tool_form(&text("toolName"), payload.get("details")), at) {
+                    (Some(card), Some(at)) => chat.entries[at] = Entry::Shown(ChatMessage::Form(card)),
+                    (Some(card), None) => chat.entries.push(Entry::Shown(ChatMessage::Form(card))),
+                    (None, Some(at)) => {
+                        if let Entry::Tool { ok, detail, .. } = &mut chat.entries[at] {
+                            *ok = Some(!failed);
+                            *detail = text("errorText");
+                        }
+                    }
+                    (None, None) => {}
                 }
                 chat.entries.extend(frames::files(payload.get("details")).into_iter().map(Entry::Shown));
             }
