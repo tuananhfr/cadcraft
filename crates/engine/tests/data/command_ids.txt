@@ -74,6 +74,7 @@ bvhide
 bvshow
 bvstate
 cal
+calibrate
 centerline
 centermark
 chamfer
@@ -438,6 +439,7 @@ ubplot.scan
 ubplot.templates
 ucs
 ucsicon
+underlay
 undo
 ungroup
 union

@@ -70,13 +70,72 @@ impl Default for RasterOptions {
     }
 }
 
+/// A picture drawn under the primitives: straight RGBA, row 0 at the top.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RasterImage {
+    pub rgba: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    /// The lower-left corner of the picture in drawing units.
+    pub insert: Vec2,
+    /// One pixel's width (U) and height (V) vectors in drawing units.
+    pub u: Vec2,
+    pub v: Vec2,
+    pub opacity: f32,
+}
+
 /// Render to a pixmap. Returns `None` for zero or absurd sizes.
 pub fn render(list: &DisplayList, view: &View, o: &RasterOptions) -> Option<Pixmap> {
+    render_with_images(list, view, o, &[])
+}
+
+/// Render to a pixmap with `images` drawn over the background and under the primitives, in the
+/// order given. Returns `None` for zero or absurd sizes.
+pub fn render_with_images(list: &DisplayList, view: &View, o: &RasterOptions, images: &[RasterImage]) -> Option<Pixmap> {
     if view.width == 0 || view.height == 0 || view.width > 16384 || view.height > 16384 {
         return None;
     }
     let mut pm = Pixmap::new(view.width, view.height)?;
     pm.fill(tiny_skia::Color::from_rgba8(o.background.0, o.background.1, o.background.2, 255));
+    for image in images {
+        draw_image(&mut pm, view, image);
+    }
+    draw_prims(&mut pm, list, view, o);
+    Some(pm)
+}
+
+/// Render with pictures and encode as PNG.
+pub fn render_png_with_images(list: &DisplayList, view: &View, o: &RasterOptions, images: &[RasterImage]) -> Option<Vec<u8>> {
+    render_with_images(list, view, o, images)?.encode_png().ok()
+}
+
+fn draw_image(pm: &mut Pixmap, view: &View, image: &RasterImage) {
+    let Some(len) = (image.width as usize).checked_mul(image.height as usize).and_then(|n| n.checked_mul(4)) else { return };
+    if image.rgba.len() != len || image.opacity.is_nan() || image.opacity <= 0.0 {
+        return;
+    }
+    // tiny-skia takes premultiplied pixels.
+    let mut data = image.rgba.clone();
+    for px in data.as_chunks_mut::<4>().0 {
+        let a = u16::from(px[3]);
+        for c in &mut px[..3] {
+            *c = ((u16::from(*c) * a + 127) / 255) as u8;
+        }
+    }
+    let Some(size) = tiny_skia::IntSize::from_wh(image.width, image.height) else { return };
+    let Some(src) = Pixmap::from_vec(data, size) else { return };
+    // Pixel (column, row-from-top) maps to the screen through the picture's top-left corner.
+    let h = f64::from(image.height);
+    let top_left = image.insert + image.v * h;
+    let (ax, ay) = view.to_screen(top_left);
+    let (bx, by) = view.to_screen(top_left + image.u);
+    let (cx, cy) = view.to_screen(image.insert + image.v * (h - 1.0));
+    let t = Transform::from_row(bx - ax, by - ay, cx - ax, cy - ay, ax, ay);
+    let paint = tiny_skia::PixmapPaint { opacity: image.opacity.min(1.0), quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
+    pm.draw_pixmap(0, 0, src.as_ref(), &paint, t, None);
+}
+
+fn draw_prims(pm: &mut Pixmap, list: &DisplayList, view: &View, o: &RasterOptions) {
     let vis = view.world_bounds();
     for p in &list.prims {
         let c = p.display_rgb(o.background);
@@ -152,10 +211,70 @@ pub fn render(list: &DisplayList, view: &View, o: &RasterOptions) -> Option<Pixm
             }
         }
     }
-    Some(pm)
 }
 
 /// Render and encode as PNG.
 pub fn render_png(list: &DisplayList, view: &View, o: &RasterOptions) -> Option<Vec<u8>> {
     render(list, view, o)?.encode_png().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use cadcraft_doc::{Common, Drawing, EntityKind, Line, Space};
+    use cadcraft_geom::Vec3;
+
+    use super::*;
+
+    /// The window (0,0)–(100,100) at one pixel per unit, on black.
+    fn setup() -> (View, RasterOptions) {
+        let view = View { center: Vec2::new(50.0, 50.0), scale: 1.0, width: 100, height: 100 };
+        (view, RasterOptions { background: Rgb(0, 0, 0), hairline: 3.0, ..Default::default() })
+    }
+
+    fn list_with_line() -> DisplayList {
+        let mut d = Drawing::new_metric();
+        let line = Line { a: Vec3::new(0.0, 50.0, 0.0), b: Vec3::new(100.0, 50.0, 0.0) };
+        d.add(&Space::Model, Common::default(), EntityKind::Line(line)).unwrap();
+        crate::build(&d, &Space::Model, &crate::Options::default())
+    }
+
+    fn picture(pixels: &[[u8; 4]], width: u32, u: Vec2, v: Vec2, opacity: f32) -> RasterImage {
+        let height = pixels.len() as u32 / width;
+        RasterImage { rgba: pixels.concat(), width, height, insert: Vec2::ZERO, u, v, opacity }
+    }
+
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+
+    #[test]
+    fn an_image_is_drawn_under_the_lines() {
+        let (view, o) = setup();
+        let red = picture(&[RED; 4], 2, Vec2::new(50.0, 0.0), Vec2::new(0.0, 50.0), 1.0);
+        let pm = render_with_images(&list_with_line(), &view, &o, &[red]).unwrap();
+        let px = pm.pixel(25, 25).unwrap();
+        assert!(px.red() > 200 && px.green() < 50 && px.blue() < 50, "{px:?}");
+        let px = pm.pixel(50, 50).unwrap();
+        assert!(px.green() > 200, "the line is over the picture: {px:?}");
+    }
+
+    #[test]
+    fn image_rows_run_top_down() {
+        let (view, o) = setup();
+        let pic = picture(&[RED, BLUE], 1, Vec2::new(100.0, 0.0), Vec2::new(0.0, 50.0), 1.0);
+        let pm = render_with_images(&DisplayList::default(), &view, &o, &[pic]).unwrap();
+        // World (50,75) is screen (50,25); world (50,25) is screen (50,75).
+        let top = pm.pixel(50, 25).unwrap();
+        assert!(top.red() > 200 && top.blue() < 50, "{top:?}");
+        let bottom = pm.pixel(50, 75).unwrap();
+        assert!(bottom.blue() > 200 && bottom.red() < 50, "{bottom:?}");
+    }
+
+    #[test]
+    fn a_faded_image_is_blended() {
+        let (view, o) = setup();
+        let red = picture(&[RED; 4], 2, Vec2::new(50.0, 0.0), Vec2::new(0.0, 50.0), 0.5);
+        let pm = render_with_images(&DisplayList::default(), &view, &o, &[red]).unwrap();
+        let r = pm.pixel(25, 25).unwrap().red();
+        assert!((100..=160).contains(&r), "{r}");
+    }
 }

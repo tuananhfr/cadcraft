@@ -74,6 +74,7 @@ bvhide	cad.tools.bvhide
 bvshow	cad.tools.bvshow
 bvstate	cad.tools.bvstate
 cal	cad.tools.cal
+calibrate	cad.other.calibrate
 centerline	cad.draw.centerline
 centermark	cad.draw.centermark
 chamfer	cad.modify.chamfer
@@ -438,6 +439,7 @@ ubplot.scan	cad.other.ubplot.scan
 ubplot.templates	cad.other.ubplot.templates
 ucs	cad.tools.ucs
 ucsicon	cad.other.ucsicon
+underlay	cad.other.underlay
 undo	cad.other.undo
 ungroup	cad.tools.ungroup
 union	cad.modify.union

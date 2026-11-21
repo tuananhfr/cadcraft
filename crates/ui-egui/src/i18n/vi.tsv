@@ -5491,3 +5491,13 @@ echo	at most {MAX_JSON_PICKS} picks	tối đa {MAX_JSON_PICKS} chỉ trỏ
 	view {i}: `at` must be finite numbers	khung nhìn {i}: `at` phải là số hữu hạn
 	the new layout is missing	không thấy bố cục mới
 	the viewport was not made	không tạo được khung nhìn
+	Pick the first point of a known length	Chọn điểm đầu của một đoạn đã biết chiều dài
+	Pick the second point	Chọn điểm thứ hai
+	Real length	Chiều dài thật
+	Select the objects to calibrate first.	Chọn đối tượng cần hiệu chỉnh tỷ lệ trước.
+	`p1` and `p2` must differ	`p1` và `p2` phải khác nhau
+	`distance` must be positive	`distance` phải dương
+	`handles` must name at least one object	`handles` phải chỉ ra ít nhất một đối tượng
+	Underlay	Ảnh nền
+	the underlay picture is missing	không thấy ảnh nền
+	`p1`, `p2` and `distance` are given together	`p1`, `p2` và `distance` phải cho cùng nhau
