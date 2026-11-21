@@ -39,7 +39,7 @@ pub mod plotters;
 mod props;
 pub(crate) mod ucs;
 pub use arch::names::{TagRef, tag_ref};
-pub use arch::{AgentSummary, agent_summary};
+pub use arch::{AgentSummary, agent_summary, level_text};
 pub use draw2::breakline::BreaklineOptions;
 pub use field::field_info;
 pub use inquiry::kind_area;

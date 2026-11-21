@@ -146,8 +146,8 @@ pub(super) fn record(doc: &mut Drawing, region: Option<&AgentRegion>, ops: &[Op]
         if matches!(op, Op::Raw(_)) {
             continue;
         }
-        // Adopt makes walls and openings that carry their own tags and ids.
-        if matches!(op, Op::Adopt(_)) {
+        // Adopt makes walls and openings, and the symbol ops symbols, that carry their own tags and ids.
+        if matches!(op, Op::Adopt(_)) || op.draws_symbol() {
             objects.extend(m.handles.iter().filter_map(|h| {
                 let (kind, data) = tag::read_tag(&doc.entity(*h)?.common)?;
                 Some((kind, data.get("id")?.as_str()?.to_string()))

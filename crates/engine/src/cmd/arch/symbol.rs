@@ -21,6 +21,9 @@ pub(crate) const OF: &str = "of";
 pub(crate) enum SymbolKind {
     DoorTag,
     WindowTag,
+    Level,
+    North,
+    ViewTitle,
 }
 
 impl SymbolKind {
@@ -29,6 +32,9 @@ impl SymbolKind {
         match self {
             SymbolKind::DoorTag => "door_tag",
             SymbolKind::WindowTag => "window_tag",
+            SymbolKind::Level => "level",
+            SymbolKind::North => "north",
+            SymbolKind::ViewTitle => "view_title",
         }
     }
 }
@@ -36,15 +42,19 @@ impl SymbolKind {
 /// Draw a symbol of `kind` at `at`, turned by `rotation` (radians): an INSERT of the standard's
 /// block on the symbol layer, scaled to the plot scale unless its entry says `scaled: false`,
 /// whose attributes take `fields` through the entry's `attributes` map; else what `builtin`
-/// draws, with `SYMBOL_BUILTIN` when the standard named a block the drawing lacks.
+/// draws, with `SYMBOL_BUILTIN` when the standard named a block the drawing lacks. The symbol
+/// takes the caller's `id`, refused when another symbol has it, else the first free `s<n>`;
+/// returns that id and the symbol's objects.
 pub(crate) fn place(
     cx: &mut Ctx,
     kind: SymbolKind,
     at: Vec2,
     rotation: f64,
     fields: &[(&str, String)],
+    id: Option<&str>,
     builtin: impl FnOnce(&mut Ctx) -> Result<Vec<Handle>>,
-) -> Result<Vec<Handle>> {
+) -> Result<(String, Vec<Handle>)> {
+    let id = tag::new_id(id, "s", &tag::ids(cx.doc, KIND), KIND)?;
     let entry = cx.standard.and_then(|s| s.symbols.get(kind.name()));
     let block = entry.and_then(|e| cx.doc.block(&e.block).cloned());
     let made = match (entry, block) {
@@ -66,12 +76,11 @@ pub(crate) fn place(
         }
         (None, _) => builtin(cx)?,
     };
-    let id = tag::new_id(None, "s", &tag::ids(cx.doc, KIND), KIND)?;
     let data = json!({"id": id, "symbol": kind.name()});
     for h in &made {
         cx.doc.modify_entity(*h, |e| tag::tag(&mut e.common, KIND, &data))?;
     }
-    Ok(made)
+    Ok((id, made))
 }
 
 /// The ids of the openings the symbols belong to.

@@ -1,10 +1,11 @@
 //! Drafting symbols drawn by `arch.apply` (design §4.5): the door and window tags of marked
-//! openings, from the standard's block or built in.
+//! openings, level marks, the north arrow and view titles, from the standard's block or built in.
 
 mod common;
 
 use cadcraft_engine::Session;
-use cadcraft_engine::doc::{Entity, EntityKind, Handle};
+use cadcraft_engine::cmd::level_text;
+use cadcraft_engine::doc::{Entity, EntityKind, Handle, Text};
 use common::arch::{apply, tag_of, tagged};
 use serde_json::{Value, json};
 
@@ -257,4 +258,117 @@ fn a_door_copied_with_its_tag_owns_the_copy() {
     let owners: Vec<String> = tagged(&s, "symbol").into_iter().filter_map(|h| Some(tag_of(&s, h)?["of"].as_str()?.to_string())).collect();
     let copied = tagged(&s, "opening").into_iter().filter_map(|h| tag_of(&s, h)).find(|t| t["id"] != "o1").expect("the copied opening");
     assert!(owners.contains(&"o1".to_string()) && owners.contains(&copied["id"].as_str().unwrap().to_string()), "{owners:?}");
+}
+
+/// The texts among the symbols.
+fn symbol_texts(s: &Session) -> Vec<Text> {
+    symbols(s)
+        .into_iter()
+        .filter_map(|e| match e.kind {
+            EntityKind::Text(t) => Some(t),
+            _ => None,
+        })
+        .collect()
+}
+
+fn inserts_of(s: &Session, block: &str) -> Vec<Entity> {
+    s.doc().unwrap().model.iter().filter(|e| matches!(&e.kind, EntityKind::Insert(i) if i.block == block)).map(|e| (**e).clone()).collect()
+}
+
+#[test]
+fn level_text_formats() {
+    assert_eq!(level_text(0.0), "±0.000");
+    assert_eq!(level_text(3300.0), "+3.300");
+    assert_eq!(level_text(-450.0), "-0.450");
+    assert_eq!(level_text(0.3), "±0.000");
+}
+
+#[test]
+fn a_builtin_level_mark() {
+    let mut s = metric();
+    apply(&mut s, json!({"scale": "1:100", "ops": [{"op": "level", "at": [0, 0], "value": 3300, "name": "TẦNG 2"}]}));
+    let texts = symbol_texts(&s);
+    for value in ["+3.300", "TẦNG 2"] {
+        let t = texts.iter().find(|t| t.value == value).unwrap_or_else(|| panic!("no text {value}: {texts:?}"));
+        assert!((t.height - 250.0).abs() <= TOL, "{value} height {}", t.height);
+    }
+    let made = symbols(&s);
+    assert!(made.iter().any(|e| matches!(&e.kind, EntityKind::Hatch(h) if h.solid && h.loops.len() == 1 && h.loops[0].vertices.len() == 3)));
+    for e in &made {
+        assert_eq!(tag_of(&s, e.handle).unwrap()["symbol"], "level");
+    }
+}
+
+#[test]
+fn the_standard_level_block_maps_attributes() {
+    let mut s = metric();
+    let id = |v: Value| v["handle"].as_str().or_else(|| v["handles"][0].as_str()).unwrap().to_string();
+    let floor = id(s.execute("attdef", &json!({"tag": "FINISHFLOORLEVEL", "at": [0, -4], "height": 2.5})).unwrap());
+    let name = id(s.execute("attdef", &json!({"tag": "NAMEOFLEVEL", "at": [0, 1], "height": 2.5})).unwrap());
+    s.execute("block", &json!({"name": "VTK_Cote", "base": [0, 0], "handles": [floor, name], "keep": "delete"})).unwrap();
+    let standard = json!({
+        "id": "lpc",
+        "symbols": {"level": {"block": "VTK_Cote", "attributes": {"value": "NAMEOFLEVEL", "name": "FINISHFLOORLEVEL"}}},
+    });
+    apply(&mut s, json!({"standard": standard, "ops": [{"op": "level", "at": [0, 0], "value": 3300, "name": "TẦNG 2"}]}));
+    let inserts = inserts_of(&s, "VTK_Cote");
+    assert_eq!(inserts.len(), 1);
+    let EntityKind::Insert(i) = &inserts[0].kind else { unreachable!() };
+    let value = |tag: &str| i.attribs.iter().find(|a| a.tag == tag).map(|a| a.text.value.clone());
+    assert_eq!(value("NAMEOFLEVEL").as_deref(), Some("+3.300"));
+    assert_eq!(value("FINISHFLOORLEVEL").as_deref(), Some("TẦNG 2"));
+    assert_eq!(tag_of(&s, inserts[0].handle).unwrap()["symbol"], "level");
+}
+
+#[test]
+fn north_arrow_points_north() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op": "north_arrow", "at": [0, 0], "angle": 90}]));
+    let n = symbol_texts(&s).into_iter().find(|t| t.value == "N").expect("a text N");
+    assert!(n.insert.y > 0.0, "{:?}", n.insert);
+    let circles = tag_circles(&s);
+    assert!(circles.iter().any(|(_, r)| (r - 750.0).abs() <= TOL), "{circles:?}");
+}
+
+fn title_format() -> Value {
+    json!({"id": "lpc", "formats": {"view_title_scale": "TỈ LỆ: 1/{n}"}})
+}
+
+#[test]
+fn view_title_shows_the_scale() {
+    let mut s = metric();
+    let title = json!({"op": "view_title", "at": [0, -2000], "title": "MẶT BẰNG TẦNG 1", "number": "1"});
+    apply(&mut s, json!({"scale": "1:100", "standard": title_format(), "ops": [title]}));
+    let texts = symbol_texts(&s);
+    assert!(texts.iter().any(|t| t.value == "TỈ LỆ: 1/100"), "{texts:?}");
+}
+
+#[test]
+fn view_title_scale_param_wins() {
+    let mut s = metric();
+    let title = json!({"op": "view_title", "at": [0, -2000], "title": "MẶT BẰNG TẦNG 1", "number": "1", "scale": "1:50"});
+    apply(&mut s, json!({"scale": "1:100", "standard": title_format(), "ops": [title]}));
+    let texts = symbol_texts(&s);
+    assert!(texts.iter().any(|t| t.value == "TỈ LỆ: 1/50"), "{texts:?}");
+}
+
+#[test]
+fn a_symbol_id_given_twice_is_refused() {
+    let mut s = metric();
+    let r = apply(&mut s, json!([{"op": "level", "at": [0, 0], "value": 0, "id": "L1"}]));
+    assert_eq!(r["ops"][0]["id"], "L1");
+    assert!(symbols(&s).iter().all(|e| tag_of(&s, e.handle).unwrap()["id"] == "L1"));
+    let again = json!({"ops": [{"op": "north_arrow", "at": [5000, 0], "id": "L1"}]});
+    let e = s.execute("arch.apply", &again).unwrap_err().to_string();
+    assert!(e.contains("a symbol with id `L1` is already in the drawing"), "{e}");
+}
+
+#[test]
+fn symbols_join_the_batch_region() {
+    let mut s = metric();
+    let region = json!({"name": "T1", "origin": [-5000, -5000], "size": [10000, 10000]});
+    apply(&mut s, json!({"region": region, "ops": [{"op": "north_arrow", "at": [0, 0]}]}));
+    let made = symbols(&s);
+    assert!(!made.is_empty());
+    assert!(made.iter().all(|e| tag_of(&s, e.handle).unwrap()["region"] == "T1"));
 }

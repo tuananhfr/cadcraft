@@ -264,6 +264,9 @@ fn visit(op: &mut Op, f: &mut dyn FnMut(Slot) -> Result<()>) -> Result<()> {
         }
         Op::Dims(d) => d.points.iter_mut().try_for_each(|l| f(Slot::Loc(l))),
         Op::Text(t) => f(Slot::Loc(&mut t.at)),
+        Op::Level(l) => f(Slot::Loc(&mut l.at)),
+        Op::NorthArrow(n) => f(Slot::Loc(&mut n.at)),
+        Op::ViewTitle(v) => f(Slot::Loc(&mut v.at)),
         Op::Move(m) => f(Slot::Vector(&mut m.by)),
         Op::Edit(e) => e.fields.iter_mut().filter(|(k, _)| EDIT_POINTS.contains(&k.as_str())).try_for_each(|(_, v)| f(Slot::Json(v))),
         Op::Adopt(a) => {

@@ -1,6 +1,6 @@
 //! ARCH.APPLY: a batch of architectural drawing operations (grids, walls, openings, rooms,
-//! dimensions, text and raw engine commands) applied as one command for agents. The batch is all
-//! or nothing, and it is one undo step.
+//! dimensions, text, drafting symbols and raw engine commands) applied as one command for agents.
+//! The batch is all or nothing, and it is one undo step.
 
 mod adopt;
 mod agent;
@@ -16,6 +16,7 @@ mod joins;
 mod layers;
 mod locate;
 mod loops;
+mod marks;
 mod modify;
 pub(crate) mod names;
 mod opening;
@@ -48,6 +49,7 @@ use fill::WallFill;
 use layers::LayerNames;
 pub(crate) use layers::{Layers, Role};
 use locate::FrameName;
+pub use marks::level_text;
 use ops::{Op, Pt, Raw};
 use standard::{Scale, Standard};
 use styles::{StyleNames, Styles};
@@ -59,7 +61,7 @@ use crate::{EngineError, Result, Session, Snapshot};
 
 const ID: &str = "arch.apply";
 
-const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt, ...}] (1 to 500; all or nothing, one undo step; \
+const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title, ...}] (1 to 500; all or nothing, one undo step; \
                       opening: {..., mark?: 1 to 16 characters (a door or window tag beside it, reading the mark and width x height \
                       in mm), height?, sill?}; \
                       move: {kind: wall|opening|dims, id, by: [dx, dy]}; \
@@ -69,7 +71,11 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       adopt: {at?: [x, y] | window?: [[x0,y0],[x1,y1]], kinds?: [wall|axis|room], layers?: [layer names]} \
                       (the user's walls there redrawn in place as arch.apply walls; their labelled upright and level \
                       axes tagged as one new grid, ids g<n>:<label>; their room names inside closed loops of walls tagged \
-                      as rooms, the loop as boundary; axes and texts stay as drawn)), \
+                      as rooms, the loop as boundary; axes and texts stay as drawn); \
+                      level: {at, value (drawing units above +-0.000, shown in metres: 3300 as +3.300), name?: 1 to 60 characters, id?}; \
+                      north_arrow: {at, angle?: degrees counter-clockwise from +x (default 90), id?}; \
+                      view_title: {at (its left end), title: 1 to 120 characters, number?: up to 8, scale?: \"1:N\" (default the batch's), \
+                      ref?: up to 16, id?} (a symbol drawn from the standard's block, else a built-in one; an id another symbol has is refused)), \
                       scale?: \"1:N\" (default: the drawing's CANNOSCALE unless 1:1, else 1:100; default sizes are paper mm at this scale, \
                       and CANNOSCALE becomes it), \
                       layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?, symbol?, table?: layer name}, \
@@ -82,8 +88,10 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       known, and set on every object the batch's non-raw ops draw), \
                       frame?: world|ucs, grid_window?: [[x0,y0],[x1,y1]], \
                       standard?: {id, layers?: {role: layer name}, text_style?, dim_styles?: [{scale: \"1:N\", name}], \
-                      text_mm?: {text?, room?, tag?}, symbols?: {door_tag?|window_tag?: {block, attributes: {mark?|size?: attribute tag}, \
-                      scaled?}}} (set by pi-core; layers and styles given above win)}";
+                      text_mm?: {text?, room?, title?, tag?}, symbols?: {door_tag?|window_tag?|level?|north?|view_title?: {block, \
+                      attributes: {field: attribute tag} (door and window tags: mark, size; level: value, name; view_title: number, title, \
+                      scale, ref), scaled?}}, formats?: {view_title_scale?: the scale line with {n} for N}} \
+                      (set by pi-core; layers and styles given above win)}";
 
 /// The most ops one batch takes.
 const MAX_OPS: usize = 500;
@@ -335,6 +343,9 @@ fn step(op: &Op) -> Step<'_> {
         Op::Edit(o) => Step::Build(o),
         Op::Delete(o) => Step::Build(o),
         Op::Adopt(o) => Step::Build(o),
+        Op::Level(o) => Step::Build(o),
+        Op::NorthArrow(o) => Step::Build(o),
+        Op::ViewTitle(o) => Step::Build(o),
     }
 }
 
