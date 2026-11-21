@@ -158,9 +158,7 @@ impl Interactive for AttachM {
             (Some(_), None) => Prompt::new("Specify insertion point", Accept::POINT),
             (Some(_), Some(at)) => {
                 let d = s.doc().map(|d| (d.header.i64("LUNITS", 2), d.header.i64("LUPREC", 4))).unwrap_or((2, 4));
-                Prompt::new("Specify width", Accept::POINT_OR_NUMBER)
-                    .default(crate::units::format_distance(default_width(s), d.0, d.1))
-                    .base(at)
+                Prompt::new("Specify width", Accept::POINT_OR_NUMBER).default(crate::units::format_distance(default_width(s), d.0, d.1)).base(at)
             }
         }
     }

@@ -7,7 +7,7 @@ use cadcraft_doc::{EntityKind, Handle, raster_info};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
-use super::calibrate::{Calibration, CalibrateSteps, calibrate};
+use super::calibrate::{CalibrateSteps, Calibration, calibrate};
 use super::image::{attach, default_width, image, read_picture};
 use super::*;
 use crate::{Accept, Input, Interactive, Prompt, Result, Session, Step};

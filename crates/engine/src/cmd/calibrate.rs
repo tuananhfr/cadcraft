@@ -114,9 +114,9 @@ impl CalibrateSteps {
         let distance = match i {
             // Enter keeps the measured length: the picture was already to size.
             Input::Enter => a.dist(b),
-            Input::Text(t) | Input::Keyword(t) => {
-                crate::units::parse_distance(&t).filter(|d| d.is_finite() && *d > 0.0).ok_or_else(|| EngineError::Other("Value must be positive.".into()))?
-            }
+            Input::Text(t) | Input::Keyword(t) => crate::units::parse_distance(&t)
+                .filter(|d| d.is_finite() && *d > 0.0)
+                .ok_or_else(|| EngineError::Other("Value must be positive.".into()))?,
             _ => return Ok(Calibration::Pending),
         };
         calibrate(s, &self.handles, a, b, distance)?;
