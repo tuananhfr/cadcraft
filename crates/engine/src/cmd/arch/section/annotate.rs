@@ -130,11 +130,8 @@ pub(crate) fn extent(p: &Projection) -> Bounds2 {
 pub(crate) fn crossings<'a>(v: &View<'a>) -> Vec<(f64, &'a str)> {
     let (a, b) = v.cut;
     let along = (b - a).normalized();
-    let mut out: Vec<(f64, &str)> = v
-        .axes
-        .iter()
-        .filter_map(|axis| crossing(a, b, axis.a, axis.b, v.whole_axes).map(|p| ((p - a).dot(along), axis.label.as_str())))
-        .collect();
+    let mut out: Vec<(f64, &str)> =
+        v.axes.iter().filter_map(|axis| crossing(a, b, axis.a, axis.b, v.whole_axes).map(|p| ((p - a).dot(along), axis.label.as_str()))).collect();
     out.sort_by(|x, y| x.0.total_cmp(&y.0));
     out
 }
