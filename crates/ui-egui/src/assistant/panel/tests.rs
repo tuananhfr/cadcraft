@@ -1127,3 +1127,144 @@ fn an_unsupported_server_hides_the_button() {
     h.run_steps(2);
     assert!(h.query_by_label("Đính kèm…").is_some(), "a new connection may reach a newer server");
 }
+
+/// The apps install the PDF reader (io is a lower layer); the tests do the same.
+fn install_pdf_reader() {
+    cadcraft_engine::cmd::file::set_pdf_paths(|bytes, page| {
+        cadcraft_io::pdf_read::read_paths(bytes, page)
+            .map(|p| cadcraft_engine::cmd::file::PdfPaths {
+                pages: p.pages,
+                paths: p.paths.into_iter().map(|q| (q.points, q.closed)).collect(),
+                skipped_text: p.skipped_text,
+                skipped_images: p.skipped_images,
+            })
+            .map_err(|error| error.to_string())
+    });
+}
+
+/// A one-page PDF with one 72 pt line, an uncompressed content stream and a classic xref table.
+fn line_pdf() -> Vec<u8> {
+    let content = "0 0 m 72 0 l S";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 595 842] >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << >> >>".to_string(),
+        format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+    ];
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, object) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend(format!("{} 0 obj\n{object}\nendobj\n", i + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+    for offset in offsets {
+        out.extend(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1).as_bytes());
+    out
+}
+
+/// Adds file `name` to the next message, ready as pi-core file `f1`; returns its key.
+fn attach_ready(fake: &Fake, app: &mut CadApp, name: &str, bytes: Vec<u8>) -> u64 {
+    let host = app.services.assistant.clone().unwrap();
+    add_draft(&mut app.assistant, host.as_ref(), name, bytes.into());
+    let key = app.assistant.drafts.last().unwrap().key;
+    upload_status(fake, key, UploadStatus::Ready("f1".into()));
+    key
+}
+
+fn running_id(app: &CadApp) -> Option<&str> {
+    app.session.running.as_ref().map(|running| running.id.as_str())
+}
+
+#[test]
+fn the_underlay_button_starts_underlay() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    attach_ready(&fake, &mut app, "plan.png", png(100, 50));
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Đặt làm ảnh nền").click();
+    h.run_steps(2);
+    assert!(h.state().session.prompting());
+    assert_eq!(running_id(h.state()), Some("underlay"));
+    assert_eq!(h.state().assistant.drafts.len(), 1, "the chip stays for the message");
+}
+
+#[test]
+fn a_finished_underlay_adds_its_line_to_the_draft() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    app.assistant.draft = "vẽ theo ảnh".into();
+    let data = cadcraft_engine::cmd::file::base64_encode(&png(100, 50));
+    app.run("underlay", json!({"data": data, "at": [0, 0], "width": 100, "p1": [0, 0], "p2": [10, 0], "distance": 1000})).unwrap();
+    let mut h = harness(app, 400.0);
+    let draft = h.state().assistant.draft.clone();
+    let (first, second) = draft.split_once('\n').unwrap_or_else(|| panic!("one line: {draft:?}"));
+    assert_eq!(first, "vẽ theo ảnh");
+    assert!(second.starts_with("Ảnh nền image.png: góc dưới trái (0, 0), rộng 10000 × cao 5000 mm, 1 px = 100 mm"), "{second}");
+    assert!(h.query_by_label("Đã đặt ảnh nền.").is_some());
+    h.run_steps(2);
+    assert_eq!(h.state().assistant.draft, draft, "the line is added once");
+}
+
+#[test]
+fn an_uncalibrated_underlay_says_so() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    let data = cadcraft_engine::cmd::file::base64_encode(&png(100, 50));
+    app.run("underlay", json!({"data": data, "at": [0, 0], "width": 100})).unwrap();
+    let h = harness(app, 400.0);
+    assert!(h.state().assistant.draft.starts_with("Ảnh nền image.png: "), "an empty draft takes the line alone");
+    assert!(h.query_by_label("Đã đặt ảnh nền (chưa hiệu chỉnh tỷ lệ).").is_some());
+}
+
+#[test]
+fn the_pdf_button_starts_pdfimport() {
+    install_pdf_reader();
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    attach_ready(&fake, &mut app, "plan.pdf", line_pdf());
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("Đặt làm ảnh nền").is_none(), "a PDF is not a picture");
+    h.get_by_label("Nhập nét PDF").click();
+    h.run_steps(2);
+    assert!(h.state().session.prompting());
+    assert_eq!(running_id(h.state()), Some("pdfimport"));
+}
+
+#[test]
+fn no_tab_means_no_underlay() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    attach_ready(&fake, &mut app, "plan.png", png(100, 50));
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Đặt làm ảnh nền").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Mở một bản vẽ trước.").is_some());
+    assert_eq!(running_id(h.state()), None);
+}
+
+#[test]
+fn insert_pdf_import_picks_a_pdf_and_starts_pdfimport() {
+    install_pdf_reader();
+    let fake = online();
+    let dir = scratch_dir("pdfimport");
+    let path = dir.join("mặt bằng.pdf");
+    std::fs::write(&path, line_pdf()).unwrap();
+    let picked = path.to_string_lossy().into_owned();
+    let kinds = Rc::new(RefCell::new(Vec::new()));
+    let log = kinds.clone();
+    let mut app = app_with_drawing(&fake);
+    app.services.pick_open_kind = Some(Box::new(move |kind: &crate::FileKind| {
+        log.borrow_mut().push(kind.extensions.to_vec());
+        Some(picked.clone())
+    }));
+    let insert = crate::menus::tree(&app).into_iter().find(|(menu, _)| menu == "Insert").map(|(_, entries)| entries).unwrap_or_default();
+    assert!(insert.iter().any(|entry| matches!(entry, Entry::Item { id, label, .. } if id == "ui.pdfimport" && label == "PDF Import...")));
+    crate::menus::activate(&mut app, "ui.pdfimport");
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(*kinds.borrow(), [vec!["pdf"]]);
+    assert_eq!(running_id(&app), Some("pdfimport"));
+}

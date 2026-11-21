@@ -15,8 +15,9 @@ use serde_json::{Value, json};
 
 use super::markdown::{self, Block};
 use super::model::{AgentChoice, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch, Upload, UploadStatus};
+use super::attachments::ChipAction;
 use super::pointing::payload::{PointedItem, payload};
-use super::{AssistantHost, approval, attachments, chat_list, pointing, review};
+use super::{AssistantHost, approval, attachments, chat_list, pointing, review, underlay_line};
 use crate::docking::Panel;
 use crate::{CadApp, FileKind};
 
@@ -224,11 +225,44 @@ fn attach_picked(app: &CadApp, state: &mut State, host: &dyn AssistantHost) {
     }
 }
 
+/// What UNDERLAY placed goes into the next message as one line, for the assistant to draw over.
+fn take_underlay(app: &mut CadApp) {
+    let Some(done) = app.session.take_underlay_done() else { return };
+    let insunits = app.session.doc().map_or(0, |doc| doc.header.i64("INSUNITS", 0));
+    let line = underlay_line::underlay_line(&done, underlay_line::unit_name(insunits));
+    let state = &mut app.assistant;
+    if !state.draft.is_empty() && !state.draft.ends_with('\n') {
+        state.draft.push('\n');
+    }
+    state.draft.push_str(&line);
+    state.notify(if done.calibrated { crate::tl!("Đã đặt ảnh nền.") } else { crate::tl!("Đã đặt ảnh nền (chưa hiệu chỉnh tỷ lệ).") });
+}
+
+/// "Đặt làm ảnh nền" and "Nhập nét PDF" start their command on the drawing in view with the
+/// chip's file; the chip stays for the message.
+fn place_draft(app: &mut CadApp, state: &mut State, key: u64, pdf: bool) {
+    let Some(draft) = state.drafts.iter().find(|draft| draft.key == key) else { return };
+    if app.session.state().is_err() {
+        state.notify(crate::tl!("Mở một bản vẽ trước."));
+        return;
+    }
+    let (name, bytes) = (draft.name.clone(), draft.bytes.to_vec());
+    let started = if pdf {
+        crate::pdf_import::start(app, &name, bytes)
+    } else {
+        app.session.start_underlay_from_bytes(&name, bytes).map_err(|error| crate::i18n::echo(&error.to_string()).into_owned())
+    };
+    if let Err(error) = started {
+        state.notify(error);
+    }
+}
+
 pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     let Some(host) = app.services.assistant.clone() else {
         ui.add(egui::Label::new(crate::tl!("Trợ lý AI không có trong bản dựng này.")).wrap());
         return;
     };
+    take_underlay(app);
     let link = host.state();
     let margin = Margin::symmetric(6, 4);
     if link != ChatLink::Online {
@@ -622,9 +656,14 @@ fn input(ui: &mut egui::Ui, app: &mut CadApp, state: &mut State, host: &dyn Assi
     }
     let mut statuses = draft_statuses(state, host);
     pointing::row(ui, app, state);
-    if let Some(key) = attachments::row(ui, &state.drafts, &statuses, &mut state.images) {
-        remove_draft(state, host, key);
-        statuses = draft_statuses(state, host);
+    match attachments::row(ui, &state.drafts, &statuses, &mut state.images) {
+        Some(ChipAction::Remove(key)) => {
+            remove_draft(state, host, key);
+            statuses = draft_statuses(state, host);
+        }
+        Some(ChipAction::Underlay(key)) => place_draft(app, state, key, false),
+        Some(ChipAction::PdfImport(key)) => place_draft(app, state, key, true),
+        None => {}
     }
     let editor = egui::TextEdit::multiline(&mut state.draft)
         .hint_text(crate::tl!("Nhờ trợ lý vẽ, sửa hoặc kiểm tra bản vẽ…"))

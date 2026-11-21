@@ -40,6 +40,7 @@ pub mod fullscreen;
 pub mod hatchdlg;
 mod mtext_editor;
 pub mod notifications;
+pub mod pdf_import;
 pub mod spacemouse;
 // The External References palette.
 pub mod image_attach;
