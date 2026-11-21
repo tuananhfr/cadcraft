@@ -37,6 +37,7 @@ fn shortcut_defaults_unchanged() {
         (sc(cmd_shift, Key::V), "pasteblock"),
         (sc(cmd, Key::V), "pasteclip"),
         (sc(cmd, Key::Num1), "ui.panel.properties"),
+        (sc(cmd, Key::Num2), "ui.panel.assistant"),
         (sc(cmd, Key::Num3), "ui.toggle.toolsets"),
         (sc(cmd, Key::Num8), "ui.panel.quickcalc"),
         (sc(cmd_shift, Key::H), "ui.toggle.palettes"),

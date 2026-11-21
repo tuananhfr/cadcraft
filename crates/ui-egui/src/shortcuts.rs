@@ -88,6 +88,7 @@ pub fn defaults_for(platform: KeyPlatform) -> BTreeMap<String, String> {
         ("pasteblock", "Ctrl+Shift+V"),
         ("pasteclip", "Ctrl+V"),
         ("ui.panel.properties", "Ctrl+1"),
+        ("ui.panel.assistant", "Ctrl+2"),
         ("ui.toggle.toolsets", "Ctrl+3"),
         ("ui.panel.quickcalc", "Ctrl+8"),
         ("ui.toggle.palettes", "Ctrl+Shift+H"),
@@ -321,4 +322,15 @@ pub(crate) fn pressed(app: &mut CadApp, ctx: &egui::Context) -> Vec<String> {
         }
     });
     fire
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ctrl_2_opens_the_assistant_panel() {
+        assert_eq!(defaults().get("ui.panel.assistant").map(String::as_str), Some("Ctrl+2"));
+        assert!(!defaults_for(KeyPlatform::Web).contains_key("ui.panel.assistant"), "the browser takes Ctrl+2");
+    }
 }

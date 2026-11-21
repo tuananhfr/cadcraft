@@ -14,6 +14,7 @@ pub mod panel;
 pub mod pointing;
 mod review;
 mod underlay_line;
+mod viewer;
 
 pub use host::AssistantHost;
 pub use model::{

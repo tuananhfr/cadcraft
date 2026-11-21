@@ -1523,3 +1523,37 @@ fn click_expands_the_answer() {
     h.run_steps(2);
     assert!(h.query_by_label("Đã vẽ xong vùng T1.").is_none());
 }
+
+/// The chat shows picture `plan.png` (pi-core file `img`).
+fn show_picture(fake: &Fake) {
+    fake.files.borrow_mut().insert("img".into(), FileFetch::Ready(png(200, 100).into(), "image/png".into()));
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.messages = vec![ChatMessage::File { id: "img".into(), name: "plan.png".into(), mime: "image/png".into(), size: 1000 }];
+    }
+}
+
+#[test]
+fn clicking_a_picture_opens_the_viewer() {
+    let fake = online();
+    show_picture(&fake);
+    let mut h = harness(app_with(&fake), 400.0);
+    assert_eq!(h.query_all_by_label("plan.png").count(), 0);
+    h.get_by_role(Role::Image).click();
+    h.run_steps(2);
+    assert!(h.query_all_by_label("plan.png").count() > 0, "a window titled with the file name");
+    for label in ["Vừa khung", "Lưu ảnh…", "Đặt làm ảnh nền"] {
+        assert!(h.query_by_label(label).is_some(), "{label}");
+    }
+}
+
+#[test]
+fn the_viewer_places_the_picture_as_underlay() {
+    let fake = online();
+    show_picture(&fake);
+    let mut h = harness(app_with_drawing(&fake), 400.0);
+    h.get_by_role(Role::Image).click();
+    h.run_steps(2);
+    h.get_by_label("Đặt làm ảnh nền").click();
+    h.run_steps(2);
+    assert_eq!(running_id(h.state()), Some("underlay"));
+}
