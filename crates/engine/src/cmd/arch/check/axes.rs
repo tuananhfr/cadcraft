@@ -13,7 +13,7 @@ use super::super::tag::read_tag;
 use super::{Report, Rule, quote};
 
 /// The letters left out of grid labels when the standard names none: they read as 1 and 0.
-pub(super) const DEFAULT_SKIP: [&str; 2] = ["I", "O"];
+pub(crate) const DEFAULT_SKIP: [&str; 2] = ["I", "O"];
 
 struct Axis {
     handle: Handle,
@@ -34,7 +34,6 @@ pub(super) fn labels(doc: &Drawing, skip: &[String], report: &mut Report) {
         report.examine(e.handle, &b);
         grids.entry((id, dir)).or_default().push(Axis { handle: e.handle, bounds: b, label: label.trim().to_string() });
     }
-    let skip: Vec<&str> = skip.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
     for axes in grids.values() {
         let mut by_label: BTreeMap<&str, Vec<&Axis>> = BTreeMap::new();
         for a in axes {
@@ -46,12 +45,17 @@ pub(super) fn labels(doc: &Drawing, skip: &[String], report: &mut Report) {
             report.add(Rule::GridLabel, at, &handles, || format!("grid label `{}` is used twice", quote(label)));
         }
         for a in axes {
-            let upper = a.label.to_uppercase();
-            let Some(letter) = skip.iter().find(|s| upper.contains(&s.to_uppercase())) else { continue };
+            let Some(letter) = skipped_letter(&a.label, skip) else { continue };
             let at = report.anchor(&a.bounds);
             report.add(Rule::GridLabel, at, &[a.handle], || {
                 format!("grid label `{}` uses the letter {}, which the standard skips", quote(&a.label), quote(letter))
             });
         }
     }
+}
+
+/// The letter of `skip` that `label` holds, compared without case; a blank entry skips nothing.
+pub(crate) fn skipped_letter<'a, S: AsRef<str>>(label: &str, skip: &'a [S]) -> Option<&'a str> {
+    let upper = label.to_uppercase();
+    skip.iter().map(|s| s.as_ref().trim()).filter(|s| !s.is_empty()).find(|s| upper.contains(&s.to_uppercase()))
 }

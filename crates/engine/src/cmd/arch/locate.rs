@@ -73,7 +73,14 @@ pub(crate) struct Locator {
 
 /// Turn every point of `ops` into world coordinates on `doc` as the batch found it, and every
 /// vector (`by`, `off`) and window into world directions and boxes.
-pub(crate) fn resolve(doc: &Drawing, ops: &mut [Op], frame: FrameName, grid_window: Option<[Vec2; 2]>, scale: f64) -> Result<()> {
+pub(crate) fn resolve(
+    doc: &Drawing,
+    ops: &mut [Op],
+    frame: FrameName,
+    grid_window: Option<[Vec2; 2]>,
+    scale: f64,
+    grid_skip: Option<&[String]>,
+) -> Result<()> {
     let frame = match frame {
         FrameName::World => Frame::WORLD,
         FrameName::Ucs => ucs::current(doc, &Space::Model),
@@ -82,7 +89,7 @@ pub(crate) fn resolve(doc: &Drawing, ops: &mut [Op], frame: FrameName, grid_wind
     if !named && frame == Frame::WORLD {
         return Ok(());
     }
-    let axes = if named { axes(doc, ops, units::model_per_paper_mm(doc, scale)) } else { Vec::new() };
+    let axes = if named { axes(doc, ops, units::model_per_paper_mm(doc, scale), grid_skip) } else { Vec::new() };
     let window = grid_window.map(|[a, b]| world_box(&frame, a, b));
     let locator = Locator { frame, axes, window };
     for (i, op) in ops.iter_mut().enumerate() {
@@ -95,12 +102,12 @@ pub(crate) fn resolve(doc: &Drawing, ops: &mut [Op], frame: FrameName, grid_wind
 }
 
 /// The labelled axes points may name: the drawing's (its grids' axes first, then those detected,
-/// nested ones included), then those the batch's grid ops will draw.
-fn axes(doc: &Drawing, ops: &[Op], paper: f64) -> Vec<Axis> {
+/// nested ones included), then those the batch's grid ops will draw, lettered leaving out `skip`.
+fn axes(doc: &Drawing, ops: &[Op], paper: f64, skip: Option<&[String]>) -> Vec<Axis> {
     let mut out: Vec<Axis> = detect::axes(doc, None).into_iter().filter(|a| a.label.is_some()).collect();
     for op in ops {
         if let Op::Grid(g) = op {
-            out.extend(g.lines(paper).into_iter().map(|l| Axis {
+            out.extend(g.lines(paper, skip).into_iter().map(|l| Axis {
                 id: None,
                 label: Some(l.label),
                 a: l.a,

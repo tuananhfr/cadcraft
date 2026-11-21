@@ -69,7 +69,7 @@ impl CheckStandard {
     }
 
     /// The letters grid labels leave out, when the standard names them.
-    pub(super) fn grid_skip(&self) -> Option<&[String]> {
+    pub(crate) fn grid_skip(&self) -> Option<&[String]> {
         self.grid_skip.as_deref()
     }
 

@@ -287,7 +287,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let mut batch = parse(p)?;
     let entry = Entry::take(s)?;
     let scale = Scale::pick(&entry.doc, batch.scale);
-    locate::resolve(&entry.doc, &mut batch.ops, batch.frame, batch.grid_window, scale.k)?;
+    let grid_skip = batch.standard.as_ref().and_then(Standard::grid_skip);
+    locate::resolve(&entry.doc, &mut batch.ops, batch.frame, batch.grid_window, scale.k, grid_skip)?;
     let (before, uid, editing) = (entry.doc.clone(), entry.uid, entry.editing);
     let applied = apply(s, &entry, &batch, &scale);
     entry.restore(s, applied.is_err());

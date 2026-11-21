@@ -8,7 +8,7 @@
 //! objects off its layers, layers that differ from it and rooms under its minimum areas.
 //! `arch.apply` runs it over its bbox.
 
-mod axes;
+pub(super) mod axes;
 mod chains;
 mod dims;
 mod grid;
