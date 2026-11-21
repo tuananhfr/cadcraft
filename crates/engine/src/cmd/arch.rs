@@ -5,6 +5,7 @@
 mod adopt;
 mod agent;
 mod attach;
+mod background;
 mod basis;
 mod beam;
 mod calc_schedule;

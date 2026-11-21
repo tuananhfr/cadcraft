@@ -5,7 +5,7 @@ mod common;
 
 use cadcraft_engine::Session;
 use cadcraft_engine::doc::EntityKind;
-use common::arch::{apply, apply_err, member_schedule, metric, plan, tag_of, tagged};
+use common::arch::{apply, apply_err, member_schedule, metric, plan, plan_op, tag_of, tagged};
 use serde_json::{Value, json};
 
 /// Plan `S-T2` (structure, level L2 at 3600, 3300 high) and the member schedule `bt1` beside it.
@@ -225,4 +225,129 @@ fn schedule_counts_members() {
     // The row's key text stands on the table layer, the columns' marks on S-ANNO.
     let key = texts.iter().find(|(v, layer, _)| v == "C1" && layer != "S-ANNO").unwrap_or_else(|| panic!("{texts:?}"));
     assert!(texts.iter().any(|(v, _, at)| v == "4" && (at[1] - key.2[1]).abs() < 1e-6), "{texts:?}");
+}
+
+/// Plan `A-T1` (L1 at 0) with a closed 8000 x 12000 box of 220 walls, a window in its bottom wall
+/// and a grid on the box's corners.
+fn arch_box(s: &mut Session) {
+    plan(s, "A-T1", ("L1", 0.0, Some(3600.0)), [0.0, 0.0], "arch");
+    apply(
+        s,
+        json!([
+            {"op": "wall", "path": [[0, 0], [8000, 0], [8000, 12000], [0, 12000]], "closed": true, "thickness": 220},
+            {"op": "opening", "type": "window", "at": [4000, 0], "width": 1200},
+            {"op": "grid", "xs": [0, 8000], "ys": [0, 12000]},
+        ]),
+    );
+}
+
+/// The structure plan `S-T1` of level L1 at `[40000, 0]` over the background of `A-T1`.
+fn structure_over_box(replace: bool) -> Value {
+    let mut op = plan_op("S-T1", ("L1", 0.0, Some(3600.0)), [40000.0, 0.0], "structure");
+    op["base"] = json!("A-T1");
+    if replace {
+        op["replace"] = json!(true);
+    }
+    op
+}
+
+/// The LINEs on `layers`, as rounded end points sorted within each line, the whole list sorted.
+fn lines_on(s: &Session, layers: &[&str], shift: f64, within: Option<[[f64; 2]; 2]>) -> Vec<[i64; 4]> {
+    let round = |v: f64| (v * 1000.0).round() as i64;
+    let mut out: Vec<[i64; 4]> = s
+        .doc()
+        .unwrap()
+        .model
+        .iter()
+        .filter(|e| layers.contains(&e.common.layer.as_str()))
+        .filter_map(|e| match &e.kind {
+            EntityKind::Line(l) => Some((l.a, l.b)),
+            _ => None,
+        })
+        .filter(|(a, b)| {
+            within.is_none_or(|[lo, hi]| [a, b].iter().all(|p| p.x >= lo[0] && p.x <= hi[0] && p.y >= lo[1] && p.y <= hi[1]))
+        })
+        .map(|(a, b)| {
+            let (p, q) = ([round(a.x + shift), round(a.y)], [round(b.x + shift), round(b.y)]);
+            if p <= q { [p[0], p[1], q[0], q[1]] } else { [q[0], q[1], p[0], p[1]] }
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+const BOX_EXTENT: [[f64; 2]; 2] = [[-3000.0, -3000.0], [15000.0, 15000.0]];
+const ARCH_LAYERS: [&str; 3] = ["A-WALL", "A-WIND", "A-GRID"];
+
+#[test]
+fn a_structure_plan_copies_the_arch_background() {
+    let mut s = metric();
+    arch_box(&mut s);
+    // A dimension on a copied layer, as a user may have put one.
+    apply(&mut s, json!({"ops": [{"op": "dims", "points": [[0, 0], [8000, 0]], "offset": -1500}], "layers": {"dims": "A-WALL"}}));
+    let walls = tagged(&s, "wall").len();
+    apply(&mut s, json!([structure_over_box(false)]));
+    let copied = lines_on(&s, &["A-BKGD"], 0.0, None);
+    let source = lines_on(&s, &ARCH_LAYERS, 40000.0, Some(BOX_EXTENT));
+    assert!(!copied.is_empty());
+    assert_eq!(copied, source);
+    assert_eq!(tagged(&s, "wall").len(), walls);
+    let d = s.doc().unwrap();
+    // A copied dimension would keep the original's block and show it at the old place.
+    let dims = d.model.iter().filter(|e| e.common.layer == "A-BKGD" && matches!(e.kind, EntityKind::Dimension(_))).count();
+    assert_eq!(dims, 0, "no DIMENSION on A-BKGD");
+    let background = d.layer("A-BKGD").unwrap();
+    assert_eq!((background.color.clone(), background.transparency), (cadcraft_engine::doc::color::Color::Index(8), 30));
+    let tag = tag_of(&s, tagged(&s, "background")[0]).unwrap();
+    assert_eq!(tag, json!({"kind": "background", "plan": "S-T1"}));
+}
+
+#[test]
+fn background_does_not_join() {
+    let mut s = metric();
+    arch_box(&mut s);
+    apply(&mut s, json!([structure_over_box(false)]));
+    let before = lines_on(&s, &["A-BKGD"], 0.0, None);
+    apply(&mut s, json!([{"op": "wall", "path": [[39000, 6000], [49000, 6000]], "thickness": 220, "plan": "S-T1"}]));
+    assert_eq!(lines_on(&s, &["A-BKGD"], 0.0, None), before);
+}
+
+#[test]
+fn replacing_the_plan_refreshes_the_background() {
+    let mut s = metric();
+    arch_box(&mut s);
+    apply(&mut s, json!([structure_over_box(false)]));
+    let first = tagged(&s, "background").len();
+    apply(&mut s, json!([{"op": "opening", "type": "window", "at": [4000, 12000], "width": 1200}]));
+    apply(&mut s, json!([structure_over_box(true)]));
+    assert!(tagged(&s, "background").len() > first);
+    let copied = lines_on(&s, &["A-BKGD"], 0.0, None);
+    assert_eq!(copied, lines_on(&s, &ARCH_LAYERS, 40000.0, Some(BOX_EXTENT)));
+    let mut unique = copied.clone();
+    unique.dedup();
+    assert_eq!(unique.len(), copied.len(), "duplicated background lines");
+}
+
+#[test]
+fn base_must_be_arch() {
+    let mut s = metric();
+    plan(&mut s, "S-T1", ("L1", 0.0, Some(3600.0)), [0.0, 0.0], "structure");
+    let mut op = plan_op("E-T1", ("L1", 0.0, Some(3600.0)), [40000.0, 0.0], "electrical");
+    op["base"] = json!("S-T1");
+    let err = apply_err(&mut s, json!([op]));
+    assert!(err.contains("`base` must name an arch plan"), "{err}");
+}
+
+#[test]
+fn a_later_turn_refreshes_the_background_without_approval() {
+    let mut s = metric();
+    arch_box(&mut s);
+    apply(&mut s, json!([structure_over_box(false)]));
+    let first = tagged(&s, "background");
+    // A new AI turn: what the earlier turns drew is now held by the erase guard's snapshot.
+    s.ai_group_touch("s").unwrap();
+    cadcraft_engine::remote::with_remote_input(|| s.execute("arch.apply", &json!({"ops": [structure_over_box(true)]}))).unwrap();
+    let now = tagged(&s, "background");
+    assert_eq!(now.len(), first.len());
+    assert!(now.iter().all(|h| !first.contains(h)), "the old copies are gone");
 }

@@ -1,6 +1,7 @@
 //! The `plan` op: a floor plan's region, its building origin and the level it shows, marked by a
 //! title under the region that carries the plan's tag (contract B-C2). There is no level op: a
-//! level lives in the plans that name it, so plans of one level must agree on it.
+//! level lives in the plans that name it, so plans of one level must agree on it. A plan with a
+//! `base` draws that architecture plan as its grey background.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -8,6 +9,7 @@ use cadcraft_doc::{Drawing, EntityKind, HAlign, Handle, VAlign};
 use cadcraft_geom::{Bounds2, Vec2};
 use serde_json::{Map, Value, json};
 
+use super::background;
 use super::ops::{Discipline, Plan, PlanLevel};
 use super::tag::{self, read_tag};
 use super::text::{label, line};
@@ -94,6 +96,10 @@ impl Build for Plan {
                 return Err(invalid(format!("levels `{}` and `{}` are both at elevation {}", known.id, level.id, num(level.elevation))));
             }
         }
+        let base = match self.base.as_deref() {
+            Some(b) => Some(others.iter().find(|p| p.id == b && p.discipline == Discipline::Arch).ok_or_else(|| invalid("`base` must name an arch plan"))?),
+            None => None,
+        };
         for other in others.iter().filter(|p| overlaps(&p.extent, &extent)) {
             cx.warn("PLAN_OVERLAP", format!("plan `{id}` overlaps plan `{}`; objects there go to the plan named first", other.id));
         }
@@ -127,8 +133,15 @@ impl Build for Plan {
             }
             None => cx.add_tagged(Role::Plan, text, KIND, &data)?,
         };
+        let mut made = vec![made];
+        if replacing {
+            background::erase(cx.doc, &id);
+        }
+        if let Some(base) = base {
+            made.extend(background::draw(cx, &id, origin, base)?);
+        }
         cx.id = Some(id);
-        Ok(vec![made])
+        Ok(made)
     }
 }
 
