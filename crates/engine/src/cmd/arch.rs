@@ -61,7 +61,7 @@ use crate::{EngineError, Result, Session, Snapshot};
 
 const ID: &str = "arch.apply";
 
-const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title, ...}] (1 to 500; all or nothing, one undo step; \
+const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title|section_mark|elevation_mark|detail_mark, ...}] (1 to 500; all or nothing, one undo step; \
                       opening: {..., mark?: 1 to 16 characters (a door or window tag beside it, reading the mark and width x height \
                       in mm), height?, sill?}; \
                       move: {kind: wall|opening|dims, id, by: [dx, dy]}; \
@@ -75,7 +75,14 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       level: {at, value (drawing units above +-0.000, shown in metres: 3300 as +3.300), name?: 1 to 60 characters, id?}; \
                       north_arrow: {at, angle?: degrees counter-clockwise from +x (default 90), id?}; \
                       view_title: {at (its left end), title: 1 to 120 characters, number?: up to 8, scale?: \"1:N\" (default the batch's), \
-                      ref?: up to 16, id?} (a symbol drawn from the standard's block, else a built-in one; an id another symbol has is refused)), \
+                      ref?: up to 16, id?}; \
+                      section_mark: {from, to (the cut line), label: 1 to 8 characters, sheet?: up to 16, look?: left|right (the side of \
+                      from -> to the section looks toward, default left), id?} (a head at each end, its arrow to the look side); \
+                      elevation_mark: {at, labels: {up?, down?, left?, right?: 1 to 8 characters} (at least one; an arrow for each), \
+                      sheet?: up to 16, id?}; \
+                      detail_mark: {at (the callout), label: 1 to 8 characters, sheet?: up to 16, around?: {center: [x, y], radius} \
+                      (a circle round the detailed area, led to the callout), id?} \
+                      (a symbol drawn from the standard's block, else a built-in one; an id another symbol has is refused)), \
                       scale?: \"1:N\" (default: the drawing's CANNOSCALE unless 1:1, else 1:100; default sizes are paper mm at this scale, \
                       and CANNOSCALE becomes it), \
                       layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?, symbol?, table?: layer name}, \
@@ -88,9 +95,10 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       known, and set on every object the batch's non-raw ops draw), \
                       frame?: world|ucs, grid_window?: [[x0,y0],[x1,y1]], \
                       standard?: {id, layers?: {role: layer name}, text_style?, dim_styles?: [{scale: \"1:N\", name}], \
-                      text_mm?: {text?, room?, title?, tag?}, symbols?: {door_tag?|window_tag?|level?|north?|view_title?: {block, \
-                      attributes: {field: attribute tag} (door and window tags: mark, size; level: value, name; view_title: number, title, \
-                      scale, ref), scaled?}}, formats?: {view_title_scale?: the scale line with {n} for N}} \
+                      text_mm?: {text?, room?, title?, tag?}, symbols?: {door_tag?|window_tag?|level?|north?|view_title?|section_head?|elevation?|detail?: \
+                      {block, attributes: {field: attribute tag} (door and window tags: mark, size; level: value, name; view_title: number, \
+                      title, scale, ref; section_head (drawn arrow up, turned to the look side): label, sheet; elevation: up, down, left, \
+                      right, sheet; detail: label, sheet), scaled?}}, formats?: {view_title_scale?: the scale line with {n} for N}} \
                       (set by pi-core; layers and styles given above win)}";
 
 /// The most ops one batch takes.
@@ -346,6 +354,9 @@ fn step(op: &Op) -> Step<'_> {
         Op::Level(o) => Step::Build(o),
         Op::NorthArrow(o) => Step::Build(o),
         Op::ViewTitle(o) => Step::Build(o),
+        Op::SectionMark(o) => Step::Build(o),
+        Op::ElevationMark(o) => Step::Build(o),
+        Op::DetailMark(o) => Step::Build(o),
     }
 }
 

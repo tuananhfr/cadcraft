@@ -267,6 +267,9 @@ fn visit(op: &mut Op, f: &mut dyn FnMut(Slot) -> Result<()>) -> Result<()> {
         Op::Level(l) => f(Slot::Loc(&mut l.at)),
         Op::NorthArrow(n) => f(Slot::Loc(&mut n.at)),
         Op::ViewTitle(v) => f(Slot::Loc(&mut v.at)),
+        Op::SectionMark(m) => [&mut m.from, &mut m.to].into_iter().try_for_each(|l| f(Slot::Loc(l))),
+        Op::ElevationMark(m) => f(Slot::Loc(&mut m.at)),
+        Op::DetailMark(m) => std::iter::once(&mut m.at).chain(m.around.as_mut().map(|a| &mut a.center)).try_for_each(|l| f(Slot::Loc(l))),
         Op::Move(m) => f(Slot::Vector(&mut m.by)),
         Op::Edit(e) => e.fields.iter_mut().filter(|(k, _)| EDIT_POINTS.contains(&k.as_str())).try_for_each(|(_, v)| f(Slot::Json(v))),
         Op::Adopt(a) => {
