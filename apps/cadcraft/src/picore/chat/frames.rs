@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 use cadcraft_ui_egui::assistant::pointing::payload::summary_line;
 use cadcraft_ui_egui::assistant::{
-    Agent, Approval, ChatMessage, ChatSummary, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField, SearchHit,
+    Agent, Approval, ChatMessage, ChatSummary, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField, Project, SearchHit,
 };
 
 use super::store::Entry;
@@ -129,6 +129,7 @@ pub fn chat_list(payload: &Value) -> Vec<ChatRow> {
                     title: str_at(row, "title").unwrap_or_default().to_owned(),
                     updated: str_at(row, "lastActiveAt").unwrap_or_default().to_owned(),
                     this_drawing: false,
+                    project_id: str_at(row, "projectId").filter(|id| !id.is_empty()).map(str::to_owned),
                 },
                 agent_id: str_at(row, "agentId").unwrap_or_default().to_owned(),
                 drawing,
@@ -160,6 +161,21 @@ pub fn agents(payload: &Value) -> (Vec<Agent>, Option<String>) {
         })
         .collect();
     (agents, str_at(payload, "defaultId").map(str::to_owned))
+}
+
+/// `projects.cad`: the CAD projects the user owns or is a CAD member of.
+pub fn projects(payload: &Value) -> Vec<Project> {
+    items(payload, "projects")
+        .filter_map(|project| {
+            let id = str_at(project, "id").filter(|id| !id.is_empty())?;
+            Some(Project {
+                id: id.to_owned(),
+                name: str_at(project, "name").unwrap_or(id).to_owned(),
+                owner: project.get("owner").and_then(Value::as_bool).unwrap_or(false),
+                roles: items(project, "roles").filter_map(Value::as_str).map(str::to_owned).collect(),
+            })
+        })
+        .collect()
 }
 
 /// A pending approval of `sessions.history`, `sessions.attach` or `approval.requested`.

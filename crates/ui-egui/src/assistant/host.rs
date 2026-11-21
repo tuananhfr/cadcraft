@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use super::model::{AgentChoice, ApprovalDecision, ChatLink, ChatSummary, Conversation, FileFetch, FormState, SearchHit, Upload};
+use super::model::{AgentChoice, ApprovalDecision, ChatLink, ChatSummary, Conversation, FileFetch, FormState, ProjectChoice, SearchHit, Upload};
 
 pub trait AssistantHost {
     /// The chat connection's state.
@@ -36,6 +36,11 @@ pub trait AssistantHost {
     fn agents(&self) -> AgentChoice;
     /// Uses agent `id` for new chats; an id not in [`Self::agents`] is ignored.
     fn select_agent(&self, id: &str);
+    /// The CAD projects new chats can belong to and the one they use.
+    fn projects(&self) -> ProjectChoice;
+    /// Starts new chats in project `id` (none with `None`) and lists its chats; ignored while
+    /// locked, and for an id not in [`Self::projects`].
+    fn select_project(&self, id: Option<&str>);
     /// File `file_id`'s bytes: asked for on the first call, then kept.
     fn file(&self, file_id: &str) -> FileFetch;
     /// Takes the drawing connection back from another UbotCAD window (after [`ChatLink::Replaced`]).

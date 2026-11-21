@@ -88,6 +88,7 @@ impl Peer {
                 found if found == method => return frame,
                 "sessions.list" => self.reply(&frame, json!({"sessions": []})),
                 "agents.cad" => self.reply(&frame, json!({"agents": [{"id": "a1", "name": "CAD"}], "defaultId": "a1"})),
+                "projects.cad" => self.reply(&frame, json!({"projects": []})),
                 other => panic!("expected {method}, got {other}: {frame}"),
             }
         }
@@ -125,11 +126,12 @@ fn online() -> (TcpListener, DesktopAssistant, Peer) {
     chat.connect(&server, "device-token-1", WINDOW);
     let (mut peer, _) = Peer::accept(&listener);
     wait_for(&chat, "online", |chat| chat.state() == ChatLink::Online);
-    for _ in 0..2 {
+    for _ in 0..3 {
         let frame = peer.next_within(&chat, Duration::from_secs(10)).unwrap();
         match frame["method"].as_str().unwrap() {
             "sessions.list" => peer.reply(&frame, json!({"sessions": []})),
             "agents.cad" => peer.reply(&frame, json!({"agents": [{"id": "a1", "name": "CAD"}], "defaultId": "a1"})),
+            "projects.cad" => peer.reply(&frame, json!({"projects": []})),
             other => panic!("unexpected start-up request {other}"),
         }
     }
@@ -965,6 +967,11 @@ const PATH_HASH: &str = "cccccccccccccccccccccccccccccccc";
 
 /// A store online whose `sessions.list` answered `rows`, and whose agent `a1` is selected.
 fn listed(rows: Value) -> super::store::Store {
+    started(rows, json!({"projects": []}))
+}
+
+/// [`listed`], with `projects.cad` answered by `projects`: a payload, or `{"error": {code, message}}` for a refusal.
+fn started(rows: Value, projects: Value) -> super::store::Store {
     let mut store = super::store::Store::new(true);
     store.connected();
     for frame in store.take_outbox() {
@@ -972,9 +979,13 @@ fn listed(rows: Value) -> super::store::Store {
         let payload = match request["method"].as_str().unwrap() {
             "sessions.list" => json!({"sessions": rows}),
             "agents.cad" => json!({"agents": [{"id": "a1", "name": "CAD"}], "defaultId": "a1"}),
+            "projects.cad" => projects.clone(),
             other => panic!("unexpected start-up request {other}"),
         };
-        let res = json!({"type": "res", "id": request["id"], "ok": true, "payload": payload});
+        let res = match payload.get("error") {
+            Some(error) => json!({"type": "res", "id": request["id"], "ok": false, "error": error}),
+            None => json!({"type": "res", "id": request["id"], "ok": true, "payload": payload}),
+        };
         store.on_frame(super::frames::parse(&res.to_string()));
     }
     store
@@ -1043,4 +1054,85 @@ fn the_drawing_in_view_opens_its_chat_or_offers_it() {
     chat.update(&mut app, false);
     assert_eq!(chat.current().and_then(|open| open.id), None);
     assert_eq!(chat.drawing_chat().map(|offered| offered.id).as_deref(), Some("mine"));
+}
+
+fn two_projects() -> Value {
+    json!({"projects": [{"id": "p1", "name": "Nhà A", "owner": true, "roles": []}, {"id": "p2", "name": "Nhà B", "owner": false, "roles": ["drafter"]}]})
+}
+
+/// The requests the store wants sent for `method`, oldest first.
+fn sent(store: &mut super::store::Store, method: &str) -> Vec<Value> {
+    store.take_outbox().iter().map(|frame| serde_json::from_str::<Value>(frame).unwrap()).filter(|frame| frame["method"] == method).collect()
+}
+
+#[test]
+fn connected_asks_for_cad_projects() {
+    let mut store = super::store::Store::new(true);
+    store.connected();
+    let asked = sent(&mut store, "projects.cad");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["params"], json!({}));
+}
+
+#[test]
+fn a_new_chat_in_a_project_sends_its_project_id() {
+    let mut store = started(json!([]), two_projects());
+    store.select_project(Some("p1"));
+    store.take_outbox();
+    store.send("vẽ", "k1".into(), None, &[]);
+    let run = sent(&mut store, "agent.run");
+    assert_eq!(run[0]["params"]["projectId"], "p1", "{}", run[0]);
+}
+
+#[test]
+fn without_a_project_agent_run_has_no_project_id() {
+    let mut store = started(json!([]), two_projects());
+    store.send("vẽ", "k1".into(), None, &[]);
+    let run = sent(&mut store, "agent.run");
+    assert_eq!(run[0]["params"].get("projectId"), None, "{}", run[0]);
+}
+
+#[test]
+fn selecting_a_project_lists_its_chats() {
+    let mut store = started(json!([]), two_projects());
+    store.select_project(Some("p1"));
+    let list = sent(&mut store, "sessions.list");
+    assert_eq!(list[0]["params"], json!({"projectId": "p1"}));
+    store.select_project(None);
+    let list = sent(&mut store, "sessions.list");
+    assert_eq!(list[0]["params"], json!({}));
+}
+
+#[test]
+fn an_unknown_projects_method_hides_the_picker() {
+    let store = started(json!([]), json!({"error": {"code": "not_found", "message": "Unknown method: projects.cad"}}));
+    let projects = store.projects();
+    assert!(!projects.available);
+    assert!(projects.loaded);
+}
+
+#[test]
+fn opening_a_chat_takes_its_project_and_locks_the_picker() {
+    let rows = json!([{"sessionId": "c1", "agentId": "a1", "title": "c1", "lastActiveAt": "2026-11-21T08:00:00Z", "projectId": "p2"}]);
+    let mut store = started(rows, two_projects());
+    store.open_chat(Some("c1"));
+    let projects = store.projects();
+    assert_eq!(projects.selected.as_deref(), Some("p2"));
+    assert!(projects.locked);
+    store.open_chat(None);
+    assert!(!store.projects().locked);
+}
+
+#[test]
+fn a_running_chat_keeps_its_session_on_the_next_message() {
+    let mut store = started(json!([]), two_projects());
+    store.select_project(Some("p1"));
+    store.send("vẽ", "k1".into(), None, &[]);
+    let first = sent(&mut store, "agent.run");
+    let res = json!({"type": "res", "id": first[0]["id"], "ok": true, "payload": {"runId": "r1", "sessionId": "s1"}});
+    store.on_frame(super::frames::parse(&res.to_string()));
+    store.send("thêm cột", "k2".into(), None, &[]);
+    let second = sent(&mut store, "agent.run");
+    assert_eq!(second[0]["params"]["sessionId"], "s1");
+    assert_eq!(second[0]["params"].get("projectId"), None, "{}", second[0]);
 }

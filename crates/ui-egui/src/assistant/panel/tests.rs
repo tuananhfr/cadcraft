@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 use super::*;
 use crate::Services;
 use crate::assistant::model::{
-    Agent, Approval, ApprovalDecision, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField, FormState, SearchHit, StepStatus,
-    Upload, UploadStatus,
+    Agent, Approval, ApprovalDecision, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField, FormState, ProjectChoice,
+    SearchHit, StepStatus, Upload, UploadStatus,
 };
 use crate::menus::Entry;
 use crate::picore::{PicoreHost, Status};
@@ -87,6 +87,10 @@ impl AssistantHost for Fake {
         self.agents.borrow().clone()
     }
     fn select_agent(&self, _id: &str) {}
+    fn projects(&self) -> ProjectChoice {
+        ProjectChoice::default()
+    }
+    fn select_project(&self, _id: Option<&str>) {}
     fn file(&self, file_id: &str) -> FileFetch {
         self.files.borrow().get(file_id).cloned().unwrap_or(FileFetch::Pending)
     }
@@ -397,8 +401,10 @@ fn web_only_item_links_to_the_web() {
 fn chat_list_opens_a_chat_and_new_chat_starts_one() {
     let fake = online();
     *fake.chats.borrow_mut() = vec![
-        ChatSummary { id: "c1".into(), title: "Lưới trục".into(), updated: "2026-11-12T09:30:00Z".into(), this_drawing: false },
-        ChatSummary { id: "c0".into(), title: String::new(), updated: "2026-11-11T08:00:00Z".into(), this_drawing: false },
+        ChatSummary {
+            id: "c1".into(), title: "Lưới trục".into(), updated: "2026-11-12T09:30:00Z".into(), this_drawing: false, project_id: None
+        },
+        ChatSummary { id: "c0".into(), title: String::new(), updated: "2026-11-11T08:00:00Z".into(), this_drawing: false, project_id: None },
     ];
     let mut h = harness(app_with(&fake), 400.0);
     assert!(h.query_by_label("Lưới trục").is_some(), "the open chat's title");
@@ -1583,8 +1589,8 @@ fn the_viewer_places_the_picture_as_underlay() {
 
 fn two_chats(fake: &Fake) {
     *fake.chats.borrow_mut() = vec![
-        ChatSummary { id: "c1".into(), title: "Nhà phố".into(), updated: "2026-11-20T08:00:00Z".into(), this_drawing: false },
-        ChatSummary { id: "c2".into(), title: "Biệt thự".into(), updated: "2026-11-19T08:00:00Z".into(), this_drawing: false },
+        ChatSummary { id: "c1".into(), title: "Nhà phố".into(), updated: "2026-11-20T08:00:00Z".into(), this_drawing: false, project_id: None },
+        ChatSummary { id: "c2".into(), title: "Biệt thự".into(), updated: "2026-11-19T08:00:00Z".into(), this_drawing: false, project_id: None },
     ];
 }
 

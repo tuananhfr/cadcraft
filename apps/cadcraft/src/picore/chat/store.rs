@@ -10,7 +10,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use cadcraft_ui_egui::assistant::{
     AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, DelegateCard, DelegateStatus, FileFetch, FormState,
-    SearchHit, StepStatus, Upload, UploadStatus,
+    ProjectChoice, SearchHit, StepStatus, Upload, UploadStatus,
 };
 
 use super::errors;
@@ -48,6 +48,7 @@ pub enum Entry {
 enum Asked {
     List,
     Agents,
+    Projects,
     History {
         generation: u64,
         refresh: bool,
@@ -212,6 +213,8 @@ pub struct Store {
     outbox: Vec<String>,
     chats: Vec<ChatRow>,
     agents: AgentChoice,
+    /// `locked` is worked out from the open chat when read.
+    projects: ProjectChoice,
     chat: Option<Chat>,
     files: HashMap<String, FileFetch>,
     file_order: VecDeque<String>,
@@ -249,6 +252,7 @@ impl Store {
             outbox: Vec::new(),
             chats: Vec::new(),
             agents: AgentChoice::default(),
+            projects: ProjectChoice::default(),
             chat: None,
             files: HashMap::new(),
             file_order: VecDeque::new(),
@@ -281,6 +285,15 @@ impl Store {
 
     fn online(&self) -> bool {
         self.connection == Connection::Online
+    }
+
+    /// `sessions.list` of the selected project; without one pi-core lists the chats outside any project.
+    fn ask_list(&mut self) {
+        let params = match &self.projects.selected {
+            Some(id) => json!({"projectId": id}),
+            None => json!({}),
+        };
+        self.ask(Asked::List, "sessions.list", params);
     }
 
     pub fn link(&self) -> ChatLink {
@@ -326,15 +339,16 @@ impl Store {
         }
     }
 
-    /// A connection is up: what was asked on the last one is lost, so the list, the agents and
-    /// the open chat are asked again (its history, then attach, which subscribes this connection).
+    /// A connection is up: what was asked on the last one is lost, so the list, the agents, the
+    /// projects and the open chat are asked again (its history, then attach, which subscribes this connection).
     pub fn connected(&mut self) {
         self.connection = Connection::Online;
         self.asked.clear();
         self.fail_in_flight();
         self.files.retain(|_, fetch| *fetch != FileFetch::Pending);
-        self.ask(Asked::List, "sessions.list", json!({}));
+        self.ask_list();
         self.ask(Asked::Agents, "agents.cad", json!({}));
+        self.ask(Asked::Projects, "projects.cad", json!({}));
         let Some(chat) = &mut self.chat else { return };
         if chat.first_run {
             // Its answer went with the connection; the chat's id is unknown.
@@ -447,9 +461,19 @@ impl Store {
     pub fn open_chat(&mut self, id: Option<&str>) {
         self.next_generation += 1;
         let generation = self.next_generation;
-        let agent_id =
-            id.and_then(|id| self.chats.iter().find(|row| row.summary.id == id)).map(|row| row.agent_id.clone()).filter(|id| !id.is_empty());
+        let row = id.and_then(|id| self.chats.iter().find(|row| row.summary.id == id));
+        let agent_id = row.map(|row| row.agent_id.clone()).filter(|id| !id.is_empty());
+        // An existing chat keeps its project: the picker shows it, and the list follows it.
+        let project = row.map(|row| row.summary.project_id.clone());
         self.chat = Some(Chat { id: id.map(str::to_owned), generation, agent_id, loading: id.is_some(), ..Chat::default() });
+        if let Some(project) = project
+            && project != self.projects.selected
+        {
+            self.projects.selected = project;
+            if self.online() {
+                self.ask_list();
+            }
+        }
         if let Some(id) = id
             && self.online()
         {
@@ -492,6 +516,7 @@ impl Store {
         }
         let attached: Vec<ChatMessage> = files.iter().map(|id| self.attached(id)).collect();
         let selected = self.agents.selected.clone();
+        let project = self.projects.selected.clone();
         let chat = self.chat.get_or_insert_with(|| {
             self.next_generation += 1;
             Chat { generation: self.next_generation, ..Chat::default() }
@@ -515,7 +540,12 @@ impl Store {
         let mut params = run_params(&agent_id, text, key, pointing, files);
         match &chat.id {
             Some(id) => params["sessionId"] = json!(id),
-            None => chat.first_run = true,
+            None => {
+                chat.first_run = true;
+                if let Some(project) = project {
+                    params["projectId"] = json!(project);
+                }
+            }
         }
         let generation = chat.generation;
         self.ask(Asked::Run { generation }, "agent.run", params);
@@ -693,6 +723,26 @@ impl Store {
         }
     }
 
+    pub fn projects(&self) -> ProjectChoice {
+        ProjectChoice { locked: self.project_locked(), ..self.projects.clone() }
+    }
+
+    /// The open chat has an id, or is getting one: it belongs to its project for good.
+    fn project_locked(&self) -> bool {
+        self.chat.as_ref().is_some_and(|chat| chat.id.is_some() || chat.first_run)
+    }
+
+    pub fn select_project(&mut self, id: Option<&str>) {
+        let known = id.is_none_or(|id| self.projects.projects.iter().any(|project| project.id == id));
+        if self.project_locked() || !known || self.projects.selected.as_deref() == id {
+            return;
+        }
+        self.projects.selected = id.map(str::to_owned);
+        if self.online() {
+            self.ask_list();
+        }
+    }
+
     pub fn file(&mut self, file_id: &str) -> FileFetch {
         if let Some(fetch) = self.files.get(file_id) {
             return fetch.clone();
@@ -749,6 +799,22 @@ impl Store {
             }
             // A pi-core without the panel's methods.
             (Asked::Agents, Err(failure)) if failure.code == "not_found" => self.unsupported = true,
+            (Asked::Projects, Ok(payload)) => {
+                let projects = frames::projects(&payload);
+                let kept = self.projects.selected.clone().filter(|id| projects.iter().any(|project| &project.id == id));
+                let dropped = kept != self.projects.selected;
+                self.projects = ProjectChoice { projects, selected: kept, loaded: true, available: true, locked: false };
+                if dropped {
+                    self.ask_list();
+                }
+            }
+            (Asked::Projects, Err(failure)) => {
+                // `not_found`: a pi-core that predates projects in the panel.
+                if failure.code != "not_found" {
+                    log::warn!("pi-core CAD projects: {} ({})", failure.message, failure.code);
+                }
+                self.projects = ProjectChoice { loaded: true, ..ProjectChoice::default() };
+            }
             (Asked::History { generation, refresh }, Ok(payload)) => {
                 let Some(chat) = self.chat_of(generation) else { return };
                 // A run started since the refresh was asked: its live items are newer than this history.
@@ -796,7 +862,7 @@ impl Store {
                             self.ask(Asked::Run { generation }, "agent.run", params);
                         }
                     }
-                    self.ask(Asked::List, "sessions.list", json!({}));
+                    self.ask_list();
                 }
             }
             (Asked::Run { generation }, Err(failure)) => {
@@ -845,7 +911,7 @@ impl Store {
                 };
                 self.forms.insert(instance_id, state);
             }
-            (Asked::Renamed, Ok(_)) => self.ask(Asked::List, "sessions.list", json!({})),
+            (Asked::Renamed, Ok(_)) => self.ask_list(),
             (Asked::Deleted(id), Ok(_)) => {
                 if self.chat.as_ref().and_then(|chat| chat.id.as_deref()) == Some(id.as_str()) {
                     self.open_chat(None);
@@ -854,7 +920,7 @@ impl Store {
                 if let Some(hits) = &mut self.search_results {
                     hits.retain(|hit| hit.id != id);
                 }
-                self.ask(Asked::List, "sessions.list", json!({}));
+                self.ask_list();
             }
             (Asked::Search(generation), outcome) => {
                 if generation == self.search_generation {
@@ -975,7 +1041,7 @@ impl Store {
             });
         }
         let (generation, id) = (chat.generation, chat.id.clone());
-        self.ask(Asked::List, "sessions.list", json!({}));
+        self.ask_list();
         // History names each call's drawing and holds the results, which live events leave out.
         if let Some(id) = id {
             self.ask(Asked::History { generation, refresh: true }, "sessions.history", json!({"sessionId": id}));

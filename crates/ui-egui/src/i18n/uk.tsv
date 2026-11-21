@@ -4795,5 +4795,8 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	Bản vẽ này	Це креслення
 	Chat khác	Інші чати
 	Bản vẽ này có chat: {title}	Це креслення має чат: {title}
+	Dự án	Проєкт
+	Không gắn dự án	Без проєкту
+	Dự án cho chat mới	Проєкт для нових чатів
 	Mở	Відкрити
 	Extract Design Basis	Витяг основи проєкту

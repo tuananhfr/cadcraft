@@ -31,6 +31,8 @@ pub struct ChatSummary {
     pub updated: String,
     /// Its latest message was about the drawing in view.
     pub this_drawing: bool,
+    /// The CAD project the chat belongs to.
+    pub project_id: Option<String>,
 }
 
 /// A chat whose messages match a search (`sessions.search`).
@@ -231,6 +233,30 @@ pub struct AgentChoice {
     pub selected: Option<String>,
     /// The list has arrived, so an empty one means there is none.
     pub loaded: bool,
+}
+
+/// A CAD project the user owns or is a CAD member of.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub owner: bool,
+    /// The user's CAD roles in it, e.g. `drafter`.
+    pub roles: Vec<String>,
+}
+
+/// The project picker: new chats start in `selected`; an open chat keeps its own project.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProjectChoice {
+    pub projects: Vec<Project>,
+    /// `None`: new chats belong to no project.
+    pub selected: Option<String>,
+    /// The list has arrived, so an empty one means there is none.
+    pub loaded: bool,
+    /// The pi-core server offers projects to the panel; the picker is hidden otherwise.
+    pub available: bool,
+    /// The open chat already belongs to `selected`, so the choice cannot change.
+    pub locked: bool,
 }
 
 /// A file's bytes, fetched over the chat connection once and kept.

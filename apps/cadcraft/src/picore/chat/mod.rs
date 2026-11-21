@@ -17,7 +17,7 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use cadcraft_ui_egui::CadApp;
 use cadcraft_ui_egui::assistant::{
-    AgentChoice, ApprovalDecision, AssistantHost, ChatLink, ChatSummary, Conversation, FileFetch, FormState, SearchHit, Upload,
+    AgentChoice, ApprovalDecision, AssistantHost, ChatLink, ChatSummary, Conversation, FileFetch, FormState, ProjectChoice, SearchHit, Upload,
 };
 
 use super::drawing_ref::path_hash;
@@ -271,6 +271,14 @@ impl AssistantHost for DesktopAssistant {
 
     fn select_agent(&self, id: &str) {
         self.with_store((), |store| store.select_agent(id));
+    }
+
+    fn projects(&self) -> ProjectChoice {
+        self.inner.try_borrow().map(|inner| inner.store.projects()).unwrap_or_default()
+    }
+
+    fn select_project(&self, id: Option<&str>) {
+        self.with_store((), |store| store.select_project(id));
     }
 
     fn file(&self, file_id: &str) -> FileFetch {
