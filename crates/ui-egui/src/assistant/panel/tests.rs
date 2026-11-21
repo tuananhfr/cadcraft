@@ -1666,3 +1666,17 @@ fn delete_asks_first() {
     h.run_steps(2);
     assert_eq!(*fake.deleted.borrow(), ["c1"]);
 }
+
+#[test]
+fn the_banner_cancels_the_users_command() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    assert!(app.cmdline("line").is_none());
+    crate::picore::waiting(&mut app, "LINE");
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("Trợ lý AI đang chờ bạn xong lệnh LINE. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.").is_some());
+    h.get_by_label("Huỷ lệnh của tôi").click();
+    h.run_steps(2);
+    assert!(!h.state().session.prompting());
+    assert!(h.query_by_label("Huỷ lệnh của tôi").is_none(), "the banner goes with the command");
+}

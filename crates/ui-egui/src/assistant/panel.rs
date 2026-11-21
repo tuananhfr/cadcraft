@@ -350,6 +350,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     egui::Panel::top("assistant-header").resizable(false).frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| {
         header(ui, &mut state, host.as_ref(), &agents, &chats, current.as_ref());
         banners(ui, host.as_ref(), link, &agents);
+        waiting_banner(ui, app);
     });
     egui::Panel::bottom("assistant-input").resizable(false).frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| {
         input(ui, app, &mut state, host.as_ref(), can_send, running);
@@ -463,6 +464,25 @@ fn banners(ui: &mut egui::Ui, host: &dyn AssistantHost, link: ChatLink, agents: 
     }
     if agents.loaded && agents.agents.is_empty() {
         banner(ui, crate::tl!("Chưa có agent nào bật công cụ UbotCAD; nhờ quản trị bật trong Danh mục Agent."));
+    }
+}
+
+/// The AI waits for the user's command (pi-core retries while the app refuses it as busy).
+fn waiting_banner(ui: &mut egui::Ui, app: &mut CadApp) {
+    let now = crate::now_ms();
+    let Some(text) = crate::picore::waiting_banner(app, now) else { return };
+    banner(ui, &text);
+    if ui.button(crate::tl!("Huỷ lệnh của tôi")).clicked() {
+        // Bounded as the runner's: a transparent command ends first, then the command or routine around it.
+        for _ in 0..4 {
+            if !app.session.prompting() && !app.session.lisp_running() {
+                break;
+            }
+            app.session.cancel();
+        }
+    }
+    if let Some(left) = crate::picore::waiting_left_ms(app, now) {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(left.ceil() as u64));
     }
 }
 

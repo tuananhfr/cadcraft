@@ -1174,3 +1174,14 @@ fn confirmed_erase_runs() {
     done(&answer.reply);
     assert_eq!(entities(&app, index), 0);
 }
+
+#[test]
+fn the_users_command_is_named() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    bound(&mut runner, &mut app);
+    assert_eq!(users_command(&app), None);
+    assert!(app.cmdline("line").is_none());
+    assert_eq!(users_command(&app), Some("LINE".into()));
+    app.session.cancel();
+    assert_eq!(users_command(&app), None);
+}

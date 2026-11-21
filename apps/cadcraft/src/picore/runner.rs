@@ -81,6 +81,15 @@ fn active_uid(app: &CadApp) -> Option<u64> {
     app.session.state().ok().map(|doc| doc.uid)
 }
 
+/// The user's work that made the app refuse a request as busy, as the panel names it: the running
+/// command's id upper-cased, or `LISP` for a routine.
+pub fn users_command(app: &CadApp) -> Option<String> {
+    match &app.session.running {
+        Some(running) => Some(running.id.to_uppercase()),
+        None => app.session.lisp_running().then(|| "LISP".to_owned()),
+    }
+}
+
 /// The approvals the engine sees for `request`: only `erase`, and only from protocol 4, where
 /// pi-core sends it after the user approved.
 fn approvals(protocol: u32, request: &Request) -> &'static [&'static str] {

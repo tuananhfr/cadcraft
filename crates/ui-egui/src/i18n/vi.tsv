@@ -5584,3 +5584,5 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc
 	Không tìm thấy biểu mẫu này.	Không tìm thấy biểu mẫu này.
 	pi-core trả lời biểu mẫu không rõ.	pi-core trả lời biểu mẫu không rõ.
 	pi-core không gửi mã tệp.	pi-core không gửi mã tệp.
+	Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.	Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.
+	Huỷ lệnh của tôi	Huỷ lệnh của tôi
