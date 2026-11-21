@@ -17,7 +17,8 @@ use super::attachments::ChipAction;
 use super::markdown::{self, Block};
 use super::model::{AgentChoice, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch, Upload, UploadStatus};
 use super::pointing::payload::{PointedItem, payload};
-use super::{AssistantHost, approval, attachments, chat_list, form, pointing, review, underlay_line};
+use super::viewer::{self, ViewerAction};
+use super::{AssistantHost, approval, attachments, chat_list, delegate, form, pointing, review, underlay_line};
 use crate::docking::Panel;
 use crate::{CadApp, FileKind};
 
@@ -49,6 +50,8 @@ pub struct State {
     notice: Option<(String, f64)>,
     /// Tool steps the user opened: (chat id, position in the chat).
     expanded: HashSet<(String, usize)>,
+    /// Delegated tasks whose answer the user opened: (call id, task).
+    answers: HashSet<(String, usize)>,
     images: HashMap<String, Option<egui::TextureHandle>>,
     /// Files whose save dialog waits for their bytes.
     saving: HashSet<String>,
@@ -67,6 +70,8 @@ pub struct State {
     attach_off: bool,
     /// What the user has entered in each form card: instance id → field id → draft.
     forms: HashMap<String, HashMap<String, form::FieldDraft>>,
+    /// The chat picture open in its own window.
+    viewer: Option<viewer::Viewer>,
 }
 
 /// A file added to the next message; the host uploads it under `key`.
@@ -273,14 +278,36 @@ fn place_draft(app: &mut CadApp, state: &mut State, key: u64, pdf: bool) {
         return;
     }
     let (name, bytes) = (draft.name.clone(), draft.bytes.to_vec());
-    let started = if pdf {
-        crate::pdf_import::start(app, &name, bytes)
-    } else {
-        app.session.start_underlay_from_bytes(&name, bytes).map_err(|error| crate::i18n::echo(&error.to_string()).into_owned())
-    };
+    let started = if pdf { crate::pdf_import::start(app, &name, bytes) } else { start_underlay(app, &name, bytes) };
     if let Err(error) = started {
         state.notify(error);
     }
+}
+
+fn start_underlay(app: &mut CadApp, name: &str, bytes: Vec<u8>) -> Result<(), String> {
+    app.session.start_underlay_from_bytes(name, bytes).map_err(|error| crate::i18n::echo(&error.to_string()).into_owned())
+}
+
+/// The viewer window, and what its buttons ask for.
+fn viewer_window(ctx: &egui::Context, app: &mut CadApp, state: &mut State, host: &dyn AssistantHost) {
+    let Some(mut open) = state.viewer.take() else { return };
+    let texture = texture(ctx, state, host, &open.id);
+    let action = viewer::show(ctx, &mut open, texture.as_ref());
+    match action {
+        Some(ViewerAction::Close) => return,
+        Some(ViewerAction::Save) => save(app, state, host, &open.id, &open.name),
+        Some(ViewerAction::Underlay) => {
+            if app.session.state().is_err() {
+                state.notify(crate::tl!("Mở một bản vẽ trước."));
+            } else if let FileFetch::Ready(bytes, _) = host.file(&open.id)
+                && let Err(error) = start_underlay(app, &open.name, bytes.to_vec())
+            {
+                state.notify(error);
+            }
+        }
+        None => {}
+    }
+    state.viewer = Some(open);
 }
 
 pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
@@ -350,6 +377,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     if let Some(action) = reviewed {
         review::apply(app, &mut state, action);
     }
+    viewer_window(ui.ctx(), app, &mut state, host.as_ref());
     app.assistant = state;
 }
 
@@ -462,7 +490,7 @@ fn conversation(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dyn A
             }
             ChatMessage::File { id, name, mime, size } => {
                 if mime.starts_with("image/") {
-                    image(ui, state, host, id, name);
+                    image(ui, state, host, id, name, mime);
                 } else {
                     file(ui, app, state, host, id, name, *size);
                 }
@@ -474,6 +502,17 @@ fn conversation(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dyn A
                 }
                 if let Some(field_id) = form::take_pick(ui, card) {
                     pick_form_files(app, state, host, &card.instance_id, &field_id);
+                }
+            }
+            ChatMessage::Delegate(card) => {
+                let open = std::mem::take(&mut state.answers);
+                let clicked = delegate::show(ui, card, crate::now_ms() as u64, &open, |text| state.parsed(text));
+                state.answers = open;
+                if let Some(index) = clicked {
+                    let key = (card.call_id.clone(), index);
+                    if !state.answers.remove(&key) {
+                        state.answers.insert(key);
+                    }
                 }
             }
             ChatMessage::Unsupported => web_only(ui, app, chat.id.as_deref()),
@@ -558,8 +597,25 @@ fn tool_step(ui: &mut egui::Ui, state: &mut State, key: (String, usize), name: &
     }
 }
 
-/// A `cad_render` picture (or any image), scaled down to the panel's width.
-fn image(ui: &mut egui::Ui, state: &mut State, host: &dyn AssistantHost, id: &str, name: &str) {
+/// File `id`'s picture, decoded once and kept; `None` while its bytes are fetched or when they
+/// are not a picture.
+fn texture(ctx: &egui::Context, state: &mut State, host: &dyn AssistantHost, id: &str) -> Option<egui::TextureHandle> {
+    let FileFetch::Ready(bytes, _) = host.file(id) else { return None };
+    if state.images.len() >= MAX_IMAGES && !state.images.contains_key(id) {
+        state.images.clear();
+    }
+    state
+        .images
+        .entry(id.to_owned())
+        .or_insert_with(|| {
+            crate::canvas::images::decode(&bytes).map(|image| ctx.load_texture(format!("assistant-{id}"), image, egui::TextureOptions::LINEAR))
+        })
+        .clone()
+}
+
+/// A `cad_render` picture (or any image), scaled down to the panel's width; a click opens it in
+/// the viewer.
+fn image(ui: &mut egui::Ui, state: &mut State, host: &dyn AssistantHost, id: &str, name: &str, mime: &str) {
     let t = crate::theme::Tokens::get();
     match host.file(id) {
         FileFetch::Pending => {
@@ -568,30 +624,19 @@ fn image(ui: &mut egui::Ui, state: &mut State, host: &dyn AssistantHost, id: &st
         FileFetch::Failed(reason) => {
             ui.add(egui::Label::new(RichText::new(crate::tf!("Không tải được {name}: {reason}", name = name, reason = reason)).color(t.warn)).wrap());
         }
-        FileFetch::Ready(bytes, _) => {
-            if state.images.len() >= MAX_IMAGES && !state.images.contains_key(id) {
-                state.images.clear();
-            }
-            let ctx = ui.ctx().clone();
-            let texture = state
-                .images
-                .entry(id.to_owned())
-                .or_insert_with(|| {
-                    crate::canvas::images::decode(&bytes)
-                        .map(|image| ctx.load_texture(format!("assistant-{id}"), image, egui::TextureOptions::LINEAR))
-                })
-                .clone();
-            match texture {
-                Some(texture) => {
-                    let size = texture.size_vec2();
-                    let scale = if size.x > 0.0 { (ui.available_width() / size.x).min(1.0) } else { 1.0 };
-                    ui.add(egui::Image::from_texture(SizedTexture::from_handle(&texture)).fit_to_exact_size(size * scale)).on_hover_text(name);
-                }
-                None => {
-                    ui.add(egui::Label::new(RichText::new(crate::tf!("Không xem được ảnh {name}.", name = name)).color(t.warn)).wrap());
+        FileFetch::Ready(..) => match texture(&ui.ctx().clone(), state, host, id) {
+            Some(texture) => {
+                let size = texture.size_vec2();
+                let scale = if size.x > 0.0 { (ui.available_width() / size.x).min(1.0) } else { 1.0 };
+                let picture = egui::Image::from_texture(SizedTexture::from_handle(&texture)).fit_to_exact_size(size * scale).sense(Sense::click());
+                if ui.add(picture).on_hover_text(crate::tl!("Bấm để phóng to")).clicked() {
+                    state.viewer = Some(viewer::Viewer { id: id.to_owned(), name: name.to_owned(), mime: mime.to_owned(), view: None });
                 }
             }
-        }
+            None => {
+                ui.add(egui::Label::new(RichText::new(crate::tf!("Không xem được ảnh {name}.", name = name)).color(t.warn)).wrap());
+            }
+        },
     }
 }
 

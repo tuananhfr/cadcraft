@@ -4749,3 +4749,19 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	VD: 6000, 6000, 4500	Напр.: 6000, 6000, 4500
 	Chọn tệp…	Вибрати файли…
 	Đã gửi	Надіслано
+	xong	готово
+	dở	не завершено
+	dở (hết hạn mức)	не завершено (вичерпано ліміт)
+	dở (lặp lỗi)	не завершено (повторні помилки)
+	dở (mất kết nối)	не завершено (втрачено з’єднання)
+	cần thông tin	потрібна інформація
+	lỗi	помилка
+	bị dừng	зупинено
+	Đang giao cho {agent}…	Доручено {agent}…
+	{n} bước	кроків: {n}
+	{line} sau {time}	{line} за {time}
+	{line} · {n} bước	{line} · кроків: {n}
+	Bấm để xem câu trả lời	Натисніть, щоб побачити відповідь
+	Vừa khung	Вмістити
+	Lưu ảnh…	Зберегти зображення…
+	Bấm để phóng to	Натисніть, щоб збільшити

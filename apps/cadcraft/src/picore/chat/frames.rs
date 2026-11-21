@@ -7,7 +7,9 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
 
 use cadcraft_ui_egui::assistant::pointing::payload::summary_line;
-use cadcraft_ui_egui::assistant::{Agent, Approval, ChatMessage, ChatSummary, FieldKind, FormCard, FormField};
+use cadcraft_ui_egui::assistant::{
+    Agent, Approval, ChatMessage, ChatSummary, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField,
+};
 
 use super::store::Entry;
 
@@ -21,9 +23,12 @@ const RUNTIME_CONTEXT_TAG: &str = "<runtime_context>";
 const POINTING_OPEN: &str = "<ubotcad_pointing>";
 const POINTING_CLOSE: &str = "</ubotcad_pointing>";
 /// Tools whose result is a card only the web app draws.
-const WEB_ONLY_TOOLS: [&str; 2] = ["delegate", "update_plan"];
+const WEB_ONLY_TOOLS: [&str; 1] = ["update_plan"];
 /// The tool whose result may be a form card.
 const FORM_TOOL: &str = "form_request";
+pub const DELEGATE_TOOL: &str = "delegate";
+/// pi-core takes 4 tasks per call; an index past this is not trusted to size the card.
+const MAX_DELEGATE_TASKS: usize = 16;
 
 pub fn request(id: &str, method: &str, params: Value) -> String {
     json!({"type": "req", "id": id, "method": method, "params": params}).to_string()
@@ -244,6 +249,14 @@ fn assistant_entries(message: &Value, results: &std::collections::HashMap<&str, 
             continue;
         }
         let result = results.get(call_id);
+        if name == DELEGATE_TOOL {
+            let mut card = delegate_card(call_id, part.get("arguments"));
+            if let Some(result) = result {
+                delegate_results(&mut card, result.get("details"));
+            }
+            entries.push(Entry::Delegate(card));
+            continue;
+        }
         if let Some(card) = tool_form(name, result.and_then(|result| result.get("details"))) {
             entries.push(Entry::Shown(ChatMessage::Form(card)));
             continue;
@@ -335,6 +348,82 @@ fn mark_submitted(entries: &mut [Entry]) {
             .flatten();
         if let Entry::Shown(ChatMessage::Form(card)) = &mut entries[at] {
             card.submitted = answer;
+        }
+    }
+}
+
+fn running_task() -> DelegateTask {
+    DelegateTask {
+        agent: String::new(),
+        region: None,
+        status: DelegateStatus::Running,
+        steps: Vec::new(),
+        started_ms: None,
+        elapsed_ms: None,
+        answer: String::new(),
+    }
+}
+
+/// A `delegate` call's card from its arguments: each task running, named by its agent and region.
+pub fn delegate_card(call_id: &str, arguments: Option<&Value>) -> DelegateCard {
+    let tasks = arguments
+        .into_iter()
+        .flat_map(|arguments| items(arguments, "tasks"))
+        .take(MAX_DELEGATE_TASKS)
+        .map(|task| DelegateTask {
+            agent: str_at(task, "agent").unwrap_or_default().to_owned(),
+            region: task.get("region").and_then(|region| str_at(region, "id")).map(str::to_owned),
+            ..running_task()
+        })
+        .collect();
+    DelegateCard { call_id: call_id.to_owned(), tasks }
+}
+
+/// Task `index` of `card`, added (running) when the card has fewer; `None` past the cap.
+pub fn delegate_task(card: &mut DelegateCard, index: Option<u64>) -> Option<&mut DelegateTask> {
+    let index = usize::try_from(index?).ok().filter(|&index| index < MAX_DELEGATE_TASKS)?;
+    while card.tasks.len() <= index {
+        card.tasks.push(running_task());
+    }
+    card.tasks.get_mut(index)
+}
+
+/// pi-core's `DelegateStatus`, with the reason of a `partial` one.
+pub fn delegate_status(status: &str, reason: Option<&str>) -> Option<DelegateStatus> {
+    Some(match status {
+        "running" => DelegateStatus::Running,
+        "completed" => DelegateStatus::Completed,
+        "partial" => DelegateStatus::Partial(reason.map(str::to_owned)),
+        "needs_input" => DelegateStatus::NeedsInput,
+        "failed" => DelegateStatus::Failed,
+        "interrupted" => DelegateStatus::Interrupted,
+        _ => return None,
+    })
+}
+
+fn millis(value: &Value) -> Option<u64> {
+    value.as_u64().or_else(|| value.as_f64().filter(|ms| ms.is_finite() && *ms >= 0.0).map(|ms| ms.round() as u64))
+}
+
+/// The ended call's `details` (one `DelegateResult` per task) set each task's end; a task left
+/// running, or every task of a call that ended without them, failed.
+pub fn delegate_results(card: &mut DelegateCard, details: Option<&Value>) {
+    for (index, result) in details.and_then(Value::as_array).into_iter().flatten().enumerate() {
+        let Some(status) = str_at(result, "status").and_then(|status| delegate_status(status, str_at(result, "reason"))) else { continue };
+        let Some(task) = delegate_task(card, Some(index as u64)) else { break };
+        task.status = status;
+        if task.agent.is_empty() {
+            task.agent = str_at(result, "agent").unwrap_or_default().to_owned();
+        }
+        if let Some(region) = str_at(result, "region") {
+            task.region = Some(region.to_owned());
+        }
+        task.elapsed_ms = result.get("elapsedMs").and_then(millis);
+        task.answer = str_at(result, "answer").unwrap_or_default().to_owned();
+    }
+    for task in &mut card.tasks {
+        if task.status == DelegateStatus::Running {
+            task.status = DelegateStatus::Failed;
         }
     }
 }

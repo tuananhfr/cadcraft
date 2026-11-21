@@ -5,6 +5,7 @@
 mod approval;
 mod attachments;
 mod chat_list;
+mod delegate;
 mod form;
 pub mod host;
 pub mod markdown;
@@ -13,9 +14,10 @@ pub mod panel;
 pub mod pointing;
 mod review;
 mod underlay_line;
+mod viewer;
 
 pub use host::AssistantHost;
 pub use model::{
-    Agent, AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, FieldKind, FileFetch, FormCard, FormField,
-    FormState, Upload, UploadStatus,
+    Agent, AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, DelegateCard, DelegateStatus, DelegateTask,
+    FieldKind, FileFetch, FormCard, FormField, FormState, StepStatus, Upload, UploadStatus,
 };

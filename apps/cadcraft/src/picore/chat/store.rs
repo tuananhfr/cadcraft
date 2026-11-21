@@ -9,7 +9,8 @@ use serde_json::{Value, json};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use cadcraft_ui_egui::assistant::{
-    AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch, FormState, Upload, UploadStatus,
+    AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, DelegateCard, DelegateStatus, FileFetch, FormState,
+    StepStatus, Upload, UploadStatus,
 };
 
 use super::frames::{self, ChatRow, Failure, Incoming};
@@ -22,6 +23,8 @@ const UPLOAD_MAX_BYTES: usize = 50 * 1024 * 1024;
 const EARLY_PROGRESS: usize = 32;
 const OFFLINE: &str = "Mất kết nối pi-core.";
 const FORMS_UNSUPPORTED: &str = "Máy chủ pi-core chưa nhận biểu mẫu từ UbotCAD; điền trên web.";
+/// Steps kept per delegated task; the oldest go first.
+const MAX_STEPS: usize = 50;
 
 /// One item of the open chat.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,6 +38,8 @@ pub enum Entry {
         ok: Option<bool>,
         detail: String,
     },
+    /// A `delegate` call, kept by id so its tasks' events can update it.
+    Delegate(DelegateCard),
 }
 
 /// What a request in flight was for. Chat requests carry the chat's generation, so the answer
@@ -113,13 +118,69 @@ impl Chat {
     fn settle_tools(&mut self, running: &[String]) {
         for entry in &mut self.entries {
             // A call with no stored result that is not running never finished.
-            if let Entry::Tool { call_id, ok: ok @ None, .. } = entry
-                && !running.contains(call_id)
-            {
-                *ok = Some(false);
+            match entry {
+                Entry::Tool { call_id, ok: ok @ None, .. } if !running.contains(call_id) => *ok = Some(false),
+                Entry::Delegate(card) if !running.contains(&card.call_id) => {
+                    for task in card.tasks.iter_mut().filter(|task| task.status == DelegateStatus::Running) {
+                        task.status = DelegateStatus::Interrupted;
+                    }
+                }
+                _ => {}
             }
         }
     }
+
+    fn delegate(&mut self, call_id: &str) -> Option<&mut DelegateCard> {
+        self.entries.iter_mut().rev().find_map(|entry| match entry {
+            Entry::Delegate(card) if card.call_id == call_id => Some(card),
+            _ => None,
+        })
+    }
+
+    /// `delegate.started`, `delegate.event` and `delegate.ended`: one task of a `delegate` call.
+    fn on_delegate_event(&mut self, name: &str, payload: &Value) {
+        let text = |key: &str| payload.get(key).and_then(Value::as_str).unwrap_or_default();
+        let Some(card) = self.delegate(text("toolCallId")) else { return };
+        let Some(task) = frames::delegate_task(card, payload.get("index").and_then(Value::as_u64)) else { return };
+        match name {
+            "delegate.started" => {
+                if !text("agentName").is_empty() {
+                    task.agent = text("agentName").to_owned();
+                }
+                task.status = DelegateStatus::Running;
+                task.started_ms = now_ms();
+            }
+            "delegate.event" => {
+                let status = match text("status") {
+                    "running" => StepStatus::Running,
+                    "done" => StepStatus::Done,
+                    "error" => StepStatus::Error,
+                    _ => return,
+                };
+                let tool = text("toolName");
+                let open = task.steps.iter_mut().rev().find(|(name, step)| name == tool && *step == StepStatus::Running);
+                match open {
+                    Some(step) if status != StepStatus::Running => step.1 = status,
+                    _ => {
+                        task.steps.push((tool.to_owned(), status));
+                        if task.steps.len() > MAX_STEPS {
+                            task.steps.remove(0);
+                        }
+                    }
+                }
+            }
+            _ => {
+                if let Some(status) = frames::delegate_status(text("status"), None) {
+                    task.status = status;
+                }
+            }
+        }
+    }
+}
+
+fn now_ms() -> Option<u64> {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?;
+    u64::try_from(since.as_millis()).ok()
 }
 
 /// `agent.run`'s params. A pi-core that predates pointing ignores `cadPointing`.
@@ -284,6 +345,7 @@ impl Store {
                     ok: *ok,
                     detail: detail.clone(),
                 },
+                Entry::Delegate(card) => ChatMessage::Delegate(card.clone()),
             })
             .collect();
         Some(Conversation {
@@ -702,13 +764,22 @@ impl Store {
             "text.delta" => chat.streaming.get_or_insert_with(String::new).push_str(&text("delta")),
             "tool.start" => {
                 chat.flush_streaming();
-                chat.entries.push(Entry::Tool {
-                    call_id: text("toolCallId"),
-                    name: text("toolName"),
-                    drawing: None,
-                    ok: None,
-                    detail: String::new(),
+                let (call_id, name) = (text("toolCallId"), text("toolName"));
+                chat.entries.push(if name == frames::DELEGATE_TOOL {
+                    Entry::Delegate(DelegateCard { call_id, tasks: Vec::new() })
+                } else {
+                    Entry::Tool { call_id, name, drawing: None, ok: None, detail: String::new() }
                 });
+            }
+            "delegate.started" | "delegate.event" | "delegate.ended" => chat.on_delegate_event(name, payload),
+            "tool.end" if text("toolName") == frames::DELEGATE_TOOL => {
+                let call = text("toolCallId");
+                if chat.delegate(&call).is_none() {
+                    chat.entries.push(Entry::Delegate(DelegateCard { call_id: call.clone(), tasks: Vec::new() }));
+                }
+                if let Some(card) = chat.delegate(&call) {
+                    frames::delegate_results(card, payload.get("details"));
+                }
             }
             "tool.end" => {
                 let call = text("toolCallId");
@@ -830,5 +901,24 @@ mod tests {
         assert_eq!(queued.len(), 1);
         assert_eq!(queued[0]["params"]["sessionId"], "s1");
         assert_eq!(queued[0]["params"]["cadPointing"], pointing());
+    }
+
+    #[test]
+    fn a_delegated_task_keeps_its_last_50_steps() {
+        let mut store = online();
+        store.send("Giao việc", "k1".into(), None, &[]);
+        let id = runs(&mut store)[0]["id"].as_str().unwrap().to_owned();
+        store.on_frame(Incoming::Res { id, outcome: Ok(json!({"runId": "r1", "sessionId": "s1"})) });
+        let event = |payload: Value| Incoming::Event { name: payload["type"].as_str().unwrap().to_owned(), payload };
+        store.on_frame(event(json!({"type": "tool.start", "runId": "r1", "toolCallId": "t1", "toolName": "delegate"})));
+        for n in 0..60 {
+            let step =
+                json!({"type": "delegate.event", "runId": "r1", "toolCallId": "t1", "index": 0, "toolName": format!("tool{n}"), "status": "running"});
+            store.on_frame(event(step));
+        }
+        let Some(ChatMessage::Delegate(card)) = store.current(&HashMap::new()).unwrap().messages.pop() else { panic!("no card") };
+        let steps = &card.tasks[0].steps;
+        assert_eq!(steps.len(), 50);
+        assert_eq!((steps[0].0.as_str(), steps[49].0.as_str()), ("tool10", "tool59"), "the oldest go");
     }
 }
