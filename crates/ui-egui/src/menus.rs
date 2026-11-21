@@ -34,7 +34,7 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.panel.lisp", "LISP", &[], None),
     ("ui.panel.blocks", "Blocks", &["Window", "Blocks"], None),
     ("ui.panel.history", "Command History", &[], None),
-    ("ui.panel.assistant", "Trợ lý AI", &["View", "Trợ lý AI"], None),
+    ("ui.panel.assistant", "Trợ lý AI", &["View", "Trợ lý AI"], Some("Cmd+2")),
     ("ui.pdfimport", "PDF Import...", &["Insert", "PDF Import..."], None),
     ("ui.panel.toolsets", "Tool Sets", &[], None),
     ("ui.panel.externalreferences", "External References", &[], None),

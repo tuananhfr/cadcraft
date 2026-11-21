@@ -332,5 +332,7 @@ mod tests {
     fn ctrl_2_opens_the_assistant_panel() {
         assert_eq!(defaults().get("ui.panel.assistant").map(String::as_str), Some("Ctrl+2"));
         assert!(!defaults_for(KeyPlatform::Web).contains_key("ui.panel.assistant"), "the browser takes Ctrl+2");
+        let menu = crate::menus::UI_COMMANDS.iter().find(|c| c.0 == "ui.panel.assistant").map(|c| c.3);
+        assert_eq!(menu, Some(Some("Cmd+2")), "View ▸ Trợ lý AI shows the key");
     }
 }
