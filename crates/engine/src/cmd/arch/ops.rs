@@ -35,6 +35,7 @@ pub(crate) enum Op {
     ElevationMark(ElevationMark),
     #[serde(rename = "detail_mark")]
     DetailMark(DetailMark),
+    Schedule(Schedule),
 }
 
 impl Op {
@@ -57,6 +58,7 @@ impl Op {
             Op::SectionMark(_) => "section_mark",
             Op::ElevationMark(_) => "elevation_mark",
             Op::DetailMark(_) => "detail_mark",
+            Op::Schedule(_) => "schedule",
         }
     }
 
@@ -84,13 +86,18 @@ impl Op {
             Op::SectionMark(m) => m.id.as_deref(),
             Op::ElevationMark(m) => m.id.as_deref(),
             Op::DetailMark(m) => m.id.as_deref(),
+            Op::Schedule(s) => s.id.as_deref(),
             _ => None,
         }
     }
 
-    /// Whether the op draws a drafting symbol, whose objects carry their own `symbol` tag and id.
+    /// Whether the op draws a drafting symbol or a schedule, whose objects carry their own `symbol`
+    /// tag and id.
     pub(crate) fn draws_symbol(&self) -> bool {
-        matches!(self, Op::Level(_) | Op::NorthArrow(_) | Op::ViewTitle(_) | Op::SectionMark(_) | Op::ElevationMark(_) | Op::DetailMark(_))
+        matches!(
+            self,
+            Op::Level(_) | Op::NorthArrow(_) | Op::ViewTitle(_) | Op::SectionMark(_) | Op::ElevationMark(_) | Op::DetailMark(_) | Op::Schedule(_)
+        )
     }
 }
 
@@ -453,6 +460,34 @@ pub(crate) struct DetailMark {
 pub(crate) struct Around {
     pub center: Loc,
     pub radius: f64,
+}
+
+/// A table of the tagged openings of `kind` by mark; `at` is its top-left corner.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Schedule {
+    pub kind: ScheduleKind,
+    pub at: Loc,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ScheduleKind {
+    Door,
+    Window,
+    All,
+}
+
+impl ScheduleKind {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            ScheduleKind::Door => "door",
+            ScheduleKind::Window => "window",
+            ScheduleKind::All => "all",
+        }
+    }
 }
 
 /// A room is redrawn from its walls or its boundary, never moved on its own.

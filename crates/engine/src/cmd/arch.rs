@@ -1,6 +1,6 @@
 //! ARCH.APPLY: a batch of architectural drawing operations (grids, walls, openings, rooms,
-//! dimensions, text, drafting symbols and raw engine commands) applied as one command for agents.
-//! The batch is all or nothing, and it is one undo step.
+//! dimensions, text, drafting symbols, schedules and raw engine commands) applied as one command
+//! for agents. The batch is all or nothing, and it is one undo step.
 
 mod adopt;
 mod agent;
@@ -26,6 +26,7 @@ mod raw;
 mod rebuild;
 mod report;
 mod room;
+mod schedule;
 mod standard;
 mod styles;
 mod symbol;
@@ -61,7 +62,7 @@ use crate::{EngineError, Result, Session, Snapshot};
 
 const ID: &str = "arch.apply";
 
-const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title|section_mark|elevation_mark|detail_mark, ...}] (1 to 500; all or nothing, one undo step; \
+const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title|section_mark|elevation_mark|detail_mark|schedule, ...}] (1 to 500; all or nothing, one undo step; \
                       opening: {..., mark?: 1 to 16 characters (a door or window tag beside it, reading the mark and width x height \
                       in mm), height?, sill?}; \
                       move: {kind: wall|opening|dims, id, by: [dx, dy]}; \
@@ -82,7 +83,9 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       sheet?: up to 16, id?}; \
                       detail_mark: {at (the callout), label: 1 to 8 characters, sheet?: up to 16, around?: {center: [x, y], radius} \
                       (a circle round the detailed area, led to the callout), id?} \
-                      (a symbol drawn from the standard's block, else a built-in one; an id another symbol has is refused)), \
+                      (a symbol drawn from the standard's block, else a built-in one; an id another symbol has is refused); \
+                      schedule: {kind: door|window|all, at (its top-left corner), id?} (a TABLE of the tagged openings by mark: \
+                      mark, width x height in mm, count, an empty spec column; unmarked ones on rows marked with a dash; its id as a symbol's)), \
                       scale?: \"1:N\" (default: the drawing's CANNOSCALE unless 1:1, else 1:100; default sizes are paper mm at this scale, \
                       and CANNOSCALE becomes it), \
                       layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?, symbol?, table?: layer name}, \
@@ -98,7 +101,8 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       text_mm?: {text?, room?, title?, tag?}, symbols?: {door_tag?|window_tag?|level?|north?|view_title?|section_head?|elevation?|detail?: \
                       {block, attributes: {field: attribute tag} (door and window tags: mark, size; level: value, name; view_title: number, \
                       title, scale, ref; section_head (drawn arrow up, turned to the look side): label, sheet; elevation: up, down, left, \
-                      right, sheet; detail: label, sheet), scaled?}}, formats?: {view_title_scale?: the scale line with {n} for N}} \
+                      right, sheet; detail: label, sheet), scaled?}}, schedules?: {door?|window?|all?: {title, header: [4 texts]}}, \
+                      formats?: {view_title_scale?: the scale line with {n} for N}} \
                       (set by pi-core; layers and styles given above win)}";
 
 /// The most ops one batch takes.
@@ -357,6 +361,7 @@ fn step(op: &Op) -> Step<'_> {
         Op::SectionMark(o) => Step::Build(o),
         Op::ElevationMark(o) => Step::Build(o),
         Op::DetailMark(o) => Step::Build(o),
+        Op::Schedule(o) => Step::Build(o),
     }
 }
 

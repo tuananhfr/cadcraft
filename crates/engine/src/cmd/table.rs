@@ -52,6 +52,11 @@ pub(crate) fn current_style(s: &Session) -> cadcraft_doc::TableStyle {
 
 fn style_of(s: &Session) -> cadcraft_doc::TableStyle {
     let Ok(d) = s.doc() else { return Default::default() };
+    style_in(d)
+}
+
+/// The current table style (CTABLESTYLE) of `d`, else its first, else the Standard defaults.
+pub(crate) fn style_in(d: &cadcraft_doc::Drawing) -> cadcraft_doc::TableStyle {
     let cur = d.header.str("CTABLESTYLE", "Standard");
     d.table_styles.iter().find(|t| t.name.eq_ignore_ascii_case(&cur)).or(d.table_styles.first()).cloned().unwrap_or_default()
 }

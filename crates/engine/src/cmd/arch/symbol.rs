@@ -28,6 +28,8 @@ pub(crate) enum SymbolKind {
     SectionHead,
     Elevation,
     Detail,
+    /// A door or window schedule: a TABLE, never a block.
+    Schedule,
 }
 
 impl SymbolKind {
@@ -42,6 +44,7 @@ impl SymbolKind {
             SymbolKind::SectionHead => "section",
             SymbolKind::Elevation => "elevation",
             SymbolKind::Detail => "detail",
+            SymbolKind::Schedule => "schedule",
         }
     }
 
