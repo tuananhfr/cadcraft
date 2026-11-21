@@ -178,13 +178,13 @@ fn list_drawings(app: &CadApp) -> Value {
 
 /// Runs `tool` on the active tab with the headless service's mapping; also returns the tab a
 /// successful `new_drawing` or `open` created, and the job of a `render`.
-fn call(app: &mut CadApp, ctx: &egui::Context, tool: &str, args: &Value) -> (Reply, Option<u64>, Option<RenderJob>) {
+fn call(app: &mut CadApp, ctx: &egui::Context, protocol: u32, tool: &str, args: &Value) -> (Reply, Option<u64>, Option<RenderJob>) {
     match tool {
         "open" => {
             let (reply, created) = open(app, ctx, args);
             (reply, created, None)
         }
-        "save" => (save(app, ctx, args), None, None),
+        "save" => (save(app, ctx, protocol, args), None, None),
         _ => {
             let mut backend = AppBackend { app, ctx, render: None };
             let called = call_tool(&mut backend, tool, args);
@@ -280,7 +280,7 @@ impl Runner {
             _ => {}
         }
         if matches!(tool, "new_drawing" | "open") && protocol >= PROTOCOL_3 && request.background {
-            return open_in_background(app, ctx, tool, args);
+            return open_in_background(app, ctx, protocol, tool, args);
         }
         if matches!(tool, "new_drawing" | "open" | "list_commands") {
             // Opening a tab ends the command in progress, whichever tab it is in.
@@ -328,7 +328,7 @@ impl Runner {
             if let Some(root) = group {
                 turn::begin_edit(app, uid, root, from_turn.is_some(), now);
             }
-            with_confirmed(approved, || on_background_tab(app, ctx, index, group, tool, args))
+            with_confirmed(approved, || on_background_tab(app, ctx, protocol, index, group, tool, args))
         };
         if let (Some(root), Some(before)) = (group, &before) {
             turn::record_edit(app, uid, root, before, now);
@@ -355,7 +355,7 @@ impl Runner {
         args: &Value,
     ) -> (Reply, Option<u64>, Option<RenderJob>) {
         let before = if EDIT_TOOLS.contains(&tool) { tab_revision(app) } else { None };
-        let (reply, created, render) = call(app, ctx, tool, args);
+        let (reply, created, render) = call(app, ctx, protocol, tool, args);
         let after = tab_revision(app);
         let same_tab = matches!((before, after), (Some((uid, _)), Some((uid_after, _))) if uid == uid_after);
         // Also after an error reply: a refused line may still have drawn something.
@@ -404,6 +404,7 @@ impl Runner {
 fn on_background_tab(
     app: &mut CadApp,
     ctx: &egui::Context,
+    protocol: u32,
     index: usize,
     turn: Option<&str>,
     tool: &str,
@@ -415,7 +416,7 @@ fn on_background_tab(
     if let Some(session) = turn {
         let _ = app.session.ai_group_touch(session);
     }
-    let (reply, _, render) = call(app, ctx, tool, args);
+    let (reply, _, render) = call(app, ctx, protocol, tool, args);
     let left_waiting = app.session.prompting() || app.session.lisp_running();
     // Bounded: a transparent command ends first, then the command or routine around it.
     for _ in 0..4 {
@@ -451,14 +452,14 @@ fn mark(app: &mut CadApp, index: usize, root: &str, from_turn: bool, args: &Valu
 
 /// Protocol 3 `new_drawing` or `open` with `background`: the new tab opens behind the one the
 /// user sees, and the user's command in progress there goes on.
-fn open_in_background(app: &mut CadApp, ctx: &egui::Context, tool: &str, args: &Value) -> Answer {
+fn open_in_background(app: &mut CadApp, ctx: &egui::Context, protocol: u32, tool: &str, args: &Value) -> Answer {
     // As on a background tab: a running routine cannot be set aside.
     if app.session.lisp_running() {
         return Answer::untargeted(Reply::refused(ErrorCode::Busy, BUSY_MESSAGE));
     }
     let home = active_uid(app);
     let parked = Parked::take(&mut app.session);
-    let (reply, created, _) = call(app, ctx, tool, args);
+    let (reply, created, _) = call(app, ctx, protocol, tool, args);
     if let Some(home) = home.and_then(|uid| app.session.docs.iter().position(|doc| doc.uid == uid)) {
         app.session.active = home;
         parked.restore(&mut app.session);
@@ -489,12 +490,21 @@ fn open(app: &mut CadApp, ctx: &egui::Context, args: &Value) -> (Reply, Option<u
     }
 }
 
-/// `save`: the bound tab's bytes in `format`. The tab keeps its own path and title, so the
-/// user's Ctrl+S still saves where it did.
-fn save(app: &mut CadApp, ctx: &egui::Context, args: &Value) -> Reply {
+/// `save`: the bound tab's bytes in `format`, or from protocol 4 its `layout` printed to PDF. The
+/// tab keeps its own path and title, so the user's Ctrl+S still saves where it did.
+fn save(app: &mut CadApp, ctx: &egui::Context, protocol: u32, args: &Value) -> Reply {
     let Some(format) = args.get("format").and_then(Value::as_str).filter(|format| SAVE_FORMATS.contains(format)) else {
         return bad_request("`format` must be one of dwg, dxf, pdf, png, svg.");
     };
+    // pi-core sends `layout` only to a protocol-4 app, so an older request keeps saving as before.
+    let layout = match args.get("layout").filter(|_| protocol >= PROTOCOL_4) {
+        None | Some(Value::Null) => None,
+        Some(Value::String(layout)) => Some(layout.as_str()),
+        Some(_) => return bad_request("`layout` must be a layout name."),
+    };
+    if layout.is_some() && format != "pdf" {
+        return bad_request("`layout` needs format pdf.");
+    }
     let stem = match args.get("name") {
         None | Some(Value::Null) => Some(title_stem(app.session.state().map(|doc| doc.title.as_str()).unwrap_or(""))),
         Some(Value::String(name)) => nfc_stem(name),
@@ -506,9 +516,11 @@ fn save(app: &mut CadApp, ctx: &egui::Context, args: &Value) -> Reply {
             return bad_request("The name may contain only letters, digits, spaces and - _ . ( ), 1 to 100 characters, not starting with a dot.");
         }
     };
-    let saved = cadcraft_engine::lisp::trust::with_mcp_input(|| {
-        AppBackend { app, ctx, render: None }.call("engine.execute", json!({"command": "document.bytes", "params": {"format": format}}))
-    });
+    let command = match layout {
+        Some(layout) => json!({"command": "plot", "params": {"layout": layout}}),
+        None => json!({"command": "document.bytes", "params": {"format": format}}),
+    };
+    let saved = cadcraft_engine::lisp::trust::with_mcp_input(|| AppBackend { app, ctx, render: None }.call("engine.execute", command));
     let mut value = match saved {
         Ok(value) => value,
         Err(message) => return Reply::Done { result: error_result(&message), file: None },

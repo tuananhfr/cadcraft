@@ -264,6 +264,53 @@ fn save_rejects_bad_stem() {
     assert!(valid_stem(&"ă".repeat(100)));
 }
 
+/// A `save` on the active tab at `protocol`.
+fn save_at(runner: &mut Runner, app: &mut CadApp, protocol: u32, args: Value) -> Reply {
+    runner.run(app, &egui::Context::default(), protocol, &request("s1", "save", args, None)).reply
+}
+
+/// A tab with a circle and a layout `KT-101`; returns its save stem.
+fn with_sheet(app: &mut CadApp) -> String {
+    app.session.execute("circle", &json!({"center": [0, 0], "radius": 5})).unwrap();
+    app.session.execute("layout.new", &json!({"name": "KT-101"})).unwrap();
+    title_stem(&app.session.state().unwrap().title)
+}
+
+#[test]
+fn save_prints_a_layout() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let stem = with_sheet(&mut app);
+    let reply = save_at(&mut runner, &mut app, PROTOCOL_4, json!({"format": "pdf", "layout": "KT-101"}));
+    let text = done(&reply);
+    let Reply::Done { file: Some(file), .. } = &reply else { panic!("no file: {reply:?}") };
+    assert_eq!(file.name, format!("{stem}.pdf"));
+    assert!(base64_decode(&file.data).unwrap().starts_with(b"%PDF"));
+    assert!(text.contains("KT-101"), "{text}");
+    assert!(!text.contains(&file.data), "the file is not repeated in the text");
+}
+
+#[test]
+fn save_layout_needs_pdf() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let stem = with_sheet(&mut app);
+    let (error, message) = refused(&save_at(&mut runner, &mut app, PROTOCOL_4, json!({"format": "dwg", "layout": "KT-101"})));
+    assert_eq!((error, message.as_str()), (ErrorCode::BadRequest, "`layout` needs format pdf."));
+    // pi-core sends `layout` only to a protocol-4 app; an older request saves as before.
+    let reply = save_at(&mut runner, &mut app, PROTOCOL_3, json!({"format": "dwg", "layout": "KT-101"}));
+    let Reply::Done { file: Some(file), .. } = &reply else { panic!("no file: {reply:?}") };
+    assert_eq!(file.name, format!("{stem}.dwg"));
+}
+
+#[test]
+fn save_unknown_layout_is_an_error_result() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    with_sheet(&mut app);
+    let reply = save_at(&mut runner, &mut app, PROTOCOL_4, json!({"format": "pdf", "layout": "NOPE"}));
+    let text = error_text(&reply);
+    assert!(text.contains("NOPE"), "{text}");
+    assert!(matches!(reply, Reply::Done { file: None, .. }), "{reply:?}");
+}
+
 #[test]
 fn open_rejects_over_50_mib() {
     let (mut runner, mut app) = (Runner::default(), app());
