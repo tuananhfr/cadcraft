@@ -476,3 +476,119 @@ fn beam_needs_its_section() {
     let err = apply_err(&mut s, json!([{"op": "beam", "path": [[0, 0], [6000, 0]], "width": 220}]));
     assert!(err.contains("needs `width` and `depth`"), "{err}");
 }
+
+/// The closed LWPOLYLINEs tagged `slab`, as their corners and entity linetype.
+fn slab_rings(s: &cadcraft_engine::Session) -> Vec<(Vec<Vec2>, String)> {
+    entities(s, "slab")
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::LwPolyline(p) if p.closed => Some((p.vertices.iter().map(|v| v.p).collect(), e.common.linetype.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn slab_from_two_corners() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "slab", "boundary": [[0, 0], [8000, 12000]]}]));
+    let rings = slab_rings(&s);
+    assert_eq!(rings.len(), 1);
+    assert_eq!(rings[0].0.len(), 4);
+    assert!(entities(&s, "slab").iter().all(|e| e.common.layer == "A-SLAB"));
+    assert!(!s.doc().unwrap().layer("A-SLAB").unwrap().plot, "the arch slab layer does not plot");
+    let tag = tag_of(&s, tagged(&s, "slab")[0]).unwrap();
+    assert_eq!(tag["thickness"], json!(120.0));
+    assert_eq!(tag["top"], json!(0.0));
+}
+
+#[test]
+fn slab_on_a_structure_plan_is_plotted() {
+    let mut s = metric();
+    plan(&mut s, "S-T1", ("L1", 0.0, Some(3600.0)), [0.0, 0.0], "structure");
+    apply(&mut s, json!([{"op": "slab", "boundary": [[0, 0], [8000, 12000]]}]));
+    assert!(entities(&s, "slab").iter().all(|e| e.common.layer == "S-SLAB"));
+    assert!(s.doc().unwrap().layer("S-SLAB").unwrap().plot);
+}
+
+#[test]
+fn slab_from_walls_takes_the_outer_faces() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(
+        &mut s,
+        json!([{"op": "wall", "path": [[0, 0], [8000, 0], [8000, 12000], [0, 12000]], "thickness": 220, "justify": "inside", "closed": true}]),
+    );
+    apply(&mut s, json!([{"op": "slab", "from_walls": true, "plan": "A-T1"}]));
+    let tag = tag_of(&s, tagged(&s, "slab")[0]).unwrap();
+    let pts: Vec<Vec2> = tag["boundary"].as_array().unwrap().iter().map(|p| Vec2::new(p[0].as_f64().unwrap(), p[1].as_f64().unwrap())).collect();
+    let (lo, hi) = pts.iter().fold((Vec2::new(f64::MAX, f64::MAX), Vec2::new(f64::MIN, f64::MIN)), |(lo, hi), p| {
+        (Vec2::new(lo.x.min(p.x), lo.y.min(p.y)), Vec2::new(hi.x.max(p.x), hi.y.max(p.y)))
+    });
+    assert!(lo.near(Vec2::new(0.0, 0.0), 1e-6) && hi.near(Vec2::new(8000.0, 12000.0), 1e-6), "{pts:?}");
+}
+
+#[test]
+fn slab_hole_draws_outline_and_cross() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    let hole = json!([[1000, 1000], [3000, 1000], [3000, 4000], [1000, 4000]]);
+    apply(&mut s, json!([{"op": "slab", "boundary": [[0, 0], [8000, 12000]], "holes": [hole]}]));
+    let dashed: Vec<Vec<Vec2>> = slab_rings(&s).into_iter().filter(|(_, lt)| lt == "DASHED").map(|(r, _)| r).collect();
+    assert_eq!(dashed.len(), 1);
+    assert_eq!(dashed[0].len(), 4);
+    let lines: Vec<(Vec2, Vec2)> = entities(&s, "slab")
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Line(l) => Some((l.a.xy(), l.b.xy())),
+            _ => None,
+        })
+        .collect();
+    let has = |a: [f64; 2], b: [f64; 2]| {
+        let (a, b) = (Vec2::new(a[0], a[1]), Vec2::new(b[0], b[1]));
+        lines.iter().any(|(p, q)| (p.near(a, 1e-9) && q.near(b, 1e-9)) || (p.near(b, 1e-9) && q.near(a, 1e-9)))
+    };
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(has([1000.0, 1000.0], [3000.0, 4000.0]) && has([3000.0, 1000.0], [1000.0, 4000.0]), "{lines:?}");
+}
+
+#[test]
+fn slab_hole_outside_is_refused() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    let hole = json!([[7000, 1000], [9000, 1000], [9000, 3000], [7000, 3000]]);
+    let err = apply_err(&mut s, json!([{"op": "slab", "boundary": [[0, 0], [8000, 12000]], "holes": [hole]}]));
+    assert!(err.contains("hole 0 is not inside the slab"), "{err}");
+}
+
+#[test]
+fn slab_points_are_capped() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    let ring: Vec<[f64; 2]> = (0..401)
+        .map(|i| {
+            let a = std::f64::consts::TAU * f64::from(i) / 401.0;
+            [4000.0 + 3000.0 * a.cos(), 6000.0 + 3000.0 * a.sin()]
+        })
+        .collect();
+    let err = apply_err(&mut s, json!([{"op": "slab", "boundary": ring}]));
+    assert!(err.contains("at most 400 points"), "{err}");
+}
+
+#[test]
+fn slab_from_walls_without_walls() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    let err = apply_err(&mut s, json!([{"op": "slab", "from_walls": true, "plan": "A-T1"}]));
+    assert!(err.contains("no closed loop of walls around plan `A-T1`"), "{err}");
+}
+
+#[test]
+fn slab_from_open_walls_is_refused() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "wall", "path": [[0, 0], [8000, 0], [8000, 12000]], "thickness": 220}]));
+    let err = apply_err(&mut s, json!([{"op": "slab", "from_walls": true, "plan": "A-T1"}]));
+    assert!(err.contains("no closed loop of walls around plan `A-T1` to take as the slab"), "{err}");
+}

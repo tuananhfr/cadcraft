@@ -303,11 +303,7 @@ impl Layers {
             Some(l) => l.name.clone(),
             None => {
                 let (_, color, linetype, lineweight) = role.default_layer();
-                if doc.linetype(linetype).is_none()
-                    && let Some(lt) = standard_linetypes_for(doc).into_iter().find(|l| l.name.eq_ignore_ascii_case(linetype))
-                {
-                    doc.linetypes.push(lt);
-                }
+                ensure_linetype(doc, linetype);
                 doc.layers.push(Layer {
                     name: name.to_string(),
                     color: Color::Index(color),
@@ -319,6 +315,15 @@ impl Layers {
             }
         };
         Common { layer, ..Common::default() }
+    }
+}
+
+/// Copy linetype `name` from the library into the drawing when the drawing lacks it.
+pub(crate) fn ensure_linetype(doc: &mut Drawing, name: &str) {
+    if doc.linetype(name).is_none()
+        && let Some(lt) = standard_linetypes_for(doc).into_iter().find(|l| l.name.eq_ignore_ascii_case(name))
+    {
+        doc.linetypes.push(lt);
     }
 }
 

@@ -42,6 +42,7 @@ pub(crate) enum Op {
     Plan(Plan),
     Column(Column),
     Beam(Beam),
+    Slab(Slab),
 }
 
 impl Op {
@@ -69,6 +70,7 @@ impl Op {
             Op::Plan(_) => "plan",
             Op::Column(_) => "column",
             Op::Beam(_) => "beam",
+            Op::Slab(_) => "slab",
         }
     }
 
@@ -101,6 +103,7 @@ impl Op {
             Op::Plan(p) => Some(&p.id),
             Op::Column(c) => c.id.as_deref(),
             Op::Beam(b) => b.id.as_deref(),
+            Op::Slab(s) => s.id.as_deref(),
             _ => None,
         }
     }
@@ -630,6 +633,27 @@ pub(crate) struct Beam {
     pub width: Option<f64>,
     #[serde(default)]
     pub depth: Option<f64>,
+    #[serde(default)]
+    pub top: Option<f64>,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// A slab: `boundary` (two points are a rectangle) or the outer faces of the plan's walls, with `holes`;
+/// `top` is its top above the level.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Slab {
+    #[serde(default)]
+    pub boundary: Option<Vec<Loc>>,
+    #[serde(default)]
+    pub from_walls: bool,
+    #[serde(default)]
+    pub holes: Vec<Vec<Loc>>,
+    #[serde(default)]
+    pub thickness: Option<f64>,
     #[serde(default)]
     pub top: Option<f64>,
     #[serde(default)]
