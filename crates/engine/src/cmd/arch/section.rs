@@ -3,3 +3,5 @@
 
 #[allow(dead_code, reason = "B-U13 and B-U14 project the building through it")]
 mod hidden;
+#[allow(dead_code, reason = "B-U13 and B-U14 read the building through it")]
+mod model;

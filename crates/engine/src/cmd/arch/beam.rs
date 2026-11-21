@@ -17,7 +17,6 @@ use crate::Result;
 pub(crate) const KIND: &str = "beam";
 
 /// A beam whose side lines lie where its tag puts them.
-#[allow(dead_code, reason = "B-U5 API: sections, member marks and structure checks read it")]
 pub(crate) struct BeamRec {
     pub id: String,
     pub plan: Option<String>,
@@ -26,6 +25,7 @@ pub(crate) struct BeamRec {
     pub width: f64,
     pub depth: f64,
     pub top: f64,
+    #[allow(dead_code, reason = "B-U20: member marks read it")]
     pub mark: Option<String>,
 }
 
@@ -73,7 +73,6 @@ fn sides(a: Vec2, b: Vec2, width: f64) -> [(Vec2, Vec2); 2] {
 }
 
 /// The beams with a side line where their tag puts it; the first of a repeated id wins.
-#[allow(dead_code, reason = "B-U5 API: sections, member marks and structure checks read it")]
 pub(crate) fn beams(doc: &Drawing) -> Vec<BeamRec> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();

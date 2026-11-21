@@ -33,14 +33,16 @@ const MAX_RISERS: u32 = 500;
 const TURNS: [f64; 5] = [0.0, 90.0, -90.0, 180.0, -180.0];
 
 /// A stair whose first run lies where its tag puts it.
-#[allow(dead_code, reason = "B-U7 API: sections read the layout and the plan")]
 pub(crate) struct StairRec {
     pub id: String,
     pub plan: Option<String>,
     pub layout: Layout,
     pub riser: f64,
     pub going: f64,
+    #[allow(dead_code, reason = "B-U16: stairs in sections count the risers")]
     pub risers: u32,
+    /// `None` in a tag written without it.
+    pub waist: Option<f64>,
 }
 
 impl Build for Stair {
@@ -235,5 +237,6 @@ fn from_tag(data: &Value) -> Option<StairRec> {
         riser,
         going,
         risers,
+        waist: num("waist"),
     })
 }
