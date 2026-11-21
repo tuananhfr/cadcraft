@@ -17,7 +17,7 @@ use super::attachments::ChipAction;
 use super::markdown::{self, Block};
 use super::model::{AgentChoice, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch, Upload, UploadStatus};
 use super::pointing::payload::{PointedItem, payload};
-use super::{AssistantHost, approval, attachments, chat_list, form, pointing, review, underlay_line};
+use super::{AssistantHost, approval, attachments, chat_list, delegate, form, pointing, review, underlay_line};
 use crate::docking::Panel;
 use crate::{CadApp, FileKind};
 
@@ -49,6 +49,8 @@ pub struct State {
     notice: Option<(String, f64)>,
     /// Tool steps the user opened: (chat id, position in the chat).
     expanded: HashSet<(String, usize)>,
+    /// Delegated tasks whose answer the user opened: (call id, task).
+    answers: HashSet<(String, usize)>,
     images: HashMap<String, Option<egui::TextureHandle>>,
     /// Files whose save dialog waits for their bytes.
     saving: HashSet<String>,
@@ -476,7 +478,18 @@ fn conversation(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dyn A
                     pick_form_files(app, state, host, &card.instance_id, &field_id);
                 }
             }
-            ChatMessage::Delegate(_) | ChatMessage::Unsupported => web_only(ui, app, chat.id.as_deref()),
+            ChatMessage::Delegate(card) => {
+                let open = std::mem::take(&mut state.answers);
+                let clicked = delegate::show(ui, card, crate::now_ms() as u64, &open, |text| state.parsed(text));
+                state.answers = open;
+                if let Some(index) = clicked {
+                    let key = (card.call_id.clone(), index);
+                    if !state.answers.remove(&key) {
+                        state.answers.insert(key);
+                    }
+                }
+            }
+            ChatMessage::Unsupported => web_only(ui, app, chat.id.as_deref()),
         });
         ui.add_space(6.0);
     }

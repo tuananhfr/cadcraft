@@ -5543,3 +5543,16 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc
 	VD: 6000, 6000, 4500	VD: 6000, 6000, 4500
 	Chọn tệp…	Chọn tệp…
 	Đã gửi	Đã gửi
+	xong	xong
+	dở	dở
+	dở (hết hạn mức)	dở (hết hạn mức)
+	dở (lặp lỗi)	dở (lặp lỗi)
+	dở (mất kết nối)	dở (mất kết nối)
+	cần thông tin	cần thông tin
+	lỗi	lỗi
+	bị dừng	bị dừng
+	Đang giao cho {agent}…	Đang giao cho {agent}…
+	{n} bước	{n} bước
+	{line} sau {time}	{line} sau {time}
+	{line} · {n} bước	{line} · {n} bước
+	Bấm để xem câu trả lời	Bấm để xem câu trả lời

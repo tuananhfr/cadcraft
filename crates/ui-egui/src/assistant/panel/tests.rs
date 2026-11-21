@@ -13,7 +13,10 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::Services;
-use crate::assistant::model::{Agent, Approval, ApprovalDecision, FieldKind, FormCard, FormField, FormState, Upload, UploadStatus};
+use crate::assistant::model::{
+    Agent, Approval, ApprovalDecision, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField, FormState, StepStatus, Upload,
+    UploadStatus,
+};
 use crate::menus::Entry;
 use crate::picore::{PicoreHost, Status};
 
@@ -1444,4 +1447,79 @@ fn a_file_field_uploads_through_the_host() {
     card_send(&h).click();
     h.run_steps(2);
     assert_eq!(*fake.forms.borrow(), [("i1".to_owned(), json!({"cad.reference_files": {"status": "USER_CONFIRMED", "value": ["f1"]}}))]);
+}
+
+fn drafter_task(status: DelegateStatus) -> DelegateTask {
+    DelegateTask {
+        agent: "cad-drafter".into(),
+        region: None,
+        status,
+        steps: Vec::new(),
+        started_ms: None,
+        elapsed_ms: None,
+        answer: "Đã vẽ xong vùng T1.".into(),
+    }
+}
+
+fn show_delegate(fake: &Fake, task: DelegateTask) {
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.messages = vec![ChatMessage::Delegate(DelegateCard { call_id: "t1".into(), tasks: vec![task] })];
+    }
+}
+
+#[test]
+fn a_running_task_shows_agent_steps_and_elapsed() {
+    let fake = online();
+    let task = DelegateTask {
+        started_ms: Some(crate::now_ms() as u64 - 42_000),
+        steps: vec![("cad_apply".into(), StepStatus::Done)],
+        ..drafter_task(DelegateStatus::Running)
+    };
+    show_delegate(&fake, task);
+    let h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Đang giao cho cad-drafter…").is_some());
+    assert!(h.query_by_label("cad_apply ✓").is_some());
+    assert!(h.query_by_label("0:42").is_some() || h.query_by_label("0:43").is_some());
+    assert!(h.query_by_label("Đã vẽ xong vùng T1.").is_none());
+}
+
+#[test]
+fn an_ended_task_shows_status_and_duration() {
+    let fake = online();
+    show_delegate(&fake, DelegateTask { elapsed_ms: Some(102_000), ..drafter_task(DelegateStatus::Completed) });
+    let h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("cad-drafter: xong sau 1:42").is_some());
+}
+
+#[test]
+fn partial_shows_its_reason() {
+    let fake = online();
+    show_delegate(&fake, drafter_task(DelegateStatus::Partial(Some("quota".into()))));
+    let h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("cad-drafter: dở (hết hạn mức)").is_some());
+}
+
+#[test]
+fn only_the_last_four_steps_show() {
+    let fake = online();
+    let steps = (1..=6).map(|n| (format!("step{n}"), StepStatus::Done)).collect();
+    show_delegate(&fake, DelegateTask { steps, ..drafter_task(DelegateStatus::Running) });
+    let h = harness(app_with(&fake), 400.0);
+    let shown: Vec<bool> = (1..=6).map(|n| h.query_by_label(&format!("step{n} ✓")).is_some()).collect();
+    assert_eq!(shown, [false, false, true, true, true, true]);
+    assert!(h.query_by_label("6 bước").is_some());
+}
+
+#[test]
+fn click_expands_the_answer() {
+    let fake = online();
+    show_delegate(&fake, drafter_task(DelegateStatus::Completed));
+    let mut h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Đã vẽ xong vùng T1.").is_none());
+    h.get_by_label("cad-drafter: xong").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Đã vẽ xong vùng T1.").is_some());
+    h.get_by_label("cad-drafter: xong").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Đã vẽ xong vùng T1.").is_none());
 }
