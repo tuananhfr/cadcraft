@@ -43,6 +43,7 @@ pub(crate) enum Op {
     Column(Column),
     Beam(Beam),
     Slab(Slab),
+    Stair(Stair),
 }
 
 impl Op {
@@ -71,6 +72,7 @@ impl Op {
             Op::Column(_) => "column",
             Op::Beam(_) => "beam",
             Op::Slab(_) => "slab",
+            Op::Stair(_) => "stair",
         }
     }
 
@@ -104,6 +106,7 @@ impl Op {
             Op::Column(c) => c.id.as_deref(),
             Op::Beam(b) => b.id.as_deref(),
             Op::Slab(s) => s.id.as_deref(),
+            Op::Stair(s) => s.id.as_deref(),
             _ => None,
         }
     }
@@ -660,6 +663,46 @@ pub(crate) struct Slab {
     pub plan: Option<String>,
     #[serde(default)]
     pub id: Option<String>,
+}
+
+/// A stair from the middle of its foot, `start`, going up toward `angle` degrees, `width` wide, with
+/// `landings` after the risers they name.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Stair {
+    pub start: Loc,
+    pub angle: f64,
+    pub width: f64,
+    #[serde(default)]
+    pub risers: Option<u32>,
+    #[serde(default)]
+    pub going: Option<f64>,
+    #[serde(default)]
+    pub landings: Vec<Landing>,
+    #[serde(default)]
+    pub show: Option<StairShow>,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// A landing after riser `at`, the next run turning `turn` degrees (0, 90, -90, 180, -180).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Landing {
+    pub at: u32,
+    pub turn: f64,
+}
+
+/// How a plan sees a stair: on its own floor, cut at the cut plane; from the floor above; or whole.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum StairShow {
+    #[default]
+    Base,
+    Top,
+    Full,
 }
 
 /// A room is redrawn from its walls or its boundary, never moved on its own.

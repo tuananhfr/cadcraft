@@ -592,3 +592,92 @@ fn slab_from_open_walls_is_refused() {
     let err = apply_err(&mut s, json!([{"op": "slab", "from_walls": true, "plan": "A-T1"}]));
     assert!(err.contains("no closed loop of walls around plan `A-T1` to take as the slab"), "{err}");
 }
+
+fn plan_3500(s: &mut cadcraft_engine::Session) {
+    plan(s, "A-T1", ("L1", 0.0, Some(3500.0)), [0.0, 0.0], "arch");
+}
+
+/// The stair's riser lines: those across the run, `width` long and square to it, as (y, linetype).
+fn riser_lines(s: &cadcraft_engine::Session, width: f64) -> Vec<(f64, String)> {
+    entities(s, "stair")
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Line(l) if (l.a.y - l.b.y).abs() < 1e-9 && ((l.a.x - l.b.x).abs() - width).abs() < 1e-9 => Some((l.a.y, e.common.linetype.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn stair_texts(s: &cadcraft_engine::Session) -> Vec<String> {
+    entities(s, "stair")
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Text(t) => Some(t.value.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn straight_stair_counts_its_risers() {
+    let mut s = metric();
+    plan_3500(&mut s);
+    apply(&mut s, json!([{"op": "stair", "start": [1000, 0], "angle": 90, "width": 1000}]));
+    let tag = tag_of(&s, tagged(&s, "stair")[0]).unwrap();
+    assert_eq!(tag["risers"], 20);
+    assert_eq!(tag["riser"], json!(175.0));
+    let first = entities(&s, "stair")
+        .into_iter()
+        .find_map(|e| match e.kind {
+            EntityKind::LwPolyline(p) if p.closed => Some(p.vertices.iter().map(|v| v.p).collect::<Vec<_>>()),
+            _ => None,
+        })
+        .unwrap();
+    let bb = cadcraft_engine::geom::Bounds2::from_points(first.iter().copied());
+    assert!(bb.min.near(Vec2::new(500.0, 0.0), 1e-6) && bb.max.near(Vec2::new(1500.0, 4940.0), 1e-6), "{bb:?}");
+    let risers = riser_lines(&s, 1000.0);
+    assert_eq!(risers.len(), 20, "{risers:?}");
+    let above: Vec<&(f64, String)> = risers.iter().filter(|(y, _)| *y > 1560.0).collect();
+    assert_eq!(above.len(), 13, "{risers:?}");
+    assert!(above.iter().all(|(_, lt)| lt == "HIDDEN"), "{risers:?}");
+    assert!(risers.iter().filter(|(y, _)| *y <= 1560.0).all(|(_, lt)| lt != "HIDDEN"), "{risers:?}");
+    assert!(stair_texts(&s).contains(&"LÊN".to_string()));
+}
+
+#[test]
+fn u_stair_with_a_half_landing() {
+    let mut s = metric();
+    plan_3500(&mut s);
+    apply(&mut s, json!([{"op": "stair", "start": [1000, 0], "angle": 90, "width": 1000, "landings": [{"at": 10, "turn": 180}]}]));
+    let d = s.doc().unwrap();
+    let bb = entities(&s, "stair")
+        .iter()
+        .filter(|e| matches!(e.kind, EntityKind::Line(_) | EntityKind::LwPolyline(_)))
+        .fold(cadcraft_engine::geom::Bounds2::EMPTY, |b, e| b.union(&cadcraft_engine::doc::entity_bounds(d, e, 0)));
+    assert!(bb.min.near(Vec2::new(-500.0, 0.0), 1e-6) && bb.max.near(Vec2::new(1500.0, 3340.0), 1e-6), "{bb:?}");
+}
+
+#[test]
+fn show_top_is_all_solid() {
+    let mut s = metric();
+    plan_3500(&mut s);
+    apply(&mut s, json!([{"op": "stair", "start": [1000, 0], "angle": 90, "width": 1000, "show": "top"}]));
+    assert!(entities(&s, "stair").iter().all(|e| e.common.linetype != "HIDDEN"));
+    assert!(stair_texts(&s).contains(&"XUỐNG".to_string()));
+}
+
+#[test]
+fn stair_needs_a_rise() {
+    let mut s = metric();
+    plan(&mut s, "A-T1", ("L1", 0.0, None), [0.0, 0.0], "arch");
+    let err = apply_err(&mut s, json!([{"op": "stair", "start": [1000, 0], "angle": 90, "width": 1000}]));
+    assert!(err.contains("needs the height of level"), "{err}");
+}
+
+#[test]
+fn landing_at_out_of_range() {
+    let mut s = metric();
+    plan_3500(&mut s);
+    let err = apply_err(&mut s, json!([{"op": "stair", "start": [1000, 0], "angle": 90, "width": 1000, "landings": [{"at": 25, "turn": 0}]}]));
+    assert!(err.contains("landings"), "{err}");
+}

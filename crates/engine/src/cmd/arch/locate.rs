@@ -290,6 +290,7 @@ fn visit(op: &mut Op, f: &mut dyn FnMut(Slot) -> Result<()>) -> Result<()> {
         Op::Column(c) => f(Slot::Loc(&mut c.at)),
         Op::Beam(b) => b.path.iter_mut().try_for_each(|l| f(Slot::Loc(l))),
         Op::Slab(s) => s.boundary.iter_mut().flatten().chain(s.holes.iter_mut().flatten()).try_for_each(|l| f(Slot::Loc(l))),
+        Op::Stair(s) => f(Slot::Loc(&mut s.start)),
         Op::Plan(p) => {
             f(Slot::Loc(&mut p.origin))?;
             f(Slot::Window(&mut p.extent))
