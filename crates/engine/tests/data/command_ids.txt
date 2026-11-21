@@ -379,6 +379,7 @@ selectsimilar
 setvar
 shapes
 share
+sheet.make
 snap
 spline
 spline.cv
