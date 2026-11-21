@@ -6,6 +6,7 @@
 //! thread ([`store`]) in [`DesktopAssistant::update`], which the app calls every frame.
 
 mod client;
+mod errors;
 mod frames;
 mod store;
 

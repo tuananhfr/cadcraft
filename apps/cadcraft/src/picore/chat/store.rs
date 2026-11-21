@@ -13,6 +13,7 @@ use cadcraft_ui_egui::assistant::{
     SearchHit, StepStatus, Upload, UploadStatus,
 };
 
+use super::errors;
 use super::frames::{self, ChatRow, Failure, Incoming};
 
 /// Fetched files kept in memory; the oldest go first past this.
@@ -421,7 +422,7 @@ impl Store {
             Chat { generation: self.next_generation, ..Chat::default() }
         });
         let Some(agent_id) = chat.agent_id.clone().or(selected) else {
-            chat.error = Some("No agent with the UbotCAD tools is available.".to_owned());
+            chat.error = Some(errors::NO_AGENT.to_owned());
             return;
         };
         chat.flush_streaming();
@@ -581,7 +582,7 @@ impl Store {
                 FormState::Submitted
             }
             Some("invalid") => FormState::Invalid(frames::field_errors(payload)),
-            _ => FormState::Failed("pi-core sent an unknown answer to the form.".to_owned()),
+            _ => FormState::Failed(errors::FORM_ANSWER_UNKNOWN.to_owned()),
         }
     }
 
@@ -727,15 +728,15 @@ impl Store {
                 }
                 chat.first_run = false;
                 chat.queued.clear();
-                chat.error = Some(failure.message);
+                chat.error = Some(failure.shown());
             }
             (Asked::History { generation, .. } | Asked::Attach { generation }, Err(failure)) => {
                 let Some(chat) = self.chat_of(generation) else { return };
                 chat.loading = false;
-                chat.error = Some(failure.message);
+                chat.error = Some(failure.shown());
             }
             (Asked::File(file_id), outcome) => {
-                let fetch = match outcome.map_err(|failure| failure.message).and_then(|payload| frames::file(&payload)) {
+                let fetch = match outcome.map_err(|failure| failure.shown()).and_then(|payload| frames::file(&payload)) {
                     Ok((bytes, mime)) => FileFetch::Ready(Arc::from(bytes), mime),
                     Err(message) => FileFetch::Failed(message),
                 };
@@ -745,7 +746,7 @@ impl Store {
             (Asked::Upload(key), Err(failure)) => {
                 if let Some(upload) = self.uploads.get_mut(&key) {
                     // A pi-core that predates uploads from the panel.
-                    upload.status = if failure.code == "not_found" { UploadStatus::Unsupported } else { UploadStatus::Failed(failure.message) };
+                    upload.status = if failure.code == "not_found" { UploadStatus::Unsupported } else { UploadStatus::Failed(failure.shown()) };
                 }
             }
             (Asked::Form(instance_id), Ok(payload)) => {
@@ -757,11 +758,12 @@ impl Store {
                     // Answered on the web, or cancelled: the card closes.
                     "form_not_pending" => {
                         self.close_form(&instance_id, "");
-                        FormState::Failed(failure.message)
+                        FormState::Failed(failure.shown())
                     }
                     // A pi-core that predates form answers from the panel; a deleted form is `not_found` too.
                     "not_found" if failure.message.starts_with("Unknown method") => FormState::Failed(FORMS_UNSUPPORTED.to_owned()),
-                    _ => FormState::Failed(failure.message),
+                    "not_found" => FormState::Failed(errors::FORM_NOT_FOUND.to_owned()),
+                    _ => FormState::Failed(failure.shown()),
                 };
                 self.forms.insert(instance_id, state);
             }
@@ -887,8 +889,12 @@ impl Store {
         chat.running = false;
         chat.approvals.clear();
         if payload.get("status").and_then(Value::as_str) == Some("error") {
-            let message = payload.get("error").and_then(|error| error.get("message")).and_then(Value::as_str);
-            chat.error = Some(message.unwrap_or("The run failed.").to_owned());
+            let error = payload.get("error").filter(|error| error.is_object());
+            let text = |key: &str| error.and_then(|error| error.get(key)).and_then(Value::as_str).unwrap_or_default();
+            chat.error = Some(match error {
+                Some(_) => errors::shown(text("code"), text("message")),
+                None => errors::RUN_FAILED.to_owned(),
+            });
         }
         let (generation, id) = (chat.generation, chat.id.clone());
         self.ask(Asked::List, "sessions.list", json!({}));
