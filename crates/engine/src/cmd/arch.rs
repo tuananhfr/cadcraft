@@ -27,6 +27,7 @@ mod report;
 mod room;
 mod standard;
 mod styles;
+mod symbol;
 mod tag;
 mod text;
 mod units;
@@ -59,8 +60,10 @@ use crate::{EngineError, Result, Session, Snapshot};
 const ID: &str = "arch.apply";
 
 const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt, ...}] (1 to 500; all or nothing, one undo step; \
+                      opening: {..., mark?: 1 to 16 characters (a door or window tag beside it, reading the mark and width x height \
+                      in mm), height?, sill?}; \
                       move: {kind: wall|opening|dims, id, by: [dx, dy]}; \
-                      edit: {kind: wall, id, thickness?, path?, justify?, closed?} | {kind: opening, id, type?, width?, at?, hinge?, side?} | \
+                      edit: {kind: wall, id, thickness?, path?, justify?, closed?} | {kind: opening, id, type?, width?, at?, hinge?, side?, mark?, height?, sill?} | \
                       {kind: room, id, name?, boundary?, pick?, text_height?}; \
                       delete: {kind: wall|opening|room|dims, id}; \
                       adopt: {at?: [x, y] | window?: [[x0,y0],[x1,y1]], kinds?: [wall|axis|room], layers?: [layer names]} \
@@ -79,7 +82,8 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       known, and set on every object the batch's non-raw ops draw), \
                       frame?: world|ucs, grid_window?: [[x0,y0],[x1,y1]], \
                       standard?: {id, layers?: {role: layer name}, text_style?, dim_styles?: [{scale: \"1:N\", name}], \
-                      text_mm?: {text?, room?}} (set by pi-core; layers and styles given above win)}";
+                      text_mm?: {text?, room?, tag?}, symbols?: {door_tag?|window_tag?: {block, attributes: {mark?|size?: attribute tag}, \
+                      scaled?}}} (set by pi-core; layers and styles given above win)}";
 
 /// The most ops one batch takes.
 const MAX_OPS: usize = 500;

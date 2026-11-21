@@ -9,7 +9,7 @@ use cadcraft_geom::{Bounds2, Vec2};
 use serde_json::Value;
 
 use super::wall::{self, Shape};
-use super::{Ctx, Layers, Role, joins, opening, tag};
+use super::{Ctx, Layers, Role, joins, opening, symbol, tag};
 use crate::Result;
 
 /// The tag fields the user's door block or window lines show: changing one draws the opening's own.
@@ -109,6 +109,7 @@ pub(crate) fn rebuild(
         };
         let Some(mut data) = data.filter(|d| d.get("wall").and_then(Value::as_str).is_some_and(|w| kept_ids.contains(w))) else {
             remove(cx.doc, &old.kept);
+            symbol::remove_of_opening(cx.doc, &id);
             continue;
         };
         // The user's block or lines show the opening they were drawn for, not one of another type,

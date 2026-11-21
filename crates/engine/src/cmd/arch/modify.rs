@@ -18,7 +18,7 @@ use super::ops::{self, Delete, Edit, Hinge, Kind, Move, OpeningKind, Pt, Side};
 use super::rebuild::{self, WallChange};
 use super::tag::read_tag;
 use super::wall::Shape;
-use super::{Build, Ctx, dims, invalid, joins, opening, point, positive, room, wall};
+use super::{Build, Ctx, dims, invalid, joins, non_negative, opening, point, positive, room, symbol, wall};
 use crate::remote::guard_objects;
 use crate::{EngineError, Result};
 
@@ -30,7 +30,7 @@ const SLIDE_ONLY: &str = "an opening moves only along its wall; to put it in ano
 const SLIDE_SLACK: f64 = 0.01;
 
 /// The fields an `edit` of an opening may change, read to check their values; `type`, `hinge`
-/// and `side` then go into the tag as given.
+/// and `side` then go into the tag as given. A `mark` draws the opening's tag, or draws it again.
 #[derive(Deserialize)]
 struct OpeningFields {
     #[serde(rename = "type")]
@@ -41,6 +41,9 @@ struct OpeningFields {
     _hinge: Option<Hinge>,
     #[serde(rename = "side")]
     _side: Option<Side>,
+    mark: Option<String>,
+    height: Option<f64>,
+    sill: Option<f64>,
 }
 
 /// The walls and openings an op drew again and those it took out, so the dimension chains on
@@ -110,6 +113,7 @@ impl Build for Delete {
             Kind::Opening => {
                 let host = found.data.get("wall").and_then(Value::as_str).and_then(|w| wall::shapes(cx.doc).remove(w));
                 remove(cx.doc, &found.handles);
+                symbol::remove_of_opening(cx.doc, &self.id);
                 touched.gone.insert((opening::KIND, self.id.clone()));
                 match host {
                     Some(shape) => recut(cx, shape, BTreeMap::new(), &mut touched)?,
@@ -194,6 +198,15 @@ impl Build for Edit {
                         return Err(invalid(SLIDE_ONLY));
                     }
                     data["at"] = json!([to.x, to.y]);
+                }
+                if let Some(mark) = &fields.mark {
+                    data["mark"] = json!(opening::checked_mark(mark)?);
+                }
+                if let Some(h) = fields.height {
+                    data["height"] = json!(positive("height", h)?);
+                }
+                if let Some(s) = fields.sill {
+                    data["sill"] = json!(non_negative("sill", s)?);
                 }
                 for key in ["type", "hinge", "side"] {
                     if let Some(v) = self.fields.get(key).filter(|v| !v.is_null()) {
