@@ -141,7 +141,13 @@ fn near(found: &Located) -> Value {
         .rooms
         .iter()
         .filter_map(|room| {
-            let mut r = json!({"id": token(&room.id, 32)?, "area": num(room.area, 2)?});
+            let mut r = json!({"area": num(room.area, 2)?});
+            // A detected room has no id; pi-core then names it by its name, so it needs one.
+            if !room.id.is_empty() {
+                r["id"] = json!(token(&room.id, 32)?);
+            } else if room.name.is_empty() {
+                return None;
+            }
             if !room.name.is_empty() {
                 r["name"] = json!(capped(&room.name, 80));
             }
@@ -406,6 +412,17 @@ mod tests {
         app.session.execute("layout.set", &json!({"name": "Layout1"})).unwrap();
         let p = payload(&app, uid(&app), &[], None);
         assert!(p["view"].is_null(), "{p}");
+    }
+
+    #[test]
+    fn a_detected_room_is_sent_by_name() {
+        let found = Located {
+            rooms: vec![cadcraft_engine::cmd::NearRoom { id: String::new(), name: "P. NGỦ 1".into(), area: 12.0 }],
+            walls: Vec::new(),
+            grids: Vec::new(),
+            objects: None,
+        };
+        assert_eq!(canon(&near(&found)["rooms"]), json!([{"name": "P. NGỦ 1", "area": 12.0}]));
     }
 
     #[test]
