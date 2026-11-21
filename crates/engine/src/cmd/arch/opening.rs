@@ -1,6 +1,6 @@
 //! The `opening` op: a door or a window in a tagged wall. It snaps onto the wall's centre line,
 //! cuts a gap in both faces with a jamb line at each side, and draws a door leaf with its 90°
-//! swing, or a window's three lines.
+//! swing, or a window's three lines. A gap (from `adopt`) has its jambs only.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -74,6 +74,8 @@ struct Cut<'a> {
     hinge_toward: Option<Vec2>,
     /// The tag of an opening drawn again, kept with every field it had.
     stored: Option<&'a Value>,
+    /// The user's door block or window lines, tagged as the opening instead of drawing its own.
+    keep: &'a [Handle],
 }
 
 impl Build for Opening {
@@ -103,6 +105,7 @@ impl Build for Opening {
             into,
             hinge_toward,
             stored: None,
+            keep: &[],
         };
         let made = cut(cx, &wanted)?;
         cx.id = Some(id);
@@ -133,8 +136,18 @@ pub(crate) fn redraw(cx: &mut Ctx, data: &Value) -> Result<Vec<Handle>> {
         into: None,
         hinge_toward: None,
         stored: Some(data),
+        keep: &[],
     };
     cut(cx, &stored)
+}
+
+/// Cut an opening of `kind` for `adopt` in wall `wall` at `at`, tagging `keep` (the user's door
+/// block or window lines there, left as drawn) as its door or window. Returns its id and objects.
+pub(crate) fn adopt(cx: &mut Ctx, wall: &str, at: Vec2, width: f64, kind: OpeningKind, keep: &[Handle]) -> Result<(String, Vec<Handle>)> {
+    let id = tag::new_id(None, "o", &tag::ids(cx.doc, KIND), KIND)?;
+    let wanted = Cut { id: &id, wall: Some(wall), at, width, kind, hinge: None, side: None, into: None, hinge_toward: None, stored: None, keep };
+    let made = cut(cx, &wanted)?;
+    Ok((id, made))
 }
 
 /// Cut the gap of `c` in both faces of its wall, with a jamb at each side, and draw its leaf or
@@ -225,6 +238,7 @@ fn cut(cx: &mut Ctx, c: &Cut) -> Result<Vec<Handle>> {
     let kind = match c.kind {
         OpeningKind::Door => "door",
         OpeningKind::Window => "window",
+        OpeningKind::Gap => "gap",
     };
     let (jamb, side) = match c.kind {
         OpeningKind::Door => {
@@ -244,7 +258,7 @@ fn cut(cx: &mut Ctx, c: &Cut) -> Result<Vec<Handle>> {
             };
             (jamb, side)
         }
-        OpeningKind::Window => (c.hinge.unwrap_or(Hinge::Start), c.side.unwrap_or(Side::Left)),
+        OpeningKind::Window | OpeningKind::Gap => (c.hinge.unwrap_or(Hinge::Start), c.side.unwrap_or(Side::Left)),
     };
     let hinge_name = match jamb {
         Hinge::Start => "start",
@@ -276,6 +290,13 @@ fn cut(cx: &mut Ctx, c: &Cut) -> Result<Vec<Handle>> {
     for t in [t0, t1] {
         made.push(cx.add_tagged(Role::Wall, line(spot.at(t, l), spot.at(t, r)), KIND, &data)?);
     }
+    if !c.keep.is_empty() {
+        for h in c.keep {
+            cx.doc.modify_entity(*h, |e| tag::tag(&mut e.common, KIND, &data))?;
+            made.push(*h);
+        }
+        return Ok(made);
+    }
     match c.kind {
         OpeningKind::Door => {
             let (hinge_at, shut) = match jamb {
@@ -298,6 +319,7 @@ fn cut(cx: &mut Ctx, c: &Cut) -> Result<Vec<Handle>> {
                 made.push(cx.add_tagged(Role::Window, line(spot.at(t0, off), spot.at(t1, off)), KIND, &data)?);
             }
         }
+        OpeningKind::Gap => {}
     }
     Ok(made)
 }

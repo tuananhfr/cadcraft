@@ -6,9 +6,10 @@ use std::collections::{BTreeMap, HashSet};
 use cadcraft_doc::{Drawing, Entity, EntityKind, Handle, entity_bounds};
 use cadcraft_geom::{Bounds2, Vec2, shoelace};
 use cadcraft_render::paper::insunits_mm;
+use serde_json::Value;
 
 use super::super::check::stale::stale;
-use super::super::tag::has_tag;
+use super::super::tag::{has_tag, read_tag};
 use super::super::wall;
 use crate::cmd::inquiry::kind_area;
 use crate::cmd::inquiry::leaves::leaves;
@@ -91,8 +92,7 @@ pub(crate) fn pieces(d: &Drawing, layers: &[String], window: Option<Bounds2>, bl
         metres * metres
     };
     let wanted: HashSet<String> = layers.iter().map(|l| l.to_ascii_lowercase()).collect();
-    // A wall the user dragged off its tag is theirs again.
-    let edited: HashSet<Handle> = stale(d, wall::KIND).into_values().flatten().collect();
+    let edited = edited_walls(d);
     let mut found = Found { mm, sq_m, pieces: Vec::new(), masses: Vec::new(), lines: BTreeMap::new() };
     let mut visit = |e: &Entity, layer: &str, path: &[Handle]| {
         if !wanted.contains(&layer.to_ascii_lowercase()) || (has_tag(&e.common) && !edited.contains(&e.handle)) {
@@ -117,6 +117,23 @@ pub(crate) fn pieces(d: &Drawing, layers: &[String], window: Option<Bounds2>, bl
         masses.retain(|m| m.bbox.intersects(&w));
     }
     (pieces, masses)
+}
+
+/// Every line of the walls edited by hand, those still where their tag puts them too: a wall the
+/// user dragged partly off its tag is theirs again, whole.
+pub(crate) fn edited_walls(d: &Drawing) -> HashSet<Handle> {
+    let ids: HashSet<String> = stale(d, wall::KIND).into_keys().collect();
+    if ids.is_empty() {
+        return HashSet::new();
+    }
+    d.model
+        .iter()
+        .filter(|e| {
+            read_tag(&e.common)
+                .is_some_and(|(kind, data)| kind == wall::KIND && data.get("id").and_then(Value::as_str).is_some_and(|id| ids.contains(id)))
+        })
+        .map(|e| e.handle)
+        .collect()
 }
 
 struct Found {

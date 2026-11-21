@@ -61,7 +61,6 @@ pub(crate) struct Gap {
     pub hint: Hint,
     /// The door block or swing arc, or the window lines (their outermost block reference when
     /// nested); `adopt` makes them the gap's opening.
-    #[allow(dead_code)]
     pub handles: Vec<Handle>,
 }
 
@@ -87,7 +86,7 @@ pub(crate) struct Tagged {
 }
 
 /// Drawing units per mm, by `INSUNITS` (mm when unset).
-fn units_per_mm(d: &Drawing) -> f64 {
+pub(crate) fn units_per_mm(d: &Drawing) -> f64 {
     1.0 / insunits_mm(d.header.i64("INSUNITS", 0)).filter(|v| v.is_finite() && *v > 0.0).unwrap_or(1.0)
 }
 
