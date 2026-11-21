@@ -2,14 +2,64 @@
 //! annotation scale added to a drawing, keeping what the drawing already has (contract S-C1).
 
 use cadcraft_engine::Session;
-use cadcraft_engine::doc::Lineweight;
+use cadcraft_engine::cmd::file::{IoHooks, set_io};
 use cadcraft_engine::doc::color::Color;
+use cadcraft_engine::doc::dynblock::dynamic_block;
+use cadcraft_engine::doc::{EntityKind, Lineweight};
+use cadcraft_engine::remote::with_remote_input;
 use serde_json::{Value, json};
 
 fn metric() -> Session {
     let mut s = Session::new();
     s.execute("new", &json!({})).unwrap();
     s
+}
+
+fn install_real_io() {
+    set_io(IoHooks {
+        read: |b, name| cadcraft_io::read(b, name).map_err(|e| e.to_string()),
+        write: |d, name| cadcraft_io::write(d, name).map_err(|e| e.to_string()),
+        plot: None,
+    });
+}
+
+fn handle(v: &Value) -> String {
+    v["handle"].as_str().or_else(|| v["handles"][0].as_str()).unwrap().to_string()
+}
+
+/// A library drawing: layer `SYM` (colour 3), block `INNER` (a circle on `SYM`), block `TAG` (a
+/// line, an `INSERT` of `INNER` and an ATTDEF `MARK`), block `OTHER`, and one model line.
+fn library_session() -> Session {
+    install_real_io();
+    let mut s = metric();
+    s.execute("layer.new", &json!({"name": "SYM", "color": 3, "current": true})).unwrap();
+    let circle = handle(&s.execute("circle", &json!({"center": [0, 0], "radius": 5})).unwrap());
+    s.execute("layer.current", &json!({"name": "0"})).unwrap();
+    s.execute("block", &json!({"name": "INNER", "base": [0, 0], "handles": [circle], "keep": "delete"})).unwrap();
+    let line = handle(&s.execute("line", &json!({"points": [[0, 0], [10, 0]]})).unwrap());
+    let inner = handle(&s.execute("insert", &json!({"name": "INNER", "at": [20, 0]})).unwrap());
+    let mark = handle(&s.execute("attdef", &json!({"tag": "MARK", "at": [0, 5], "height": 2.5})).unwrap());
+    s.execute("block", &json!({"name": "TAG", "base": [0, 0], "handles": [line, inner, mark], "keep": "delete"})).unwrap();
+    let other = handle(&s.execute("line", &json!({"points": [[0, 0], [0, 10]]})).unwrap());
+    s.execute("block", &json!({"name": "OTHER", "base": [0, 0], "handles": [other], "keep": "delete"})).unwrap();
+    s.execute("line", &json!({"points": [[100, 100], [200, 100]]})).unwrap();
+    s
+}
+
+fn dwg_data(s: &mut Session) -> String {
+    s.execute("document.bytes", &json!({"format": "dwg"})).unwrap()["data"].as_str().unwrap().to_string()
+}
+
+fn library_dwg() -> String {
+    dwg_data(&mut library_session())
+}
+
+fn apply_library(s: &mut Session, blocks: Value, data: &str) -> Value {
+    apply(s, json!({"id": "t", "blocks": blocks, "library": [{"name": "lib.dwg", "data": data}]}))
+}
+
+fn added_blocks(out: &Value) -> Vec<String> {
+    out["added"]["blocks"].as_array().unwrap().iter().map(|b| b.as_str().unwrap().to_string()).collect()
 }
 
 fn apply(s: &mut Session, p: Value) -> Value {
@@ -135,4 +185,93 @@ fn bad_scale_is_refused() {
     let mut s = metric();
     let err = s.execute("standard.apply", &json!({"id": "t", "scale": "100"})).unwrap_err().to_string();
     assert!(err.contains("`scale` must be \"1:N\""), "{err}");
+}
+
+#[test]
+fn copies_a_block_and_what_it_nests() {
+    let data = library_dwg();
+    let mut s = metric();
+    let out = apply_library(&mut s, json!(["TAG"]), &data);
+    let d = s.doc().unwrap();
+    assert!(d.block("TAG").is_some() && d.block("INNER").is_some());
+    assert!(d.layer("SYM").is_some());
+    let added = added_blocks(&out);
+    assert!(added.contains(&"TAG".to_string()) && added.contains(&"INNER".to_string()), "{out}");
+    assert_eq!(out["missing_blocks"], json!([]));
+    assert_eq!(out["changed"], json!(true));
+    assert!(d.model.is_empty());
+}
+
+#[test]
+fn never_copies_model_space_or_other_blocks() {
+    let data = library_dwg();
+    let mut s = metric();
+    apply_library(&mut s, json!(["TAG"]), &data);
+    assert!(s.doc().unwrap().block("OTHER").is_none());
+    assert!(s.doc().unwrap().model.is_empty());
+}
+
+#[test]
+fn an_existing_block_is_kept() {
+    let data = library_dwg();
+    let mut s = metric();
+    let circle = handle(&s.execute("circle", &json!({"center": [0, 0], "radius": 1})).unwrap());
+    s.execute("block", &json!({"name": "TAG", "base": [0, 0], "handles": [circle], "keep": "delete"})).unwrap();
+    let out = apply_library(&mut s, json!(["TAG"]), &data);
+    let tag = s.doc().unwrap().block("TAG").unwrap().clone();
+    let kinds: Vec<_> = tag.entities.iter().map(|e| matches!(e.kind, EntityKind::Circle(_))).collect();
+    assert_eq!(kinds, [true]);
+    assert!(!added_blocks(&out).contains(&"TAG".to_string()), "{out}");
+}
+
+#[test]
+fn a_name_in_no_library_stays_missing() {
+    let data = library_dwg();
+    let mut s = metric();
+    let out = apply_library(&mut s, json!(["TAG", "NOPE"]), &data);
+    assert_eq!(out["missing_blocks"], json!(["NOPE"]));
+}
+
+#[test]
+fn attributes_survive() {
+    let data = library_dwg();
+    let mut s = metric();
+    apply_library(&mut s, json!(["TAG"]), &data);
+    let r = handle(&s.execute("insert", &json!({"name": "TAG", "at": [0, 0], "attribs": {"MARK": "D1"}})).unwrap());
+    let d = s.doc().unwrap();
+    let h = cadcraft_engine::doc::Handle::parse_hex(&r).unwrap();
+    let Some(EntityKind::Insert(i)) = d.entity(h).map(|e| &e.kind) else { panic!("not a reference") };
+    let mark = i.attribs.iter().find(|a| a.tag == "MARK").expect("attribute MARK");
+    assert_eq!(mark.text.value, "D1");
+}
+
+#[test]
+fn library_is_allowed_from_pi_core_and_reads_no_path() {
+    let data = library_dwg();
+    let mut s = metric();
+    let p = json!({"id": "t", "blocks": ["TAG"], "library": [{"name": "lib.dwg", "data": data}]});
+    let out = with_remote_input(|| s.execute("standard.apply", &p)).unwrap();
+    assert!(added_blocks(&out).contains(&"TAG".to_string()), "{out}");
+}
+
+#[test]
+fn too_many_library_files_are_refused() {
+    let mut s = metric();
+    let file = json!({"name": "lib.dwg", "data": ""});
+    let p = json!({"id": "t", "blocks": ["TAG"], "library": [file, file, file, file, file]});
+    let err = s.execute("standard.apply", &p).unwrap_err().to_string();
+    assert!(err.contains("holds more than 4 files"), "{err}");
+}
+
+#[test]
+fn a_dynamic_block_stays_dynamic() {
+    let mut lib = library_session();
+    lib.execute("bedit", &json!({"name": "TAG"})).unwrap();
+    lib.execute("bparameter", &json!({"type": "point", "at": [0, 0]})).unwrap();
+    lib.execute("bclose", &json!({"save": true})).unwrap();
+    assert!(dynamic_block(lib.doc().unwrap(), "TAG").is_some());
+    let data = dwg_data(&mut lib);
+    let mut s = metric();
+    apply_library(&mut s, json!(["TAG"]), &data);
+    assert!(dynamic_block(s.doc().unwrap(), "TAG").is_some());
 }

@@ -1,6 +1,7 @@
 //! STANDARD.APPLY: brings a drafting standard's layers, linetypes, text and dimension styles and
-//! annotation scale into the drawing (contract S-C1). What the drawing already has stays as it is:
-//! a customer's drawing is never restyled silently, so a layer that differs is only reported.
+//! annotation scale into the drawing (contract S-C1), and the named blocks it lacks from library
+//! files sent as bytes. What the drawing already has stays as it is: a customer's drawing is never
+//! restyled silently, so a layer that differs is only reported.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -11,6 +12,8 @@ use cadcraft_doc::{AnnoScale, DIMVARS, DimStyle, Drawing, Layer, Lineweight, MAX
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use super::exchange::copy_blocks;
+use super::file::{base64_decode, io};
 use super::{CommandSpec, bad};
 use crate::{Result, Session};
 
@@ -26,6 +29,8 @@ const MAX_TEXT_STYLES: usize = 100;
 const MAX_DIM_STYLES: usize = 100;
 const MAX_BLOCKS: usize = 500;
 const MAX_SCALE: u32 = 100_000;
+const MAX_LIBRARY_FILES: usize = 4;
+const MAX_LIBRARY_BYTES: usize = 16 * 1024 * 1024;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec::new(ID, "Apply Drafting Standard", run).params(PARAMS)]
@@ -43,7 +48,15 @@ struct Raw {
     dim_styles: Vec<RawDimStyle>,
     #[serde(default)]
     blocks: Vec<String>,
+    #[serde(default)]
+    library: Vec<RawLibraryFile>,
     scale: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawLibraryFile {
+    name: String,
+    data: String,
 }
 
 #[derive(Deserialize)]
@@ -78,7 +91,14 @@ pub(crate) struct Params {
     text_styles: Vec<TextStyle>,
     dim_styles: Vec<DimSpec>,
     pub blocks: Vec<String>,
+    library: Vec<LibraryFile>,
     scale: Option<u32>,
+}
+
+/// A DWG or DXF file the standard's blocks are copied from, decoded.
+struct LibraryFile {
+    name: String,
+    bytes: Vec<u8>,
 }
 
 struct LayerSpec {
@@ -124,7 +144,8 @@ pub(crate) struct Applied {
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let params = parse(p)?;
     let mut doc = s.doc()?.clone();
-    let applied = apply_tables(&mut doc, &params);
+    let mut applied = apply_tables(&mut doc, &params);
+    copy_library_blocks(&mut doc, &params.library, &mut applied)?;
     // The tab keeps its drawing when nothing changed, so `execute` records no undo step.
     if applied.changed {
         s.state_mut()?.doc = Arc::new(doc);
@@ -147,6 +168,10 @@ pub(crate) fn parse(p: &Value) -> Result<Params> {
             return Err(bad(ID, format!("`{field}` holds more than {max} entries")));
         }
     }
+    if raw.library.len() > MAX_LIBRARY_FILES {
+        return Err(bad(ID, format!("`library` holds more than {MAX_LIBRARY_FILES} files")));
+    }
+    let library = raw.library.into_iter().map(library_file).collect::<Result<_>>()?;
     let scale = raw.scale.as_deref().map(|t| parse_scale(t).ok_or_else(|| bad(ID, "`scale` must be \"1:N\" with N from 1 to 100000"))).transpose()?;
     Ok(Params {
         id: raw.id,
@@ -154,6 +179,7 @@ pub(crate) fn parse(p: &Value) -> Result<Params> {
         text_styles: raw.text_styles.into_iter().map(text_style).collect::<Result<_>>()?,
         dim_styles: raw.dim_styles.into_iter().map(dim_spec).collect::<Result<_>>()?,
         blocks: raw.blocks.into_iter().map(|b| b.trim().to_string()).filter(|b| !b.is_empty()).collect(),
+        library,
         scale,
     })
 }
@@ -163,6 +189,15 @@ pub(crate) fn parse_scale(text: &str) -> Option<u32> {
     let (paper, drawing) = text.split_once(':')?;
     let n = drawing.trim().parse::<u32>().ok()?;
     (paper.trim() == "1" && (1..=MAX_SCALE).contains(&n)).then_some(n)
+}
+
+fn library_file(f: RawLibraryFile) -> Result<LibraryFile> {
+    let name = f.name.trim().to_string();
+    let bytes = base64_decode(&f.data).ok_or_else(|| bad(ID, format!("`library` file {name}: invalid base64")))?;
+    if bytes.len() > MAX_LIBRARY_BYTES {
+        return Err(bad(ID, format!("`library` file {name} is larger than 16 MiB")));
+    }
+    Ok(LibraryFile { name, bytes })
 }
 
 fn layer_spec(l: RawLayer) -> Result<LayerSpec> {
@@ -369,6 +404,39 @@ fn lineweight_json(lw: Lineweight) -> Value {
     match lw {
         Lineweight::Mm100(v) => json!(f64::from(v) / 100.0),
         other => json!(other.name()),
+    }
+}
+
+/// Copies each block still missing from the first library file that has it, reading the files in
+/// order only while something is missing.
+fn copy_library_blocks(d: &mut Drawing, library: &[LibraryFile], a: &mut Applied) -> Result<()> {
+    for file in library {
+        if a.missing_blocks.is_empty() {
+            break;
+        }
+        let src = read_library(file)?;
+        let (layers, linetypes, text_styles) = (d.layers.len(), d.linetypes.len(), d.text_styles.len());
+        let copied = copy_blocks(d, &src, &a.missing_blocks);
+        if copied.is_empty() {
+            continue;
+        }
+        a.missing_blocks.retain(|name| d.block(name).is_none());
+        a.added.blocks.extend(copied);
+        a.added.layers.extend(d.layers[layers..].iter().map(|l| l.name.clone()));
+        a.added.linetypes.extend(d.linetypes[linetypes..].iter().map(|l| l.name.clone()));
+        a.added.text_styles.extend(d.text_styles[text_styles..].iter().map(|t| t.name.clone()));
+        a.changed = true;
+    }
+    Ok(())
+}
+
+/// A library file read as `open {data}` reads a drawing.
+fn read_library(file: &LibraryFile) -> Result<Drawing> {
+    let hooks = io().ok_or_else(|| bad(ID, "file formats are not available in this build"))?;
+    // A damaged file must fail this call, not the session.
+    match std::panic::catch_unwind(|| (hooks.read)(&file.bytes, &file.name)) {
+        Ok(read) => read.map_err(|e| bad(ID, format!("`library` file {}: {e}", file.name))),
+        Err(_) => Err(bad(ID, format!("`library` file {}: the file could not be read", file.name))),
     }
 }
 
