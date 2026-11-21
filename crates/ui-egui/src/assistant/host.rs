@@ -41,6 +41,10 @@ pub trait AssistantHost {
     /// Starts new chats in project `id` (none with `None`) and lists its chats; ignored while
     /// locked, and for an id not in [`Self::projects`].
     fn select_project(&self, id: Option<&str>);
+    /// Saves the drawing of the open chat as a version in its project; the answer joins the chat.
+    fn save_version(&self);
+    /// Online, the open chat has an id and a project, it is not running and no save is in flight.
+    fn can_save_version(&self) -> bool;
     /// File `file_id`'s bytes: asked for on the first call, then kept.
     fn file(&self, file_id: &str) -> FileFetch;
     /// Takes the drawing connection back from another UbotCAD window (after [`ChatLink::Replaced`]).

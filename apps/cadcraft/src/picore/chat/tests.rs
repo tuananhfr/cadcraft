@@ -1136,3 +1136,75 @@ fn a_running_chat_keeps_its_session_on_the_next_message() {
     assert_eq!(second[0]["params"]["sessionId"], "s1");
     assert_eq!(second[0]["params"].get("projectId"), None, "{}", second[0]);
 }
+
+/// A store with chat `c1` open; `project` is its project.
+fn opened(project: Option<&str>) -> super::store::Store {
+    let rows = json!([{"sessionId": "c1", "agentId": "a1", "title": "c1", "lastActiveAt": "2026-11-21T08:00:00Z", "projectId": project}]);
+    let mut store = started(rows, two_projects());
+    store.open_chat(Some("c1"));
+    store.take_outbox();
+    store
+}
+
+/// Answers `request` with `payload`, or with `{"error": {code, message}}` as a refusal.
+fn answer(store: &mut super::store::Store, request: &Value, payload: Value) {
+    let res = match payload.get("error") {
+        Some(error) => json!({"type": "res", "id": request["id"], "ok": false, "error": error}),
+        None => json!({"type": "res", "id": request["id"], "ok": true, "payload": payload}),
+    };
+    store.on_frame(super::frames::parse(&res.to_string()));
+}
+
+fn shown(store: &super::store::Store) -> Vec<ChatMessage> {
+    store.current(&std::collections::HashMap::new()).map(|chat| chat.messages).unwrap_or_default()
+}
+
+#[test]
+fn save_version_sends_drafts_save_for_the_open_chat() {
+    let mut store = opened(Some("p1"));
+    assert!(store.can_save_version());
+    store.save_version();
+    let save = sent(&mut store, "drafts.save");
+    assert_eq!(save.len(), 1);
+    assert_eq!(save[0]["params"], json!({"sessionId": "c1"}));
+}
+
+#[test]
+fn save_version_is_not_offered_without_a_project() {
+    let store = opened(None);
+    assert!(!store.can_save_version());
+}
+
+#[test]
+fn a_saved_version_shows_one_row() {
+    let mut store = opened(Some("p1"));
+    store.save_version();
+    let save = sent(&mut store, "drafts.save");
+    let reply = json!({"fileId": "f1", "path": "ban-ve/MB-T2.dwg", "revision": 4, "checks": {"errors": 0, "warnings": 2}, "deep": "queued"});
+    answer(&mut store, &save[0], reply);
+    assert_eq!(
+        shown(&store),
+        [ChatMessage::Assistant("Đã lưu ban-ve/MB-T2.dwg phiên bản 4 · kiểm nhanh: 0 lỗi, 2 cảnh báo · kiểm theo tiêu chuẩn: đang chạy".into())]
+    );
+}
+
+#[test]
+fn a_refused_save_shows_its_reason() {
+    let mut store = opened(Some("p1"));
+    store.save_version();
+    let save = sent(&mut store, "drafts.save");
+    answer(&mut store, &save[0], json!({"error": {"code": "bad_request", "message": "NO_PROJECT: the chat is not in a project."}}));
+    assert_eq!(shown(&store), [ChatMessage::Assistant("Chat chưa gắn dự án.".into())]);
+}
+
+#[test]
+fn an_old_gateway_hides_save_version() {
+    let mut store = opened(Some("p1"));
+    store.save_version();
+    let save = sent(&mut store, "drafts.save");
+    answer(&mut store, &save[0], json!({"error": {"code": "not_found", "message": "Unknown method: drafts.save"}}));
+    assert!(!store.can_save_version());
+    store.lost();
+    store.connected();
+    assert!(store.can_save_version(), "the next connection may reach a newer gateway");
+}

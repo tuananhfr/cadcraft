@@ -4798,5 +4798,14 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	Dự án	Проєкт
 	Không gắn dự án	Без проєкту
 	Dự án cho chat mới	Проєкт для нових чатів
+	Lưu phiên bản	Зберегти версію
+	Lưu bản vẽ đang mở thành một phiên bản trong dự án	Зберегти відкрите креслення як версію в проєкті
+	Đã lưu {path} phiên bản {revision} · kiểm nhanh: {errors} lỗi, {warnings} cảnh báo · kiểm theo tiêu chuẩn: {deep}	Збережено {path}, версія {revision} · швидка перевірка: помилок {errors}, попереджень {warnings} · перевірка за стандартом: {deep}
+	đang chạy	виконується
+	không có trên máy chủ	немає на сервері
+	Chat chưa gắn dự án.	Чат не прив’язано до проєкту.
+	Bản vẽ không mở trên UbotCAD này.	Креслення не відкрито в цьому UbotCAD.
+	Bạn chưa có quyền vẽ trong dự án này.	Ви ще не маєте права креслити в цьому проєкті.
+	Bản vẽ đã duyệt hoặc phát hành; trưởng nhóm CAD phải trả về bản nháp trước.	Креслення затверджено або випущено; керівник групи CAD має спершу повернути його в чернетку.
 	Mở	Відкрити
 	Extract Design Basis	Витяг основи проєкту

@@ -163,6 +163,23 @@ pub fn agents(payload: &Value) -> (Vec<Agent>, Option<String>) {
     (agents, str_at(payload, "defaultId").map(str::to_owned))
 }
 
+/// `drafts.save`'s answer as one line of the chat.
+pub fn saved_version(payload: &Value) -> String {
+    let path = str_at(payload, "path").unwrap_or_default();
+    let revision = match payload.get("revision") {
+        Some(Value::String(revision)) => revision.clone(),
+        Some(Value::Number(revision)) => revision.to_string(),
+        _ => String::new(),
+    };
+    let count = |key: &str| payload.get("checks").and_then(|checks| checks.get(key)).and_then(Value::as_u64).unwrap_or(0);
+    let deep = match str_at(payload, "deep") {
+        Some("queued") => "đang chạy",
+        Some("unavailable") => "không có trên máy chủ",
+        other => other.unwrap_or_default(),
+    };
+    format!("Đã lưu {path} phiên bản {revision} · kiểm nhanh: {} lỗi, {} cảnh báo · kiểm theo tiêu chuẩn: {deep}", count("errors"), count("warnings"))
+}
+
 /// `projects.cad`: the CAD projects the user owns or is a CAD member of.
 pub fn projects(payload: &Value) -> Vec<Project> {
     items(payload, "projects")

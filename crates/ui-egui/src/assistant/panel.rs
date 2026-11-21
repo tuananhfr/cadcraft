@@ -441,6 +441,11 @@ fn header(
         let projects = host.projects();
         if projects.available {
             project_picker(ui, host, &projects);
+            let hover = crate::tl!("Lưu bản vẽ đang mở thành một phiên bản trong dự án");
+            let save = ui.add_enabled(host.can_save_version(), egui::Button::new(crate::tl!("Lưu phiên bản")));
+            if save.on_hover_text(hover).on_disabled_hover_text(hover).clicked() {
+                host.save_version();
+            }
         }
     });
     let open = current.and_then(|chat| chat.id.as_deref()).and_then(|id| chats.iter().find(|chat| chat.id == id));

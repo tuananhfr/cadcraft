@@ -91,6 +91,10 @@ impl AssistantHost for Fake {
         ProjectChoice::default()
     }
     fn select_project(&self, _id: Option<&str>) {}
+    fn save_version(&self) {}
+    fn can_save_version(&self) -> bool {
+        false
+    }
     fn file(&self, file_id: &str) -> FileFetch {
         self.files.borrow().get(file_id).cloned().unwrap_or(FileFetch::Pending)
     }

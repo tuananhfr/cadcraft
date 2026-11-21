@@ -59,6 +59,10 @@ enum Asked {
     Run {
         generation: u64,
     },
+    /// `drafts.save` of the chat with this generation.
+    Save {
+        generation: u64,
+    },
     File(String),
     /// `files.upload` of the upload with this local key.
     Upload(u64),
@@ -87,6 +91,10 @@ struct Chat {
     generation: u64,
     /// pi-core refuses a run that names another agent than the chat's own.
     agent_id: Option<String>,
+    /// The CAD project the chat belongs to: only such a chat saves a drawing version.
+    project_id: Option<String>,
+    /// A `drafts.save` is in flight.
+    saving: bool,
     /// Matches `run.started` of runs begun elsewhere (the web app).
     session_key: Option<String>,
     /// Events name only their run.
@@ -237,6 +245,8 @@ pub struct Store {
     drawing_chat: Option<String>,
     /// The drawing in view was matched to its chat since it came into view.
     drawing_decided: bool,
+    /// The gateway on this connection predates `drafts.save`.
+    save_unsupported: bool,
 }
 
 impl Store {
@@ -268,6 +278,7 @@ impl Store {
             drawing: None,
             drawing_chat: None,
             drawing_decided: false,
+            save_unsupported: false,
         }
     }
 
@@ -349,7 +360,9 @@ impl Store {
         self.ask_list();
         self.ask(Asked::Agents, "agents.cad", json!({}));
         self.ask(Asked::Projects, "projects.cad", json!({}));
+        self.save_unsupported = false;
         let Some(chat) = &mut self.chat else { return };
+        chat.saving = false;
         if chat.first_run {
             // Its answer went with the connection; the chat's id is unknown.
             chat.first_run = false;
@@ -465,7 +478,8 @@ impl Store {
         let agent_id = row.map(|row| row.agent_id.clone()).filter(|id| !id.is_empty());
         // An existing chat keeps its project: the picker shows it, and the list follows it.
         let project = row.map(|row| row.summary.project_id.clone());
-        self.chat = Some(Chat { id: id.map(str::to_owned), generation, agent_id, loading: id.is_some(), ..Chat::default() });
+        let project_id = project.clone().flatten();
+        self.chat = Some(Chat { id: id.map(str::to_owned), generation, agent_id, project_id, loading: id.is_some(), ..Chat::default() });
         if let Some(project) = project
             && project != self.projects.selected
         {
@@ -542,9 +556,10 @@ impl Store {
             Some(id) => params["sessionId"] = json!(id),
             None => {
                 chat.first_run = true;
-                if let Some(project) = project {
+                if let Some(project) = &project {
                     params["projectId"] = json!(project);
                 }
+                chat.project_id = project;
             }
         }
         let generation = chat.generation;
@@ -689,6 +704,25 @@ impl Store {
             Some("invalid") => FormState::Invalid(frames::field_errors(payload)),
             _ => FormState::Failed(errors::FORM_ANSWER_UNKNOWN.to_owned()),
         }
+    }
+
+    /// Whether the open chat can save its drawing as a project version now.
+    pub fn can_save_version(&self) -> bool {
+        !self.save_unsupported
+            && self.online()
+            && self.chat.as_ref().is_some_and(|chat| chat.id.is_some() && chat.project_id.is_some() && !chat.running && !chat.saving)
+    }
+
+    /// Saves the open chat's drawing as a version in its project; the answer becomes one entry of the chat.
+    pub fn save_version(&mut self) {
+        if !self.can_save_version() {
+            return;
+        }
+        let Some(chat) = &mut self.chat else { return };
+        let Some(id) = chat.id.clone() else { return };
+        chat.saving = true;
+        let generation = chat.generation;
+        self.ask(Asked::Save { generation }, "drafts.save", json!({"sessionId": id}));
     }
 
     pub fn stop(&mut self) {
@@ -873,6 +907,22 @@ impl Store {
                 chat.first_run = false;
                 chat.queued.clear();
                 chat.error = Some(failure.shown());
+            }
+            // A gateway that predates `drafts.save`: the button goes until the next connection.
+            (Asked::Save { generation }, Err(failure)) if failure.code == "not_found" && failure.message.starts_with("Unknown method") => {
+                self.save_unsupported = true;
+                if let Some(chat) = self.chat_of(generation) {
+                    chat.saving = false;
+                }
+            }
+            (Asked::Save { generation }, outcome) => {
+                let Some(chat) = self.chat_of(generation) else { return };
+                chat.saving = false;
+                let text = match outcome {
+                    Ok(payload) => frames::saved_version(&payload),
+                    Err(failure) => errors::save_refused(&failure.code, &failure.message),
+                };
+                chat.entries.push(Entry::Shown(ChatMessage::Assistant(text)));
             }
             (Asked::History { generation, .. } | Asked::Attach { generation }, Err(failure)) => {
                 let Some(chat) = self.chat_of(generation) else { return };

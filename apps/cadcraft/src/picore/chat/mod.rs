@@ -281,6 +281,14 @@ impl AssistantHost for DesktopAssistant {
         self.with_store((), |store| store.select_project(id));
     }
 
+    fn save_version(&self) {
+        self.with_store((), Store::save_version);
+    }
+
+    fn can_save_version(&self) -> bool {
+        self.inner.try_borrow().is_ok_and(|inner| inner.store.can_save_version())
+    }
+
     fn file(&self, file_id: &str) -> FileFetch {
         self.with_store(FileFetch::Pending, |store| store.file(file_id))
     }
