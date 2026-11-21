@@ -1,5 +1,6 @@
-//! `drawing.locate`: the rooms, walls and grid axes `arch.apply` drew near a point, a window or a
-//! selection, by the names a user and pi-core speak of them.
+//! `drawing.locate`: the rooms, walls and grid axes near a point, a window or a selection, by the
+//! names a user and pi-core speak of them: those `arch.apply` drew, and the axes and rooms
+//! `drawing.detect` finds in the user's drawing.
 
 use cadcraft_doc::{Drawing, Handle, entity_bounds};
 use cadcraft_geom::{Bounds2, Vec2, point_in_polygon};
@@ -17,7 +18,8 @@ pub(super) const PARAMS: &str = "{point: [x,y]} | {window: [[x,y],[x,y]]} | {han
                                  walls: [{id, distance}] (≤ 5, nearest first; 0 when a face is inside the window), \
                                  grids: [{label, axis: x|y, at, offset (point or window centre − at)}] (≤ 4), objects? (window only: \
                                  model-space objects whose box meets it)}: the tagged rooms, walls and grid axes near a point, \
-                                 a window or the selection's box";
+                                 a window or the selection's box, then the labelled upright or level axes and the rooms with a \
+                                 boundary that drawing.detect finds (a detected room's id is empty)";
 
 const MAX_ROOMS: usize = 5;
 const MAX_WALLS: usize = 5;
