@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use cadcraft_engine::Session;
 use cadcraft_engine::doc::{AnnoScale, Entity, EntityKind, Lineweight};
-use common::arch::apply;
+use common::arch::{apply, tag_of, tagged};
 use serde_json::{Value, json};
 
 fn metric() -> Session {
@@ -267,4 +267,50 @@ fn standard_hatch_layer_takes_the_wall_fill() {
     apply(&mut s, json!({"standard": {"id": "lpc", "layers": {"hatch": "A-HATCH"}}, "ops": [wall]}));
     assert!(on_layer(&s, "A-HATCH").iter().any(|e| matches!(e.kind, EntityKind::Hatch(_))), "no wall fill on A-HATCH");
     assert!(s.doc().unwrap().layer("A-WALL-PATT").is_none());
+}
+
+/// A grid of 20 level axes and no `labels_y`.
+fn twenty_rows() -> Value {
+    let ys: Vec<i64> = (0..20).map(|i| i * 3000).collect();
+    json!({"op": "grid", "xs": [0, 6000], "ys": ys})
+}
+
+/// The labels of the level axes, bottom up.
+fn row_labels(s: &Session) -> Vec<String> {
+    tagged(s, "grid")
+        .into_iter()
+        .filter_map(|h| tag_of(s, h))
+        .filter(|t| t["dir"] == "y")
+        .filter_map(|t| t["axis"].as_str().map(str::to_string))
+        .collect()
+}
+
+#[test]
+fn grid_default_letters_follow_the_standard_skip() {
+    let mut s = metric();
+    let standard = json!({"id": "s", "check": {"id": "s", "grid_skip": ["I", "O", "Q"]}});
+    let r = apply(&mut s, json!({"standard": standard, "ops": [twenty_rows()]}));
+    let labels = row_labels(&s);
+    assert_eq!(labels.len(), 20);
+    assert!(labels.iter().all(|l| !l.contains(['Q', 'I', 'O'])), "{labels:?}");
+    assert!(r["check"]["findings"].as_array().unwrap().iter().all(|f| f["code"] != "GRID_LABEL"), "{r}");
+}
+
+#[test]
+fn grid_default_letters_unchanged_without_a_standard() {
+    let mut s = metric();
+    apply(&mut s, json!([twenty_rows()]));
+    let today = ["A", "B", "C", "D", "E", "F", "G", "H", "J", "K", "L", "M", "N", "P", "Q", "R", "S", "T", "U", "V"];
+    assert_eq!(row_labels(&s), today);
+}
+
+#[test]
+fn grid_points_name_the_standard_letters() {
+    let mut s = metric();
+    let standard = json!({"id": "s", "check": {"id": "s", "grid_skip": ["I", "O", "Q"]}});
+    // With Q skipped, R is the 15th row; the built-in letters put it 16th.
+    let at = json!({"op": "text", "at": {"grid": ["1", "R"]}, "text": "X"});
+    apply(&mut s, json!({"standard": standard, "ops": [twenty_rows(), at]}));
+    let insert = text(&s, "X").insert;
+    assert!(near(insert.x, 0.0, 1e-6) && near(insert.y, 14.0 * 3000.0, 1e-6), "{insert:?}");
 }

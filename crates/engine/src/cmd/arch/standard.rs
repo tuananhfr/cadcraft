@@ -144,6 +144,11 @@ impl Standard {
         self.layers.get(role).and_then(Value::as_str)
     }
 
+    /// The letters grid labels leave out, when the standard's check names them.
+    pub(crate) fn grid_skip(&self) -> Option<&[String]> {
+        self.check_standard.as_ref().and_then(CheckStandard::grid_skip)
+    }
+
     /// The scale of each dim style entry, in the order given.
     pub(crate) fn dim_entries(&self) -> impl Iterator<Item = (u32, &str)> {
         self.dim_styles.iter().filter_map(|e| Some((parse_scale(&e.scale)?, e.name.as_str())))

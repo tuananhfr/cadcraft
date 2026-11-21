@@ -5,6 +5,7 @@ use cadcraft_doc::{Circle, EntityKind, HAlign, Handle, Line, VAlign};
 use cadcraft_geom::Vec2;
 use serde_json::json;
 
+use super::check::axes::{DEFAULT_SKIP, skipped_letter};
 use super::ops::{Bubbles, Grid};
 use super::tag;
 use super::text::{label, line};
@@ -23,8 +24,7 @@ impl Build for Grid {
         let xs = axes("xs", &self.xs)?;
         let ys = axes("ys", &self.ys)?;
         let id = tag::new_id(self.id.as_deref(), "g", &tag::ids(cx.doc, GRID_KIND), GRID_KIND)?;
-        let labels_x = labels("labels_x", self.labels_x.as_deref(), xs.len(), |i| (i + 1).to_string())?;
-        let labels_y = labels("labels_y", self.labels_y.as_deref(), ys.len(), letters)?;
+        let (labels_x, labels_y) = self.labels(xs.len(), ys.len(), cx.standard.and_then(|st| st.grid_skip()))?;
         let extend = non_negative("extend", self.extend.unwrap_or(cx.scale.size(units::GRID_EXTEND_MM)))?;
         let bubble = positive("bubble", self.bubble.unwrap_or(cx.scale.size(units::GRID_BUBBLE_MM)))?;
         let (x0, x1) = span(&xs);
@@ -101,18 +101,28 @@ pub(crate) struct AxisLine {
 }
 
 impl Grid {
-    /// The axis lines the op draws at `paper` drawing units per paper mm, before it runs; none
-    /// when the op is invalid, which its build reports.
-    pub(crate) fn lines(&self, paper: f64) -> Vec<AxisLine> {
+    /// The axis lines the op draws at `paper` drawing units per paper mm, its letters leaving out
+    /// `skip`, before it runs; none when the op is invalid, which its build reports.
+    pub(crate) fn lines(&self, paper: f64, skip: Option<&[String]>) -> Vec<AxisLine> {
         let layout = || -> Result<Vec<AxisLine>> {
             let xs = axes("xs", &self.xs)?;
             let ys = axes("ys", &self.ys)?;
-            let labels_x = labels("labels_x", self.labels_x.as_deref(), xs.len(), |i| (i + 1).to_string())?;
-            let labels_y = labels("labels_y", self.labels_y.as_deref(), ys.len(), letters)?;
+            let (labels_x, labels_y) = self.labels(xs.len(), ys.len(), skip)?;
             let extend = non_negative("extend", self.extend.unwrap_or(units::GRID_EXTEND_MM * paper))?;
             Ok(axis_lines(&xs, &ys, &labels_x, &labels_y, extend))
         };
         layout().unwrap_or_default()
+    }
+
+    /// The labels of `nx` upright and `ny` level axes: the caller's, else numbers and letters,
+    /// the letters leaving out the standard's `skip` (else I and O).
+    fn labels(&self, nx: usize, ny: usize, skip: Option<&[String]>) -> Result<(Vec<String>, Vec<String>)> {
+        let by_number = || Ok((1..=nx).map(|i| i.to_string()).collect());
+        let by_letter = || {
+            let alphabet = alphabet(skip)?;
+            Ok((0..ny).map(|i| letters(&alphabet, i)).collect())
+        };
+        Ok((labels("labels_x", self.labels_x.as_deref(), nx, by_number)?, labels("labels_y", self.labels_y.as_deref(), ny, by_letter)?))
     }
 }
 
@@ -168,25 +178,36 @@ fn span(v: &[f64]) -> (f64, f64) {
     v.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| (lo.min(*x), hi.max(*x)))
 }
 
-/// The caller's labels, one per axis, or `default(i)` for axis `i`.
-fn labels(field: &str, given: Option<&[String]>, n: usize, default: impl Fn(usize) -> String) -> Result<Vec<String>> {
+/// The caller's labels, one per axis, or the `default` ones.
+fn labels(field: &str, given: Option<&[String]>, n: usize, default: impl FnOnce() -> Result<Vec<String>>) -> Result<Vec<String>> {
     match given {
-        None => Ok((0..n).map(default).collect()),
+        None => default(),
         Some(l) if l.len() != n => Err(invalid(format!("`{field}` has {} labels for {n} axes", l.len()))),
         Some(l) => l.iter().map(|s| line(field, s).map(str::to_string)).collect(),
     }
 }
 
-/// Grid letters leave out I and O, which read as 1 and 0 (VN practice).
-const LETTERS: &[u8; 24] = b"ABCDEFGHJKLMNPQRSTUVWXYZ";
+/// A to Z less the letters `skip` names, compared as `drawing.check` compares them so its
+/// GRID_LABEL never flags a default label; without a skip list, less I and O (VN practice).
+fn alphabet(skip: Option<&[String]>) -> Result<Vec<char>> {
+    let kept = |c: &char| match skip {
+        Some(skip) => skipped_letter(&c.to_string(), skip).is_none(),
+        None => skipped_letter(&c.to_string(), &DEFAULT_SKIP).is_none(),
+    };
+    let out: Vec<char> = ('A'..='Z').filter(kept).collect();
+    if out.is_empty() {
+        return Err(invalid("`standard.check.grid_skip` skips every letter; give the grid `labels_y`"));
+    }
+    Ok(out)
+}
 
-/// Column-style letters from [`LETTERS`]: A…Z, then AA, AB…
-fn letters(i: usize) -> String {
-    let base = LETTERS.len();
+/// Column-style letters from `alphabet`: A…Z, then AA, AB…
+fn letters(alphabet: &[char], i: usize) -> String {
+    let base = alphabet.len();
     let mut n = i + 1;
     let mut out = Vec::new();
     while n > 0 {
-        out.push(char::from(LETTERS[(n - 1) % base]));
+        out.push(alphabet[(n - 1) % base]);
         n = (n - 1) / base;
     }
     out.iter().rev().collect()
@@ -194,10 +215,11 @@ fn letters(i: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::letters;
+    use super::{alphabet, letters};
 
     #[test]
     fn letters_skip_i_and_o() {
-        assert_eq!([0, 7, 8, 12, 13, 23, 24, 25].map(letters), ["A", "H", "J", "N", "P", "Z", "AA", "AB"]);
+        let alphabet = alphabet(None).unwrap();
+        assert_eq!([0, 7, 8, 12, 13, 23, 24, 25].map(|i| letters(&alphabet, i)), ["A", "H", "J", "N", "P", "Z", "AA", "AB"]);
     }
 }
