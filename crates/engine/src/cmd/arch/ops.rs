@@ -49,6 +49,7 @@ pub(crate) enum Op {
     Ramp(Ramp),
     Section(Section),
     Elevation(Elevation),
+    Footing(Footing),
 }
 
 impl Op {
@@ -83,6 +84,7 @@ impl Op {
             Op::Ramp(_) => "ramp",
             Op::Section(_) => "section",
             Op::Elevation(_) => "elevation",
+            Op::Footing(_) => "footing",
         }
     }
 
@@ -122,6 +124,7 @@ impl Op {
             Op::Ramp(r) => r.id.as_deref(),
             Op::Section(x) => x.id.as_deref(),
             Op::Elevation(x) => x.id.as_deref(),
+            Op::Footing(f) => f.id.as_deref(),
             _ => None,
         }
     }
@@ -662,13 +665,16 @@ impl Discipline {
     }
 }
 
-/// A column at `at`: a rectangle `[width, depth]` turned `angle` degrees, or a circle `[diameter]`.
+/// A column at `at`: a rectangle `[width, depth]` turned `angle` degrees, or a circle `[diameter]`,
+/// or the size of the member schedule's row `mark`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Column {
     pub at: Loc,
     #[serde(default)]
     pub size: Option<Vec<f64>>,
+    #[serde(default)]
+    pub mark: Option<String>,
     #[serde(default)]
     pub shape: Option<ColumnShape>,
     #[serde(default)]
@@ -690,7 +696,8 @@ pub(crate) enum ColumnShape {
     Round,
 }
 
-/// A beam along `path`, `width` wide and `depth` deep; `top` is its top above where the plan puts beams.
+/// A beam along `path`, `width` wide and `depth` deep or sized by the member schedule's row `mark`;
+/// `top` is its top above where the plan puts beams.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Beam {
@@ -699,6 +706,8 @@ pub(crate) struct Beam {
     pub width: Option<f64>,
     #[serde(default)]
     pub depth: Option<f64>,
+    #[serde(default)]
+    pub mark: Option<String>,
     #[serde(default)]
     pub top: Option<f64>,
     #[serde(default)]
@@ -819,6 +828,23 @@ pub(crate) struct Ramp {
     pub path: Vec<Loc>,
     pub width: f64,
     pub rise: f64,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// A footing centred on `at`, turned `angle` degrees, sized by the member schedule's row `mark`; `top`
+/// is its top above the level of its structure plan.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Footing {
+    pub at: Loc,
+    pub mark: String,
+    #[serde(default)]
+    pub angle: Option<f64>,
+    #[serde(default)]
+    pub top: Option<f64>,
     #[serde(default)]
     pub plan: Option<String>,
     #[serde(default)]

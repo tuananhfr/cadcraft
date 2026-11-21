@@ -182,7 +182,7 @@ fn widths(cx: &Ctx, style: &TableStyle, k: f64, title: &str, header: &[String], 
 }
 
 /// Marks in natural order: runs of digits compare as numbers, so D2 comes before D10.
-fn natural(a: &str, b: &str) -> Ordering {
+pub(crate) fn natural(a: &str, b: &str) -> Ordering {
     let (x, y) = (runs(a), runs(b));
     for ((x_digits, x_run), (y_digits, y_run)) in x.iter().zip(&y) {
         let order = if *x_digits && *y_digits {

@@ -1,6 +1,6 @@
 //! SECTION_STALE: a section or elevation drawn before the plans it was built from changed (its
 //! tag's `inputs` hash no longer matches the building's). SECTION_UNPLACED: a tagged wall, opening,
-//! stair, column, beam or slab that lies on no plan, so sections leave it out.
+//! stair, column, beam, slab or footing that lies on no plan, so sections leave it out.
 
 use std::collections::BTreeMap;
 
@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::super::section::model;
 use super::super::section::{ELEVATION_KIND, KIND as SECTION_KIND};
 use super::super::tag::read_tag;
-use super::super::{beam, column, covers, opening, plan, slab, stair, wall};
+use super::super::{beam, column, covers, footing, opening, plan, slab, stair, wall};
 use super::{Report, Rule};
 
 /// The view titles start so; the title's insertion is where a stale view is reported.
@@ -27,7 +27,8 @@ pub(super) fn stale(doc: &Drawing, report: &mut Report) {
     let now = format!("{:016x}", building.inputs);
     for ((kind, id), handles) in views {
         examine(doc, &handles, report);
-        let drawn = handles.iter().find_map(|h| read_tag(&doc.model.get(*h)?.common)).and_then(|(_, d)| d.get("inputs")?.as_str().map(str::to_string));
+        let drawn =
+            handles.iter().find_map(|h| read_tag(&doc.model.get(*h)?.common)).and_then(|(_, d)| d.get("inputs")?.as_str().map(str::to_string));
         if drawn.as_deref() == Some(now.as_str()) {
             continue;
         }
@@ -83,14 +84,21 @@ pub(super) fn unplaced(doc: &Drawing, report: &mut Report) {
             lost.push((slab::KIND, sl.id, first));
         }
     }
+    for f in footing::footings(doc) {
+        if !on_a_plan(f.plan.as_deref(), f.at) {
+            lost.push((footing::KIND, f.id, f.at));
+        }
+    }
     if lost.is_empty() {
         return;
     }
-    let handles = tagged(doc, &[wall::KIND, opening::KIND, stair::KIND, column::KIND, beam::KIND, slab::KIND]);
+    let handles = tagged(doc, &[wall::KIND, opening::KIND, stair::KIND, column::KIND, beam::KIND, slab::KIND, footing::KIND]);
     for (kind, id, at) in lost {
         let Some(of) = handles.get(&(kind.to_string(), id.clone())) else { continue };
         examine(doc, of, report);
-        report.add(Rule::SectionUnplaced, at, of, || format!("{kind} `{id}` belongs to no plan and is left out of sections; draw a `plan` that covers it"));
+        report.add(Rule::SectionUnplaced, at, of, || {
+            format!("{kind} `{id}` belongs to no plan and is left out of sections; draw a `plan` that covers it")
+        });
     }
 }
 

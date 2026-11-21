@@ -103,3 +103,138 @@ fn water_schedule_header() {
         assert!(values.iter().any(|v| v == text), "no TEXT {text}: {values:?}");
     }
 }
+
+/// The TEXTs in model space: value, layer and placement point.
+fn placed_texts(s: &Session) -> Vec<(String, String, [f64; 2])> {
+    s.doc()
+        .unwrap()
+        .model
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Text(t) => {
+                let at = t.align_pt.unwrap_or(t.insert);
+                Some((t.value.clone(), e.common.layer.clone(), [at.x, at.y]))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The lower-left and upper-right corners of the closed polyline tagged `kind`.
+fn outline_bounds(s: &Session, kind: &str) -> [[f64; 2]; 2] {
+    let d = s.doc().unwrap();
+    let outline = tagged(s, kind)
+        .into_iter()
+        .find_map(|h| match &d.entity(h)?.kind {
+            EntityKind::LwPolyline(p) => Some(p.vertices.iter().map(|v| v.p).collect::<Vec<_>>()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no {kind} outline"));
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for p in outline {
+        lo = [lo[0].min(p.x), lo[1].min(p.y)];
+        hi = [hi[0].max(p.x), hi[1].max(p.y)];
+    }
+    [lo, hi]
+}
+
+#[test]
+fn a_column_by_mark_takes_its_size() {
+    let mut s = metric();
+    members(&mut s);
+    apply(&mut s, json!([{"op": "column", "mark": "C1", "at": [0, 0], "plan": "S-T2"}]));
+    assert_eq!(outline_bounds(&s, "column"), [[-110.0, -150.0], [110.0, 150.0]]);
+    let texts = placed_texts(&s);
+    assert!(texts.iter().any(|(v, layer, _)| v == "C1" && layer == "S-ANNO"), "{texts:?}");
+    let tag = tag_of(&s, tagged(&s, "column")[0]).unwrap();
+    assert_eq!(tag["mark"], "C1", "{tag}");
+    assert_eq!(tag["size"], json!([220.0, 300.0]), "{tag}");
+}
+
+#[test]
+fn unknown_mark_lists_the_marks() {
+    let mut s = metric();
+    members(&mut s);
+    let err = apply_err(&mut s, json!([{"op": "column", "mark": "C9", "at": [0, 0], "plan": "S-T2"}]));
+    assert!(err.contains("mark `C9` is not in the member schedule; the marks there are C1, D1, M1"), "{err}");
+}
+
+#[test]
+fn a_beam_mark_on_a_column_is_refused() {
+    let mut s = metric();
+    members(&mut s);
+    let err = apply_err(&mut s, json!([{"op": "column", "mark": "D1", "at": [0, 0], "plan": "S-T2"}]));
+    assert!(err.contains("mark `D1` is a beam, not a column"), "{err}");
+}
+
+#[test]
+fn no_schedule_says_draw_it_first() {
+    let mut s = metric();
+    plan(&mut s, "S-T2", ("L2", 3600.0, Some(3300.0)), [0.0, 0.0], "structure");
+    let err = apply_err(&mut s, json!([{"op": "column", "mark": "C1", "at": [0, 0], "plan": "S-T2"}]));
+    assert!(err.contains("the drawing has no member schedule; draw it with cad_schedule first"), "{err}");
+}
+
+#[test]
+fn a_size_on_a_structure_plan_is_refused() {
+    let mut s = metric();
+    members(&mut s);
+    let refused = "sizes on a structure plan come from the member schedule; draw the schedule with cad_schedule and give `mark`";
+    let err = apply_err(&mut s, json!([{"op": "column", "size": [220, 220], "at": [0, 0], "plan": "S-T2"}]));
+    assert!(err.contains(refused), "{err}");
+    let err = apply_err(&mut s, json!([{"op": "beam", "path": [[0, 0], [6000, 0]], "width": 220, "depth": 400, "plan": "S-T2"}]));
+    assert!(err.contains(refused), "{err}");
+}
+
+#[test]
+fn beam_by_mark_is_labelled() {
+    let mut s = metric();
+    members(&mut s);
+    apply(&mut s, json!([{"op": "beam", "mark": "D1", "path": [[0, 0], [6000, 0]], "plan": "S-T2"}]));
+    let texts = placed_texts(&s);
+    assert!(texts.iter().any(|(v, layer, _)| v == "D1 (220x400)" && layer == "S-ANNO"), "{texts:?}");
+    let tag = tag_of(&s, tagged(&s, "beam")[0]).unwrap();
+    assert_eq!((tag["mark"].as_str(), tag["width"].as_f64(), tag["depth"].as_f64()), (Some("D1"), Some(220.0), Some(400.0)), "{tag}");
+}
+
+#[test]
+fn footing_by_mark() {
+    let mut s = metric();
+    members(&mut s);
+    plan(&mut s, "S-MONG", ("M", -1500.0, Some(1500.0)), [0.0, 0.0], "structure");
+    apply(&mut s, json!([{"op": "footing", "mark": "M1", "at": [0, 0], "plan": "S-MONG"}]));
+    assert_eq!(outline_bounds(&s, "footing"), [[-750.0, -750.0], [750.0, 750.0]]);
+    let d = s.doc().unwrap();
+    let cross = tagged(&s, "footing").into_iter().filter(|h| matches!(d.entity(*h).unwrap().kind, EntityKind::Line(_))).count();
+    assert_eq!(cross, 2);
+    let texts = placed_texts(&s);
+    assert!(texts.iter().any(|(v, layer, _)| v == "M1" && layer == "S-ANNO"), "{texts:?}");
+    let tag = tag_of(&s, tagged(&s, "footing")[0]).unwrap();
+    assert_eq!((tag["mark"].as_str(), tag["plan"].as_str(), tag["depth"].as_f64()), (Some("M1"), Some("S-MONG"), Some(500.0)), "{tag}");
+    assert_eq!(tag["size"], json!([1500.0, 1500.0]), "{tag}");
+}
+
+#[test]
+fn footing_only_on_structure_plans() {
+    let mut s = metric();
+    plan(&mut s, "A-T1", ("L1", 0.0, Some(3600.0)), [0.0, 0.0], "arch");
+    apply(&mut s, json!([member_schedule()]));
+    let err = apply_err(&mut s, json!([{"op": "footing", "mark": "M1", "at": [0, 0], "plan": "A-T1"}]));
+    assert!(err.contains("a footing goes on a structure plan"), "{err}");
+}
+
+#[test]
+fn schedule_counts_members() {
+    let mut s = metric();
+    members(&mut s);
+    let columns: Vec<Value> =
+        [[0, 0], [4000, 0], [0, 4000], [4000, 4000]].iter().map(|at| json!({"op": "column", "mark": "C1", "at": at, "plan": "S-T2"})).collect();
+    apply(&mut s, Value::Array(columns));
+    let mut op = member_schedule();
+    op["replace"] = json!(true);
+    apply(&mut s, json!([op]));
+    let texts = placed_texts(&s);
+    // The row's key text stands on the table layer, the columns' marks on S-ANNO.
+    let key = texts.iter().find(|(v, layer, _)| v == "C1" && layer != "S-ANNO").unwrap_or_else(|| panic!("{texts:?}"));
+    assert!(texts.iter().any(|(v, _, at)| v == "4" && (at[1] - key.2[1]).abs() < 1e-6), "{texts:?}");
+}

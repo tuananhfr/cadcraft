@@ -1,17 +1,23 @@
 //! The `beam` op: a beam seen from below the cut plane, its two side lines drawn hidden on the beam
-//! layer.
+//! layer; drawn by mark, its size comes from the schedule row and its label `D1 (220x400)` runs
+//! along it.
 
 use std::collections::BTreeSet;
 
-use cadcraft_doc::{Drawing, EntityKind, Handle};
+use cadcraft_doc::{Drawing, EntityKind, HAlign, Handle, VAlign};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
+use super::calc_schedule::mm_text;
+use super::column::MARK_TEXT_MM;
 use super::joins::line;
-use super::ops::Beam;
+use super::member::{self, Member};
+use super::ops::{Beam, Discipline};
+use super::ramp::readable;
 use super::tag::{self, read_tag};
+use super::text::label;
 use super::wall::VALID_TOL;
-use super::{Build, Ctx, LIMIT, Role, invalid, plan, positive};
+use super::{Build, Ctx, LIMIT, Role, invalid, plan, positive, units};
 use crate::Result;
 
 pub(crate) const KIND: &str = "beam";
@@ -25,7 +31,6 @@ pub(crate) struct BeamRec {
     pub width: f64,
     pub depth: f64,
     pub top: f64,
-    #[allow(dead_code, reason = "B-U20: member marks read it")]
     pub mark: Option<String>,
 }
 
@@ -38,15 +43,22 @@ impl Build for Beam {
         if a.dist(b) <= 0.0 {
             return Err(invalid("`path` needs two different points"));
         }
-        let (Some(width), Some(depth)) = (self.width, self.depth) else {
-            return Err(invalid("a beam needs `width` and `depth`, or `mark`"));
+        let on = plan::plan_for(cx.doc, self.plan.as_deref(), a)?;
+        let structure = on.as_ref().is_some_and(|p| p.discipline == Discipline::Structure);
+        let mark = self.mark.as_deref();
+        member::one_source(self.width.is_some() || self.depth.is_some(), mark, structure, "width` and `depth")?;
+        let (width, depth) = match (mark, self.width, self.depth) {
+            (Some(m), ..) => match member::member_size(cx.doc, m, Member::Beam)?.0.as_slice() {
+                [b, h] => (*b, *h),
+                _ => return Err(invalid(format!("row `{m}` of the member schedule needs `b` and `h`"))),
+            },
+            (None, Some(width), Some(depth)) => (positive("width", width)?, positive("depth", depth)?),
+            _ => return Err(invalid("a beam needs `width` and `depth`, or `mark`")),
         };
-        let (width, depth) = (positive("width", width)?, positive("depth", depth)?);
         let top = self.top.unwrap_or(0.0);
         if !(top.is_finite() && top.abs() <= LIMIT) {
             return Err(invalid(format!("`top` must be a number within ±{LIMIT:e}")));
         }
-        let on = plan::plan_for(cx.doc, self.plan.as_deref(), a)?;
         let id = tag::new_id(self.id.as_deref(), "d", &tag::ids(cx.doc, KIND), KIND)?;
         let data = json!({
             "id": id,
@@ -55,11 +67,19 @@ impl Build for Beam {
             "width": width,
             "depth": depth,
             "top": top,
-            "mark": null,
+            "mark": mark,
         });
-        let mut made = Vec::with_capacity(2);
+        let mut made = Vec::with_capacity(3);
         for (p, q) in sides(a, b, width) {
             made.push(cx.add_tagged(Role::Beam, line(p, q), KIND, &data)?);
+        }
+        if let Some(mark) = mark {
+            // The label names the size in mm whatever the drawing's units.
+            let size = format!("{mark} ({}x{})", mm_text(width / units::mm(cx.doc, 1.0)), mm_text(depth / units::mm(cx.doc, 1.0)));
+            let u = b - a;
+            let mut text = label(cx, a.mid(b), &size, units::mm(cx.doc, MARK_TEXT_MM), HAlign::Center, VAlign::Middle);
+            text.rotation = readable(u.y.atan2(u.x));
+            made.push(cx.add_tagged(Role::Mark, EntityKind::Text(text), KIND, &data)?);
         }
         cx.id = Some(id);
         Ok(made)

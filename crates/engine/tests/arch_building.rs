@@ -324,8 +324,16 @@ fn column_keeps_the_wall_fill() {
 fn column_on_a_structure_plan_uses_s_cols() {
     let mut s = metric();
     common::arch::plan(&mut s, "S-T1", ("L1", 0.0, Some(3600.0)), [0.0, 0.0], "structure");
-    apply(&mut s, json!([{"op": "column", "at": [0, 0], "size": [220, 220]}]));
-    assert!(entities(&s, "column").iter().all(|e| e.common.layer == "S-COLS"));
+    // A structure plan takes a column's size only from the member schedule.
+    let schedule = json!({
+        "op": "schedule", "kind": "members", "at": [20000, 0],
+        "source": {"system": "ubotbuild", "project_id": 1, "jobs": ["1"], "calculation_ids": [], "reviewed": false},
+        "rows": [{"key": "C1", "cells": {"member": "column", "b": 220, "h": 220, "concrete": "B20", "rebar": "4Ø16", "element": "C1", "module": "M"}}],
+    });
+    apply(&mut s, json!([schedule, {"op": "column", "at": [0, 0], "mark": "C1"}]));
+    let (marks, body): (Vec<Entity>, Vec<Entity>) = entities(&s, "column").into_iter().partition(|e| matches!(e.kind, EntityKind::Text(_)));
+    assert!(body.len() == 2 && body.iter().all(|e| e.common.layer == "S-COLS"), "{body:?}");
+    assert!(marks.len() == 1 && marks[0].common.layer == "S-ANNO", "{marks:?}");
 }
 
 #[test]

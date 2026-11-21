@@ -14,7 +14,7 @@ use super::super::plan::{self, LevelRec, PlanRec};
 use super::super::stair_layout::Layout;
 use super::super::tag::read_tag;
 use super::super::wall::{self, Shape, VALID_TOL};
-use super::super::{beam, column, invalid, opening, slab, stair, units};
+use super::super::{beam, column, footing, invalid, opening, slab, stair, units};
 use crate::Result;
 
 /// The most prisms one building gives.
@@ -36,7 +36,6 @@ pub(crate) enum PrismKind {
     Column,
     Beam,
     Slab,
-    #[allow(dead_code, reason = "B-U20 adds footings to the building")]
     Footing,
 }
 
@@ -249,6 +248,22 @@ pub(crate) fn building(doc: &Drawing) -> Result<Building> {
         let holes = s.holes.iter().map(|h| shift(h)).collect();
         read.insert((slab::KIND, s.id.clone()));
         add(&mut out, member(s.id, PrismKind::Slab, shift(&s.boundary), holes, z1 - s.thickness, z1))?;
+    }
+
+    // Footings stand only on structure plans, which exist whenever a footing was drawn.
+    for f in footing::footings(doc) {
+        let p = match plans.place(f.plan.as_deref(), f.at, Discipline::Structure) {
+            Placed::On(p) => p,
+            Placed::Nowhere => {
+                out.unplaced += 1;
+                continue;
+            }
+            Placed::Elsewhere => continue,
+        };
+        let z1 = p.level.elevation + f.top;
+        let footprint = f.outline.iter().map(|v| *v - p.origin).collect();
+        read.insert((footing::KIND, f.id.clone()));
+        add(&mut out, member(f.id, PrismKind::Footing, footprint, Vec::new(), z1 - f.depth, z1))?;
     }
 
     for st in stair::stairs(doc) {
@@ -465,6 +480,23 @@ mod tests {
         assert_eq!(walls[0].axis, Some((Vec2::new(0.0, 0.0), Vec2::new(8000.0, 0.0))));
     }
 
+    /// A member schedule of column C1 (300x300) and footing M1 (1500x1200x500).
+    fn member_schedule() -> Value {
+        let cells = |member: &str, sizes: Value| {
+            let mut cells = json!({"member": member, "concrete": "B20", "rebar": "4Ø16", "element": "E", "module": "M"});
+            cells.as_object_mut().unwrap().extend(sizes.as_object().unwrap().clone());
+            cells
+        };
+        json!({
+            "op": "schedule", "kind": "members", "at": [90000, 0],
+            "source": {"system": "ubotbuild", "project_id": 1, "jobs": ["1"], "calculation_ids": [], "reviewed": false},
+            "rows": [
+                {"key": "C1", "cells": cells("column", json!({"b": 300, "h": 300}))},
+                {"key": "M1", "cells": cells("footing", json!({"B": 1500, "L": 1200, "H": 500}))},
+            ],
+        })
+    }
+
     #[test]
     fn structure_plans_win_columns() {
         let arch = json!([
@@ -476,7 +508,8 @@ mod tests {
             &mut s,
             json!([
                 plan_op("S-T2", "structure", "L2", 3600.0, Some(3300.0), [20000.0, 0.0]),
-                {"op": "column", "at": [20000, 0], "size": [300, 300], "plan": "S-T2"},
+                member_schedule(),
+                {"op": "column", "at": [20000, 0], "mark": "C1", "plan": "S-T2"},
             ]),
         );
         let b = building(s.doc().unwrap()).unwrap();
@@ -489,6 +522,22 @@ mod tests {
         let columns = of(&b, PrismKind::Column);
         assert_eq!(columns.len(), 1);
         assert_eq!((columns[0].source.as_str(), columns[0].z0, columns[0].z1), ("c1", 0.0, 3600.0));
+    }
+
+    #[test]
+    fn footings_hang_from_the_top_of_their_level() {
+        let s = session(json!([
+            plan_op("S-MONG", "structure", "M", -1500.0, Some(1500.0), [20000.0, 0.0]),
+            member_schedule(),
+            {"op": "footing", "at": [20000, 0], "mark": "M1", "top": -200, "plan": "S-MONG"},
+        ]));
+        let b = building(s.doc().unwrap()).unwrap();
+        let footings = of(&b, PrismKind::Footing);
+        assert_eq!(footings.len(), 1);
+        assert_eq!((footings[0].z0, footings[0].z1), (-2200.0, -1700.0));
+        let lo = footings[0].footprint.iter().fold(Vec2::new(f64::MAX, f64::MAX), |m, p| Vec2::new(m.x.min(p.x), m.y.min(p.y)));
+        assert!(lo.near(Vec2::new(-750.0, -600.0), 1e-9), "{lo:?}");
+        assert_eq!(footings[0].material, Material::Concrete);
     }
 
     #[test]

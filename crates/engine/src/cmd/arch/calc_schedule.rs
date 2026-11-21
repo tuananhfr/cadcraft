@@ -13,7 +13,7 @@ use super::joins::line;
 use super::ops::{Schedule, ScheduleKind, ScheduleRow, ScheduleSource};
 use super::tag::{self, read_tag};
 use super::text::label;
-use super::{Ctx, Role, beam, column, invalid, place, plan, units};
+use super::{Ctx, Role, beam, column, footing, invalid, place, plan, units};
 use crate::Result;
 
 /// What every entity of the table but its key texts is tagged as.
@@ -30,13 +30,9 @@ const ROW_MM: f64 = 600.0;
 const PAD_MM: f64 = 150.0;
 
 /// A row of a schedule as its key text's tag holds it.
-#[allow(dead_code, reason = "B-U20 reads member sizes from it")]
 #[derive(Clone, Debug)]
 pub(crate) struct RowRec {
-    pub schedule: String,
-    pub plan: Option<String>,
     pub cells: Map<String, Value>,
-    pub ok: bool,
 }
 
 /// Draw the schedule `op` of calculation rows; the op is checked whole before anything is drawn.
@@ -75,10 +71,8 @@ pub(super) fn build(op: &Schedule, cx: &mut Ctx) -> Result<Vec<Handle>> {
     }
     let id = tag::new_id(op.id.as_deref(), "bt", &taken, KIND)?;
     let data = json!({"id": id, "kind_of": kind.name(), "plan": on, "source": source});
-    let row_tags: Vec<Value> = rows
-        .iter()
-        .map(|r| json!({"schedule": id, "table": kind.name(), "key": r.key, "row": r.cells, "ok": r.ok, "plan": on}))
-        .collect();
+    let row_tags: Vec<Value> =
+        rows.iter().map(|r| json!({"schedule": id, "table": kind.name(), "key": r.key, "row": r.cells, "ok": r.ok, "plan": on})).collect();
     let made = draw(cx, kind, at, &table, source, &data, &row_tags)?;
     cx.id = Some(id);
     Ok(made)
@@ -86,7 +80,6 @@ pub(super) fn build(op: &Schedule, cx: &mut Ctx) -> Result<Vec<Handle>> {
 
 /// The rows of the schedules of `table` in the drawing, by key; a key in two schedules reads from
 /// the one drawn later.
-#[allow(dead_code, reason = "B-U20 reads member sizes from it")]
 pub(crate) fn rows(doc: &Drawing, table: ScheduleKind) -> BTreeMap<String, RowRec> {
     let mut out = BTreeMap::new();
     for e in doc.model.iter() {
@@ -97,18 +90,10 @@ pub(crate) fn rows(doc: &Drawing, table: ScheduleKind) -> BTreeMap<String, RowRe
         if kind != ROW_KIND || data.get("table").and_then(Value::as_str) != Some(table.name()) {
             continue;
         }
-        let (Some(schedule), Some(key), Some(Value::Object(cells))) =
-            (data.get("schedule").and_then(Value::as_str), data.get("key").and_then(Value::as_str), data.get("row"))
-        else {
+        let (Some(key), Some(Value::Object(cells))) = (data.get("key").and_then(Value::as_str), data.get("row")) else {
             continue;
         };
-        let rec = RowRec {
-            schedule: schedule.to_string(),
-            plan: data.get("plan").and_then(Value::as_str).map(str::to_string),
-            cells: cells.clone(),
-            ok: data.get("ok").and_then(Value::as_bool).unwrap_or(true),
-        };
-        out.insert(key.to_string(), rec);
+        out.insert(key.to_string(), RowRec { cells: cells.clone() });
     }
     out
 }
@@ -185,6 +170,7 @@ fn count(doc: &Drawing, member: &str, mark: &str) -> usize {
     match member {
         "column" => column::columns(doc).iter().filter(|c| marked(&c.mark)).count(),
         "beam" => beam::beams(doc).iter().filter(|b| marked(&b.mark)).count(),
+        "footing" => footing::footings(doc).iter().filter(|f| f.mark == mark).count(),
         _ => 0,
     }
 }
