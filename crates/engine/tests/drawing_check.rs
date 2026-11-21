@@ -517,7 +517,7 @@ fn arch_stale_is_the_tenth_rule() {
     let mut s = metric();
     check(&mut s, json!({"rules": ["ARCH_STALE"]}));
     let e = s.execute("drawing.check", &json!({"rules": ["X"]})).unwrap_err().to_string();
-    assert!(e.trim_end().ends_with("ARCH_STALE, STAIR_RISER"), "{e}");
+    assert!(e.trim_end().ends_with("ARCH_STALE, STAIR_RISER, SECTION_STALE, SECTION_UNPLACED"), "{e}");
 }
 
 /// The user's 6000 × 110 wall outline on `LPC Tuong`, untagged.
@@ -811,4 +811,66 @@ fn a_short_going_warns() {
     let message =
         with_code(&r, "STAIR_RISER").first().and_then(|f| f["message"].as_str()).unwrap_or_else(|| panic!("no STAIR_RISER in {r}")).to_string();
     assert!(message.contains("going 220 mm"), "{message}");
+}
+
+/// Two storeys of one closed box on plans `A-T1` and `A-T2`, and section `1-1` across them.
+fn sectioned_floors(s: &mut Session) -> Value {
+    for (id, level, ox) in [("A-T1", ("L1", 0.0, Some(3600.0)), 0.0), ("A-T2", ("L2", 3600.0, Some(3300.0)), 20000.0)] {
+        common::arch::plan(s, id, level, [ox, 0.0], "arch");
+        apply(
+            s,
+            json!([{"op": "wall", "path": [[ox, 0.0], [ox + 8000.0, 0.0], [ox + 8000.0, 12000.0], [ox, 12000.0]], "closed": true, "thickness": 220}]),
+        );
+    }
+    let section = json!({"op": "section", "id": "1-1", "plan": "A-T1", "cut": [[4000, -2000], [4000, 14000]], "at": [0, -30000]});
+    apply(s, json!([section.clone()]));
+    section
+}
+
+#[test]
+fn a_changed_plan_makes_the_section_stale() {
+    let mut s = metric();
+    let mut section = sectioned_floors(&mut s);
+    assert!(with_code(&check(&mut s, json!({})), "SECTION_STALE").is_empty());
+    apply(&mut s, json!([{"op": "opening", "type": "window", "at": [24000, 0], "width": 1200}]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "SECTION_STALE", "warning");
+    let message = with_code(&r, "SECTION_STALE")[0]["message"].as_str().unwrap().to_string();
+    assert!(message.contains("section `1-1` "), "{message}");
+    section["replace"] = json!(true);
+    apply(&mut s, json!([section]));
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "SECTION_STALE").is_empty(), "{r}");
+}
+
+#[test]
+fn a_wall_outside_plans_is_unplaced() {
+    let mut s = metric();
+    sectioned_floors(&mut s);
+    apply(&mut s, json!([{"op": "wall", "path": [[100000, 0], [102000, 0]], "thickness": 200, "id": "far"}]));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "SECTION_UNPLACED", "warning");
+    let found = with_code(&r, "SECTION_UNPLACED");
+    assert_eq!(found.len(), 1, "{r}");
+    assert!(found[0]["message"].as_str().unwrap().starts_with("wall `far` belongs to no plan"), "{r}");
+}
+
+#[test]
+fn a_column_outside_plans_is_unplaced() {
+    let mut s = metric();
+    sectioned_floors(&mut s);
+    apply(&mut s, json!([{"op": "column", "at": [100000, 0], "size": [300, 300], "id": "c9"}]));
+    let r = check(&mut s, json!({}));
+    let found = with_code(&r, "SECTION_UNPLACED");
+    assert_eq!(found.len(), 1, "{r}");
+    assert_eq!(found[0]["severity"], "warning");
+    assert!(found[0]["message"].as_str().unwrap().starts_with("column `c9` belongs to no plan and is left out of sections"), "{r}");
+}
+
+#[test]
+fn no_plans_no_unplaced() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall()]));
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "SECTION_UNPLACED").is_empty(), "{r}");
 }
