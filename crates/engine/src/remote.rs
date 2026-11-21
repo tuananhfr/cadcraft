@@ -1,7 +1,8 @@
 //! The pi-core origin: while a request from the user's pi-core assistant runs, no file on disk is
 //! read or written because of a path in that request (parameters, typed input, LISP, xref paths in
-//! a drawing it sent). Files reach pi-core only as `open {data}` and `document.bytes`. Nor does it
-//! undo, or take away what the drawing held before the AI turn without the user's approval.
+//! a drawing it sent). Files reach pi-core only as `open {data}`, `document.bytes` and `plot`
+//! without a path. Nor does it undo, or take away what the drawing held before the AI turn
+//! without the user's approval.
 
 mod guard;
 
@@ -115,6 +116,8 @@ pub fn refusal(command_id: &str, params: &Value) -> Option<String> {
         "open" => !(given(params, "data") && !given(params, "path")),
         "new" => given(params, "template"),
         "document.bytes" => false,
+        // Without a path the PDF comes back as `data`, like `document.bytes`.
+        "plot" => given(params, "path"),
         // A block already in the drawing; a file is refused here and when typed at the prompt.
         "insert" => given(params, "file"),
         id if REMOTE_UBPLOT_IDS.contains(&id) => false,

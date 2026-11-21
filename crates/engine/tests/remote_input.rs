@@ -143,9 +143,9 @@ fn names_a_path(doc: &str) -> bool {
 
 #[test]
 fn inventory_every_path_command_is_refused() {
-    // Allowed by design: `open {data}`, `new` without a template, `document.bytes`, and LISP,
-    // whose own file access is refused inside it.
-    const ALLOWED: [&str; 4] = ["open", "new", "document.bytes", "lisp"];
+    // Allowed by design: `open {data}`, `new` without a template, `document.bytes`, `plot` without
+    // a path, and LISP, whose own file access is refused inside it.
+    const ALLOWED: [&str; 5] = ["open", "new", "document.bytes", "plot", "lisp"];
     // The words match for another meaning: zoom out, a direction, an array along a path object, a field's text template,
     // a wall's path in arch.apply, a detected wall's centre line in drawing.detect.
     const NOT_FILES: [&str; 8] = ["zoom", "zoom.realtime", "blocks.reference.grips", "array", "arraypath", "field", "arch.apply", "drawing.detect"];
@@ -409,6 +409,13 @@ fn open_data_new_and_bytes_work() {
         let bytes = base64_decode(r["data"].as_str().unwrap_or_default()).unwrap_or_default();
         assert!(!bytes.is_empty(), "{format}");
     }
+}
+
+#[test]
+fn plot_without_a_path_is_allowed_from_pi_core() {
+    assert_eq!(refusal("plot", &json!({"layout": "KT-101"})), None);
+    assert_eq!(refusal("plot", &json!({"path": "x.pdf"})).as_deref(), Some(REFUSAL));
+    assert_eq!(refusal("publish", &json!({})).as_deref(), Some(REFUSAL));
 }
 
 fn hatches(s: &Session) -> usize {
