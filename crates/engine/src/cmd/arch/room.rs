@@ -18,7 +18,7 @@ use super::ops::{Loc, Room};
 use super::tag::read_tag;
 use super::text::{label, line};
 use super::wall::{Face, Shape};
-use super::{Build, Ctx, LIMIT, Role, invalid, loops, opening, place, positive, tag, units, wall};
+use super::{Build, Ctx, LIMIT, Role, column, invalid, loops, opening, place, positive, tag, units, wall};
 use crate::Result;
 use crate::cmd::inquiry::readable::{legacy_style, writable};
 
@@ -368,8 +368,8 @@ fn picked(doc: &Drawing, shapes: &BTreeMap<String, Shape>, faces: &[Face], p: Ve
 }
 
 /// Outlines of things standing inside rooms, other than walls, that a pick takes out of the room.
-pub(crate) fn island_segments(_doc: &Drawing) -> Vec<(Vec2, Vec2)> {
-    Vec::new()
+pub(crate) fn island_segments(doc: &Drawing) -> Vec<(Vec2, Vec2)> {
+    column::edges(doc)
 }
 
 /// The free wall ends the room's loop runs around, by wall id and the middle of the line across

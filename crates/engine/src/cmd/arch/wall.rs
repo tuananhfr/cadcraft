@@ -4,13 +4,13 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use cadcraft_doc::{Drawing, EntityKind, Handle};
-use cadcraft_geom::{Vec2, shoelace};
+use cadcraft_doc::{Drawing, EntityKind, Handle, entity_bounds};
+use cadcraft_geom::{Bounds2, Vec2, shoelace};
 use serde_json::{Value, json};
 
 use super::ops::{Justify, Wall};
 use super::tag::{self, read_tag};
-use super::{Build, Ctx, LIMIT, invalid, joins, plan, positive};
+use super::{Build, Ctx, LIMIT, column, invalid, joins, plan, positive};
 use crate::Result;
 
 pub(crate) const KIND: &str = "wall";
@@ -59,7 +59,15 @@ impl Build for Wall {
         let mut shape = Shape::from_op(self, id.clone(), tag::next_seq(cx.doc))?;
         let first = shape.path.first().copied().unwrap_or_default();
         shape.plan = plan::plan_for(cx.doc, self.plan.as_deref(), first)?.map(|p| p.id);
-        let made = joins::join(cx, shape)?;
+        let mut made = joins::join(cx, shape)?;
+        let reach = made.iter().filter_map(|h| cx.doc.entity(*h)).fold(Bounds2::EMPTY, |b, e| b.union(&entity_bounds(cx.doc, e, 0)));
+        for c in column::columns(cx.doc).into_iter().filter(|c| Bounds2::from_points(c.outline.iter().copied()).intersects(&reach)) {
+            let cut = column::cut_walls(cx, &c.outline)?;
+            if !cut.is_empty() {
+                cx.swept = cx.swept.union(&Bounds2::from_points(c.outline.iter().copied()));
+            }
+            made.extend(cut);
+        }
         cx.id = Some(id);
         Ok(made)
     }

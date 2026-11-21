@@ -169,7 +169,10 @@ fn ordered(doc: &Drawing) -> Vec<PlanRec> {
         }
         let Some(rec) = from_tag(&data) else { continue };
         let at = t.align_pt.unwrap_or(t.insert).xy();
-        let (x, y) = (rec.extent.min.x - VALID_TOL..=rec.extent.max.x + VALID_TOL, rec.extent.min.y - units::mm(doc, TITLE_REACH_MM) - VALID_TOL..=rec.extent.min.y + VALID_TOL);
+        let (x, y) = (
+            rec.extent.min.x - VALID_TOL..=rec.extent.max.x + VALID_TOL,
+            rec.extent.min.y - units::mm(doc, TITLE_REACH_MM) - VALID_TOL..=rec.extent.min.y + VALID_TOL,
+        );
         if x.contains(&at.x) && y.contains(&at.y) && seen.insert(rec.id.clone()) {
             out.push(rec);
         }
@@ -232,6 +235,7 @@ pub(crate) fn storey_height(levels: &[LevelRec], id: &str) -> Option<f64> {
     level.height.or_else(|| above(levels, id).map(|next| next.elevation - level.elevation))
 }
 
+#[allow(dead_code, reason = "used by the stair op")]
 pub(crate) fn below<'a>(levels: &'a [LevelRec], id: &str) -> Option<&'a LevelRec> {
     let i = levels.iter().position(|l| l.id == id)?;
     i.checked_sub(1).and_then(|i| levels.get(i))

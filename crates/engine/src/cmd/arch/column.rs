@@ -69,7 +69,13 @@ impl Build for Column {
         let (edge, ring) = match shape {
             ColumnShape::Rect => {
                 let vertices: Vec<PolyVertex> = outline.iter().copied().map(PolyVertex::new).collect();
-                let edge = EntityKind::LwPolyline(LwPolyline { vertices: vertices.clone(), closed: true, const_width: 0.0, elevation: 0.0, plinegen: false });
+                let edge = EntityKind::LwPolyline(LwPolyline {
+                    vertices: vertices.clone(),
+                    closed: true,
+                    const_width: 0.0,
+                    elevation: 0.0,
+                    plinegen: false,
+                });
                 (edge, vertices)
             }
             ColumnShape::Round => {

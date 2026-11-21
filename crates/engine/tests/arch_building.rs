@@ -315,7 +315,7 @@ fn column_keeps_the_wall_fill() {
     assert_eq!(fills.len(), 2, "one fill each side of the column");
     let d = s.doc().unwrap();
     for f in &fills {
-        let b = cadcraft_engine::doc::entity_bounds(&d, f, 0);
+        let b = cadcraft_engine::doc::entity_bounds(d, f, 0);
         assert!(b.max.x <= -150.0 + 1e-6 || b.min.x >= 150.0 - 1e-6, "a wall fill runs into the column: {b:?}");
     }
 }
@@ -345,4 +345,48 @@ fn column_in_metres() {
     apply(&mut s, json!([{"op": "column", "at": [0, 0], "size": [0.22, 0.22]}]));
     let corners = outline(&entities(&s, "column"));
     assert!(corners.iter().all(|c| (c.x.abs() - 0.11).abs() < 1e-9 && (c.y.abs() - 0.11).abs() < 1e-9), "{corners:?}");
+}
+
+#[test]
+fn a_wall_drawn_after_a_column_is_cut_by_it() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "column", "at": [0, 0], "size": [300, 300]}]));
+    apply(&mut s, json!([{"op": "wall", "path": [[-2000, 0], [2000, 0]], "thickness": 220}]));
+    for y in [110.0, -110.0] {
+        for (a, b) in wall_lines_on(&s, y) {
+            assert!(b <= -150.0 + 1e-6 || a >= 150.0 - 1e-6, "[{a}, {b}] on y = {y} runs into the column");
+        }
+    }
+    assert_eq!(wall_lines_on(&s, 110.0).len(), 2);
+}
+
+#[test]
+fn a_wall_ending_in_a_column_is_clean() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "column", "at": [3000, 0], "size": [300, 300]}]));
+    apply(&mut s, json!([{"op": "wall", "path": [[0, 0], [3000, 0]], "thickness": 220}]));
+    let r = s.execute("drawing.check", &json!({})).unwrap();
+    // The end at [0, 0] does stand free; only the end in the column must be clean.
+    let at_column = |f: &&Value| f["at"][0].as_f64().is_some_and(|x| x > 2000.0);
+    let found: Vec<&Value> =
+        r["findings"].as_array().unwrap().iter().filter(|f| f["code"] == "WALL_GAP" || (f["code"] == "WALL_END_FREE" && at_column(f))).collect();
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn room_pick_goes_round_a_column() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(
+        &mut s,
+        json!([
+            {"op": "wall", "path": [[0, 0], [4000, 0], [4000, 4000], [0, 4000]], "thickness": 200, "closed": true},
+            {"op": "column", "at": [0, 0], "size": [300, 300]},
+            {"op": "room", "name": "P", "pick": [2000, 2000]},
+        ]),
+    );
+    let area = tagged(&s, "room").into_iter().find_map(|h| tag_of(&s, h).unwrap()["area"].as_f64()).unwrap();
+    assert!((area - 14.4375).abs() < 1e-3, "{area}");
 }
