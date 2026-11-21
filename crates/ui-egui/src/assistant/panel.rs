@@ -47,6 +47,7 @@ const PICKER_WIDTH: f32 = 140.0;
 pub struct State {
     draft: String,
     show_chats: bool,
+    chat_list: chat_list::ListState,
     notice: Option<(String, f64)>,
     /// Tool steps the user opened: (chat id, position in the chat).
     expanded: HashSet<(String, usize)>,
@@ -358,7 +359,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         if state.show_chats {
             egui::ScrollArea::vertical().id_salt("assistant-chats").auto_shrink([false, false]).show(ui, |ui| {
                 let open = current.as_ref().and_then(|chat| chat.id.as_deref());
-                if let Some(id) = chat_list::show(ui, &chats, open) {
+                if let Some(id) = chat_list::show(ui, &mut state.chat_list, host.as_ref(), &chats, open) {
                     host.open_chat(Some(&id));
                     state.show_chats = false;
                 }

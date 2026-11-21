@@ -10,7 +10,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use cadcraft_ui_egui::assistant::{
     AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, DelegateCard, DelegateStatus, FileFetch, FormState,
-    StepStatus, Upload, UploadStatus,
+    SearchHit, StepStatus, Upload, UploadStatus,
 };
 
 use super::frames::{self, ChatRow, Failure, Incoming};
@@ -62,6 +62,11 @@ enum Asked {
     Upload(u64),
     /// `forms.submit` of the form card with this instance id.
     Form(String),
+    Renamed,
+    /// `sessions.delete` of the chat with this id.
+    Deleted(String),
+    /// `sessions.search`, with the search's generation: only the latest search's answer is shown.
+    Search(u64),
     /// Abort and approve: pi-core's events report what they changed.
     Other,
 }
@@ -218,6 +223,8 @@ pub struct Store {
     early_progress: VecDeque<(String, String, Option<String>)>,
     /// Form card instance id -> how its answer stands.
     forms: HashMap<String, FormState>,
+    search_generation: u64,
+    search_results: Option<Vec<SearchHit>>,
 }
 
 impl Store {
@@ -242,6 +249,8 @@ impl Store {
             upload_ids: HashMap::new(),
             early_progress: VecDeque::new(),
             forms: HashMap::new(),
+            search_generation: 0,
+            search_results: None,
         }
     }
 
@@ -370,6 +379,33 @@ impl Store {
         {
             self.ask(Asked::History { generation, refresh: false }, "sessions.history", json!({"sessionId": id}));
         }
+    }
+
+    pub fn rename_chat(&mut self, id: &str, title: &str) {
+        let title = title.trim();
+        if self.online() && !title.is_empty() {
+            self.ask(Asked::Renamed, "sessions.rename", json!({"sessionId": id, "title": title}));
+        }
+    }
+
+    pub fn delete_chat(&mut self, id: &str) {
+        if self.online() {
+            self.ask(Asked::Deleted(id.to_owned()), "sessions.delete", json!({"sessionId": id}));
+        }
+    }
+
+    /// Searches the user's chats; an empty query only clears the results (pi-core refuses it).
+    pub fn search(&mut self, query: &str) {
+        self.search_generation += 1;
+        self.search_results = None;
+        let query = query.trim();
+        if self.online() && !query.is_empty() {
+            self.ask(Asked::Search(self.search_generation), "sessions.search", json!({"query": query}));
+        }
+    }
+
+    pub fn search_results(&self) -> Option<Vec<SearchHit>> {
+        self.search_results.clone()
     }
 
     /// Sends `text` with `key` as its idempotency key, what the user pointed at and the ready
@@ -729,7 +765,26 @@ impl Store {
                 };
                 self.forms.insert(instance_id, state);
             }
-            (Asked::List | Asked::Agents | Asked::Other, Err(failure)) => {
+            (Asked::Renamed, Ok(_)) => self.ask(Asked::List, "sessions.list", json!({})),
+            (Asked::Deleted(id), Ok(_)) => {
+                if self.chat.as_ref().and_then(|chat| chat.id.as_deref()) == Some(id.as_str()) {
+                    self.open_chat(None);
+                }
+                self.chats.retain(|row| row.summary.id != id);
+                if let Some(hits) = &mut self.search_results {
+                    hits.retain(|hit| hit.id != id);
+                }
+                self.ask(Asked::List, "sessions.list", json!({}));
+            }
+            (Asked::Search(generation), outcome) => {
+                if generation == self.search_generation {
+                    self.search_results = Some(outcome.map(|payload| frames::search_hits(&payload)).unwrap_or_else(|failure| {
+                        log::warn!("pi-core chat search: {} ({})", failure.message, failure.code);
+                        Vec::new()
+                    }));
+                }
+            }
+            (Asked::List | Asked::Agents | Asked::Other | Asked::Renamed | Asked::Deleted(_), Err(failure)) => {
                 log::warn!("pi-core chat: {} ({})", failure.message, failure.code);
             }
             (Asked::Other, Ok(_)) => {}

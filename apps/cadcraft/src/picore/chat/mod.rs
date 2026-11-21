@@ -15,7 +15,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
 
 use cadcraft_ui_egui::CadApp;
-use cadcraft_ui_egui::assistant::{AgentChoice, ApprovalDecision, AssistantHost, ChatLink, ChatSummary, Conversation, FileFetch, FormState, Upload};
+use cadcraft_ui_egui::assistant::{
+    AgentChoice, ApprovalDecision, AssistantHost, ChatLink, ChatSummary, Conversation, FileFetch, FormState, SearchHit, Upload,
+};
 
 use client::{FromClient, ToClient};
 use store::Store;
@@ -246,6 +248,22 @@ impl AssistantHost for DesktopAssistant {
 
     fn form_state(&self, instance_id: &str) -> FormState {
         self.inner.try_borrow().map(|inner| inner.store.form_state(instance_id)).unwrap_or_default()
+    }
+
+    fn rename_chat(&self, id: &str, title: &str) {
+        self.with_store((), |store| store.rename_chat(id, title));
+    }
+
+    fn delete_chat(&self, id: &str) {
+        self.with_store((), |store| store.delete_chat(id));
+    }
+
+    fn search(&self, query: &str) {
+        self.with_store((), |store| store.search(query));
+    }
+
+    fn search_results(&self) -> Option<Vec<SearchHit>> {
+        self.inner.try_borrow().ok().and_then(|inner| inner.store.search_results())
     }
 }
 

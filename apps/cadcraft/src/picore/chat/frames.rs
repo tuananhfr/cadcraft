@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 use cadcraft_ui_egui::assistant::pointing::payload::summary_line;
 use cadcraft_ui_egui::assistant::{
-    Agent, Approval, ChatMessage, ChatSummary, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField,
+    Agent, Approval, ChatMessage, ChatSummary, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField, SearchHit,
 };
 
 use super::store::Entry;
@@ -107,6 +107,20 @@ pub fn chat_list(payload: &Value) -> Vec<ChatRow> {
                     updated: str_at(row, "lastActiveAt").unwrap_or_default().to_owned(),
                 },
                 agent_id: str_at(row, "agentId").unwrap_or_default().to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// `sessions.search`: the chats whose messages match, with the matching text.
+pub fn search_hits(payload: &Value) -> Vec<SearchHit> {
+    items(payload, "results")
+        .filter_map(|row| {
+            let id = str_at(row, "sessionId").filter(|id| !id.is_empty())?;
+            Some(SearchHit {
+                id: id.to_owned(),
+                title: str_at(row, "title").unwrap_or_default().to_owned(),
+                snippet: row.get("snippet").and_then(|snippet| str_at(snippet, "text")).unwrap_or_default().to_owned(),
             })
         })
         .collect()
