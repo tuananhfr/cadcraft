@@ -21,6 +21,7 @@ pub(crate) enum Op {
     Move(Move),
     Edit(Edit),
     Delete(Delete),
+    Adopt(Adopt),
 }
 
 impl Op {
@@ -36,6 +37,7 @@ impl Op {
             Op::Move(_) => "move",
             Op::Edit(_) => "edit",
             Op::Delete(_) => "delete",
+            Op::Adopt(_) => "adopt",
         }
     }
 
@@ -149,6 +151,8 @@ pub(crate) struct Opening {
 pub(crate) enum OpeningKind {
     Door,
     Window,
+    /// A doorway or passage without a door or window drawn in it: its jambs only.
+    Gap,
 }
 
 /// The wall end, along the wall direction, a door hinges at.
@@ -277,6 +281,29 @@ impl Edit {
 pub(crate) struct Delete {
     pub kind: Kind,
     pub id: String,
+}
+
+/// What `adopt` takes from the user's drawing: the objects at `at` (the nearest within reach) or
+/// crossing `window`, of `kinds` (all by default), reading walls on `layers` instead of the wall layers.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Adopt {
+    #[serde(default)]
+    pub at: Option<Pt>,
+    #[serde(default)]
+    pub window: Option<[Pt; 2]>,
+    #[serde(default)]
+    pub kinds: Option<Vec<AdoptKind>>,
+    #[serde(default)]
+    pub layers: Option<Vec<String>>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum AdoptKind {
+    Wall,
+    Axis,
+    Room,
 }
 
 /// A room is redrawn from its walls or its boundary, never moved on its own.

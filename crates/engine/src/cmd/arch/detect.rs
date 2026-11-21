@@ -13,9 +13,9 @@ use serde_json::{Map, Value, json};
 
 pub(crate) use axes::{Axis, axes};
 pub(crate) use layers::wall_layers;
-pub(crate) use pieces::{Mass, Piece, pieces};
+pub(crate) use pieces::{Mass, Piece, edited_walls, pieces};
 pub(crate) use rooms::{Room, rooms};
-pub(crate) use walls::{Found, Tagged, tagged, walls};
+pub(crate) use walls::{Found, Gap, Hint, Tagged, tagged, units_per_mm, walls};
 
 use crate::cmd::inquiry::budget::{Budget, READ_LIMIT};
 use crate::cmd::{CommandSpec, bad, point_value};
