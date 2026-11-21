@@ -45,6 +45,7 @@ use layers::LayerNames;
 pub(crate) use layers::{Layers, Role};
 use ops::{Op, Pt, Raw};
 use styles::{StyleNames, Styles};
+pub(crate) use tag::is_adopted;
 
 use super::{CommandSpec, bad};
 use crate::undoctl::UndoCtl;
@@ -61,7 +62,8 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       (the user's walls there redrawn in place as arch.apply walls)), \
                       scale?: plot scale denominator, 1 to 10000 (default 100; default sizes are paper mm at this scale), \
                       layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?: layer name}, \
-                      wall_fill?: \"solid\" (default) | \"none\" | hatch pattern name (cut walls around the batch are filled again), \
+                      wall_fill?: \"solid\" (default) | \"none\" | hatch pattern name (cut walls around the batch are filled again; \
+                      adopted walls stay unfilled unless wall_fill is given), \
                       styles?: {text?: text style name (default PICORE-VN, Arial, added when missing), \
                       dims?: dimension style name (default PICORE-VN, ticks and no trailing zeros, added when missing)}, \
                       region?: {name: 1 to 40 characters, label?: up to 80 characters, origin: [x, y], size: [width, height]} \
@@ -165,19 +167,19 @@ struct Params {
     #[serde(default)]
     styles: StyleNames,
     #[serde(default)]
-    wall_fill: WallFill,
+    wall_fill: Option<WallFill>,
     #[serde(default)]
     region: Option<RegionSpec>,
 }
 
 /// A parsed batch: its ops, the layers by role, the plot scale denominator, the styles named, how
-/// cut walls are filled and the region it draws in.
+/// cut walls are filled (`None`: not given) and the region it draws in.
 struct Batch {
     ops: Vec<Op>,
     layers: Layers,
     scale: f64,
     styles: StyleNames,
-    wall_fill: WallFill,
+    wall_fill: Option<WallFill>,
     region: Option<AgentRegion>,
 }
 
@@ -190,7 +192,9 @@ fn parse(p: &Value) -> Result<Batch> {
     if !(1.0..=units::MAX_SCALE).contains(&scale) {
         return Err(invalid(format!("`scale` must be a plot scale denominator from 1 to {}", units::MAX_SCALE)));
     }
-    params.wall_fill.check()?;
+    if let Some(fill) = &params.wall_fill {
+        fill.check()?;
+    }
     let region = params.region.map(RegionSpec::check).transpose()?;
     let ops = params
         .ops
@@ -395,7 +399,9 @@ fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
                 swept: Bounds2::EMPTY,
                 guard: guard.as_deref(),
             };
-            fills = fill::refresh(&mut cx, area, wall_fill)?;
+            // Adopted walls keep the user's look: no fill unless a batch asks for one.
+            let bare = if wall_fill.is_some() { BTreeSet::new() } else { fill::unfilled(cx.doc) };
+            fills = fill::refresh(&mut cx, area, wall_fill.as_ref().unwrap_or(&WallFill::default()), &bare)?;
         }
     }
     let st = tab_mut(s, entry.uid)?;

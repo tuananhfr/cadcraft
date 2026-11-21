@@ -9,7 +9,7 @@ use cadcraft_doc::{Drawing, Entity, EntityKind, Handle, Line, Space, entity_boun
 use cadcraft_geom::{Bounds2, Vec2, shoelace};
 use serde_json::Value;
 
-use super::tag::tag;
+use super::tag::{ADOPTED, FILL, read_tag, tag};
 use super::wall::{self, KIND, Shape, meet};
 use super::{Ctx, Role, opening, room};
 use crate::Result;
@@ -459,7 +459,16 @@ pub(crate) fn edit(doc: &mut Drawing, h: Handle, rest: Vec<(Vec2, Vec2)>, retag:
     let Some(e) = doc.entity(h) else { return Ok(()) };
     let mut common = e.common.clone();
     if let Some(data) = retag {
-        tag(&mut common, KIND, data);
+        // A wall adopt took back stays the user's and unfilled whatever its new shape.
+        let mut data = data.clone();
+        if let (Some((_, old)), Value::Object(fields)) = (read_tag(&common), &mut data) {
+            for key in [ADOPTED, FILL] {
+                if let Some(v) = old.get(key) {
+                    fields.entry(key).or_insert_with(|| v.clone());
+                }
+            }
+        }
+        tag(&mut common, KIND, &data);
     }
     let unmoved = matches!((&e.kind, rest.as_slice()), (EntityKind::Line(l), [(a, b)]) if l.a.xy() == *a && l.b.xy() == *b);
     if unmoved {

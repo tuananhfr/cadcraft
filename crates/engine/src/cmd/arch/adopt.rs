@@ -1,9 +1,10 @@
 //! The `adopt` op: the user's walls, found as `drawing.detect` finds them, are redrawn in place as
 //! arch.apply walls on their own layer and look, so they join, cut and check like the AI's. Each
-//! doorway becomes an opening that keeps the user's door block or window lines. It replaces the
-//! user's objects with lines where they were, so the erase guard lets it through.
+//! doorway becomes an opening that keeps the user's door block or window lines, and an opening
+//! of an AI wall edited by hand moves to the wall that takes it back. It replaces the user's
+//! objects with lines where they were, so the erase guard lets it through.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use cadcraft_doc::{Common, Drawing, Entity, EntityKind, Handle, Space, entity_bounds};
 use cadcraft_geom::{Bounds2, Vec2};
@@ -13,6 +14,7 @@ use super::detect::{self, Found, Gap, Hint, Mass};
 use super::joins::{self, line};
 use super::modify::coord;
 use super::ops::{self, Adopt, AdoptKind, Justify, OpeningKind};
+use super::rebuild::{self, Old};
 use super::tag::{self, has_tag, read_tag};
 use super::wall::{self, Shape};
 use super::{Build, Ctx, Role, invalid, opening, point};
@@ -193,14 +195,16 @@ struct Seg {
 }
 
 /// A wall to adopt: its centre line (its ends moved onto an L corner), whether the user drew a
-/// line across each end, its gaps with which of the two faces is broken there, the user's
-/// objects it replaces and its new id.
+/// line across each end, its gaps with which of the two faces is broken there, the openings of
+/// the hand-edited AI wall it takes back by the gap they stand in, the user's objects it replaces
+/// and its new id.
 struct Plan {
     found: Found,
     frame: Frame,
     path: [Vec2; 2],
     capped: [bool; 2],
     gaps: Vec<(Gap, [bool; 2])>,
+    openings: BTreeMap<usize, (String, Old)>,
     from: Vec<Handle>,
     id: String,
 }
@@ -210,6 +214,7 @@ fn redraw(cx: &mut Ctx, walls: Vec<Found>, layers: &[String], mm: f64) -> Result
     let tol = TOL_MM * mm;
     let segs = user_segments(cx.doc, layers);
     let edited = detect::edited_walls(cx.doc);
+    let shapes = wall::shapes(cx.doc);
     // Ids are taken before the user's objects go, so a hand-edited wall's id is not given again.
     let mut taken = tag::ids(cx.doc, wall::KIND);
     let mut claimed: HashSet<Handle> = HashSet::new();
@@ -245,9 +250,18 @@ fn redraw(cx: &mut Ctx, walls: Vec<Found>, layers: &[String], mm: f64) -> Result
                 .collect();
             from.extend(rest.into_iter().filter(|h| claimed.insert(*h)));
         }
+        let mut openings = BTreeMap::new();
+        for (name, old) in rebuild::openings_on(cx.doc, &shapes, |w| stale.contains(w)) {
+            let Some((_, at, _)) = opening::placed(&old.data, &shapes) else { continue };
+            let s = frame.along(at);
+            let gap = gaps.iter().position(|(g, _)| (frame.along(g.at) - s).abs() <= g.width / 2.0 && frame.across(at).abs() <= frame.half + tol);
+            if let Some(g) = gap {
+                openings.entry(g).or_insert((name, old));
+            }
+        }
         let id = tag::new_id(None, "w", &taken, wall::KIND)?;
         taken.insert(id.clone());
-        plans.push(Plan { path: found.path, frame, capped, gaps, from, id, found });
+        plans.push(Plan { path: found.path, frame, capped, gaps, openings, from, id, found });
     }
     snap_corners(&mut plans, tol);
 
@@ -256,6 +270,9 @@ fn redraw(cx: &mut Ctx, walls: Vec<Found>, layers: &[String], mm: f64) -> Result
     let erased: Vec<Entity> = plans.iter().flat_map(|p| p.from.iter()).filter_map(|h| cx.doc.entity(*h).map(|e| (**e).clone())).collect();
     for e in &erased {
         cx.doc.remove_entity(e.handle);
+    }
+    for h in plans.iter().flat_map(|p| p.openings.values()).flat_map(|(_, old)| &old.drawn) {
+        cx.doc.remove_entity(*h);
     }
 
     let mut made = Vec::new();
@@ -275,10 +292,17 @@ fn redraw(cx: &mut Ctx, walls: Vec<Found>, layers: &[String], mm: f64) -> Result
         uncap(cx.doc, p);
     }
     let mut jambs: Vec<(Handle, usize)> = Vec::new();
+    let mut moved_over: Vec<Handle> = Vec::new();
     for (i, (p, look)) in plans.iter().zip(&looks).enumerate() {
         let layers = cx.layers.with(Role::Wall, &look.layer);
-        for (gap, broken) in &p.gaps {
-            if broken.iter().all(|b| *b) {
+        for (g, (gap, broken)) in p.gaps.iter().enumerate() {
+            if let Some((name, old)) = p.openings.get(&g) {
+                let mut data = old.data.clone();
+                data["wall"] = json!(p.id);
+                let handles = rebuild::recut(cx, name, &data, old, None, false)?;
+                moved_over.extend(handles.iter().filter(|h| !old.kept.contains(h)));
+                made.extend(handles);
+            } else if broken.iter().all(|b| *b) {
                 let (kind, keep) = opening_of(cx.doc, gap);
                 let (_, handles) = opening::adopt(&mut cx.on_layers(&layers), &p.id, gap.at, gap.width, kind, &keep)?;
                 jambs.extend(handles.iter().filter(|h| !keep.contains(h)).map(|h| (*h, i)));
@@ -297,11 +321,20 @@ fn redraw(cx: &mut Ctx, walls: Vec<Found>, layers: &[String], mm: f64) -> Result
     for f in wall::wall_faces(cx.doc) {
         if let Some(i) = plans.iter().position(|p| p.id == f.wall) {
             restyle(cx.doc, f.handle, &looks[i])?;
+            cx.doc.modify_entity(f.handle, |e| {
+                tag::set_field(&mut e.common, tag::ADOPTED, json!(true));
+                tag::set_field(&mut e.common, tag::FILL, json!(false));
+            })?;
             drawn.push((f.a, f.b));
         }
     }
     for (h, i) in jambs {
         restyle(cx.doc, h, &looks[i])?;
+        if let Some(EntityKind::Line(l)) = cx.doc.entity(h).map(|e| &e.kind) {
+            drawn.push((l.a.xy(), l.b.xy()));
+        }
+    }
+    for h in moved_over {
         if let Some(EntityKind::Line(l)) = cx.doc.entity(h).map(|e| &e.kind) {
             drawn.push((l.a.xy(), l.b.xy()));
         }

@@ -9,6 +9,7 @@ use cadcraft_doc::{Drawing, Handle};
 
 use super::{confirmed, remote_input};
 use crate::ai_turn::model_diff;
+use crate::cmd::arch::is_adopted;
 use crate::{DocState, EngineError, Session};
 
 /// The approval a request carries to take away what was there before the turn.
@@ -34,14 +35,15 @@ pub(crate) fn turn_base(st: &DocState) -> Option<Arc<Drawing>> {
 }
 
 /// The guard's message when going from `before` to `after` takes away an object or a named record
-/// that was in `base` and still in `before`.
+/// that was in `base` (or that `adopt` made of the user's objects) and still in `before`.
 pub(crate) fn guard_removal(base: &Drawing, before: &Drawing, after: &Drawing) -> Option<String> {
     message(before, &removed_objects(base, before, after), &removed_records(base, before, after))
 }
 
-/// The guard's message when erasing `handles` from `before` takes away something that was in `base`.
+/// The guard's message when erasing `handles` from `before` takes away something that was in
+/// `base`, or that `adopt` made of the user's objects.
 pub(crate) fn guard_objects(base: &Drawing, before: &Drawing, handles: &[Handle]) -> Option<String> {
-    let mut objects: Vec<Handle> = handles.iter().copied().filter(|h| base.entity(*h).is_some() && before.entity(*h).is_some()).collect();
+    let mut objects: Vec<Handle> = handles.iter().copied().filter(|h| users(base, before, *h)).collect();
     objects.sort_unstable();
     objects.dedup();
     message(before, &objects, &[])
@@ -77,10 +79,16 @@ fn removed_objects(base: &Drawing, before: &Drawing, after: &Drawing) -> Vec<Han
         gone.extend(layout.entities.iter().map(|e| e.handle).filter(|h| now.is_none_or(|now| !now.contains(*h))));
     }
     // CHSPACE moves an object to another space; it is not taken away.
-    gone.retain(|h| after.entity(*h).is_none() && base.entity(*h).is_some());
+    gone.retain(|h| after.entity(*h).is_none() && users(base, before, *h));
     gone.sort_unstable();
     gone.dedup();
     gone
+}
+
+/// Whether `h` of `before` is the user's: in the turn's snapshot `base`, or redrawn from the
+/// user's objects by `adopt`, even this turn (its handles are new, the drawing is theirs).
+fn users(base: &Drawing, before: &Drawing, h: Handle) -> bool {
+    before.entity(h).is_some_and(|e| base.entity(h).is_some() || is_adopted(&e.common))
 }
 
 type Names = for<'a> fn(&'a Drawing) -> Vec<&'a str>;

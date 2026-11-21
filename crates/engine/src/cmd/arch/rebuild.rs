@@ -5,12 +5,15 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use cadcraft_doc::{Common, Drawing, Handle};
-use cadcraft_geom::Bounds2;
+use cadcraft_geom::{Bounds2, Vec2};
 use serde_json::Value;
 
 use super::wall::{self, Shape};
 use super::{Ctx, Layers, Role, joins, opening, tag};
 use crate::Result;
+
+/// The tag fields the user's door block or window lines show: changing one draws the opening's own.
+const SHOWN_BY_KEPT: [&str; 4] = ["type", "width", "hinge", "side"];
 
 /// A wall as it was and as it is to be; `None` where it is not there.
 pub(crate) struct WallChange {
@@ -48,8 +51,9 @@ pub(crate) fn component(d: &Drawing, changed: &[WallChange]) -> Vec<String> {
 /// (as `replace` has them, else as their tags do; `None` leaves a wall and its openings out), then
 /// cut the openings again in creation order from their tags. What is redrawn keeps its layer, its
 /// other properties and its tag's other fields, such as its region. An opening named in
-/// `openings` is cut from the tag given there instead of its own (`None` leaves it out). Returns
-/// what was drawn.
+/// `openings` is cut from the tag given there instead of its own (`None` leaves it out). The
+/// user's objects an opening keeps move rigidly with it, or go when it goes or is drawn
+/// differently. Returns what was drawn.
 pub(crate) fn rebuild(
     cx: &mut Ctx,
     walls: &[String],
@@ -67,15 +71,8 @@ pub(crate) fn rebuild(
         }
         gone.push(f.handle);
     }
-    // Each opening's tag, and its entities' looks in drawing order, the order a cut draws them in.
-    let mut openings: BTreeMap<String, (Value, Vec<Common>)> = BTreeMap::new();
-    for (h, data) in opening::members(cx.doc, &shapes) {
-        let on = data.get("wall").and_then(Value::as_str).is_some_and(|w| ids.contains(w));
-        let (true, Some(id), Some(e)) = (on, data.get("id").and_then(Value::as_str), cx.doc.entity(h)) else { continue };
-        let look = e.common.clone();
-        openings.entry(id.to_string()).or_insert_with(|| (data.clone(), Vec::new())).1.push(look);
-        gone.push(h);
-    }
+    let openings = openings_on(cx.doc, &shapes, |w| ids.contains(w));
+    gone.extend(openings.values().flat_map(|o| o.drawn.iter().copied()));
     for id in walls {
         for s in shapes.get(id).into_iter().chain(replace.get(id).and_then(Option::as_ref)) {
             cx.swept = cx.swept.union(&joins::reach(s));
@@ -100,33 +97,34 @@ pub(crate) fn rebuild(
         let layers = looks.get(&shape.id).map(|c| base.with(Role::Wall, &c.layer));
         made.extend(joins::join(&mut cx.on_layers(layers.as_ref().unwrap_or(base)), shape)?);
     }
-    let mut cuts: Vec<(u64, String, Value, Vec<Common>, bool)> = Vec::new();
-    for (id, (data, mut old)) in openings {
-        let (data, retyped) = match given.get(&id) {
-            Some(None) => continue,
-            Some(Some(new)) => (new.clone(), new.get("type") != data.get("type")),
-            None => (data, false),
+    let mut cuts: Vec<(u64, String, Value, Old, Option<(Vec2, Vec2)>, bool)> = Vec::new();
+    for (id, mut old) in openings {
+        let data = match given.get(&id) {
+            Some(None) => None,
+            Some(Some(new)) => Some(new.clone()),
+            None => Some(old.data.clone()),
         };
-        // A door made a window, or back, is drawn with other lines: only its jambs keep their looks.
-        if retyped {
-            old.truncate(2);
-        }
-        if data.get("wall").and_then(Value::as_str).is_some_and(|w| kept_ids.contains(w)) {
-            cuts.push((tag::seq_of(&data), id, data, old, retyped));
-        }
-    }
-    cuts.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-    for (_, id, data, old, retyped) in cuts {
-        let layers = opening_layers(base, &old);
-        let new = opening::redraw(&mut cx.on_layers(&layers), &data)?;
-        let own: Vec<Handle> = new.iter().copied().filter(|h| tagged_as(cx.doc, *h, opening::KIND, &id)).collect();
-        for (i, h) in own.into_iter().enumerate() {
-            let fallback = if retyped { None } else { old.last() };
-            if let Some(look) = old.get(i).or(fallback) {
-                restyle(cx.doc, h, look)?;
+        let Some(mut data) = data.filter(|d| d.get("wall").and_then(Value::as_str).is_some_and(|w| kept_ids.contains(w))) else {
+            remove(cx.doc, &old.kept);
+            continue;
+        };
+        // The user's block or lines show the opening they were drawn for, not one of another type,
+        // size or swing: such an edit draws the opening's own.
+        let keeps = !old.kept.is_empty() && SHOWN_BY_KEPT.iter().all(|k| data.get(*k) == old.data.get(*k));
+        let kept_at = if keeps { opening::placed(&old.data, &shapes).and_then(|(w, at, _)| opening::place(w, at)) } else { None };
+        let redrawn = !keeps && opening::keeps(&old.data);
+        if !keeps {
+            remove(cx.doc, &std::mem::take(&mut old.kept));
+            if let Value::Object(fields) = &mut data {
+                fields.remove("keep");
             }
         }
-        made.extend(new);
+        cuts.push((tag::seq_of(&data), id, data, old, kept_at, redrawn));
+    }
+    cuts.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    for (_, id, data, old, kept_at, redrawn) in cuts {
+        let retyped = redrawn || data.get("type") != old.data.get("type");
+        made.extend(recut(cx, &id, &data, &old, kept_at, retyped)?);
     }
     let mut seen = HashSet::new();
     made.retain(|h| seen.insert(*h) && cx.doc.entity(*h).is_some());
@@ -138,6 +136,56 @@ pub(crate) fn rebuild(
         }
     }
     Ok(made)
+}
+
+/// An opening as it is before it is cut again: its tag; the entities a cut draws for it, in
+/// drawing order (the order a cut draws them in), with their looks; the user's objects it keeps.
+pub(crate) struct Old {
+    pub data: Value,
+    pub drawn: Vec<Handle>,
+    pub looks: Vec<Common>,
+    pub kept: Vec<Handle>,
+}
+
+/// The tagged openings, by id, in the walls `on` takes.
+pub(crate) fn openings_on(doc: &Drawing, shapes: &BTreeMap<String, Shape>, on: impl Fn(&str) -> bool) -> BTreeMap<String, Old> {
+    let mut out: BTreeMap<String, Old> = BTreeMap::new();
+    for (h, data) in opening::members(doc, shapes) {
+        let wall = data.get("wall").and_then(Value::as_str).is_some_and(&on);
+        let (true, Some(id), Some(e)) = (wall, data.get("id").and_then(Value::as_str), doc.entity(h)) else { continue };
+        let kept = opening::keeps(&data) && opening::jamb(doc, h, &data, shapes).is_none();
+        let old = out.entry(id.to_string()).or_insert_with(|| Old { data: data.clone(), drawn: Vec::new(), looks: Vec::new(), kept: Vec::new() });
+        if kept {
+            old.kept.push(h);
+        } else {
+            old.drawn.push(h);
+            old.looks.push(e.common.clone());
+        }
+    }
+    out
+}
+
+/// Cut opening `id` again from its tag `data`, its jambs, leaf and window lines on the layers and
+/// with the looks they had in `old` (only the jambs when `retyped`: a door made a window, or back,
+/// is drawn with other lines); the objects it keeps move from `kept_at` with it.
+pub(crate) fn recut(cx: &mut Ctx, id: &str, data: &Value, old: &Old, kept_at: Option<(Vec2, Vec2)>, retyped: bool) -> Result<Vec<Handle>> {
+    let looks = if retyped { &old.looks[..old.looks.len().min(2)] } else { &old.looks[..] };
+    let layers = opening_layers(cx.layers, looks);
+    let new = opening::redraw(&mut cx.on_layers(&layers), data, &old.kept, kept_at)?;
+    let own: Vec<Handle> = new.iter().copied().filter(|h| !old.kept.contains(h) && tagged_as(cx.doc, *h, opening::KIND, id)).collect();
+    for (i, h) in own.into_iter().enumerate() {
+        let fallback = if retyped { None } else { looks.last() };
+        if let Some(look) = looks.get(i).or(fallback) {
+            restyle(cx.doc, h, look)?;
+        }
+    }
+    Ok(new)
+}
+
+fn remove(doc: &mut Drawing, handles: &[Handle]) {
+    for h in handles {
+        doc.remove_entity(*h);
+    }
 }
 
 /// The batch's layers with an opening's roles on the layers its entities were on: the jambs first,
