@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use cadcraft_doc::{Circle, Drawing, EntityKind, Handle, Hatch, HatchLoop, LwPolyline};
+use cadcraft_doc::{Circle, Drawing, EntityKind, Handle, Hatch, HatchLoop, LwPolyline, entity_bounds};
 use cadcraft_geom::{Bounds2, PolyVertex, Vec2};
 use serde_json::{Value, json};
 
@@ -171,6 +171,19 @@ pub(crate) fn cut_walls(cx: &mut Ctx, outline: &[Vec2]) -> Result<Vec<Handle>> {
         edit(cx.doc, f.handle, rest, None, &mut made)?;
     }
     Ok(made)
+}
+
+/// Cut the tagged walls at every column the lines in `made` reach, adding the lines left to `made`.
+pub(crate) fn cut_reached(cx: &mut Ctx, made: &mut Vec<Handle>) -> Result<()> {
+    let reach = made.iter().filter_map(|h| cx.doc.entity(*h)).fold(Bounds2::EMPTY, |b, e| b.union(&entity_bounds(cx.doc, e, 0)));
+    for c in columns(cx.doc).into_iter().filter(|c| Bounds2::from_points(c.outline.iter().copied()).intersects(&reach)) {
+        let cut = cut_walls(cx, &c.outline)?;
+        if !cut.is_empty() {
+            cx.swept = cx.swept.union(&Bounds2::from_points(c.outline.iter().copied()));
+        }
+        made.extend(cut);
+    }
+    Ok(())
 }
 
 /// The columns whose outline lies where their tag puts it; the first of a repeated id wins.

@@ -517,7 +517,7 @@ fn arch_stale_is_the_tenth_rule() {
     let mut s = metric();
     check(&mut s, json!({"rules": ["ARCH_STALE"]}));
     let e = s.execute("drawing.check", &json!({"rules": ["X"]})).unwrap_err().to_string();
-    assert!(e.trim_end().ends_with("ARCH_STALE"), "{e}");
+    assert!(e.trim_end().ends_with("ARCH_STALE, STAIR_RISER"), "{e}");
 }
 
 /// The user's 6000 × 110 wall outline on `LPC Tuong`, untagged.
@@ -775,4 +775,40 @@ fn wall_end_free_ignores_axes() {
     let found = with_code(&r, "WALL_END_FREE");
     assert!(found.iter().any(|f| f["at"] == json!([4000.0, 2200.0])), "{r}");
     assert!(found[0]["message"].as_str().unwrap().contains("touches no other wall"), "{r}");
+}
+
+/// A plan 3600 high and a stair on it with `extra` fields.
+fn stair_on_3600(s: &mut Session, extra: Value) {
+    common::arch::plan(s, "A-T1", ("L1", 0.0, Some(3600.0)), [0.0, 0.0], "arch");
+    let mut op = json!({"op": "stair", "start": [1000, 0], "angle": 90, "width": 1000});
+    op.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    apply(s, json!([op]));
+}
+
+#[test]
+fn a_steep_stair_warns() {
+    let mut s = metric();
+    stair_on_3600(&mut s, json!({"risers": 18}));
+    let r = check(&mut s, json!({}));
+    assert_found(&r, "STAIR_RISER", "warning");
+    let message = with_code(&r, "STAIR_RISER")[0]["message"].as_str().unwrap().to_string();
+    assert!(message.contains("riser 200 mm"), "{message}");
+}
+
+#[test]
+fn a_comfortable_stair_is_quiet() {
+    let mut s = metric();
+    stair_on_3600(&mut s, json!({"risers": 21, "going": 270}));
+    let r = check(&mut s, json!({}));
+    assert!(with_code(&r, "STAIR_RISER").is_empty(), "{r}");
+}
+
+#[test]
+fn a_short_going_warns() {
+    let mut s = metric();
+    stair_on_3600(&mut s, json!({"going": 220}));
+    let r = check(&mut s, json!({}));
+    let message =
+        with_code(&r, "STAIR_RISER").first().and_then(|f| f["message"].as_str()).unwrap_or_else(|| panic!("no STAIR_RISER in {r}")).to_string();
+    assert!(message.contains("going 220 mm"), "{message}");
 }

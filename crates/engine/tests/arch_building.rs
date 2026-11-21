@@ -390,3 +390,296 @@ fn room_pick_goes_round_a_column() {
     let area = tagged(&s, "room").into_iter().find_map(|h| tag_of(&s, h).unwrap()["area"].as_f64()).unwrap();
     assert!((area - 14.4375).abs() < 1e-3, "{area}");
 }
+
+/// Every tagged wall line on y = ±`face` stays out of the column spanning x in ±`half`, and the
+/// face on y = `face` is in two pieces.
+fn assert_cut_by_column(s: &cadcraft_engine::Session, face: f64, half: f64) {
+    for y in [face, -face] {
+        for (a, b) in wall_lines_on(s, y) {
+            assert!(b <= -half + 1e-6 || a >= half - 1e-6, "[{a}, {b}] on y = {y} runs into the column");
+        }
+    }
+    assert_eq!(wall_lines_on(s, face).len(), 2, "{:?}", wall_lines_on(s, face));
+}
+
+#[test]
+fn an_edited_wall_stays_cut_by_its_column() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "wall", "id": "w1", "path": [[-2000, 0], [2000, 0]], "thickness": 220}]));
+    apply(&mut s, json!([{"op": "column", "at": [0, 0], "size": [400, 400]}]));
+    apply(&mut s, json!([{"op": "edit", "kind": "wall", "id": "w1", "thickness": 300}]));
+    assert_cut_by_column(&s, 150.0, 200.0);
+}
+
+#[test]
+fn a_moved_wall_is_cut_by_the_column_it_reaches() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "wall", "id": "w1", "path": [[-2000, 1000], [2000, 1000]], "thickness": 220}]));
+    apply(&mut s, json!([{"op": "column", "at": [0, 0], "size": [400, 400]}]));
+    apply(&mut s, json!([{"op": "move", "kind": "wall", "id": "w1", "by": [0, -1000]}]));
+    assert_cut_by_column(&s, 110.0, 200.0);
+}
+
+#[test]
+fn an_adopted_wall_is_cut_by_the_column_in_it() {
+    use cadcraft_engine::doc::geom::PolyVertex;
+    use cadcraft_engine::doc::{Common, LwPolyline, Space};
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "column", "at": [0, 0], "size": [300, 300]}]));
+    let corners = [[-2000.0, -110.0], [2000.0, -110.0], [2000.0, 110.0], [-2000.0, 110.0]];
+    let vertices = corners.iter().map(|&[x, y]| PolyVertex::with_bulge(Vec2::new(x, y), 0.0)).collect();
+    let outline = EntityKind::LwPolyline(LwPolyline { vertices, closed: true, const_width: 0.0, elevation: 0.0, plinegen: false });
+    s.doc_mut().unwrap().add(&Space::Model, Common { layer: "A-WALL".into(), ..Common::default() }, outline).unwrap();
+    let r = apply(&mut s, json!([{"op": "adopt", "at": [-1000, 0]}]));
+    assert_eq!(r["ops"][0]["adopted"].as_array().map(Vec::len), Some(1), "{r}");
+    assert_cut_by_column(&s, 110.0, 150.0);
+}
+
+#[test]
+fn beam_draws_two_hidden_lines() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "beam", "path": [[0, 0], [6000, 0]], "width": 220, "depth": 400}]));
+    let es = entities(&s, "beam");
+    let mut sides: Vec<(f64, f64, f64)> = es
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Line(l) if (l.a.y - l.b.y).abs() < 1e-9 => Some((l.a.y, l.a.x.min(l.b.x), l.a.x.max(l.b.x))),
+            _ => None,
+        })
+        .collect();
+    sides.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(sides, [(-110.0, 0.0, 6000.0), (110.0, 0.0, 6000.0)], "{es:?}");
+    assert!(es.iter().all(|e| e.common.layer == "S-BEAM"), "every side on S-BEAM");
+    assert_eq!(s.doc().unwrap().layer("S-BEAM").unwrap().linetype, "HIDDEN");
+    let tag = tag_of(&s, tagged(&s, "beam")[0]).unwrap();
+    assert_eq!(tag["top"], json!(0.0));
+    assert_eq!(tag["mark"], Value::Null);
+    assert_eq!(tag["id"], "d1");
+}
+
+#[test]
+fn beam_needs_two_points() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    let err = apply_err(&mut s, json!([{"op": "beam", "path": [[0, 0], [0, 0]], "width": 220, "depth": 400}]));
+    assert!(err.contains("two different points"), "{err}");
+}
+
+#[test]
+fn beam_needs_its_section() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    let err = apply_err(&mut s, json!([{"op": "beam", "path": [[0, 0], [6000, 0]], "width": 220}]));
+    assert!(err.contains("needs `width` and `depth`"), "{err}");
+}
+
+/// The closed LWPOLYLINEs tagged `slab`, as their corners and entity linetype.
+fn slab_rings(s: &cadcraft_engine::Session) -> Vec<(Vec<Vec2>, String)> {
+    entities(s, "slab")
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::LwPolyline(p) if p.closed => Some((p.vertices.iter().map(|v| v.p).collect(), e.common.linetype.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn slab_from_two_corners() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "slab", "boundary": [[0, 0], [8000, 12000]]}]));
+    let rings = slab_rings(&s);
+    assert_eq!(rings.len(), 1);
+    assert_eq!(rings[0].0.len(), 4);
+    assert!(entities(&s, "slab").iter().all(|e| e.common.layer == "A-SLAB"));
+    assert!(!s.doc().unwrap().layer("A-SLAB").unwrap().plot, "the arch slab layer does not plot");
+    let tag = tag_of(&s, tagged(&s, "slab")[0]).unwrap();
+    assert_eq!(tag["thickness"], json!(120.0));
+    assert_eq!(tag["top"], json!(0.0));
+}
+
+#[test]
+fn slab_on_a_structure_plan_is_plotted() {
+    let mut s = metric();
+    plan(&mut s, "S-T1", ("L1", 0.0, Some(3600.0)), [0.0, 0.0], "structure");
+    apply(&mut s, json!([{"op": "slab", "boundary": [[0, 0], [8000, 12000]]}]));
+    assert!(entities(&s, "slab").iter().all(|e| e.common.layer == "S-SLAB"));
+    assert!(s.doc().unwrap().layer("S-SLAB").unwrap().plot);
+}
+
+#[test]
+fn slab_from_walls_takes_the_outer_faces() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(
+        &mut s,
+        json!([{"op": "wall", "path": [[0, 0], [8000, 0], [8000, 12000], [0, 12000]], "thickness": 220, "justify": "inside", "closed": true}]),
+    );
+    apply(&mut s, json!([{"op": "slab", "from_walls": true, "plan": "A-T1"}]));
+    let tag = tag_of(&s, tagged(&s, "slab")[0]).unwrap();
+    let pts: Vec<Vec2> = tag["boundary"].as_array().unwrap().iter().map(|p| Vec2::new(p[0].as_f64().unwrap(), p[1].as_f64().unwrap())).collect();
+    let (lo, hi) = pts.iter().fold((Vec2::new(f64::MAX, f64::MAX), Vec2::new(f64::MIN, f64::MIN)), |(lo, hi), p| {
+        (Vec2::new(lo.x.min(p.x), lo.y.min(p.y)), Vec2::new(hi.x.max(p.x), hi.y.max(p.y)))
+    });
+    assert!(lo.near(Vec2::new(0.0, 0.0), 1e-6) && hi.near(Vec2::new(8000.0, 12000.0), 1e-6), "{pts:?}");
+}
+
+#[test]
+fn slab_hole_draws_outline_and_cross() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    let hole = json!([[1000, 1000], [3000, 1000], [3000, 4000], [1000, 4000]]);
+    apply(&mut s, json!([{"op": "slab", "boundary": [[0, 0], [8000, 12000]], "holes": [hole]}]));
+    let dashed: Vec<Vec<Vec2>> = slab_rings(&s).into_iter().filter(|(_, lt)| lt == "DASHED").map(|(r, _)| r).collect();
+    assert_eq!(dashed.len(), 1);
+    assert_eq!(dashed[0].len(), 4);
+    let lines: Vec<(Vec2, Vec2)> = entities(&s, "slab")
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Line(l) => Some((l.a.xy(), l.b.xy())),
+            _ => None,
+        })
+        .collect();
+    let has = |a: [f64; 2], b: [f64; 2]| {
+        let (a, b) = (Vec2::new(a[0], a[1]), Vec2::new(b[0], b[1]));
+        lines.iter().any(|(p, q)| (p.near(a, 1e-9) && q.near(b, 1e-9)) || (p.near(b, 1e-9) && q.near(a, 1e-9)))
+    };
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(has([1000.0, 1000.0], [3000.0, 4000.0]) && has([3000.0, 1000.0], [1000.0, 4000.0]), "{lines:?}");
+}
+
+#[test]
+fn slab_hole_outside_is_refused() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    let hole = json!([[7000, 1000], [9000, 1000], [9000, 3000], [7000, 3000]]);
+    let err = apply_err(&mut s, json!([{"op": "slab", "boundary": [[0, 0], [8000, 12000]], "holes": [hole]}]));
+    assert!(err.contains("hole 0 is not inside the slab"), "{err}");
+}
+
+#[test]
+fn slab_points_are_capped() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    let ring: Vec<[f64; 2]> = (0..401)
+        .map(|i| {
+            let a = std::f64::consts::TAU * f64::from(i) / 401.0;
+            [4000.0 + 3000.0 * a.cos(), 6000.0 + 3000.0 * a.sin()]
+        })
+        .collect();
+    let err = apply_err(&mut s, json!([{"op": "slab", "boundary": ring}]));
+    assert!(err.contains("at most 400 points"), "{err}");
+}
+
+#[test]
+fn slab_from_walls_without_walls() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    let err = apply_err(&mut s, json!([{"op": "slab", "from_walls": true, "plan": "A-T1"}]));
+    assert!(err.contains("no closed loop of walls around plan `A-T1`"), "{err}");
+}
+
+#[test]
+fn slab_from_open_walls_is_refused() {
+    let mut s = metric();
+    plan_t1(&mut s);
+    apply(&mut s, json!([{"op": "wall", "path": [[0, 0], [8000, 0], [8000, 12000]], "thickness": 220}]));
+    let err = apply_err(&mut s, json!([{"op": "slab", "from_walls": true, "plan": "A-T1"}]));
+    assert!(err.contains("no closed loop of walls around plan `A-T1` to take as the slab"), "{err}");
+}
+
+fn plan_3500(s: &mut cadcraft_engine::Session) {
+    plan(s, "A-T1", ("L1", 0.0, Some(3500.0)), [0.0, 0.0], "arch");
+}
+
+/// The stair's riser lines: those across the run, `width` long and square to it, as (y, linetype).
+fn riser_lines(s: &cadcraft_engine::Session, width: f64) -> Vec<(f64, String)> {
+    entities(s, "stair")
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Line(l) if (l.a.y - l.b.y).abs() < 1e-9 && ((l.a.x - l.b.x).abs() - width).abs() < 1e-9 => {
+                Some((l.a.y, e.common.linetype.clone()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn stair_texts(s: &cadcraft_engine::Session) -> Vec<String> {
+    entities(s, "stair")
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Text(t) => Some(t.value.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn straight_stair_counts_its_risers() {
+    let mut s = metric();
+    plan_3500(&mut s);
+    apply(&mut s, json!([{"op": "stair", "start": [1000, 0], "angle": 90, "width": 1000}]));
+    let tag = tag_of(&s, tagged(&s, "stair")[0]).unwrap();
+    assert_eq!(tag["risers"], 20);
+    assert_eq!(tag["riser"], json!(175.0));
+    let first = entities(&s, "stair")
+        .into_iter()
+        .find_map(|e| match e.kind {
+            EntityKind::LwPolyline(p) if p.closed => Some(p.vertices.iter().map(|v| v.p).collect::<Vec<_>>()),
+            _ => None,
+        })
+        .unwrap();
+    let bb = cadcraft_engine::geom::Bounds2::from_points(first.iter().copied());
+    assert!(bb.min.near(Vec2::new(500.0, 0.0), 1e-6) && bb.max.near(Vec2::new(1500.0, 4940.0), 1e-6), "{bb:?}");
+    let risers = riser_lines(&s, 1000.0);
+    assert_eq!(risers.len(), 20, "{risers:?}");
+    let above: Vec<&(f64, String)> = risers.iter().filter(|(y, _)| *y > 1560.0).collect();
+    assert_eq!(above.len(), 13, "{risers:?}");
+    assert!(above.iter().all(|(_, lt)| lt == "HIDDEN"), "{risers:?}");
+    assert!(risers.iter().filter(|(y, _)| *y <= 1560.0).all(|(_, lt)| lt != "HIDDEN"), "{risers:?}");
+    assert!(stair_texts(&s).contains(&"LÊN".to_string()));
+}
+
+#[test]
+fn u_stair_with_a_half_landing() {
+    let mut s = metric();
+    plan_3500(&mut s);
+    apply(&mut s, json!([{"op": "stair", "start": [1000, 0], "angle": 90, "width": 1000, "landings": [{"at": 10, "turn": 180}]}]));
+    let d = s.doc().unwrap();
+    let bb = entities(&s, "stair")
+        .iter()
+        .filter(|e| matches!(e.kind, EntityKind::Line(_) | EntityKind::LwPolyline(_)))
+        .fold(cadcraft_engine::geom::Bounds2::EMPTY, |b, e| b.union(&cadcraft_engine::doc::entity_bounds(d, e, 0)));
+    assert!(bb.min.near(Vec2::new(-500.0, 0.0), 1e-6) && bb.max.near(Vec2::new(1500.0, 3340.0), 1e-6), "{bb:?}");
+}
+
+#[test]
+fn show_top_is_all_solid() {
+    let mut s = metric();
+    plan_3500(&mut s);
+    apply(&mut s, json!([{"op": "stair", "start": [1000, 0], "angle": 90, "width": 1000, "show": "top"}]));
+    assert!(entities(&s, "stair").iter().all(|e| e.common.linetype != "HIDDEN"));
+    assert!(stair_texts(&s).contains(&"XUỐNG".to_string()));
+}
+
+#[test]
+fn stair_needs_a_rise() {
+    let mut s = metric();
+    plan(&mut s, "A-T1", ("L1", 0.0, None), [0.0, 0.0], "arch");
+    let err = apply_err(&mut s, json!([{"op": "stair", "start": [1000, 0], "angle": 90, "width": 1000}]));
+    assert!(err.contains("needs the height of level"), "{err}");
+}
+
+#[test]
+fn landing_at_out_of_range() {
+    let mut s = metric();
+    plan_3500(&mut s);
+    let err = apply_err(&mut s, json!([{"op": "stair", "start": [1000, 0], "angle": 90, "width": 1000, "landings": [{"at": 25, "turn": 0}]}]));
+    assert!(err.contains("landings"), "{err}");
+}

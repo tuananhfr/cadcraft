@@ -324,7 +324,7 @@ fn replace(cx: &mut Ctx, given: Option<&str>, outline: &[Vec2]) -> Option<String
     Some(id.clone())
 }
 
-fn boundary(points: &[Loc]) -> Result<Vec<Vec2>> {
+pub(crate) fn boundary(points: &[Loc]) -> Result<Vec<Vec2>> {
     if points.len() > MAX_POINTS {
         return Err(invalid(format!("`boundary` holds more than {MAX_POINTS} points")));
     }

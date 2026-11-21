@@ -41,6 +41,9 @@ pub(crate) enum Op {
     Block(Block),
     Plan(Plan),
     Column(Column),
+    Beam(Beam),
+    Slab(Slab),
+    Stair(Stair),
 }
 
 impl Op {
@@ -67,6 +70,9 @@ impl Op {
             Op::Block(_) => "block",
             Op::Plan(_) => "plan",
             Op::Column(_) => "column",
+            Op::Beam(_) => "beam",
+            Op::Slab(_) => "slab",
+            Op::Stair(_) => "stair",
         }
     }
 
@@ -98,6 +104,9 @@ impl Op {
             Op::Block(b) => b.id.as_deref(),
             Op::Plan(p) => Some(&p.id),
             Op::Column(c) => c.id.as_deref(),
+            Op::Beam(b) => b.id.as_deref(),
+            Op::Slab(s) => s.id.as_deref(),
+            Op::Stair(s) => s.id.as_deref(),
             _ => None,
         }
     }
@@ -616,6 +625,84 @@ pub(crate) struct Column {
 pub(crate) enum ColumnShape {
     Rect,
     Round,
+}
+
+/// A beam along `path`, `width` wide and `depth` deep; `top` is its top above where the plan puts beams.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Beam {
+    pub path: Vec<Loc>,
+    #[serde(default)]
+    pub width: Option<f64>,
+    #[serde(default)]
+    pub depth: Option<f64>,
+    #[serde(default)]
+    pub top: Option<f64>,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// A slab: `boundary` (two points are a rectangle) or the outer faces of the plan's walls, with `holes`;
+/// `top` is its top above the level.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Slab {
+    #[serde(default)]
+    pub boundary: Option<Vec<Loc>>,
+    #[serde(default)]
+    pub from_walls: bool,
+    #[serde(default)]
+    pub holes: Vec<Vec<Loc>>,
+    #[serde(default)]
+    pub thickness: Option<f64>,
+    #[serde(default)]
+    pub top: Option<f64>,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// A stair from the middle of its foot, `start`, going up toward `angle` degrees, `width` wide, with
+/// `landings` after the risers they name.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Stair {
+    pub start: Loc,
+    pub angle: f64,
+    pub width: f64,
+    #[serde(default)]
+    pub risers: Option<u32>,
+    #[serde(default)]
+    pub going: Option<f64>,
+    #[serde(default)]
+    pub landings: Vec<Landing>,
+    #[serde(default)]
+    pub show: Option<StairShow>,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// A landing after riser `at`, the next run turning `turn` degrees (0, 90, -90, 180, -180).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Landing {
+    pub at: u32,
+    pub turn: f64,
+}
+
+/// How a plan sees a stair: on its own floor, cut at the cut plane; from the floor above; or whole.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum StairShow {
+    #[default]
+    Base,
+    Top,
+    Full,
 }
 
 /// A room is redrawn from its walls or its boundary, never moved on its own.
