@@ -383,6 +383,7 @@ snap	cad.other.snap
 spline	cad.draw.spline
 spline.cv	cad.draw.spline.cv
 splinedit	cad.modify.splinedit
+standard.apply	cad.other.standard.apply
 status	cad.tools.status
 stretch	cad.modify.stretch
 style	cad.format.style

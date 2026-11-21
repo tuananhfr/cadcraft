@@ -52,6 +52,7 @@ mod qselect;
 mod selecttools;
 mod settings;
 mod spline_opts;
+mod standard;
 mod table;
 mod tolerance;
 mod trimextend;
@@ -217,6 +218,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(draw2::specs());
         v.extend(annotate::specs());
         v.extend(arch::specs());
+        v.extend(standard::specs());
         v.extend(mleader_edit::specs());
         v.extend(annoscale::specs());
         v.extend(hatch::specs());

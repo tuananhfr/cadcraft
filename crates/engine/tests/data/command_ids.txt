@@ -383,6 +383,7 @@ snap
 spline
 spline.cv
 splinedit
+standard.apply
 status
 stretch
 style
