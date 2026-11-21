@@ -85,7 +85,7 @@ struct Cut<'a> {
 
 impl Build for Opening {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
-        let at = point("at", self.at)?;
+        let at = self.at.point("at")?;
         let width = positive("width", self.width)?;
         if self.kind == OpeningKind::Window && (self.into.is_some() || self.hinge_toward.is_some()) {
             return Err(invalid("`into` and `hinge_toward` are for doors"));
@@ -96,8 +96,8 @@ impl Build for Opening {
         if self.hinge_toward.is_some() && self.hinge.is_some() {
             return Err(invalid("give `hinge_toward` or `hinge`, not both"));
         }
-        let into = self.into.map(|p| point("into", p)).transpose()?;
-        let hinge_toward = self.hinge_toward.map(|p| point("hinge_toward", p)).transpose()?;
+        let into = self.into.as_ref().map(|p| p.point("into")).transpose()?;
+        let hinge_toward = self.hinge_toward.as_ref().map(|p| p.point("hinge_toward")).transpose()?;
         let id = tag::new_id(self.id.as_deref(), "o", &tag::ids(cx.doc, KIND), KIND)?;
         let wanted = Cut {
             id: &id,

@@ -32,32 +32,26 @@ impl Build for Grid {
         let r = bubble / 2.0;
         let start = matches!(self.bubbles, Bubbles::Both | Bubbles::Start);
         let end = matches!(self.bubbles, Bubbles::Both | Bubbles::End);
-        let mut axis_lines = Vec::with_capacity(xs.len() + ys.len());
-        let mut marks = Vec::with_capacity(2 * (xs.len() + ys.len()));
-        for (x, label) in xs.iter().zip(&labels_x) {
-            axis_lines.push((Vec2::new(*x, y0 - extend), Vec2::new(*x, y1 + extend), label, "x", *x));
+        let axis_lines = axis_lines(&xs, &ys, &labels_x, &labels_y, extend);
+        let mut marks = Vec::with_capacity(2 * axis_lines.len());
+        for l in &axis_lines {
+            let (before, after) = match l.dir {
+                "x" => (Vec2::new(l.at, l.a.y - r), Vec2::new(l.at, l.b.y + r)),
+                _ => (Vec2::new(l.a.x - r, l.at), Vec2::new(l.b.x + r, l.at)),
+            };
             if start {
-                marks.push((Vec2::new(*x, y0 - extend - r), label.as_str()));
+                marks.push((before, l.label.as_str()));
             }
             if end {
-                marks.push((Vec2::new(*x, y1 + extend + r), label.as_str()));
-            }
-        }
-        for (y, label) in ys.iter().zip(&labels_y) {
-            axis_lines.push((Vec2::new(x0 - extend, *y), Vec2::new(x1 + extend, *y), label, "y", *y));
-            if start {
-                marks.push((Vec2::new(x0 - extend - r, *y), label.as_str()));
-            }
-            if end {
-                marks.push((Vec2::new(x1 + extend + r, *y), label.as_str()));
+                marks.push((after, l.label.as_str()));
             }
         }
         // The axis dash reads at its paper size once plotted at the batch's scale.
         let ltscale = units::linetype_scale(cx.doc, cx.scale);
         let mut out = Vec::with_capacity(axis_lines.len() + marks.len() * 2 + 2 * (xs.len() + ys.len()));
-        for (a, b, label, dir, at) in axis_lines {
-            let axis = EntityKind::Line(Line { a: a.to3(0.0), b: b.to3(0.0) });
-            let data = json!({"id": id, "axis": label, "dir": dir, "at": at});
+        for l in &axis_lines {
+            let axis = EntityKind::Line(Line { a: l.a.to3(0.0), b: l.b.to3(0.0) });
+            let data = json!({"id": id, "axis": l.label, "dir": l.dir, "at": l.at});
             let h = cx.add_tagged(Role::Grid, axis, GRID_KIND, &data)?;
             cx.doc.modify_entity(h, |e| e.common.ltscale = ltscale)?;
             out.push(h);
@@ -96,6 +90,52 @@ impl Build for Grid {
         cx.id = Some(id);
         Ok(out)
     }
+}
+
+/// An axis line of a grid op: from `a` to `b`, the line x = `at` (`dir` "x") or y = `at` (`dir` "y").
+pub(crate) struct AxisLine {
+    pub a: Vec2,
+    pub b: Vec2,
+    pub label: String,
+    pub dir: &'static str,
+    pub at: f64,
+}
+
+impl Grid {
+    /// The axis lines the op draws at `paper` drawing units per paper mm, before it runs; none
+    /// when the op is invalid, which its build reports.
+    pub(crate) fn lines(&self, paper: f64) -> Vec<AxisLine> {
+        let layout = || -> Result<Vec<AxisLine>> {
+            let xs = axes("xs", &self.xs)?;
+            let ys = axes("ys", &self.ys)?;
+            let labels_x = labels("labels_x", self.labels_x.as_deref(), xs.len(), |i| (i + 1).to_string())?;
+            let labels_y = labels("labels_y", self.labels_y.as_deref(), ys.len(), letters)?;
+            let extend = non_negative("extend", self.extend.unwrap_or(units::GRID_EXTEND_MM * paper))?;
+            Ok(axis_lines(&xs, &ys, &labels_x, &labels_y, extend))
+        };
+        layout().unwrap_or_default()
+    }
+}
+
+/// The axes at `xs` (upright) and `ys` (level), each reaching `extend` past the outer axes across it.
+fn axis_lines(xs: &[f64], ys: &[f64], labels_x: &[String], labels_y: &[String], extend: f64) -> Vec<AxisLine> {
+    let (x0, x1) = span(xs);
+    let (y0, y1) = span(ys);
+    let upright = xs.iter().zip(labels_x).map(|(x, label)| AxisLine {
+        a: Vec2::new(*x, y0 - extend),
+        b: Vec2::new(*x, y1 + extend),
+        label: label.clone(),
+        dir: "x",
+        at: *x,
+    });
+    let level = ys.iter().zip(labels_y).map(|(y, label)| AxisLine {
+        a: Vec2::new(x0 - extend, *y),
+        b: Vec2::new(x1 + extend, *y),
+        label: label.clone(),
+        dir: "y",
+        at: *y,
+    });
+    upright.chain(level).collect()
 }
 
 /// The axis chain `offset` from the axis ends `pts` (half the extend in, between the outer axes
