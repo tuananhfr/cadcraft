@@ -18,6 +18,9 @@ const DEFAULT_SCALE: u32 = 100;
 /// Longest format the standard may give for a value it writes.
 const MAX_FORMAT: usize = 120;
 
+/// Longest title or header cell of a schedule, as pi-core's profile allows.
+const MAX_SCHEDULE_TEXT: usize = 255;
+
 /// The standard's part `arch.apply` reads. Unknown keys are ignored, so pi-core may send roles
 /// and sections a newer engine knows.
 #[derive(Deserialize)]
@@ -35,7 +38,27 @@ pub(crate) struct Standard {
     #[serde(default)]
     pub symbols: BTreeMap<String, SymbolEntry>,
     #[serde(default)]
+    pub schedules: Schedules,
+    #[serde(default)]
     pub formats: Formats,
+}
+
+/// The title and header of each kind of schedule.
+#[derive(Deserialize, Default)]
+pub(crate) struct Schedules {
+    #[serde(default)]
+    pub door: Option<ScheduleEntry>,
+    #[serde(default)]
+    pub window: Option<ScheduleEntry>,
+    #[serde(default)]
+    pub all: Option<ScheduleEntry>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ScheduleEntry {
+    pub title: String,
+    /// Mark, size, count and spec columns.
+    pub header: [String; 4],
 }
 
 /// The block the standard draws a kind of symbol with: its name, the attribute tag each field of
@@ -89,6 +112,16 @@ impl Standard {
         for (field, mm) in [("text", self.text_mm.text), ("room", self.text_mm.room), ("title", self.text_mm.title), ("tag", self.text_mm.tag)] {
             if mm.is_some_and(|v| !(v.is_finite() && v > 0.0 && v <= 1000.0)) {
                 return Err(invalid(format!("`standard.text_mm.{field}` must be a paper height in mm above 0, at most 1000")));
+            }
+        }
+        let schedules = [("door", &self.schedules.door), ("window", &self.schedules.window), ("all", &self.schedules.all)];
+        for (kind, entry) in schedules {
+            let Some(entry) = entry else { continue };
+            let one_line = |t: &String| t.chars().count() <= MAX_SCHEDULE_TEXT && !t.chars().any(char::is_control);
+            if !std::iter::once(&entry.title).chain(&entry.header).all(one_line) {
+                return Err(invalid(format!(
+                    "`standard.schedules.{kind}`: the title and each header must be up to {MAX_SCHEDULE_TEXT} characters on one line"
+                )));
             }
         }
         if let Some(format) = &self.formats.view_title_scale

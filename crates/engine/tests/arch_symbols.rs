@@ -1,6 +1,6 @@
 //! Drafting symbols drawn by `arch.apply` (design §4.5): the door and window tags of marked
 //! openings, level marks, the north arrow, view titles and section, elevation and detail marks,
-//! from the standard's block or built in.
+//! from the standard's block or built in, and the door and window schedules.
 
 mod common;
 
@@ -489,4 +489,160 @@ fn detail_mark_with_area_circle() {
 fn section_from_equal_to_is_refused() {
     let e = refusal(json!([{"op": "section_mark", "from": [100, 100], "to": [100, 100], "label": "A"}]));
     assert!(e.contains("`from` and `to` must differ"), "{e}");
+}
+
+fn door(at: [f64; 2], width: f64, mark: Option<&str>, height: f64) -> Value {
+    let mut op = json!({"op": "opening", "type": "door", "at": at, "width": width, "height": height});
+    if let Some(mark) = mark {
+        op["mark"] = json!(mark);
+    }
+    op
+}
+
+/// Doors `D1` (900 × 2200) twice and `D2` (800 × 2100) once, and window `S1` (1200 × 1400).
+fn openings() -> Vec<Value> {
+    vec![
+        closed_wall(),
+        door([1500.0, 0.0], 900.0, Some("D1"), 2200.0),
+        door([4500.0, 0.0], 900.0, Some("D1"), 2200.0),
+        door([3000.0, 4000.0], 800.0, Some("D2"), 2100.0),
+        json!({"op": "opening", "type": "window", "at": [6000, 2000], "width": 1200, "height": 1400, "mark": "S1"}),
+    ]
+}
+
+fn schedule(kind: &str) -> Value {
+    json!({"op": "schedule", "kind": kind, "at": [0, -3000]})
+}
+
+fn tables(s: &Session) -> Vec<Entity> {
+    s.doc().unwrap().model.iter().filter(|e| matches!(&e.kind, EntityKind::Table(_))).map(|e| (**e).clone()).collect()
+}
+
+fn the_table(s: &Session) -> (Entity, cadcraft_engine::doc::Table) {
+    let all = tables(s);
+    assert_eq!(all.len(), 1, "one table");
+    let EntityKind::Table(t) = &all[0].kind else { unreachable!() };
+    (all[0].clone(), t.clone())
+}
+
+fn texts_of(row: &[cadcraft_engine::doc::TableCell]) -> Vec<String> {
+    row.iter().map(|c| c.text.clone()).collect()
+}
+
+/// The rows after the title and the header.
+fn schedule_rows(s: &Session) -> Vec<Vec<String>> {
+    let (_, t) = the_table(s);
+    assert!(t.title && t.header);
+    t.cells[2..].iter().map(|r| texts_of(r)).collect()
+}
+
+#[test]
+fn schedule_groups_doors_by_mark() {
+    let mut s = metric();
+    let mut ops = openings();
+    ops.push(schedule("door"));
+    apply(&mut s, json!(ops));
+    assert_eq!(schedule_rows(&s), [["D1", "900x2200", "2", ""], ["D2", "800x2100", "1", ""]]);
+    let (_, t) = the_table(&s);
+    assert_eq!(t.cells[0][0].text, "BẢNG THỐNG KÊ CỬA");
+    assert_eq!(texts_of(&t.cells[1]), ["KÝ HIỆU", "KÍCH THƯỚC", "SỐ LƯỢNG", "QUY CÁCH"]);
+}
+
+#[test]
+fn schedule_all_lists_windows_too() {
+    let mut s = metric();
+    let mut ops = openings();
+    ops.push(schedule("all"));
+    apply(&mut s, json!(ops));
+    let rows = schedule_rows(&s);
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert_eq!((rows[0][0].as_str(), rows[1][0].as_str()), ("D1", "D2"));
+    assert_eq!(rows[2], ["S1", "1200x1400", "1", ""]);
+}
+
+#[test]
+fn schedule_window_lists_windows_only() {
+    let mut s = metric();
+    let mut ops = openings();
+    ops.push(schedule("window"));
+    apply(&mut s, json!(ops));
+    assert_eq!(schedule_rows(&s), [["S1", "1200x1400", "1", ""]]);
+}
+
+#[test]
+fn marks_sort_naturally() {
+    let mut s = metric();
+    let ops = json!([
+        closed_wall(),
+        door([1000.0, 0.0], 900.0, Some("D10"), 2200.0),
+        door([3000.0, 0.0], 900.0, Some("D2"), 2200.0),
+        door([5000.0, 0.0], 900.0, Some("D1"), 2200.0),
+        schedule("door"),
+    ]);
+    apply(&mut s, ops);
+    let marks: Vec<String> = schedule_rows(&s).into_iter().map(|r| r[0].clone()).collect();
+    assert_eq!(marks, ["D1", "D2", "D10"]);
+}
+
+#[test]
+fn unmarked_openings_are_listed_under_a_dash() {
+    let mut s = metric();
+    let ops = json!([closed_wall(), door([1500.0, 0.0], 900.0, Some("D1"), 2200.0), door([4500.0, 0.0], 800.0, None, 2100.0), schedule("door")]);
+    let r = apply(&mut s, ops);
+    let rows = schedule_rows(&s);
+    assert_eq!(rows[0][0], "D1");
+    assert_eq!(rows[1], ["—", "800x2100", "1", ""]);
+    let w = warning(&r, "UNMARKED_OPENINGS").unwrap_or_else(|| panic!("{r}"));
+    assert_eq!(w["message"], "1 openings have no mark; they are listed under —");
+}
+
+#[test]
+fn same_mark_different_sizes_warns() {
+    let mut s = metric();
+    let ops =
+        json!([closed_wall(), door([1500.0, 0.0], 900.0, Some("D1"), 2200.0), door([4500.0, 0.0], 1000.0, Some("D1"), 2200.0), schedule("door")]);
+    let r = apply(&mut s, ops);
+    let w = warning(&r, "MARK_SIZES_DIFFER").unwrap_or_else(|| panic!("{r}"));
+    assert_eq!(w["message"], "openings marked D1 have different sizes: 900x2200, 1000x2200");
+    assert_eq!(schedule_rows(&s), [["D1", "900x2200, 1000x2200", "2", ""]]);
+}
+
+#[test]
+fn standard_header_is_used() {
+    let mut s = metric();
+    let mut ops = openings();
+    ops.push(schedule("door"));
+    let standard = json!({"id": "lpc", "schedules": {"door": {"title": "T", "header": ["a", "b", "c", "d"]}}});
+    apply(&mut s, json!({"standard": standard, "ops": ops}));
+    let (_, t) = the_table(&s);
+    assert_eq!(t.cells[0][0].text, "T");
+    assert_eq!(texts_of(&t.cells[1]), ["a", "b", "c", "d"]);
+}
+
+#[test]
+fn no_openings_refused() {
+    let e = refusal(json!([schedule("door")]));
+    assert!(e.contains("there is no tagged door to list"), "{e}");
+}
+
+#[test]
+fn a_schedule_is_a_tagged_table_on_the_table_layer() {
+    let mut s = metric();
+    let mut ops = openings();
+    let mut op = schedule("door");
+    op["id"] = json!("DS1");
+    ops.push(op);
+    let region = json!({"name": "T1", "origin": [-5000, -9000], "size": [20000, 20000]});
+    let r = apply(&mut s, json!({"scale": "1:100", "region": region, "ops": ops}));
+    assert_eq!(r["ops"][5]["id"], "DS1");
+    let (e, t) = the_table(&s);
+    assert_eq!(e.common.layer, "A-TABL");
+    assert!((t.text_height - 250.0).abs() <= TOL, "text height {}", t.text_height);
+    assert!((t.insert.x - 0.0).abs() <= TOL && (t.insert.y + 3000.0).abs() <= TOL, "{:?}", t.insert);
+    let tag = tag_of(&s, e.handle).unwrap();
+    assert_eq!((tag["kind"].as_str(), tag["symbol"].as_str(), tag["id"].as_str()), (Some("symbol"), Some("schedule"), Some("DS1")), "{tag}");
+    assert_eq!((tag["lists"].as_str(), tag["region"].as_str()), (Some("door"), Some("T1")), "{tag}");
+    let again = json!({"ops": [{"op": "north_arrow", "at": [0, 0], "id": "DS1"}]});
+    let err = s.execute("arch.apply", &again).unwrap_err().to_string();
+    assert!(err.contains("a symbol with id `DS1` is already in the drawing"), "{err}");
 }

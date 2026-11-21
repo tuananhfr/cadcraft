@@ -485,7 +485,7 @@ fn draw_tag(cx: &mut Ctx, id: &str, data: &Value, spot: &Spot, kind: OpeningKind
 }
 
 /// The tag's size line: width × height in whole millimetres (`900x2200`), or the width alone.
-fn size_text(data: &Value, units_per_mm: f64) -> String {
+pub(crate) fn size_text(data: &Value, units_per_mm: f64) -> String {
     let mm = |v: f64| format!("{}", (v / units_per_mm).round() + 0.0);
     let width = data.get("width").and_then(Value::as_f64).unwrap_or_default();
     match data.get("height").and_then(Value::as_f64) {
