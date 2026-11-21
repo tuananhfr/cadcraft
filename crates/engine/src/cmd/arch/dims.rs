@@ -12,6 +12,7 @@ use serde_json::{Map, Value, json};
 
 use super::modify::coord;
 use super::ops::Dims;
+use super::styles::DimSize;
 use super::wall::{self, Shape, VALID_TOL};
 use super::{Build, Ctx, LIMIT, Role, invalid, opening, point, positive, tag, units};
 use crate::assoc::SnapIndex;
@@ -52,17 +53,23 @@ impl Build for Dims {
         if !(self.offset.is_finite() && self.offset.abs() <= super::LIMIT) {
             return Err(invalid("`offset` must be a finite number"));
         }
-        let text_height = positive("text_height", self.text_height.unwrap_or(units::DIM_TEXT_MM * cx.paper))?;
+        let text_height = match self.text_height {
+            Some(h) => Some(positive("text_height", h)?),
+            None => default_text_height(cx)?,
+        };
         let id = tag::new_id(None, "d", &tag::ids(cx.doc, KIND), KIND)?;
         let refs: Vec<Value> = refs_for(cx, &pts).iter().map(|r| r.as_ref().map_or(Value::Null, Ref::json)).collect();
-        let data = json!({
+        let mut data = json!({
             "id": id,
             "points": pts.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(),
             "offset": self.offset,
             "overall": self.overall,
-            "text_height": text_height,
             "refs": refs,
         });
+        // Without it the chain is redrawn at the scale and in the style of the batch that redraws it.
+        if let Some(h) = text_height {
+            data["text_height"] = json!(h);
+        }
         let made = chain(cx, &pts, self.offset, self.overall, text_height)?;
         for h in &made {
             cx.doc.modify_entity(*h, |e| tag::tag(&mut e.common, KIND, &data))?;
@@ -293,8 +300,8 @@ fn redraw(cx: &mut Ctx, old: &[Handle], data: &Value) -> Result<Vec<Handle>> {
     let offset = data.get("offset").and_then(Value::as_f64).ok_or_else(unreadable)?;
     let overall = data.get("overall").and_then(Value::as_bool).unwrap_or(false);
     let text_height = match data.get("text_height").and_then(Value::as_f64) {
-        Some(h) => positive("text_height", h)?,
-        None => units::DIM_TEXT_MM * cx.paper,
+        Some(h) => Some(positive("text_height", h)?),
+        None => None,
     };
     let look = old.first().and_then(|h| cx.doc.entity(*h)).map(|e| e.common.clone());
     for h in old {
@@ -312,10 +319,20 @@ fn redraw(cx: &mut Ctx, old: &[Handle], data: &Value) -> Result<Vec<Handle>> {
     Ok(made)
 }
 
+/// The text height a chain gets when its op gives none: the default paper height at the batch's
+/// scale, unless the standard's style sizes its text itself.
+fn default_text_height(cx: &Ctx) -> Result<Option<f64>> {
+    match cx.styles.dim_size {
+        DimSize::Text => Ok(Some(positive("text_height", cx.scale.size(units::DIM_TEXT_MM))?)),
+        DimSize::Style | DimSize::Scaled(_) => Ok(None),
+    }
+}
+
 /// Linear dimensions between consecutive `pts` along first → last, their line `offset` from the
 /// points (positive to the left of that direction), plus one first-to-last dimension further out
-/// when `overall`. Their text is `text_height` tall in drawing units.
-pub(crate) fn chain(cx: &mut Ctx, pts: &[Vec2], offset: f64, overall: bool, text_height: f64) -> Result<Vec<Handle>> {
+/// when `overall`. Their text is `text_height` tall in drawing units; `None`: as the batch's
+/// dimension style sizes it.
+pub(crate) fn chain(cx: &mut Ctx, pts: &[Vec2], offset: f64, overall: bool, text_height: Option<f64>) -> Result<Vec<Handle>> {
     let (Some(&first), Some(&last)) = (pts.first(), pts.last()) else { return Err(invalid("`points` needs at least two points")) };
     let length = first.dist(last);
     if length <= EPS {
@@ -334,7 +351,21 @@ pub(crate) fn chain(cx: &mut Ctx, pts: &[Vec2], offset: f64, overall: bool, text
     let rotation = along.angle();
     let styles = cx.styles;
     let style = styles.dims.as_str();
-    let scale = dim_scale(cx.doc, style, text_height);
+    let text_height = match text_height {
+        Some(h) => Some(h),
+        None => default_text_height(cx)?,
+    };
+    let scale = match (text_height, styles.dim_size) {
+        (Some(h), _) => Some(dim_scale(cx.doc, style, h)),
+        (None, DimSize::Scaled(k)) => {
+            if !cx.warnings.iter().any(|w| w.code == "DIMSTYLE_SCALED") {
+                let message = format!("the standard has no dimension style for {}; dimensions use `{style}` with DIMSCALE {k}", cx.scale.name);
+                cx.warn("DIMSTYLE_SCALED", message);
+            }
+            Some(k)
+        }
+        (None, _) => None,
+    };
     // Dimensions add no snap candidates, so one index serves the whole chain.
     let snaps = assoc(cx.doc).then(|| SnapIndex::new(cx.doc, &Space::Model));
     let mut pairs: Vec<(Vec2, Vec2, f64)> = pts.windows(2).filter_map(|w| Some((*w.first()?, *w.get(1)?, offset))).collect();
@@ -348,7 +379,9 @@ pub(crate) fn chain(cx: &mut Ctx, pts: &[Vec2], offset: f64, overall: bool, text
         // The dimension line passes through `at`, `off` from the first point.
         let at = b + normal * (off - (b - first).dot(normal));
         let mut dm = linear(cx.doc, style, a, b, at, rotation);
-        dm.overrides.insert("scale".into(), json!(scale));
+        if let Some(scale) = scale {
+            dm.overrides.insert("scale".into(), json!(scale));
+        }
         if let Some(snaps) = &snaps {
             dm.assoc = snaps.auto_assoc(&[("p13", a), ("p14", b)]);
         }

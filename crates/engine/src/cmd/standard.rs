@@ -442,9 +442,11 @@ fn read_library(file: &LibraryFile) -> Result<Drawing> {
 
 /// Makes `1:n` the current annotation scale when the drawing is still at 1:1; whether it changed.
 fn set_scale(d: &mut Drawing, n: u32) -> bool {
-    if !d.current_anno_scale().has_factor(1.0) {
-        return false;
-    }
+    d.current_anno_scale().has_factor(1.0) && make_current(d, n)
+}
+
+/// Makes `1:n` the current annotation scale, adding it to the scale list when missing; whether it changed.
+pub(crate) fn make_current(d: &mut Drawing, n: u32) -> bool {
     let name = format!("1:{n}");
     let spelled = match d.anno_scale(&name) {
         Some(sc) => sc.name.clone(),

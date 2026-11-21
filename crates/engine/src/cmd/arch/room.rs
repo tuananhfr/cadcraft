@@ -58,7 +58,7 @@ impl Room {
     /// The room's outline and holes: its boundary, or the loop of walls around its pick.
     fn outline(&self, cx: &mut Ctx) -> Result<RoomFace> {
         let name = line("name", &self.name)?;
-        positive("text_height", self.text_height.unwrap_or(units::ROOM_TEXT_MM * cx.paper))?;
+        positive("text_height", self.text_height.unwrap_or_else(|| room_text_height(cx)))?;
         let face = match (&self.boundary, &self.pick, &self.close) {
             (Some(_), None, Some(_)) => return Err(invalid("`close` needs `pick`")),
             (Some(b), None, None) => RoomFace { outer: boundary(b)?, holes: Vec::new() },
@@ -114,13 +114,18 @@ impl Room {
     }
 }
 
+/// The default height of a room's texts: the standard's room height on paper, else 3 mm.
+fn room_text_height(cx: &Ctx) -> f64 {
+    cx.scale.size(cx.standard.and_then(|s| s.text_mm.room).unwrap_or(units::ROOM_TEXT_MM))
+}
+
 /// Write `room` with `face` as its outline: its name over its area, and its tag. A new room
 /// replaces one drawn in the same space; `old` is drawn again in place, keeping its id, layer,
 /// properties and other tag fields. Returns the id, the area in m² and the texts.
 fn put(cx: &mut Ctx, room: &Room, face: RoomFace, old: Option<&Old>) -> Result<(String, f64, Vec<Handle>)> {
     let RoomFace { outer: outline, holes } = face;
     let name = line("name", &room.name)?;
-    let height = positive("text_height", room.text_height.unwrap_or(units::ROOM_TEXT_MM * cx.paper))?;
+    let height = positive("text_height", room.text_height.unwrap_or_else(|| room_text_height(cx)))?;
     let area = (shoelace(&outline).abs() - holes.iter().map(|h| shoelace(h).abs()).sum::<f64>()) * square_metres(cx.doc);
     let label = format!("S = {area:.1} m²").replace('.', ",");
     let (id, looks, legacy) = match old {

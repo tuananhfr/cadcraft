@@ -25,6 +25,7 @@ mod raw;
 mod rebuild;
 mod report;
 mod room;
+mod standard;
 mod styles;
 mod tag;
 mod text;
@@ -47,6 +48,7 @@ use layers::LayerNames;
 pub(crate) use layers::{Layers, Role};
 use locate::FrameName;
 use ops::{Op, Pt, Raw};
+use standard::{Scale, Standard};
 use styles::{StyleNames, Styles};
 pub(crate) use tag::is_adopted;
 
@@ -65,8 +67,9 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       (the user's walls there redrawn in place as arch.apply walls; their labelled upright and level \
                       axes tagged as one new grid, ids g<n>:<label>; their room names inside closed loops of walls tagged \
                       as rooms, the loop as boundary; axes and texts stay as drawn)), \
-                      scale?: plot scale denominator, 1 to 10000 (default 100; default sizes are paper mm at this scale), \
-                      layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?: layer name}, \
+                      scale?: \"1:N\" (default: the drawing's CANNOSCALE unless 1:1, else 1:100; default sizes are paper mm at this scale, \
+                      and CANNOSCALE becomes it), \
+                      layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?, symbol?, table?: layer name}, \
                       wall_fill?: \"solid\" (default) | \"none\" | hatch pattern name (cut walls around the batch are filled again; \
                       adopted walls stay unfilled unless wall_fill is given), \
                       styles?: {text?: text style name (default PICORE-VN, Arial, added when missing), \
@@ -74,7 +77,9 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       region?: {name: 1 to 40 characters, label?: up to 80 characters, origin: [x, y], size: [width, height]} \
                       (the part of the drawing the batch draws in: kept in the drawing by name, replaced when the name is \
                       known, and set on every object the batch's non-raw ops draw), \
-                      frame?: world|ucs, grid_window?: [[x0,y0],[x1,y1]]}";
+                      frame?: world|ucs, grid_window?: [[x0,y0],[x1,y1]], \
+                      standard?: {id, layers?: {role: layer name}, text_style?, dim_styles?: [{scale: \"1:N\", name}], \
+                      text_mm?: {text?, room?}} (set by pi-core; layers and styles given above win)}";
 
 /// The most ops one batch takes.
 const MAX_OPS: usize = 500;
@@ -95,18 +100,17 @@ pub(crate) struct Warning {
 }
 
 /// What a non-raw op builds on: the batch's copy of the drawing, the layers by role, the text and
-/// dimension styles, the batch's warnings, the text boxes measured so far and the op's index in the batch.
+/// dimension styles, the plot scale, the standard, the batch's warnings, the text boxes measured
+/// so far and the op's index in the batch.
 /// The op sets `id` to the id of the wall, opening or room it made, given or generated, and puts
 /// in `facts` what else its result reports.
 pub(crate) struct Ctx<'a> {
     pub doc: &'a mut Drawing,
     pub layers: &'a Layers,
     pub styles: &'a Styles,
-    /// Drawing units per paper millimetre at the batch's plot scale: a default size is its paper
-    /// size times this.
-    pub paper: f64,
-    /// The batch's plot scale denominator.
-    pub scale: f64,
+    /// The batch's plot scale: a default size is given in paper millimetres.
+    pub scale: Scale,
+    pub standard: Option<&'a Standard>,
     pub warnings: &'a mut Vec<Warning>,
     pub texts: &'a mut place::TextBoxes,
     pub op: usize,
@@ -122,12 +126,14 @@ pub(crate) struct Ctx<'a> {
 impl Ctx<'_> {
     /// Add `kind` to model space on the layer of `role`.
     pub(crate) fn add(&mut self, role: Role, kind: EntityKind) -> Result<Handle> {
+        self.warn_missing_layer(role);
         let common = self.layers.common(self.doc, role);
         Ok(self.doc.add(&Space::Model, common, kind)?)
     }
 
     /// Add `kind` like [`Ctx::add`], tagged as an arch object of `tag_kind` with `data`.
     pub(crate) fn add_tagged(&mut self, role: Role, kind: EntityKind, tag_kind: &str, data: &Value) -> Result<Handle> {
+        self.warn_missing_layer(role);
         let mut common = self.layers.common(self.doc, role);
         tag::tag(&mut common, tag_kind, data);
         Ok(self.doc.add(&Space::Model, common, kind)?)
@@ -137,14 +143,24 @@ impl Ctx<'_> {
         self.warnings.push(Warning { code, op: self.op, message: message.into() });
     }
 
+    fn warn_missing_layer(&mut self, role: Role) {
+        let layers = self.layers;
+        if let Some(name) = layers.standard_missing(self.doc, role) {
+            self.warn(
+                "STANDARD_LAYER_MISSING",
+                format!("layer `{name}` of the standard is not in the drawing; it was created with arch.apply's defaults"),
+            );
+        }
+    }
+
     /// The same batch drawing in `layers`, so a redrawn object goes back on the layer it was on.
     pub(crate) fn on_layers<'b>(&'b mut self, layers: &'b Layers) -> Ctx<'b> {
         Ctx {
             doc: &mut *self.doc,
             layers,
             styles: self.styles,
-            paper: self.paper,
-            scale: self.scale,
+            scale: self.scale.clone(),
+            standard: self.standard,
             warnings: &mut *self.warnings,
             texts: &mut *self.texts,
             op: self.op,
@@ -166,7 +182,7 @@ pub(crate) trait Build {
 struct Params {
     ops: Vec<Value>,
     #[serde(default)]
-    scale: Option<f64>,
+    scale: Option<String>,
     #[serde(default)]
     layers: LayerNames,
     #[serde(default)]
@@ -179,20 +195,23 @@ struct Params {
     frame: FrameName,
     #[serde(default)]
     grid_window: Option<[Pt; 2]>,
+    #[serde(default)]
+    standard: Option<Standard>,
 }
 
-/// A parsed batch: its ops, the layers by role, the plot scale denominator, the styles named, how
-/// cut walls are filled (`None`: not given), the region it draws in, the frame its points are
-/// given in and the window that picks among repeated axis names.
+/// A parsed batch: its ops, the layers by role, the N of the plot scale given, the styles named,
+/// how cut walls are filled (`None`: not given), the region it draws in, the frame its points are
+/// given in, the window that picks among repeated axis names and the standard it draws by.
 struct Batch {
     ops: Vec<Op>,
     layers: Layers,
-    scale: f64,
+    scale: Option<u32>,
     styles: StyleNames,
     wall_fill: Option<WallFill>,
     region: Option<AgentRegion>,
     frame: FrameName,
     grid_window: Option<[Vec2; 2]>,
+    standard: Option<Standard>,
 }
 
 fn parse(p: &Value) -> Result<Batch> {
@@ -200,9 +219,13 @@ fn parse(p: &Value) -> Result<Batch> {
     if params.ops.is_empty() || params.ops.len() > MAX_OPS {
         return Err(invalid(format!("`ops` needs 1 to {MAX_OPS} operations")));
     }
-    let scale = params.scale.unwrap_or(units::DEFAULT_SCALE);
-    if !(1.0..=units::MAX_SCALE).contains(&scale) {
-        return Err(invalid(format!("`scale` must be a plot scale denominator from 1 to {}", units::MAX_SCALE)));
+    let scale = params
+        .scale
+        .as_deref()
+        .map(|t| super::standard::parse_scale(t).ok_or_else(|| invalid("`scale` must be \"1:N\" with N from 1 to 100000")))
+        .transpose()?;
+    if let Some(standard) = &params.standard {
+        standard.check()?;
     }
     if let Some(fill) = &params.wall_fill {
         fill.check()?;
@@ -219,22 +242,24 @@ fn parse(p: &Value) -> Result<Batch> {
         .collect::<Result<_>>()?;
     Ok(Batch {
         ops,
-        layers: Layers::new(&params.layers).map_err(invalid)?,
+        layers: Layers::new(&params.layers, params.standard.as_ref()).map_err(invalid)?,
         scale,
         styles: params.styles,
         wall_fill: params.wall_fill,
         region,
         frame: params.frame,
         grid_window,
+        standard: params.standard,
     })
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let mut batch = parse(p)?;
     let entry = Entry::take(s)?;
-    locate::resolve(&entry.doc, &mut batch.ops, batch.frame, batch.grid_window, batch.scale)?;
+    let scale = Scale::pick(&entry.doc, batch.scale);
+    locate::resolve(&entry.doc, &mut batch.ops, batch.frame, batch.grid_window, scale.k)?;
     let (before, uid, editing) = (entry.doc.clone(), entry.uid, entry.editing);
-    let applied = apply(s, &entry, &batch);
+    let applied = apply(s, &entry, &batch, &scale);
     entry.restore(s, applied.is_err());
     let applied = applied?;
     // The passes `execute` runs after other commands, run before the check: it then describes
@@ -242,7 +267,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     if s.state().is_ok_and(|st| st.block_edit.is_some()) == editing {
         s.after_edit(Some(&before), Some(uid), true);
     }
-    Ok(outcome(&tab(s, uid)?.doc, applied))
+    Ok(outcome(&tab(s, uid)?.doc, applied, &scale.name, batch.standard.as_ref().map(|st| st.id.as_str())))
 }
 
 /// The tab as the batch found it (Decision 3).
@@ -318,8 +343,8 @@ struct Applied {
     fills: Vec<Handle>,
 }
 
-fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
-    let Batch { ops, layers, scale, styles: names, wall_fill, region, .. } = batch;
+fn apply(s: &mut Session, entry: &Entry, batch: &Batch, scale: &Scale) -> Result<Applied> {
+    let Batch { ops, layers, styles: names, wall_fill, region, standard, .. } = batch;
     let mut warnings: Vec<Warning> = units_warning(&entry.doc).into_iter().collect();
     let guard = crate::remote::turn_base(tab(s, entry.uid)?);
     // Built ops go into one copy of the drawing; it is put in place before a raw op so the raw
@@ -340,21 +365,25 @@ fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
                 }
                 let Some(doc) = work.as_mut() else { return Err(EngineError::NoDocument) };
                 if batch_styles.is_none() {
-                    let resolved = styles::resolve(doc, names)?;
+                    // The next batch and the sheet's viewports then agree with this one.
+                    if let Some(n) = scale.denominator() {
+                        super::standard::make_current(doc, n);
+                    }
+                    let resolved = styles::resolve(doc, names, standard.as_ref(), scale.k)?;
                     if let Some(message) = resolved.replaced_warning() {
                         warnings.push(Warning { code: "TEXT_STYLE_FALLBACK", op: i, message });
                     }
+                    warnings.extend(resolved.notes.iter().map(|(code, message)| Warning { code, op: i, message: message.clone() }));
                     batch_styles = Some(resolved);
                 }
                 let Some(styles) = batch_styles.as_ref() else { return Err(EngineError::NoDocument) };
-                // Per op, since a raw op before it may have changed the drawing's units.
-                let paper = units::model_per_paper_mm(doc, *scale);
                 let mut cx = Ctx {
+                    // Per op, since a raw op before it may have changed the drawing's units.
+                    scale: scale.on(doc),
                     doc,
                     layers,
                     styles,
-                    paper,
-                    scale: *scale,
+                    standard: standard.as_ref(),
                     warnings: &mut warnings,
                     texts: &mut texts,
                     op: i,
@@ -406,14 +435,13 @@ fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
                 work = Some(tab(s, entry.uid)?.doc.as_ref().clone());
             }
             let Some(doc) = work.as_mut() else { return Err(EngineError::NoDocument) };
-            let paper = units::model_per_paper_mm(doc, *scale);
             let op = ops.len().saturating_sub(1);
             let mut cx = Ctx {
+                scale: scale.on(doc),
                 doc,
                 layers,
                 styles,
-                paper,
-                scale: *scale,
+                standard: standard.as_ref(),
                 warnings: &mut warnings,
                 texts: &mut texts,
                 op,
@@ -445,7 +473,7 @@ fn apply(s: &mut Session, entry: &Entry, batch: &Batch) -> Result<Applied> {
 
 /// The result of a finished batch on the drawing `doc` it left. Its check looks only at the
 /// batch's own objects in its bbox: the user's earlier work there is not the agent's to fix.
-fn outcome(doc: &Drawing, applied: Applied) -> Value {
+fn outcome(doc: &Drawing, applied: Applied, scale: &str, standard: Option<&str>) -> Value {
     let results = settle(doc, applied.results);
     let batch: HashSet<Handle> = results.iter().flat_map(|m| m.handles.iter().copied()).collect();
     let bbox = batch.iter().filter_map(|h| doc.entity(*h)).fold(applied.swept, |b, e| b.union(&covers(doc, e)));
@@ -454,7 +482,7 @@ fn outcome(doc: &Drawing, applied: Applied) -> Value {
     } else {
         check::check(doc, &check::Scope::batch(bbox, batch), &check::Rule::ALL, check::ROOM_MIN_M2, report::CHECK_LIMIT)
     };
-    report::result(results, bbox, &applied.warnings, &applied.fills, check)
+    report::result(results, bbox, &applied.warnings, &applied.fills, check, scale, standard)
 }
 
 /// An op's result before the batch is settled; `wall` is the id of the wall a wall op drew.

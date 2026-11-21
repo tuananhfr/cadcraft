@@ -231,6 +231,7 @@ mod tests {
     use serde_json::{Map, json};
 
     use super::super::layers::LayerNames;
+    use super::super::standard::Scale;
     use super::super::styles::{self, StyleNames};
     use super::super::{Ctx, Layers, place, tag, wall};
     use super::*;
@@ -286,15 +287,16 @@ mod tests {
         let mut doc = s.doc().unwrap().clone();
         let before = drawn(&doc);
         assert!(before.0.len() > 20, "{before:?}");
-        let layers = Layers::new(&LayerNames::default()).unwrap();
-        let styles = styles::resolve(&mut doc, &StyleNames::default()).unwrap();
+        let layers = Layers::new(&LayerNames::default(), None).unwrap();
+        let styles = styles::resolve(&mut doc, &StyleNames::default(), None, 100.0).unwrap();
+        let scale = Scale::pick(&doc, Some(100));
         let (mut warnings, mut texts) = (Vec::new(), place::TextBoxes::default());
         let mut cx = Ctx {
             doc: &mut doc,
             layers: &layers,
             styles: &styles,
-            paper: 100.0,
-            scale: 100.0,
+            scale,
+            standard: None,
             warnings: &mut warnings,
             texts: &mut texts,
             op: 0,

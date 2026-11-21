@@ -110,7 +110,7 @@ pub(crate) fn refresh(cx: &mut Ctx, area: Bounds2, mode: &WallFill, bare: &BTree
         .map(|b| (Bounds2::from_points(b.corners), b))
         .collect();
     let eps = walls.values().map(|s| s.thickness).fold(f64::INFINITY, f64::min) * INSIDE;
-    let scale = units::linetype_scale(cx.doc, cx.scale);
+    let scale = units::linetype_scale(cx.doc, cx.scale.k);
     let mut made = Vec::new();
     for face in loops::bounded_faces(&segments) {
         let Some(p) = inside_point(&face.outer, eps) else { continue };

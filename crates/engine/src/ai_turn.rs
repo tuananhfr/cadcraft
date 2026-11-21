@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use cadcraft_doc::{Drawing, Entity, Handle};
+use cadcraft_doc::{Drawing, Entity, HVal, Handle, Header};
 
 use crate::{EngineError, Result, Session, Snapshot};
 
@@ -71,8 +71,9 @@ fn only_added<T: PartialEq>(before: &[T], after: &[T], name: impl Fn(&T) -> &str
     before.iter().eq(after.iter().filter(known))
 }
 
-/// Whether `before` and `after` differ in anything but model-space entities, `handseed` and the
-/// layer, linetype, text style, dimension style and block records `after` added.
+/// Whether `before` and `after` differ in anything but model-space entities, `handseed`, the
+/// layer, linetype, text style, dimension style, block and annotation scale records `after` added,
+/// and `CANNOSCALE`, which the turn's drafting sets to the scale it draws at.
 pub fn outside_model(before: &Drawing, after: &Drawing) -> bool {
     if std::ptr::eq(before, after) {
         return false;
@@ -114,8 +115,9 @@ pub fn outside_model(before: &Drawing, after: &Drawing) -> bool {
         && only_added(linetypes, &after.linetypes, |r| r.name.as_str())
         && only_added(text_styles, &after.text_styles, |r| r.name.as_str())
         && only_added(dim_styles, &after.dim_styles, |r| r.name.as_str())
+        && only_added(scales, &after.scales, |r| r.name.as_str())
         && blocks_kept;
-    let same_rest = *header == after.header
+    let same_rest = same_header(header, &after.header)
         && same(foreign, &after.foreign)
         && *mleader_styles == after.mleader_styles
         && *table_styles == after.table_styles
@@ -131,7 +133,6 @@ pub fn outside_model(before: &Drawing, after: &Drawing) -> bool {
         && *plot_style_tables == after.plot_style_tables
         && *constraints == after.constraints
         && *parametric == after.parametric
-        && *scales == after.scales
         && *hidden_objects == after.hidden_objects
         && *read_notes == after.read_notes
         && *refedit == after.refedit
@@ -139,6 +140,16 @@ pub fn outside_model(before: &Drawing, after: &Drawing) -> bool {
         && *agent == after.agent;
     !(same_tables && same_rest)
 }
+
+/// The headers are the same but for `CANNOSCALE`.
+fn same_header(before: &Header, after: &Header) -> bool {
+    fn rest(h: &Header) -> impl Iterator<Item = (&String, &HVal)> {
+        h.vars.iter().filter(|(name, _)| name.as_str() != CANNOSCALE)
+    }
+    rest(before).eq(rest(after))
+}
+
+const CANNOSCALE: &str = "CANNOSCALE";
 
 /// The record of one AI turn on one tab, built from each of its edits. It holds no session, so
 /// the host keeps it for as long as the turn awaits Keep or Discard.
@@ -357,6 +368,11 @@ impl Session {
                 doc.remove_entity(*h);
                 doc.model.push((**was).clone());
             }
+        }
+        // Drafting at a scale is the turn's; the base's annotation scale comes back with the rest.
+        match ledger.base.header.get(CANNOSCALE) {
+            Some(v) => doc.header.set(CANNOSCALE, v.clone()),
+            None => drop(doc.header.vars.remove(CANNOSCALE)),
         }
         let used = crate::cmd::used_layers(&doc);
         let current = doc.header.str("CLAYER", "0");
