@@ -10,7 +10,7 @@ use cadcraft_engine::Session;
 use cadcraft_engine::doc::color::Color;
 use cadcraft_engine::doc::geom::{PolyVertex, Vec2, Vec3};
 use cadcraft_engine::doc::{Arc as ArcKind, Block, Common, Entity, EntityKind, Handle, Insert, Line, Lineweight, LwPolyline, Space};
-use cadcraft_engine::remote::with_remote_input;
+use cadcraft_engine::remote::{with_confirmed, with_remote_input};
 use common::arch::{apply, tag_of, tagged};
 use serde_json::{Value, json};
 
@@ -273,4 +273,85 @@ fn adopt_takes_back_a_hand_edited_ai_wall_whole() {
     assert_runs(&face_at_y(&s, id, 120.0), &[[0.0, 6000.0]]);
     assert_runs(&face_at_y(&s, id, -100.0), &[[0.0, 6000.0]]);
     assert!(findings(&mut s).iter().all(|f| f["code"] != "ARCH_STALE"), "nothing is stale");
+}
+
+#[test]
+fn moving_an_adopted_wall_keeps_the_users_door_block() {
+    let (mut s, _) = user_wall();
+    door_block(&mut s, "DOOR");
+    let door = put(&mut s, "A-DOOR", insert_at("DOOR", 440742.0, 27485.0));
+    apply(&mut s, json!([adopt_at(438000.0, 27430.0)]));
+    let id = tag_of(&s, door).expect("the door block is tagged")["id"].as_str().unwrap().to_string();
+    apply(&mut s, json!([{"op": "move", "kind": "wall", "id": "w1", "by": [0, 500]}]));
+    let d = s.doc().unwrap();
+    let EntityKind::Insert(ins) = &d.entity(door).expect("the same block is there").kind else { panic!("not an insert") };
+    assert!((ins.insert.x - 440742.0).abs() <= TOL && (ins.insert.y - 27985.0).abs() <= TOL, "{:?}", ins.insert);
+    let tag = tag_of(&s, door).expect("the block is still the opening");
+    assert_eq!((tag["id"].as_str(), tag["wall"].as_str()), (Some(id.as_str()), Some("w1")), "{tag}");
+    assert!(near(&tag["at"][1], 27930.0), "{tag}");
+    // Only the two jambs, 110 across the wall, were drawn again: no swing, no leaf.
+    for h in members(&s, "opening", &id).into_iter().filter(|h| *h != door) {
+        match &d.entity(h).unwrap().kind {
+            EntityKind::Line(l) => assert!(l.a.xy().dist(l.b.xy()) <= 110.0 + TOL, "a leaf line {l:?}"),
+            other => panic!("the opening drew {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn adopt_draws_no_wall_fill() {
+    let (mut s, _) = user_wall();
+    apply(&mut s, json!([adopt_at(438000.0, 27430.0), {"op": "opening", "type": "door", "wall": "w1", "at": [437000, 27430], "width": 900}]));
+    assert!(tagged(&s, "wall_fill").is_empty(), "{:?}", tagged(&s, "wall_fill"));
+}
+
+#[test]
+fn moving_an_adopted_wall_draws_no_fill() {
+    let (mut s, _) = user_wall();
+    apply(&mut s, json!([adopt_at(438000.0, 27430.0)]));
+    apply(&mut s, json!([{"op": "move", "kind": "wall", "id": "w1", "by": [0, 500]}]));
+    assert!(tagged(&s, "wall_fill").is_empty(), "{:?}", tagged(&s, "wall_fill"));
+}
+
+#[test]
+fn deleting_a_wall_adopted_this_turn_needs_confirmation() {
+    let (mut s, _) = user_wall();
+    s.ai_group_touch("s").unwrap();
+    with_remote_input(|| s.execute("arch.apply", &json!({"ops": [adopt_at(438000.0, 27430.0)]}))).unwrap();
+    let drawn: Vec<Handle> = s.doc().unwrap().model.iter().map(|e| e.handle).collect();
+    let delete = json!({"ops": [{"op": "delete", "kind": "wall", "id": "w1"}]});
+    let refused = with_remote_input(|| s.execute("arch.apply", &delete)).unwrap_err().to_string();
+    assert!(refused.starts_with("ERASE_GUARD:"), "{refused}");
+    let now: Vec<Handle> = s.doc().unwrap().model.iter().map(|e| e.handle).collect();
+    assert_eq!(now, drawn, "nothing was changed");
+    with_confirmed(&["erase"], || with_remote_input(|| s.execute("arch.apply", &delete))).unwrap();
+    assert!(members(&s, "wall", "w1").is_empty(), "the wall is gone");
+}
+
+#[test]
+fn adopting_a_hand_edited_ai_wall_keeps_its_openings() {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([
+            {"op": "wall", "path": [[0, 0], [6000, 0]], "thickness": 200},
+            {"op": "opening", "type": "door", "id": "d1", "wall": "w1", "at": [3000, 0], "width": 900},
+        ]),
+    );
+    let end = members(&s, "wall", "w1")
+        .into_iter()
+        .find(|h| matches!(&s.doc().unwrap().entity(*h).unwrap().kind, EntityKind::Line(l) if (l.a.x - 6000.0).abs() <= TOL && (l.b.x - 6000.0).abs() <= TOL))
+        .expect("w1 has an end line at x = 6000");
+    // A face line dragged by hand: the wall is the user's again, its faces still where its tag puts them.
+    s.execute("move", &json!({"handles": [end.hex()], "delta": [500, 0]})).unwrap();
+    let r = apply(&mut s, json!([adopt_at(1000.0, 0.0)]));
+    assert_eq!(r["ops"][0]["adopted"].as_array().map(|a| a.iter().map(|w| w["id"].clone()).collect::<Vec<_>>()), Some(vec![json!("w2")]), "{r}");
+    let d1 = openings(&s).into_iter().find(|o| o["id"] == "d1").unwrap_or_else(|| panic!("no opening d1 in {r}"));
+    assert_eq!((d1["wall"].as_str(), d1["type"].as_str()), (Some("w2"), Some("door")), "{d1}");
+    assert!(openings(&s).iter().all(|o| o["id"] == "d1"), "no second opening in the doorway: {:?}", openings(&s));
+    let stale: Vec<Value> = findings(&mut s)
+        .into_iter()
+        .filter(|f| f["code"] == "ARCH_STALE" && f["message"].as_str().is_some_and(|m| m.starts_with("opening `d1`")))
+        .collect();
+    assert!(stale.is_empty(), "{stale:?}");
 }

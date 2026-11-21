@@ -11,6 +11,14 @@ use crate::Result;
 
 pub(crate) const APP: &str = "PICORE_ARCH";
 
+/// The field `adopt` sets (`true`) on what it redraws of the user's: it stays theirs for the
+/// erase guard, even within the turn that adopted it.
+pub(crate) const ADOPTED: &str = "adopted";
+
+/// The field `adopt` sets (`false`) on a wall it takes back: it is left unfilled unless a batch
+/// gives `wall_fill`.
+pub(crate) const FILL: &str = "fill";
+
 /// A DXF string holds 255 bytes; pieces stay under that on a character boundary.
 const PIECE: usize = 250;
 
@@ -51,6 +59,11 @@ pub(crate) fn set_field(common: &mut Common, key: &str, value: Value) {
         fields.insert(key.into(), value);
     }
     tag(common, &kind, &data);
+}
+
+/// Whether `common`'s arch tag says `adopt` made it of the user's objects.
+pub(crate) fn is_adopted(common: &Common) -> bool {
+    has_tag(common) && read_tag(common).is_some_and(|(_, data)| data.get(ADOPTED) == Some(&Value::Bool(true)))
 }
 
 /// Whether `common` carries arch xdata, judged by the application name alone.

@@ -2,17 +2,17 @@
 //! one hatch per face of the planar graph of wall and jamb lines that lies in a wall, with the
 //! parts standing inside it left out.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use cadcraft_doc::library::{pattern, pattern_for};
 use cadcraft_doc::{Drawing, EntityKind, Handle, Hatch, HatchLoop, entity_bounds};
 use cadcraft_geom::{Bounds2, PolyVertex, Vec2};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::joins::{self, Band};
-use super::tag::read_tag;
-use super::wall::{Shape, VALID_TOL};
+use super::tag::{FILL, read_tag};
+use super::wall::Shape;
 use super::{Ctx, Role, invalid, loops, opening, units, wall};
 use crate::Result;
 
@@ -74,8 +74,8 @@ pub(crate) fn area<'a>(doc: &Drawing, made: impl Iterator<Item = &'a Handle>) ->
 }
 
 /// Replace the tagged wall fills meeting `area` with fills of the wall faces there, unless `mode`
-/// is `none`. Returns the new fills.
-pub(crate) fn refresh(cx: &mut Ctx, area: Bounds2, mode: &WallFill) -> Result<Vec<Handle>> {
+/// is `none`; the walls in `bare` are left unfilled. Returns the new fills.
+pub(crate) fn refresh(cx: &mut Ctx, area: Bounds2, mode: &WallFill, bare: &BTreeSet<String>) -> Result<Vec<Handle>> {
     if area.is_empty() {
         return Ok(Vec::new());
     }
@@ -103,8 +103,12 @@ pub(crate) fn refresh(cx: &mut Ctx, area: Bounds2, mode: &WallFill) -> Result<Ve
         );
         return Ok(Vec::new());
     }
-    let bands: Vec<(Bounds2, Band)> =
-        walls.values().flat_map(|s| joins::bands(s, &[None, None])).map(|b| (Bounds2::from_points(b.corners), b)).collect();
+    let bands: Vec<(Bounds2, Band)> = walls
+        .values()
+        .filter(|s| !bare.contains(&s.id))
+        .flat_map(|s| joins::bands(s, &[None, None]))
+        .map(|b| (Bounds2::from_points(b.corners), b))
+        .collect();
     let eps = walls.values().map(|s| s.thickness).fold(f64::INFINITY, f64::min) * INSIDE;
     let scale = units::linetype_scale(cx.doc, cx.scale);
     let mut made = Vec::new();
@@ -133,6 +137,16 @@ pub(crate) fn refresh(cx: &mut Ctx, area: Bounds2, mode: &WallFill) -> Result<Ve
     Ok(made)
 }
 
+/// The ids of the walls whose tag says `fill: false` (those `adopt` took back).
+pub(crate) fn unfilled(doc: &Drawing) -> BTreeSet<String> {
+    doc.model
+        .iter()
+        .filter_map(|e| read_tag(&e.common))
+        .filter(|(kind, data)| kind == wall::KIND && data.get(FILL) == Some(&Value::Bool(false)))
+        .filter_map(|(_, data)| data.get("id").and_then(Value::as_str).map(str::to_string))
+        .collect()
+}
+
 /// Remove the tagged fills meeting `area`, growing it by each one removed, until no other meets it:
 /// a fill that reached past the area is drawn again whole.
 fn clear(doc: &mut Drawing, mut area: Bounds2) -> Bounds2 {
@@ -157,22 +171,7 @@ fn clear(doc: &mut Drawing, mut area: Bounds2) -> Bounds2 {
 /// The jamb lines of the tagged openings: the line across the wall at each side of the gap. The
 /// other lines of an opening (a door leaf, a window's lines) stay out of the fill's graph.
 fn jambs(doc: &Drawing, walls: &BTreeMap<String, Shape>) -> Vec<(Vec2, Vec2)> {
-    opening::members(doc, walls)
-        .into_iter()
-        .filter_map(|(h, data)| {
-            let Some(EntityKind::Line(l)) = doc.entity(h).map(|e| &e.kind) else { return None };
-            let (wall, at, width) = opening::placed(&data, walls)?;
-            let spot = opening::nearest(std::iter::once(wall), at)?;
-            let (left, right) = wall.offsets();
-            let tol = (wall.thickness * 0.05).min(VALID_TOL);
-            let (a, b) = (l.a.xy(), l.b.xy());
-            let across = |t: f64| {
-                let (p, q) = (spot.at(t, left), spot.at(t, right));
-                (a.near(p, tol) && b.near(q, tol)) || (a.near(q, tol) && b.near(p, tol))
-            };
-            (across(spot.along - width / 2.0) || across(spot.along + width / 2.0)).then_some((a, b))
-        })
-        .collect()
+    opening::members(doc, walls).into_iter().filter_map(|(h, data)| opening::jamb(doc, h, &data, walls)).collect()
 }
 
 /// A point just inside a counter-clockwise loop: the middle of its first edge moved `eps` to the left.

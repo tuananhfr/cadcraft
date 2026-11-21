@@ -1,11 +1,13 @@
 //! The `opening` op: a door or a window in a tagged wall. It snaps onto the wall's centre line,
 //! cuts a gap in both faces with a jamb line at each side, and draws a door leaf with its 90°
-//! swing, or a window's three lines. A gap (from `adopt`) has its jambs only.
+//! swing, or a window's three lines. A gap (from `adopt`) has its jambs only. An opening that
+//! `adopt` made of the user's door block or window lines keeps them (`keep` in its tag): they
+//! move with it and stand for its leaf or glass.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use cadcraft_doc::{Drawing, EntityKind, Handle, entity_bounds};
-use cadcraft_geom::Vec2;
+use cadcraft_geom::{Mat3, Vec2};
 use serde_json::{Value, json};
 
 use super::joins::{edit, line};
@@ -13,6 +15,7 @@ use super::ops::{Hinge, Kind, Opening, OpeningKind, Side};
 use super::tag::{self, read_tag};
 use super::wall::{self, Shape, VALID_TOL};
 use super::{Build, Ctx, LIMIT, Role, invalid, modify, point, positive};
+use crate::cmd::modify::transform_kind;
 use crate::{EngineError, Result};
 
 pub(crate) const KIND: &str = "opening";
@@ -76,6 +79,8 @@ struct Cut<'a> {
     stored: Option<&'a Value>,
     /// The user's door block or window lines, tagged as the opening instead of drawing its own.
     keep: &'a [Handle],
+    /// Where `keep` stood: the point on the centre line and the wall's direction there.
+    kept_at: Option<(Vec2, Vec2)>,
 }
 
 impl Build for Opening {
@@ -106,6 +111,7 @@ impl Build for Opening {
             hinge_toward,
             stored: None,
             keep: &[],
+            kept_at: None,
         };
         let made = cut(cx, &wanted)?;
         cx.id = Some(id);
@@ -115,8 +121,10 @@ impl Build for Opening {
 
 /// Cut a tagged opening again from its tag `data`, which it keeps (id, `seq` and all); `at` is
 /// put back on the wall's centre line. A tag without `hinge` or `side` reads as `start`/`left`.
-/// It fails, naming the opening, when its wall no longer has room for it.
-pub(crate) fn redraw(cx: &mut Ctx, data: &Value) -> Result<Vec<Handle>> {
+/// `keep`, the user's objects of an opening whose tag says `keep`, move rigidly from `kept_at`
+/// (see [`place`]) to its new place and stand for its leaf or glass. It fails, naming the
+/// opening, when its wall no longer has room for it.
+pub(crate) fn redraw(cx: &mut Ctx, data: &Value, keep: &[Handle], kept_at: Option<(Vec2, Vec2)>) -> Result<Vec<Handle>> {
     let id = data.get("id").and_then(Value::as_str).unwrap_or_default();
     let unreadable = || invalid(format!("opening `{id}` cannot be drawn again from its tag"));
     let wall = data.get("wall").and_then(Value::as_str).ok_or_else(unreadable)?;
@@ -136,7 +144,8 @@ pub(crate) fn redraw(cx: &mut Ctx, data: &Value) -> Result<Vec<Handle>> {
         into: None,
         hinge_toward: None,
         stored: Some(data),
-        keep: &[],
+        keep,
+        kept_at,
     };
     cut(cx, &stored)
 }
@@ -145,8 +154,27 @@ pub(crate) fn redraw(cx: &mut Ctx, data: &Value) -> Result<Vec<Handle>> {
 /// block or window lines there, left as drawn) as its door or window. Returns its id and objects.
 pub(crate) fn adopt(cx: &mut Ctx, wall: &str, at: Vec2, width: f64, kind: OpeningKind, keep: &[Handle]) -> Result<(String, Vec<Handle>)> {
     let id = tag::new_id(None, "o", &tag::ids(cx.doc, KIND), KIND)?;
-    let wanted = Cut { id: &id, wall: Some(wall), at, width, kind, hinge: None, side: None, into: None, hinge_toward: None, stored: None, keep };
+    let wanted = Cut {
+        id: &id,
+        wall: Some(wall),
+        at,
+        width,
+        kind,
+        hinge: None,
+        side: None,
+        into: None,
+        hinge_toward: None,
+        stored: None,
+        keep,
+        kept_at: None,
+    };
     let made = cut(cx, &wanted)?;
+    let ours = |d: &Drawing, h: Handle| {
+        d.entity(h).and_then(|e| read_tag(&e.common)).is_some_and(|(k, data)| k == KIND && data.get("id").and_then(Value::as_str) == Some(&id))
+    };
+    for h in made.iter().copied().filter(|h| ours(cx.doc, *h)).collect::<Vec<_>>() {
+        cx.doc.modify_entity(h, |e| tag::set_field(&mut e.common, tag::ADOPTED, json!(true)))?;
+    }
     Ok((id, made))
 }
 
@@ -276,23 +304,38 @@ fn cut(cx: &mut Ctx, c: &Cut) -> Result<Vec<Handle>> {
             }
             data
         }
-        None => json!({
-            "id": id,
-            "type": kind,
-            "wall": spot.wall.id,
-            "at": [centre.x, centre.y],
-            "width": width,
-            "hinge": hinge_name,
-            "side": side_name,
-            "seq": tag::next_seq(cx.doc),
-        }),
+        None => {
+            let mut data = json!({
+                "id": id,
+                "type": kind,
+                "wall": spot.wall.id,
+                "at": [centre.x, centre.y],
+                "width": width,
+                "hinge": hinge_name,
+                "side": side_name,
+                "seq": tag::next_seq(cx.doc),
+            });
+            if !c.keep.is_empty() {
+                data["keep"] = json!(true);
+            }
+            data
+        }
     };
     for t in [t0, t1] {
         made.push(cx.add_tagged(Role::Wall, line(spot.at(t, l), spot.at(t, r)), KIND, &data)?);
     }
     if !c.keep.is_empty() {
+        let moved = c.kept_at.map(|(from, dir)| {
+            let turn = dir.cross(spot.dir).atan2(dir.dot(spot.dir));
+            Mat3::translate(centre).then_before(Mat3::rotate(turn)).then_before(Mat3::translate(-from))
+        });
         for h in c.keep {
-            cx.doc.modify_entity(*h, |e| tag::tag(&mut e.common, KIND, &data))?;
+            cx.doc.modify_entity(*h, |e| {
+                if let Some(m) = &moved {
+                    transform_kind(&mut e.kind, m);
+                }
+                tag::tag(&mut e.common, KIND, &data);
+            })?;
             made.push(*h);
         }
         return Ok(made);
@@ -333,6 +376,34 @@ fn no_longer_fits(id: &str, width: f64, wall: &str) -> EngineError {
 pub(crate) fn on_centre(wall: &Shape, at: Vec2) -> Option<(Vec2, f64)> {
     let spot = nearest(std::iter::once(wall), at)?;
     Some((spot.at(spot.along, wall.centre()), spot.off))
+}
+
+/// The point of `wall`'s centre line nearest `at`, and the wall's direction there: where the
+/// objects an opening keeps stand, so they can follow it.
+pub(crate) fn place(wall: &Shape, at: Vec2) -> Option<(Vec2, Vec2)> {
+    let spot = nearest(std::iter::once(wall), at)?;
+    Some((spot.at(spot.along, wall.centre()), spot.dir))
+}
+
+/// Whether the opening tagged `data` keeps the user's door block or window lines.
+pub(crate) fn keeps(data: &Value) -> bool {
+    data.get("keep").and_then(Value::as_bool) == Some(true)
+}
+
+/// The ends of `h`, a member of the opening tagged `data`, when it is one of its jambs: a line
+/// across its wall at a side of the gap.
+pub(crate) fn jamb(doc: &Drawing, h: Handle, data: &Value, walls: &BTreeMap<String, Shape>) -> Option<(Vec2, Vec2)> {
+    let Some(EntityKind::Line(l)) = doc.entity(h).map(|e| &e.kind) else { return None };
+    let (wall, at, width) = placed(data, walls)?;
+    let spot = nearest(std::iter::once(wall), at)?;
+    let (left, right) = wall.offsets();
+    let tol = (wall.thickness * 0.05).min(VALID_TOL);
+    let (a, b) = (l.a.xy(), l.b.xy());
+    let across = |t: f64| {
+        let (p, q) = (spot.at(t, left), spot.at(t, right));
+        (a.near(p, tol) && b.near(q, tol)) || (a.near(q, tol) && b.near(p, tol))
+    };
+    (across(spot.along - width / 2.0) || across(spot.along + width / 2.0)).then_some((a, b))
 }
 
 /// The entities of the tagged openings, with their tags, that are still where the tag puts them:
