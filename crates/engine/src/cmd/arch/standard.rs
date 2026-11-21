@@ -15,6 +15,9 @@ use crate::cmd::standard::parse_scale;
 /// Plot scale when neither the batch nor the drawing's `CANNOSCALE` gives one.
 const DEFAULT_SCALE: u32 = 100;
 
+/// Longest format the standard may give for a value it writes.
+const MAX_FORMAT: usize = 120;
+
 /// The standard's part `arch.apply` reads. Unknown keys are ignored, so pi-core may send roles
 /// and sections a newer engine knows.
 #[derive(Deserialize)]
@@ -31,6 +34,8 @@ pub(crate) struct Standard {
     /// By symbol kind (`door_tag`, …); kinds this engine does not draw are never read.
     #[serde(default)]
     pub symbols: BTreeMap<String, SymbolEntry>,
+    #[serde(default)]
+    pub formats: Formats,
 }
 
 /// The block the standard draws a kind of symbol with: its name, the attribute tag each field of
@@ -58,7 +63,17 @@ pub(crate) struct TextMm {
     #[serde(default)]
     pub room: Option<f64>,
     #[serde(default)]
+    pub title: Option<f64>,
+    #[serde(default)]
     pub tag: Option<f64>,
+}
+
+/// How the standard writes values in its symbols.
+#[derive(Deserialize, Default)]
+pub(crate) struct Formats {
+    /// The scale line under a view title, `{n}` standing for N of "1:N" (`TỈ LỆ: 1/{n}`).
+    #[serde(default)]
+    pub view_title_scale: Option<String>,
 }
 
 impl Standard {
@@ -71,10 +86,15 @@ impl Standard {
                 return Err(invalid(format!("`standard.dim_styles`: scale {:?} must be \"1:N\"", e.scale)));
             }
         }
-        for (field, mm) in [("text", self.text_mm.text), ("room", self.text_mm.room), ("tag", self.text_mm.tag)] {
+        for (field, mm) in [("text", self.text_mm.text), ("room", self.text_mm.room), ("title", self.text_mm.title), ("tag", self.text_mm.tag)] {
             if mm.is_some_and(|v| !(v.is_finite() && v > 0.0 && v <= 1000.0)) {
                 return Err(invalid(format!("`standard.text_mm.{field}` must be a paper height in mm above 0, at most 1000")));
             }
+        }
+        if let Some(format) = &self.formats.view_title_scale
+            && (format.trim().is_empty() || format.chars().count() > MAX_FORMAT || format.chars().any(char::is_control))
+        {
+            return Err(invalid(format!("`standard.formats.view_title_scale` must be 1 to {MAX_FORMAT} characters on one line")));
         }
         Ok(())
     }
@@ -119,6 +139,11 @@ impl Scale {
     /// A size of `paper_mm` on paper, in drawing units.
     pub(crate) fn size(&self, paper_mm: f64) -> f64 {
         paper_mm * self.k * self.u
+    }
+
+    /// N of "1:N" as a symbol writes it; a `CANNOSCALE` named otherwise gives its factor.
+    pub(crate) fn n_text(&self) -> String {
+        self.denominator().map_or_else(|| format!("{}", (self.k * 1000.0).round() / 1000.0), |n| n.to_string())
     }
 
     /// N when the scale is "1:N", so it can become the drawing's `CANNOSCALE`.

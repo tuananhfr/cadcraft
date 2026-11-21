@@ -10,8 +10,10 @@ pub(crate) const GRID_BUBBLE_MM: f64 = 8.0;
 pub(crate) const ROOM_TEXT_MM: f64 = 3.0;
 pub(crate) const TEXT_MM: f64 = 2.5;
 pub(crate) const DIM_TEXT_MM: f64 = 2.5;
-/// The text of a door or window tag.
+/// The text of a door or window tag, and the small texts of the other symbols.
 pub(crate) const TAG_MM: f64 = 2.5;
+/// A view title's name.
+pub(crate) const TITLE_MM: f64 = 5.0;
 
 /// Drawing units per paper millimetre at 1:`scale`. A unitless drawing counts as millimetres, as
 /// `UNITS_ASSUMED` tells the caller.

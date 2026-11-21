@@ -456,9 +456,9 @@ fn draw_tag(cx: &mut Ctx, id: &str, data: &Value, spot: &Spot, kind: OpeningKind
     }
     let fields = [("mark", mark.clone()), ("size", size_text(data, cx.scale.u))];
     let builtin = |cx: &mut Ctx| -> Result<Vec<Handle>> {
-        let outline = match symbol_kind {
-            SymbolKind::DoorTag => EntityKind::Circle(Circle { center: at.to3(0.0), radius: half.x }),
-            SymbolKind::WindowTag => {
+        let outline = match kind {
+            OpeningKind::Door | OpeningKind::Gap => EntityKind::Circle(Circle { center: at.to3(0.0), radius: half.x }),
+            OpeningKind::Window => {
                 let corners = [at - half, at + Vec2::new(half.x, -half.y), at + half, at + Vec2::new(-half.x, half.y)];
                 EntityKind::LwPolyline(LwPolyline {
                     vertices: corners.into_iter().map(PolyVertex::new).collect(),
@@ -472,7 +472,7 @@ fn draw_tag(cx: &mut Ctx, id: &str, data: &Value, spot: &Spot, kind: OpeningKind
         let text = label(cx, at, &mark, height, HAlign::Center, VAlign::Middle);
         Ok(vec![cx.add(Role::Symbol, outline)?, cx.add(Role::Symbol, EntityKind::Text(text))?])
     };
-    let made = symbol::place(cx, symbol_kind, at, 0.0, &fields, builtin)?;
+    let (_, made) = symbol::place(cx, symbol_kind, at, 0.0, &fields, None, builtin)?;
     for h in &made {
         cx.doc.modify_entity(*h, |e| {
             tag::set_field(&mut e.common, symbol::OF, json!(id));

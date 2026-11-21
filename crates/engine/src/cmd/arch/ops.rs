@@ -24,6 +24,11 @@ pub(crate) enum Op {
     Edit(Edit),
     Delete(Delete),
     Adopt(Adopt),
+    Level(Level),
+    #[serde(rename = "north_arrow")]
+    NorthArrow(NorthArrow),
+    #[serde(rename = "view_title")]
+    ViewTitle(ViewTitle),
 }
 
 impl Op {
@@ -40,6 +45,9 @@ impl Op {
             Op::Edit(_) => "edit",
             Op::Delete(_) => "delete",
             Op::Adopt(_) => "adopt",
+            Op::Level(_) => "level",
+            Op::NorthArrow(_) => "north_arrow",
+            Op::ViewTitle(_) => "view_title",
         }
     }
 
@@ -61,8 +69,16 @@ impl Op {
             Op::Move(m) => Some(&m.id),
             Op::Edit(e) => Some(&e.id),
             Op::Delete(d) => Some(&d.id),
+            Op::Level(l) => l.id.as_deref(),
+            Op::NorthArrow(n) => n.id.as_deref(),
+            Op::ViewTitle(v) => v.id.as_deref(),
             _ => None,
         }
+    }
+
+    /// Whether the op draws a drafting symbol, whose objects carry their own `symbol` tag and id.
+    pub(crate) fn draws_symbol(&self) -> bool {
+        matches!(self, Op::Level(_) | Op::NorthArrow(_) | Op::ViewTitle(_))
     }
 }
 
@@ -315,6 +331,45 @@ pub(crate) enum AdoptKind {
     Wall,
     Axis,
     Room,
+}
+
+/// A level mark: `value` in drawing units above ±0.000, shown in metres.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Level {
+    pub at: Loc,
+    pub value: f64,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// A north arrow; `angle` is the direction of north in degrees counter-clockwise from +x.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NorthArrow {
+    pub at: Loc,
+    #[serde(default)]
+    pub angle: Option<f64>,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// A view's title; `scale` ("1:N") is the one written under it, else the batch's.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ViewTitle {
+    pub at: Loc,
+    pub title: String,
+    #[serde(default)]
+    pub number: Option<String>,
+    #[serde(default)]
+    pub scale: Option<String>,
+    #[serde(default, rename = "ref")]
+    pub reference: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
 }
 
 /// A room is redrawn from its walls or its boundary, never moved on its own.
