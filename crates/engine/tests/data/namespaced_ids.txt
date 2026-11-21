@@ -379,6 +379,7 @@ selectsimilar	cad.other.selectsimilar
 setvar	cad.tools.setvar
 shapes	cad.other.shapes
 share	cad.other.share
+sheet.make	cad.other.sheet.make
 snap	cad.other.snap
 spline	cad.draw.spline
 spline.cv	cad.draw.spline.cv

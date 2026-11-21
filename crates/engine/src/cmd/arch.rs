@@ -53,8 +53,10 @@ use locate::FrameName;
 pub use marks::level_text;
 use ops::{Op, Pt, Raw};
 use standard::{Scale, Standard};
+pub(crate) use styles::ensure_vn;
 use styles::{StyleNames, Styles};
 pub(crate) use tag::is_adopted;
+pub(crate) use units::model_per_paper_mm;
 
 use super::{CommandSpec, bad};
 use crate::undoctl::UndoCtl;
@@ -299,7 +301,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// The tab as the batch found it (Decision 3).
-struct Entry {
+pub(crate) struct Entry {
     uid: u64,
     editing: bool,
     doc: Arc<Drawing>,
@@ -310,7 +312,7 @@ struct Entry {
 }
 
 impl Entry {
-    fn take(s: &Session) -> Result<Self> {
+    pub(crate) fn take(s: &Session) -> Result<Self> {
         let st = s.state()?;
         Ok(Entry {
             uid: st.uid,
@@ -326,7 +328,7 @@ impl Entry {
     /// Raw ops record undo steps of their own, but the batch is one step, recorded by `execute`
     /// for the whole command: the history goes back either way. A failed batch puts back the
     /// drawing and selection too.
-    fn restore(self, s: &mut Session, failed: bool) {
+    pub(crate) fn restore(self, s: &mut Session, failed: bool) {
         if failed && let Some(i) = s.docs.iter().position(|d| d.uid == self.uid) {
             s.active = i;
         }

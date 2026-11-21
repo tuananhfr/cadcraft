@@ -395,6 +395,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `setvar` | `cad.tools.setvar` | Tools | model, paper | available | edit | set |
 | `shapes` | `cad.other.shapes` | Other | model, paper | available | read |  |
 | `share` | `cad.other.share` | Other | model, paper | available | file |  |
+| `sheet.make` | `cad.other.sheet.make` | Other | model, paper | available | edit |  |
 | `snap` | `cad.other.snap` | Other | model, paper | available | read |  |
 | `spline` | `cad.draw.spline` | Draw | model, paper | available | edit | spl |
 | `spline.cv` | `cad.draw.spline.cv` | Draw | model, paper | available | edit |  |

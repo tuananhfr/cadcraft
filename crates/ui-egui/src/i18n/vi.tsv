@@ -5480,3 +5480,14 @@ echo	at most {MAX_JSON_PICKS} picks	tối đa {MAX_JSON_PICKS} chỉ trỏ
 	Hỏi Trợ lý AI về chỗ này	Hỏi Trợ lý AI về chỗ này
 	Đánh dấu của AI	Đánh dấu của AI
 	`blocks` must be true or false	`blocks` phải là true hoặc false
+	Make Sheet	Tạo tờ bản vẽ
+	a layout named `{name}` exists; pass replace: true to replace it	đã có bố cục tên `{name}`; truyền replace: true để thay thế
+	`views` must hold 1 to {max} views	`views` phải có từ 1 đến {max} khung nhìn
+	`title_block.scale` must be above 0	`title_block.scale` phải lớn hơn 0
+	`title_block` points must be finite numbers	các điểm của `title_block` phải là số hữu hạn
+	`paper` must be A0, A1, A2, A3, A4 or {width, height} in mm	`paper` phải là A0, A1, A2, A3, A4 hoặc {width, height} tính bằng mm
+	view {i}: `scale` must be "1:N" with N from 1 to 100000	khung nhìn {i}: `scale` phải có dạng "1:N" với N từ 1 đến 100000
+	view {i}: `window` is empty	khung nhìn {i}: `window` rỗng
+	view {i}: `at` must be finite numbers	khung nhìn {i}: `at` phải là số hữu hạn
+	the new layout is missing	không thấy bố cục mới
+	the viewport was not made	không tạo được khung nhìn
