@@ -272,3 +272,19 @@ fn drawing_detect_reads_the_untagged_plan() {
     assert_eq!(texts, ["BAN CÔNG", "BẾP", "P. NGỦ"], "{out}");
     assert!(list(&out, "labels").iter().all(|l| l["at"].as_array().is_some_and(|p| p.len() == 2)), "{out}");
 }
+
+#[test]
+fn basis_extract_reads_rooms_from_a_layout_of_named_outlines() {
+    let mut s = metric();
+    common::untagged::layout_plan(&mut s);
+    let r = extract(&mut s, json!({}));
+    let rooms = list(&r, "rooms");
+    assert_eq!(sources(rooms), ["detected"], "{r}");
+    let mut found: Vec<(&str, f64)> = rooms.iter().map(|r| (r["name"].as_str().unwrap(), r["areaM2"].as_f64().unwrap())).collect();
+    found.sort_by(|a, b| a.0.cmp(b.0));
+    assert_eq!(found.len(), common::untagged::LAYOUT_ROOMS.len(), "{r}");
+    for ((name, area), (want, want_area)) in found.iter().zip(common::untagged::LAYOUT_ROOMS) {
+        assert_eq!(*name, want, "{r}");
+        assert!((area - want_area).abs() < 1e-6, "{name}: {area}, want {want_area}");
+    }
+}
