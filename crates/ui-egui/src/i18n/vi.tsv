@@ -5604,3 +5604,4 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc
 	Bản vẽ đã duyệt hoặc phát hành; trưởng nhóm CAD phải trả về bản nháp trước.	Bản vẽ đã duyệt hoặc phát hành; trưởng nhóm CAD phải trả về bản nháp trước.
 	Mở	Mở
 	Extract Design Basis	Trích cơ sở thiết kế
+	missing field `{name}`	thiếu trường `{name}`
