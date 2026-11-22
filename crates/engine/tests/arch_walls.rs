@@ -884,3 +884,53 @@ fn a_room_loop_beside_an_earlier_wall_shares_it() {
     let r = apply(&mut s, json!([room_loop(4000.0)]));
     assert_shared_once(&mut s, &r);
 }
+
+/// A closed 5000 x 18800 shell, 220 on its centre line, as floor T2 of the M9 run drew it.
+fn shell() -> Value {
+    json!({"op": "wall", "id": "shell", "path": [[0, 0], [5000, 0], [5000, 18800], [0, 18800]], "closed": true, "thickness": 220})
+}
+
+fn shell_lines(s: &Session) -> Vec<(Vec2, Vec2)> {
+    wall_handles(s, "shell").into_iter().filter_map(|h| segment(s, h)).collect()
+}
+
+#[track_caller]
+fn assert_no_findings(s: &mut Session, r: &Value, codes: &[&str]) {
+    let all = s.execute("drawing.check", &json!({})).unwrap();
+    for found in [&r["check"]["findings"], &all["findings"]] {
+        let hit: Vec<&Value> = found.as_array().unwrap().iter().filter(|f| codes.is_empty() || codes.iter().any(|c| f["code"] == *c)).collect();
+        assert!(hit.is_empty(), "{hit:?}");
+    }
+}
+
+#[test]
+fn partitions_ending_on_a_closed_shell_cut_its_inner_faces() {
+    let mut s = metric();
+    let partition = |y: f64| json!({"op": "wall", "path": [[0.0, y], [5000.0, y]], "thickness": 110});
+    let r = apply(&mut s, json!([shell(), partition(4700.0), partition(9000.0), partition(13700.0)]));
+    assert_no_findings(&mut s, &r, &["WALL_OPEN_END"]);
+    let inner = [(110.0, 4645.0), (4755.0, 8945.0), (9055.0, 13645.0), (13755.0, 18690.0)];
+    assert_spans(along_x(&shell_lines(&s), 110.0), &inner);
+    assert_spans(along_x(&shell_lines(&s), 4890.0), &inner);
+    for y in [4645.0, 4755.0, 8945.0, 9055.0, 13645.0, 13755.0] {
+        assert_spans(along_y(&wall_lines(&s), y), &[(110.0, 4890.0)]);
+    }
+}
+
+#[test]
+fn a_balcony_loop_sharing_the_shell_front_keeps_the_shell_corners_closed() {
+    let mut s = metric();
+    let balcony = json!({"op": "wall", "id": "balcony", "path": [[0, -1200], [5000, -1200], [5000, 0], [0, 0]], "closed": true, "thickness": 110});
+    let r = apply(&mut s, json!([shell(), balcony]));
+    assert_no_findings(&mut s, &r, &[]);
+    let lines = shell_lines(&s);
+    assert_spans(along_y(&lines, 110.0), &[(110.0, 4890.0)]);
+    for x in [110.0, 4890.0] {
+        assert_spans(along_x(&lines, x), &[(110.0, 18690.0)]);
+    }
+    let front = along_y(&lines, -110.0);
+    assert!((front[0].0 + 110.0).abs() < TOL && (front[front.len() - 1].1 - 5110.0).abs() < TOL, "{front:?}");
+    for x in [-110.0, 5110.0] {
+        assert_spans(along_x(&lines, x), &[(-110.0, 18910.0)]);
+    }
+}

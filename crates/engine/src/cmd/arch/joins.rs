@@ -407,6 +407,10 @@ fn extend(path: &mut [Vec2], side: Side, by: Vec2) {
 /// How far from `at` along `out` the end goes to sit in the middle of the first wall it enters
 /// within `reach`; `None` when it enters none, or only along one.
 fn carry(at: Vec2, out: Vec2, reach: f64, bands: &[Band], eps: f64) -> Option<f64> {
+    // Square bands leave the outer corner of an L out, so running along a band's edge counts as
+    // entering it; but an end already touching a wall would only be pushed past that joint, into
+    // the wall running on from it, and overlap that wall.
+    let touching = bands.iter().any(|b| inside(at, &b.corners, -eps));
     bands
         .iter()
         .filter(|b| out.cross(b.dir).abs() >= MIN_CROSSING_SIN)
@@ -415,7 +419,8 @@ fn carry(at: Vec2, out: Vec2, reach: f64, bands: &[Band], eps: f64) -> Option<f6
             let length = reach + bb.width().hypot(bb.height());
             let (t0, t1) = clip(at, at + out * length, &b.corners, 0.0)?;
             let (enter, leave) = (t0 * length, t1 * length);
-            (enter <= reach && leave - enter > eps).then_some((enter, (enter + leave) / 2.0))
+            let along_edge = !inside(at + out * ((enter + leave) / 2.0), &b.corners, eps);
+            (enter <= reach && leave - enter > eps && !(touching && along_edge)).then_some((enter, (enter + leave) / 2.0))
         })
         .min_by(|x, y| x.0.total_cmp(&y.0))
         .map(|(_, mid)| mid)

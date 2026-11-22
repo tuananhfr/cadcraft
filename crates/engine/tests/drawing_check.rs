@@ -973,3 +973,118 @@ fn a_column_on_a_footing_is_stacked() {
     let r = check(&mut s, json!({}));
     assert!(with_code(&r, "COLUMN_STACK").is_empty(), "{r}");
 }
+
+/// Floor T2 as the M9 run 2 drew it (`r2-t2-ops.json`, the call that succeeded): a closed 220 shell on its
+/// centre line, 110 partitions ending on it and on each other, a stair core and a balcony loop sharing the
+/// shell's front edge.
+fn floor_t2() -> Value {
+    json!({
+        "scale": "1:100",
+        "region": {"name": "T2", "label": "Mặt bằng tầng 2 nháp", "origin": [25000, -1200], "size": [5000, 20000]},
+        "ops": [
+            {"op": "plan", "id": "T2-plan", "title": "MẶT BẰNG TẦNG 2 — NHÁP", "discipline": "arch", "level": {"id": "T2", "name": "TẦNG 2", "elevation": 3600, "height": 3300}, "origin": [25000, 0], "extent": [[25000, 0], [30000, 18800]]},
+            {"op": "grid", "xs": [25000, 30000], "ys": [0, 4500, 9000, 13500, 18800], "labels_x": ["A", "B"], "labels_y": ["1", "2", "3", "4", "5"], "extend": 300, "bubbles": "both", "dims": true, "id": "T2-grid"},
+            {"op": "wall", "path": [[25000, 0], [30000, 0], [30000, 18800], [25000, 18800]], "thickness": 220, "closed": true, "id": "T2-shell"},
+            {"op": "wall", "path": [[25000, 4700], [30000, 4700]], "thickness": 110, "id": "T2-part-1"},
+            {"op": "wall", "path": [[25000, 9000], [26800, 9000]], "thickness": 110, "id": "T2-part-2a"},
+            {"op": "wall", "path": [[28200, 9000], [30000, 9000]], "thickness": 110, "id": "T2-part-2b"},
+            {"op": "wall", "path": [[25000, 13700], [26800, 13700]], "thickness": 110, "id": "T2-part-3a"},
+            {"op": "wall", "path": [[28200, 13700], [30000, 13700]], "thickness": 110, "id": "T2-part-3b"},
+            {"op": "wall", "path": [[26800, 4700], [26800, 9000]], "thickness": 110, "id": "T2-wc1"},
+            {"op": "wall", "path": [[28200, 4700], [28200, 9000]], "thickness": 110, "id": "T2-wc2"},
+            {"op": "wall", "path": [[26800, 13700], [26800, 15800]], "thickness": 110, "id": "T2-wc3"},
+            {"op": "wall", "path": [[28200, 13700], [28200, 15800]], "thickness": 110, "id": "T2-wc4"},
+            {"op": "wall", "path": [[26800, 15800], [28200, 15800]], "thickness": 110, "id": "T2-wc5"},
+            {"op": "wall", "path": [[26800, 15800], [26800, 18800]], "thickness": 110, "id": "T2-wc6"},
+            {"op": "wall", "path": [[28200, 15800], [28200, 18800]], "thickness": 110, "id": "T2-wc7"},
+            {"op": "wall", "path": [[27450, 9000], [27450, 11000], [27550, 11000], [27550, 13700]], "thickness": 220, "id": "T2-stair-core"},
+            {"op": "wall", "path": [[25000, -1200], [30000, -1200], [30000, 0], [25000, 0]], "thickness": 110, "closed": true, "id": "T2-balcony"},
+            {"op": "stair", "start": [27000, 9300], "angle": 90, "width": 900, "risers": 19, "going": 260, "landings": [{"at": 9, "turn": 180}], "show": "base", "id": "T2-stair"},
+            {"op": "level", "at": [28600, 16500], "value": 3600, "name": "TẦNG 2", "id": "T2-level"},
+            {"op": "text", "at": [25150, -850], "text": "BAN CÔNG — SÂU 1200 (ƯỚC LƯỢNG)", "height": 250},
+            {"op": "view_title", "at": [25000, 20100], "title": "MẶT BẰNG TẦNG 2 (NHÁP)", "scale": "1:100", "id": "T2-title"},
+        ],
+    })
+}
+
+#[test]
+fn floor_t2_of_the_m9_run_has_no_wall_errors() {
+    let mut s = metric();
+    let r = apply(&mut s, floor_t2());
+    let all = check(&mut s, json!({"rules": ["WALL_OPEN_END", "WALL_OVERLAP", "WALL_GAP"]}));
+    for code in ["WALL_OPEN_END", "WALL_OVERLAP", "WALL_GAP"] {
+        assert!(with_code(&r["check"], code).is_empty(), "{code} in the batch: {}", r["check"]);
+        assert!(with_code(&all, code).is_empty(), "{code} in the drawing: {all}");
+    }
+}
+
+/// The 220 x 300 columns and 220 x 400 beams of the basis member schedule the run drew from.
+fn t2_member_schedule() -> Value {
+    let columns = (1..=10).map(|k| json!({"key": format!("C{k}"), "cells": {"member": "column", "b": 220, "h": 300}}));
+    let beams = (1..=15).map(|k| json!({"key": format!("B{k}"), "cells": {"member": "beam", "b": 220, "h": 400}}));
+    json!({"ops": [{
+        "op": "schedule", "kind": "members", "at": [32000, 18000], "plan": "T2-plan",
+        "source": {"system": "basis", "project_id": 0, "jobs": ["structure v1"], "calculation_ids": [], "reviewed": false},
+        "rows": columns.chain(beams).collect::<Vec<_>>(),
+    }]})
+}
+
+/// The run's call after [`floor_t2`]: T2's columns and beams by schedule mark.
+fn floor_t2_columns() -> Value {
+    json!({
+        "scale": "1:100",
+        "region": {"name": "T2", "label": "Mặt bằng tầng 2 nháp", "origin": [25000, -1200], "size": [5000, 20000]},
+        "ops": [
+            {"op": "column", "at": [25000, 0], "mark": "C1", "id": "T2-C1"},
+            {"op": "column", "at": [25000, 4500], "mark": "C2", "id": "T2-C2"},
+            {"op": "column", "at": [25000, 9000], "mark": "C3", "id": "T2-C3"},
+            {"op": "column", "at": [25000, 13500], "mark": "C4", "id": "T2-C4"},
+            {"op": "column", "at": [25000, 18800], "mark": "C5", "id": "T2-C5"},
+            {"op": "column", "at": [30000, 0], "mark": "C6", "id": "T2-C6"},
+            {"op": "column", "at": [30000, 4500], "mark": "C7", "id": "T2-C7"},
+            {"op": "column", "at": [30000, 9000], "mark": "C8", "id": "T2-C8"},
+            {"op": "column", "at": [30000, 13500], "mark": "C9", "id": "T2-C9"},
+            {"op": "column", "at": [30000, 18800], "mark": "C10", "id": "T2-C10"},
+            {"op": "beam", "path": [[25000, 0], [25000, 4500]], "mark": "B1", "id": "T2-B1"},
+            {"op": "beam", "path": [[25000, 4500], [25000, 9000]], "mark": "B2", "id": "T2-B2"},
+            {"op": "beam", "path": [[25000, 9000], [25000, 13500]], "mark": "B3", "id": "T2-B3"},
+            {"op": "beam", "path": [[25000, 13500], [25000, 18800]], "mark": "B4", "id": "T2-B4"},
+            {"op": "beam", "path": [[30000, 0], [30000, 4500]], "mark": "B5", "id": "T2-B5"},
+            {"op": "beam", "path": [[30000, 4500], [30000, 9000]], "mark": "B6", "id": "T2-B6"},
+            {"op": "beam", "path": [[30000, 9000], [30000, 13500]], "mark": "B7", "id": "T2-B7"},
+            {"op": "beam", "path": [[30000, 13500], [30000, 18800]], "mark": "B8", "id": "T2-B8"},
+            {"op": "beam", "path": [[25000, 0], [30000, 0]], "mark": "B9", "id": "T2-B9"},
+            {"op": "beam", "path": [[25000, 4500], [30000, 4500]], "mark": "B10", "id": "T2-B10"},
+            {"op": "beam", "path": [[25000, 9000], [30000, 9000]], "mark": "B11", "id": "T2-B11"},
+            {"op": "beam", "path": [[25000, 13500], [30000, 13500]], "mark": "B12", "id": "T2-B12"},
+            {"op": "beam", "path": [[25000, 18800], [30000, 18800]], "mark": "B13", "id": "T2-B13"},
+            {"op": "beam", "path": [[25000, 6750], [30000, 6750]], "mark": "B14", "id": "T2-B14"},
+            {"op": "beam", "path": [[25000, 16150], [30000, 16150]], "mark": "B15", "id": "T2-B15"},
+        ],
+    })
+}
+
+#[test]
+fn floor_t2_with_its_columns_has_no_wall_errors() {
+    let mut s = metric();
+    apply(&mut s, floor_t2());
+    apply(&mut s, t2_member_schedule());
+    let r = apply(&mut s, floor_t2_columns());
+    let all = check(&mut s, json!({"rules": ["WALL_OPEN_END", "WALL_OVERLAP", "WALL_GAP"]}));
+    for code in ["WALL_OPEN_END", "WALL_OVERLAP", "WALL_GAP"] {
+        assert!(with_code(&r["check"], code).is_empty(), "{code} in the batch: {}", r["check"]);
+        assert!(with_code(&all, code).is_empty(), "{code} in the drawing: {all}");
+    }
+}
+
+#[test]
+fn a_wall_end_300_from_a_column_is_still_open() {
+    let mut s = metric();
+    erased_step(&mut s);
+    // The column's bottom edge runs at y 410, 300 above the open end at [3000, 110].
+    apply(&mut s, json!([{"op": "column", "at": [3000, 560], "size": [220, 300]}]));
+    let r = check(&mut s, json!({"rules": ["WALL_OPEN_END"]}));
+    let mut at: Vec<Value> = with_code(&r, "WALL_OPEN_END").iter().map(|f| f["at"].clone()).collect();
+    at.sort_by(|p, q| p[1].as_f64().unwrap().total_cmp(&q[1].as_f64().unwrap()));
+    assert_eq!(at, [json!([3000.0, 55.0]), json!([3000.0, 110.0])], "{r}");
+}
