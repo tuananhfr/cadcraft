@@ -264,9 +264,7 @@ fn lines_on(s: &Session, layers: &[&str], shift: f64, within: Option<[[f64; 2]; 
             EntityKind::Line(l) => Some((l.a, l.b)),
             _ => None,
         })
-        .filter(|(a, b)| {
-            within.is_none_or(|[lo, hi]| [a, b].iter().all(|p| p.x >= lo[0] && p.x <= hi[0] && p.y >= lo[1] && p.y <= hi[1]))
-        })
+        .filter(|(a, b)| within.is_none_or(|[lo, hi]| [a, b].iter().all(|p| p.x >= lo[0] && p.x <= hi[0] && p.y >= lo[1] && p.y <= hi[1])))
         .map(|(a, b)| {
             let (p, q) = ([round(a.x + shift), round(a.y)], [round(b.x + shift), round(b.y)]);
             if p <= q { [p[0], p[1], q[0], q[1]] } else { [q[0], q[1], p[0], p[1]] }
@@ -297,7 +295,7 @@ fn a_structure_plan_copies_the_arch_background() {
     let dims = d.model.iter().filter(|e| e.common.layer == "A-BKGD" && matches!(e.kind, EntityKind::Dimension(_))).count();
     assert_eq!(dims, 0, "no DIMENSION on A-BKGD");
     let background = d.layer("A-BKGD").unwrap();
-    assert_eq!((background.color.clone(), background.transparency), (cadcraft_engine::doc::color::Color::Index(8), 30));
+    assert_eq!((background.color, background.transparency), (cadcraft_engine::doc::color::Color::Index(8), 30));
     let tag = tag_of(&s, tagged(&s, "background")[0]).unwrap();
     assert_eq!(tag, json!({"kind": "background", "plan": "S-T1"}));
 }
@@ -448,7 +446,10 @@ fn the_system_must_fit_the_plan() {
 fn free_labels_are_refused_on_discipline_plans() {
     let mut s = metric();
     mep_plans(&mut s);
-    let err = apply_err(&mut s, json!([{"op": "mep_point", "system": "lighting", "symbol": "light", "at": [2000, 2000], "label": "2x40W", "plan": "E-T1"}]));
+    let err = apply_err(
+        &mut s,
+        json!([{"op": "mep_point", "system": "lighting", "symbol": "light", "at": [2000, 2000], "label": "2x40W", "plan": "E-T1"}]),
+    );
     assert!(err.contains("free labels are not allowed on water and electrical plans; use `ref`"), "{err}");
 }
 

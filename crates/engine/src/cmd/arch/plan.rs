@@ -97,7 +97,9 @@ impl Build for Plan {
             }
         }
         let base = match self.base.as_deref() {
-            Some(b) => Some(others.iter().find(|p| p.id == b && p.discipline == Discipline::Arch).ok_or_else(|| invalid("`base` must name an arch plan"))?),
+            Some(b) => {
+                Some(others.iter().find(|p| p.id == b && p.discipline == Discipline::Arch).ok_or_else(|| invalid("`base` must name an arch plan"))?)
+            }
             None => None,
         };
         for other in others.iter().filter(|p| overlaps(&p.extent, &extent)) {

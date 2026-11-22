@@ -898,11 +898,7 @@ fn mark_unknown_after_the_schedule_changes() {
     assert_found(&r, "MARK_UNKNOWN", "error");
     let found = with_code(&r, "MARK_UNKNOWN");
     assert_eq!(found.len(), 1, "{r}");
-    assert_eq!(
-        found[0]["message"],
-        "column `c1` has mark `C1`, which is not in the member schedule; redraw the schedule or the member",
-        "{r}"
-    );
+    assert_eq!(found[0]["message"], "column `c1` has mark `C1`, which is not in the member schedule; redraw the schedule or the member", "{r}");
 }
 
 #[test]

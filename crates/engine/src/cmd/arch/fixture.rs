@@ -51,7 +51,8 @@ pub(crate) fn symbol_block(cx: &mut Ctx, symbol: &str) -> Result<(Arc<Block>, f6
     if let Some(blk) = cx.doc.block(symbol) {
         return Ok((blk.clone(), 1.0));
     }
-    let s = fixture_symbols::find(symbol).ok_or_else(|| invalid(format!("no block or built-in symbol `{symbol}`; the built-in symbols are {NAMES}")))?;
+    let s =
+        fixture_symbols::find(symbol).ok_or_else(|| invalid(format!("no block or built-in symbol `{symbol}`; the built-in symbols are {NAMES}")))?;
     let name = fixture_symbols::ensure_block(cx.doc, s);
     let blk = cx.doc.block(&name).cloned().ok_or_else(|| invalid(format!("block `{name}` could not be defined")))?;
     Ok((blk, units::mm(cx.doc, 1.0)))
@@ -74,7 +75,8 @@ pub(crate) fn fixtures(doc: &Drawing) -> Vec<FixtureRec> {
         if kind != KIND {
             continue;
         }
-        let (Some(id), Some(at), Some(symbol)) = (data.get("id").and_then(Value::as_str), tag_point(&data, "at"), data.get("symbol").and_then(Value::as_str))
+        let (Some(id), Some(at), Some(symbol)) =
+            (data.get("id").and_then(Value::as_str), tag_point(&data, "at"), data.get("symbol").and_then(Value::as_str))
         else {
             continue;
         };

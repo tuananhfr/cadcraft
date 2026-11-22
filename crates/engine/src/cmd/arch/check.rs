@@ -19,9 +19,9 @@ mod openings;
 mod rooms;
 mod sections;
 mod stairs;
-mod structure;
 pub(super) mod stale;
 mod standard;
+mod structure;
 mod texts;
 mod walls;
 

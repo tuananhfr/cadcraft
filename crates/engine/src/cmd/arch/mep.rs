@@ -266,7 +266,8 @@ pub(crate) fn runs(doc: &Drawing) -> Vec<RunRec> {
         if kind != RUN_KIND {
             continue;
         }
-        let (Some(id), Some(system), Some(path)) = (data.get("id").and_then(Value::as_str), system_of(&data), data.get("path").and_then(Value::as_array))
+        let (Some(id), Some(system), Some(path)) =
+            (data.get("id").and_then(Value::as_str), system_of(&data), data.get("path").and_then(Value::as_array))
         else {
             continue;
         };

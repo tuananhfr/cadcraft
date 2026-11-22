@@ -75,7 +75,8 @@ impl Build for Legend {
             let (blk, scale) = symbol_block(cx, symbol)?;
             let insert = blocks::reference(&blk, Vec2::ZERO, Vec2::new(scale, scale), 0.0, None, &Map::new());
             let h = cx.add_tagged(*role, EntityKind::Insert(insert), KIND, &data)?;
-            let extent = cx.doc.entity(h).map(|e| entity_bounds(cx.doc, e, 0)).filter(|b| !b.is_empty()).unwrap_or(Bounds2::new(Vec2::ZERO, Vec2::ZERO));
+            let extent =
+                cx.doc.entity(h).map(|e| entity_bounds(cx.doc, e, 0)).filter(|b| !b.is_empty()).unwrap_or(Bounds2::new(Vec2::ZERO, Vec2::ZERO));
             made.push(h);
             placed.push((symbol, h, extent));
         }
