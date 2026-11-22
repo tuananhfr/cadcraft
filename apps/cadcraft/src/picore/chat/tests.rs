@@ -1298,3 +1298,20 @@ fn no_drawing_chat_or_an_old_server_leaves_the_panel_as_it_was() {
         assert!(store.take_outbox().is_empty(), "{reply}");
     }
 }
+
+#[test]
+fn opening_the_history_lists_the_chats_again() {
+    let (_listener, chat, mut peer) = online();
+    let summary = |id: &str, at: &str| json!({"sessionId": id, "agentId": "a1", "title": id, "lastActiveAt": at});
+    chat.reload_chats();
+    let first = peer.expect(&chat, "sessions.list");
+    assert_eq!(first["params"], json!({}));
+    peer.reply(&first, json!({"sessions": [summary("c1", "2026-11-21T08:00:00Z")]}));
+    wait_for(&chat, "the first list", |chat| chat.chats().len() == 1);
+    chat.reload_chats();
+    let second = peer.expect(&chat, "sessions.list");
+    assert_eq!(chat.chats().len(), 1, "the shown list stays until the answer");
+    peer.reply(&second, json!({"sessions": [summary("c2", "2026-11-22T08:00:00Z"), summary("c1", "2026-11-21T08:00:00Z")]}));
+    wait_for(&chat, "the second list", |chat| chat.chats().len() == 2);
+    assert_eq!(chat.chats().iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["c2", "c1"]);
+}

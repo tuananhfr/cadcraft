@@ -235,6 +235,10 @@ impl AssistantHost for DesktopAssistant {
         self.inner.try_borrow().map(|inner| inner.store.chats()).unwrap_or_default()
     }
 
+    fn reload_chats(&self) {
+        self.with_store((), Store::reload_chats);
+    }
+
     fn drawing_chat(&self) -> Option<ChatSummary> {
         self.inner.try_borrow().ok().and_then(|inner| inner.store.drawing_chat())
     }

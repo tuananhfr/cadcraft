@@ -428,6 +428,13 @@ impl Store {
         self.open_chat(Some(&id));
     }
 
+    /// `sessions.list` again; the loaded list stays until its answer.
+    pub fn reload_chats(&mut self) {
+        if self.online() {
+            self.ask_list();
+        }
+    }
+
     /// The tab in view took drawing key `key` from its file's chat; it stays matched.
     pub fn adopted(&mut self, key: String) {
         if let Some((current, _)) = &mut self.drawing {
