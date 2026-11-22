@@ -6,14 +6,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cadcraft_doc::{Drawing, EntityKind, HAlign, Handle, VAlign};
-use cadcraft_geom::Vec2;
+use cadcraft_doc::{BlockBounds, Drawing, Entity, EntityKind, HAlign, Handle, VAlign, entity_bounds_cached};
+use cadcraft_geom::{Bounds2, Vec2};
 use serde_json::{Map, Value, json};
 
 use super::joins::line;
 use super::ops::{Schedule, ScheduleKind, ScheduleRow, ScheduleSource, SourceSystem};
+use super::plan::PlanRec;
 use super::tag::{self, read_tag};
-use super::text::label;
+use super::text::{label, single_line};
 use super::{Ctx, Role, beam, column, footing, invalid, place, plan, units};
 use crate::Result;
 
@@ -29,6 +30,12 @@ const MAX_CHARS: usize = 200;
 const TEXT_MM: f64 = 250.0;
 const ROW_MM: f64 = 600.0;
 const PAD_MM: f64 = 150.0;
+
+/// How far right of everything drawn the free spot an overlap error offers lies.
+const FREE_GAP_MM: f64 = 2000.0;
+
+/// Names an overlap error lists before counting the rest.
+const NAMED: usize = 5;
 
 /// What a basis row writes for a cell it does not have.
 const NONE: &str = "—";
@@ -65,7 +72,8 @@ pub(super) fn build(op: &Schedule, cx: &mut Ctx) -> Result<Vec<Handle>> {
         }
         table.push(cells(cx.doc, kind, row, basis)?);
     }
-    let on = plan::plan_for(cx.doc, op.plan.as_deref(), at)?.map(|p| p.id);
+    let on_plan = plan::plan_for(cx.doc, op.plan.as_deref(), at)?;
+    let on = on_plan.as_ref().map(|p| p.id.clone());
 
     let mut taken = tag::ids(cx.doc, KIND);
     if op.replace
@@ -78,7 +86,9 @@ pub(super) fn build(op: &Schedule, cx: &mut Ctx) -> Result<Vec<Handle>> {
     let data = json!({"id": id, "kind_of": kind.name(), "plan": on, "source": source});
     let row_tags: Vec<Value> =
         rows.iter().map(|r| json!({"schedule": id, "table": kind.name(), "key": r.key, "row": r.cells, "ok": r.ok, "plan": on})).collect();
-    let made = draw(cx, kind, at, &table, source, &data, &row_tags)?;
+    let layout = layout(cx, kind, &table, source);
+    check_clear(cx.doc, kind, at, &layout.extent(at), on_plan.as_ref())?;
+    let made = draw(cx, at, &layout, &table, source, &data, &row_tags)?;
     cx.id = Some(id);
     Ok(made)
 }
@@ -254,21 +264,37 @@ fn note(source: &ScheduleSource) -> String {
     }
 }
 
-/// The table from its top-left corner `at`: title, header and one row per key, ruled, and the
-/// note under it. Key texts carry their row's tag, the rest `data`.
-fn draw(
-    cx: &mut Ctx,
+/// A table's column widths and sizes, measured before it is drawn.
+struct Layout {
     kind: ScheduleKind,
-    at: Vec2,
-    table: &[Vec<String>],
-    source: &ScheduleSource,
-    data: &Value,
-    row_tags: &[Value],
-) -> Result<Vec<Handle>> {
+    widths: Vec<f64>,
+    total: f64,
+    height: f64,
+    row_h: f64,
+    pad: f64,
+    lines: usize,
+    /// The note's box with its top-left corner at the origin.
+    note: Bounds2,
+}
+
+impl Layout {
+    fn bottom(&self, at: Vec2) -> f64 {
+        at.y - self.row_h * self.lines as f64
+    }
+
+    /// The box the table and its note take with the table's top-left corner at `at`.
+    fn extent(&self, at: Vec2) -> Bounds2 {
+        let corner = Vec2::new(at.x, self.bottom(at) - self.pad);
+        let note = if self.note.is_empty() { self.note } else { Bounds2 { min: self.note.min + corner, max: self.note.max + corner } };
+        Bounds2::new(at, Vec2::new(at.x + self.total, self.bottom(at))).union(&note)
+    }
+}
+
+/// The columns of `table` under its kind's header and title, each as wide as its widest text.
+fn layout(cx: &mut Ctx, kind: ScheduleKind, table: &[Vec<String>], source: &ScheduleSource) -> Layout {
     let mm = |cx: &Ctx, v: f64| units::mm(cx.doc, v);
     let (height, row_h, pad) = (mm(cx, TEXT_MM), mm(cx, ROW_MM), mm(cx, PAD_MM));
     let header = header(kind);
-    let title = title(kind);
     let width_of = |cx: &mut Ctx, value: &str| {
         let t = label(cx, Vec2::ZERO, value, height, HAlign::Left, VAlign::Baseline);
         let b = place::text_box(cx.doc, &t);
@@ -283,14 +309,94 @@ fn draw(
         widths.push(w + 2.0 * pad);
     }
     // A title wider than the columns widens them all alike.
-    let short = width_of(cx, title) + 2.0 * pad - widths.iter().sum::<f64>();
+    let short = width_of(cx, title(kind)) + 2.0 * pad - widths.iter().sum::<f64>();
     if short > 0.0 {
         let each = short / widths.len() as f64;
         widths.iter_mut().for_each(|w| *w += each);
     }
-    let total: f64 = widths.iter().sum();
-    let lines = table.len() + 2;
-    let bottom = at.y - row_h * lines as f64;
+    // Measured without `label`, which would warn a second time about the note's style.
+    let note = single_line(cx.doc, cx.styles, Vec2::ZERO, &note(source), height, HAlign::Left, VAlign::Top);
+    let note = place::text_box(cx.doc, &note);
+    Layout { kind, total: widths.iter().sum(), widths, height, row_h, pad, lines: table.len() + 2, note }
+}
+
+/// Refuses a table whose box `extent` at `at` overlaps a plan or anything drawn, offering the
+/// top-left corner right of everything drawn, level with the top of the table's plan `on`.
+fn check_clear(doc: &Drawing, kind: ScheduleKind, at: Vec2, extent: &Bounds2, on: Option<&PlanRec>) -> Result<()> {
+    let plans = plan::ordered(doc);
+    let mut drawn = plans.iter().fold(Bounds2::EMPTY, |b, p| b.union(&p.extent));
+    let hit_plans: Vec<&PlanRec> = plans.iter().filter(|p| overlaps(&p.extent, extent)).collect();
+    let mut names: Vec<String> = hit_plans.iter().map(|p| format!("plan `{}`", p.id)).collect();
+    let mut unnamed = 0;
+    let mut blocks = BlockBounds::default();
+    for e in doc.model.iter().filter(|e| doc.is_visible(e)) {
+        let b = entity_bounds_cached(doc, e, 0, &mut blocks);
+        drawn = drawn.union(&b);
+        // A plan named already stands for what lies inside it.
+        if !overlaps(&b, extent) || hit_plans.iter().any(|p| p.extent.contains_box(&b)) {
+            continue;
+        }
+        match object_name(e) {
+            Some(name) if !names.contains(&name) => names.push(name),
+            Some(_) => {}
+            None => unnamed += 1,
+        }
+    }
+    if names.is_empty() && unnamed == 0 {
+        return Ok(());
+    }
+    let rest = unnamed + names.len().saturating_sub(NAMED);
+    names.truncate(NAMED);
+    let mut what = names.join(", ");
+    if rest > 0 {
+        let and = if what.is_empty() { "" } else { " and " };
+        what.push_str(&format!("{and}{rest} other object{}", if rest == 1 { "" } else { "s" }));
+    }
+    let top = on.map_or(drawn.max.y, |p| p.extent.max.y);
+    let free = Vec2::new(drawn.max.x + units::mm(doc, FREE_GAP_MM), top);
+    Err(invalid(format!(
+        "the {} schedule is {} × {} and at [{}, {}] it overlaps {what}; put `at` at [{}, {}]",
+        kind.name(),
+        num(extent.width()),
+        num(extent.height()),
+        num(at.x),
+        num(at.y),
+        num(free.x),
+        num(free.y)
+    )))
+}
+
+/// How an overlap error names a tagged object: a schedule row by its table.
+fn object_name(e: &Entity) -> Option<String> {
+    let (kind, data) = read_tag(&e.common)?;
+    let (kind, id) = if kind == ROW_KIND { (KIND, data.get("schedule")) } else { (kind.as_str(), data.get("id")) };
+    Some(format!("{kind} `{}`", id?.as_str()?))
+}
+
+/// Whether two boxes share some area; touching edges do not count.
+fn overlaps(a: &Bounds2, b: &Bounds2) -> bool {
+    a.min.x < b.max.x && b.min.x < a.max.x && a.min.y < b.max.y && b.min.y < a.max.y
+}
+
+/// A value for a message, to a thousandth, without a negative zero.
+fn num(v: f64) -> f64 {
+    (v * 1000.0).round() / 1000.0 + 0.0
+}
+
+/// The table from its top-left corner `at` as `layout` measured it: title, header and one row per
+/// key, ruled, and the note under it. Key texts carry their row's tag, the rest `data`.
+fn draw(
+    cx: &mut Ctx,
+    at: Vec2,
+    layout: &Layout,
+    table: &[Vec<String>],
+    source: &ScheduleSource,
+    data: &Value,
+    row_tags: &[Value],
+) -> Result<Vec<Handle>> {
+    let Layout { kind, ref widths, total, height, row_h, pad, lines, .. } = *layout;
+    let (header, title) = (header(kind), title(kind));
+    let bottom = layout.bottom(at);
     let mut made = Vec::new();
 
     let mut rule = |cx: &mut Ctx, a: Vec2, b: Vec2| -> Result<()> {
