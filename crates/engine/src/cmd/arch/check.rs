@@ -154,6 +154,12 @@ impl Rule {
         }
     }
 
+    /// A view goes stale from a change anywhere on its plans, and its title lies outside the
+    /// plans, so no window or handles of the change would ever hold it.
+    fn ignores_scope(self) -> bool {
+        self == Rule::SectionStale
+    }
+
     fn is_error(self) -> bool {
         !matches!(
             self,
@@ -274,10 +280,10 @@ impl<'a> Report<'a> {
         self.scope.meets(b) && handles.iter().any(|h| self.scope.has(*h))
     }
 
-    /// Record a finding in scope. The message is only written for findings that are kept: a
-    /// drawing of overlapping texts has millions.
+    /// Record a finding in scope, or of a rule that ignores it. The message is only written for
+    /// findings that are kept: a drawing of overlapping texts has millions.
     pub(super) fn add(&mut self, rule: Rule, at: Vec2, handles: &[Handle], message: impl FnOnce() -> String) {
-        if !self.scope.holds(at, handles) {
+        if !rule.ignores_scope() && !self.scope.holds(at, handles) {
             return;
         }
         self.found += 1;
