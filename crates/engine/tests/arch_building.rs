@@ -61,7 +61,8 @@ fn two_levels_at_one_elevation_are_refused() {
     let mut s = metric();
     apply(&mut s, json!([plan_op("A-T1", ("L1", 0.0, Some(3600.0)), [0.0, 0.0], "arch")]));
     let err = apply_err(&mut s, json!([plan_op("A-T2", ("L2", 0.0, Some(3300.0)), [20000.0, 0.0], "arch")]));
-    assert!(err.contains("are both at elevation 0"), "{err}");
+    let want = "levels `L1` and `L2` are both at elevation 0; a plan at that floor reuses level `L1` (same id, name and elevation)";
+    assert!(err.contains(want), "{err}");
 }
 
 #[test]

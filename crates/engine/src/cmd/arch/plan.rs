@@ -96,7 +96,13 @@ impl Build for Plan {
                 )));
             }
             if known.id != level.id && known.elevation == level.elevation {
-                return Err(invalid(format!("levels `{}` and `{}` are both at elevation {}", known.id, level.id, num(level.elevation))));
+                return Err(invalid(format!(
+                    "levels `{}` and `{}` are both at elevation {}; a plan at that floor reuses level `{}` (same id, name and elevation)",
+                    known.id,
+                    level.id,
+                    num(level.elevation),
+                    known.id
+                )));
             }
         }
         let base = match self.base.as_deref() {
