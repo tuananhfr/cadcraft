@@ -200,3 +200,75 @@ fn basis_extract_refuses_unknown_parameters() {
     let e = s.execute("drawing.basis_extract", &json!({"window": [[0, 0]]})).unwrap_err().to_string();
     assert!(e.contains("`window` must be two corner points"), "{e}");
 }
+
+fn sources(items: &[Value]) -> Vec<&str> {
+    let mut v: Vec<&str> = items.iter().map(|i| i["source"].as_str().unwrap_or("-")).collect();
+    v.dedup();
+    v
+}
+
+#[test]
+fn basis_extract_reads_an_untagged_plan() {
+    let mut s = metric();
+    common::untagged::two_room_plan(&mut s);
+    let r = extract(&mut s, json!({}));
+    let walls = list(&r, "walls");
+    assert!(walls.len() >= 5, "the outer walls and the party wall: {r}");
+    assert_eq!(sources(walls), ["detected"], "{r}");
+    assert!(walls.iter().all(|w| (w["thickness"].as_f64().unwrap() - 220.0).abs() < 1e-6), "{r}");
+    let grids = list(&r, "grids");
+    assert_eq!(sources(grids), ["detected"], "{r}");
+    let mut axes: Vec<(&str, &str, f64)> =
+        grids.iter().map(|g| (g["label"].as_str().unwrap(), g["dir"].as_str().unwrap(), g["coord"].as_f64().unwrap())).collect();
+    axes.sort_by(|a, b| a.0.cmp(b.0));
+    assert_eq!(axes, [("1", "X", 0.0), ("2", "X", 8000.0), ("A", "Y", 0.0), ("B", "Y", 5000.0)], "{r}");
+    assert!(grids.iter().all(|g| g["handle"].as_str().is_some_and(|h| !h.is_empty())), "{r}");
+    let rooms = list(&r, "rooms");
+    assert_eq!(sources(rooms), ["detected"], "{r}");
+    let mut names: Vec<&str> = rooms.iter().map(|r| r["name"].as_str().unwrap()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["BẾP", "P. NGỦ"], "BAN CÔNG lies outside the walls: {r}");
+    for room in rooms {
+        assert!((room["areaM2"].as_f64().unwrap() - 3.78 * 4.78).abs() < 1e-6, "{room}");
+    }
+}
+
+#[test]
+fn basis_extract_of_a_tagged_drawing_is_unchanged() {
+    let mut s = metric();
+    common::untagged::two_room_plan(&mut s);
+    apply(
+        &mut s,
+        json!([
+            {"op": "grid", "xs": [20000, 26000], "ys": [0]},
+            {"op": "wall", "path": [[20000, 0], [26000, 0]], "thickness": 200},
+            {"op": "room", "name": "Ngủ 2", "boundary": [[20000, 100], [24000, 100], [24000, 3100], [20000, 3100]]},
+        ]),
+    );
+    let r = extract(&mut s, json!({}));
+    let mut labels: Vec<&str> = list(&r, "grids").iter().map(|g| g["label"].as_str().unwrap()).collect();
+    labels.sort_unstable();
+    assert_eq!(labels, ["1", "2", "A"], "only the tagged grid: {r}");
+    let rooms = list(&r, "rooms");
+    assert_eq!(rooms.len(), 1, "only the tagged room: {r}");
+    assert_eq!(rooms[0]["name"], "Ngủ 2");
+    let walls = list(&r, "walls");
+    assert_eq!(walls.len(), 1, "only the tagged wall: {r}");
+    for key in ["grids", "rooms", "walls"] {
+        assert_eq!(sources(list(&r, key)), ["tagged"], "{key}: {r}");
+    }
+}
+
+#[test]
+fn drawing_detect_reads_the_untagged_plan() {
+    let mut s = metric();
+    common::untagged::two_room_plan(&mut s);
+    let out = s.execute("drawing.detect", &json!({"kinds": ["axes", "rooms"]})).unwrap();
+    let mut labels: Vec<&str> = list(&out, "axes").iter().filter_map(|a| a["label"].as_str()).collect();
+    labels.sort_unstable();
+    assert_eq!(labels, ["1", "2", "A", "B"], "{out}");
+    let mut texts: Vec<&str> = list(&out, "labels").iter().map(|l| l["text"].as_str().unwrap()).collect();
+    texts.sort_unstable();
+    assert_eq!(texts, ["BAN CÔNG", "BẾP", "P. NGỦ"], "{out}");
+    assert!(list(&out, "labels").iter().all(|l| l["at"].as_array().is_some_and(|p| p.len() == 2)), "{out}");
+}

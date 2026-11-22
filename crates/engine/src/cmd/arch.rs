@@ -53,6 +53,7 @@ mod tag;
 mod text;
 mod units;
 pub(crate) mod wall;
+mod wall_share;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
@@ -71,7 +72,7 @@ pub(crate) use layers::{Layers, Role};
 use locate::FrameName;
 pub use marks::level_text;
 use ops::{Op, Pt, Raw};
-pub(crate) use plan::building_section;
+pub(crate) use plan::{building_section, plans};
 use standard::{Scale, Standard};
 pub(crate) use styles::ensure_vn;
 use styles::{StyleNames, Styles};
@@ -111,7 +112,9 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       schedule: {kind: door|window|all, at (its top-left corner), id?} (a TABLE of the tagged openings by mark: \
                       mark, width x height in mm, count, an empty spec column; unmarked ones on rows marked with a dash; its id as a symbol's); \
                       schedule (from cad_schedule only): {kind: members|water|electrical, at (its top-left corner), plan?: plan id (default the plan \
-                      holding `at`), source: {system: \"ubotbuild\", project_id, jobs: [id], calculation_ids: [id], reviewed: bool}, rows: [{key, cells: \
+                      holding `at`), source: {system: \"ubotbuild\" | \"basis\" (basis: members only, project_id may be 0, jobs names the \
+                      basis; concrete, rebar, element and module may be left out), project_id, jobs: [id], calculation_ids: [id], \
+                      reviewed: bool}, rows: [{key, cells: \
                       {...}, ok? (default true)}] (1 to 500, keys unique, cells up to 200 characters; members: member column|beam|footing, b and h \
                       (rect column, beam) or d (round column) or B, L and H (footing) in mm, concrete, rebar, element, module; water: system \
                       cold|hot|drain|vent, label, note?; electrical: system lighting|power, label, points?, note?), replace?: bool, id?} (a ruled \

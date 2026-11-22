@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 pub(crate) use axes::{Axis, axes};
 pub(crate) use layers::wall_layers;
 pub(crate) use pieces::{Mass, Piece, Source, edited_walls, pieces};
-pub(crate) use rooms::{Room, rooms};
+pub(crate) use rooms::{Room, room_labels, rooms};
 pub(crate) use walls::{Found, Gap, Hint, Tagged, tagged, units_per_mm, walls};
 
 use crate::cmd::inquiry::budget::{Budget, READ_LIMIT};
@@ -37,6 +37,8 @@ const PARAMS: &str = "{kinds?: [walls | axes | rooms] (default all), window?: [[
                       rooms: [{id (arch.apply's, else null), name, at, area (m², holes taken out), areaText (the S=… or \
                       …m2 text in the same loop, else null), boundary}] (texts of 2 or more letters, no number, level mark \
                       or area, inside a closed loop of the wall layers' lines, closed across wall gaps and openings), \
+                      labels: [{text, at}] (with rooms: every text naming a room, P.NGỦ, PHÒNG, BẾP, WC, VỆ SINH, KHÁCH, ĂN, \
+                      SẢNH, KHO, GARA, BAN CÔNG or LOGIA, any case or accent, loop or not; the tagged rooms' left out), \
                       next?, dropped?}: lists sorted by layer, then position; a page ends early before 20,000 bytes";
 
 const DEFAULT_LIMIT: usize = 100;
@@ -164,6 +166,9 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         let mut listed = rooms(d, &found, &layers, params.window);
         listed.sort_by(|p, q| by_place(p.at, q.at));
         page.list("rooms", listed.iter().map(room_json).collect());
+        let mut labels = room_labels(d, params.window);
+        labels.sort_by(|p, q| by_place(p.at, q.at));
+        page.list("labels", labels.iter().map(|l| json!({"text": l.text, "at": point_json(l.at)})).collect());
     }
     Ok(page.finish())
 }

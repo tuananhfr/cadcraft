@@ -21,6 +21,8 @@ use crate::Result;
 pub(crate) const KIND: &str = "stair";
 
 const MAX_RISER_MM: f64 = 175.0;
+/// A riser within this many mm of the maximum is on it, so 3500 mm in 20 risers passes.
+const RISER_SLACK_MM: f64 = 1e-6;
 const GOING_MM: f64 = 260.0;
 const WAIST_MM: f64 = 120.0;
 /// Height of the plan's cut plane above the floor.
@@ -61,12 +63,17 @@ impl Build for Stair {
             .or_else(|| plan::storey_height(&levels, &level.id))
             .filter(|r| r.is_finite() && *r > 0.0)
             .ok_or_else(|| invalid(format!("the stair needs the height of level `{}`; give the plan's level a `height`", level.id)))?;
-        let risers = match self.risers {
-            Some(n) => n,
-            None => (rise / units::mm(cx.doc, MAX_RISER_MM)).ceil().clamp(2.0, f64::from(MAX_RISERS)) as u32,
-        };
+        let fewest = (rise / units::mm(cx.doc, MAX_RISER_MM)).ceil().clamp(2.0, f64::from(MAX_RISERS)) as u32;
+        let risers = self.risers.unwrap_or(fewest);
         if !(2..=MAX_RISERS).contains(&risers) {
             return Err(invalid(format!("`risers` must be from 2 to {MAX_RISERS}")));
+        }
+        let riser_mm = rise / f64::from(risers) / units::mm(cx.doc, 1.0);
+        if riser_mm > MAX_RISER_MM + RISER_SLACK_MM {
+            return Err(invalid(format!(
+                "STAIR_RISER: {risers} risers make each riser {:.1} mm, over the {MAX_RISER_MM} mm maximum; give `risers` of at least {fewest} or leave it out",
+                riser_mm
+            )));
         }
         let riser = rise / f64::from(risers);
         let going = match self.going {

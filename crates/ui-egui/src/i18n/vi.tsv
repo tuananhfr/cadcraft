@@ -5489,6 +5489,7 @@ echo	at most {MAX_JSON_PICKS} picks	tối đa {MAX_JSON_PICKS} chỉ trỏ
 	view {i}: `scale` must be "1:N" with N from 1 to 100000	khung nhìn {i}: `scale` phải có dạng "1:N" với N từ 1 đến 100000
 	view {i}: `window` is empty	khung nhìn {i}: `window` rỗng
 	view {i}: `at` must be finite numbers	khung nhìn {i}: `at` phải là số hữu hạn
+	SHEET_TOO_SMALL: view {i} ({w} x {h} mm at 1:{k}) does not fit {paper}'s drawing area; {hint}	SHEET_TOO_SMALL: khung nhìn {i} ({w} x {h} mm ở tỉ lệ 1:{k}) không vừa vùng vẽ của {paper}; {hint}
 	the new layout is missing	không thấy bố cục mới
 	the viewport was not made	không tạo được khung nhìn
 	Pick the first point of a known length	Chọn điểm đầu của một đoạn đã biết chiều dài

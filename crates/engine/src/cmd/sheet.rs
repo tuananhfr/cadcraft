@@ -1,7 +1,11 @@
 //! SHEET.MAKE: a paper layout ready to print (contract S-C5): its page setup, the standard's title
-//! block or a built-in border, and one locked viewport per view of the model at its scale. It runs
-//! the layout commands through the session and is one undo step; on an error the drawing is as
-//! before.
+//! block or a built-in border, and one locked viewport per view of the model at its scale. A view
+//! shows its window with the grid bubbles, dimensions and plan title drawn around it, and leaves
+//! the redline layers out. It runs the layout commands through the session and is one undo step;
+//! on an error the drawing is as before.
+
+mod extent;
+mod redline;
 
 use std::collections::BTreeMap;
 
@@ -21,7 +25,10 @@ const PARAMS: &str = "{name: layout name, paper: \"A0\"|\"A1\"|\"A2\"|\"A3\"|\"A
                       plot_style?: plot style table, replace?: bool (replace a layout of that name), \
                       title_block?: {block, scale: above 0, at: [x,y] paper mm, area?: [[x0,y0],[x1,y1]] paper mm (where views go), attributes?: {TAG: value}}, \
                       title_texts?: {title?, number?, scale?, designer?, date?} (written in the built-in title block when there is no title block), \
-                      views: [{window: [[x0,y0],[x1,y1]] model, scale: \"1:N\", at?: [x,y] paper mm centre}] (1 to 8; else packed left to right, top aligned)} \
+                      views: [{window: [[x0,y0],[x1,y1]] model (grown to the grid bubbles, dimensions and plan title of what is in it), scale: \"1:N\", \
+                      at?: [x,y] paper mm centre}] (1 to 8; one view is centred in the drawing area beside the title box, more are packed left to right, \
+                      top aligned; a view larger than the drawing area fails with SHEET_TOO_SMALL and the scale that fits; layer PICORE-REDLINE and \
+                      layers named for redlines or markup are frozen in every viewport)} \
                       → {layout, title_block: handle | null, views: [{handle, scale, size_mm: [w,h], at: [x,y]}], warnings: [{code, message}]}";
 
 const MAX_VIEWS: usize = 8;
@@ -35,6 +42,10 @@ const MARGIN_MM: f64 = 5.0;
 const TITLE_BOX_MM: [f64; 2] = [180.0, 40.0];
 const TITLE_TEXT_MM: f64 = 5.0;
 const TEXT_MM: f64 = 2.5;
+
+/// The scales `SHEET_TOO_SMALL` offers, the first one large enough.
+const FITTING_SCALES: [u32; 23] =
+    [1, 2, 5, 10, 20, 25, 50, 75, 100, 125, 150, 200, 250, 500, 1000, 2000, 2500, 5000, 10_000, 20_000, 25_000, 50_000, 100_000];
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec::new(ID, "Make Sheet", run).params(PARAMS)]
@@ -184,6 +195,14 @@ fn paper(v: &Value, landscape: Option<bool>) -> Result<(Paper, f64, f64, bool)> 
             Ok((Paper::Custom { width, height }, width.max(height), width.min(height), landscape.unwrap_or(width >= height)))
         }
         _ => Err(wrong()),
+    }
+}
+
+/// What the sheet's paper is called in a message.
+fn paper_name(sheet: &Sheet) -> String {
+    match sheet.paper {
+        Paper::Named(name) => format!("the {name} sheet"),
+        Paper::Custom { width, height } => format!("the {width:.0} x {height:.0} mm sheet"),
     }
 }
 
@@ -362,18 +381,74 @@ fn line(a: Vec2, b: Vec2) -> EntityKind {
     EntityKind::Line(Line { a: a.to3(0.0), b: b.to3(0.0) })
 }
 
-/// One locked viewport per view: at its `at`, else packed in rows from the drawing area's top
-/// left, a new row when the next view would pass the right edge.
+/// The parts of the drawing area a view may be centred in, each `GAP_MM` inside: the whole area,
+/// or with a title box in it, the bands beside and above it.
+fn free_areas(frame: &Frame) -> Vec<Bounds2> {
+    let area = frame.area;
+    let bands = match frame.keep_out {
+        None => vec![area],
+        Some(k) => vec![
+            Bounds2::new(area.min, Vec2::new(k.min.x, area.max.y)),
+            Bounds2::new(Vec2::new(k.max.x, area.min.y), area.max),
+            Bounds2::new(Vec2::new(area.min.x, k.max.y), area.max),
+            Bounds2::new(area.min, Vec2::new(area.max.x, k.min.y)),
+        ],
+    };
+    bands.into_iter().map(|b| b.expand(-GAP_MM)).filter(|b| b.width() > 0.0 && b.height() > 0.0).collect()
+}
+
+/// The centre of the largest free area `size` fits in.
+fn centred(frame: &Frame, size: Vec2) -> Option<Vec2> {
+    free_areas(frame)
+        .into_iter()
+        .filter(|b| b.width() + 1e-6 >= size.x && b.height() + 1e-6 >= size.y)
+        .max_by(|a, b| (a.width() * a.height()).total_cmp(&(b.width() * b.height())))
+        .map(|b| b.center())
+}
+
+/// A view larger than every free area: refused with the first of [`FITTING_SCALES`] it would fit
+/// one at.
+fn too_small(sheet: &Sheet, frame: &Frame, i: usize, v: &View, size: Vec2) -> Result<()> {
+    let need = free_areas(frame).iter().map(|b| (size.x / b.width()).max(size.y / b.height())).fold(f64::INFINITY, f64::min);
+    if need <= 1.0 + 1e-9 {
+        return Ok(());
+    }
+    let wanted = f64::from(v.k) * need;
+    let fits = FITTING_SCALES.iter().find(|n| f64::from(**n) + 1e-9 >= wanted);
+    let hint = match fits {
+        Some(n) => format!("1:{n} fits, or use a larger paper"),
+        None => "no scale up to 1:100000 fits; use a larger paper".to_string(),
+    };
+    Err(bad(
+        ID,
+        format!(
+            "SHEET_TOO_SMALL: view {i} ({:.0} x {:.0} mm at 1:{}) does not fit {}'s drawing area; {hint}",
+            size.x,
+            size.y,
+            v.k,
+            paper_name(sheet)
+        ),
+    ))
+}
+
+/// One locked viewport per view, showing its window grown to the annotation around it: at its
+/// `at`; else a single view centred in the drawing area beside the title box, and several packed
+/// in rows from the drawing area's top left, a new row when the next view would pass the right
+/// edge.
 fn place_views(s: &mut Session, sheet: &Sheet, layout: &str, frame: &Frame, warnings: &mut Vec<(&'static str, String)>) -> Result<Vec<Value>> {
     let area = frame.area;
     let (left, mut cursor, mut row) = (area.min.x + GAP_MM, Vec2::new(area.min.x + GAP_MM, area.max.y - GAP_MM), 0.0_f64);
+    let frozen = redline::frozen(s.doc()?);
     let mut out = Vec::new();
     for (i, v) in sheet.views.iter().enumerate() {
         let per_mm = model_per_paper_mm(s.doc()?, f64::from(v.k));
-        let size = Vec2::new(v.window.width() / per_mm, v.window.height() / per_mm);
-        let at = match v.at {
-            Some(at) => at,
-            None => {
+        let window = extent::annotated(s.doc()?, v.window);
+        let size = Vec2::new(window.width() / per_mm, window.height() / per_mm);
+        too_small(sheet, frame, i + 1, v, size)?;
+        let at = match (v.at, sheet.views.len()) {
+            (Some(at), _) => at,
+            (None, 1) => centred(frame, size).unwrap_or_else(|| area.center()),
+            (None, _) => {
                 if cursor.x > left && cursor.x + size.x > area.max.x - GAP_MM {
                     cursor = Vec2::new(left, cursor.y - row - GAP_MM);
                     row = 0.0;
@@ -394,8 +469,11 @@ fn place_views(s: &mut Session, sheet: &Sheet, layout: &str, frame: &Frame, warn
         }
         let made = s.execute("mview", &json!({"layout": layout, "p1": [rect.min.x, rect.min.y], "p2": [rect.max.x, rect.max.y]}))?;
         let handle = made["viewports"][0].as_str().ok_or_else(|| bad(ID, "the viewport was not made"))?.to_string();
-        let center = v.window.center();
-        s.execute("viewport.set", &json!({"handle": handle, "scale": 1.0 / per_mm, "center": [center.x, center.y], "locked": true}))?;
+        let center = window.center();
+        s.execute(
+            "viewport.set",
+            &json!({"handle": handle, "scale": 1.0 / per_mm, "center": [center.x, center.y], "locked": true, "freeze": frozen}),
+        )?;
         out.push(json!({"handle": handle, "scale": format!("1:{}", v.k), "size_mm": [size.x, size.y], "at": [at.x, at.y]}));
     }
     Ok(out)

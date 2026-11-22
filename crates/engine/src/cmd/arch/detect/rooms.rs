@@ -1,5 +1,6 @@
 //! Rooms of a drawing: the names written inside closed loops of wall lines, each with the area
-//! text of its loop and the loop's clear area; and the rooms `arch.apply` drew, by their id.
+//! text of its loop and the loop's clear area; the rooms `arch.apply` drew, by their id; and every
+//! text that names a room, loop or not.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -13,6 +14,7 @@ use super::super::loops::{self, RoomFace};
 use super::super::{opening, room, wall};
 use super::Found;
 use super::axes::anchor;
+use super::layers::fold;
 use crate::cmd::inquiry::leaves::leaves;
 use crate::cmd::inquiry::readable::{readable, readable_mtext};
 
@@ -29,6 +31,23 @@ const MIN_LETTERS: usize = 2;
 /// Objects the wall-line walk visits at most, as `drawing.query` with `blocks: true`.
 const VISIT_BUDGET: usize = 200_000;
 
+/// The folded words that name a room (`P.NGỦ`, `PHÒNG`, `BẾP`, `WC`, `VỆ SINH`, `KHÁCH`, `ĂN`,
+/// `SẢNH`, `KHO`, `GARA`, `BAN CÔNG`, `LOGIA`), matched as whole words so `THANG` is no `ĂN`.
+const ROOM_WORDS: [&[&str]; 12] = [
+    &["P", "NGU"],
+    &["PHONG"],
+    &["BEP"],
+    &["WC"],
+    &["VE", "SINH"],
+    &["KHACH"],
+    &["AN"],
+    &["SANH"],
+    &["KHO"],
+    &["GARA"],
+    &["BAN", "CONG"],
+    &["LOGIA"],
+];
+
 /// A named room.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Room {
@@ -44,6 +63,14 @@ pub(crate) struct Room {
     pub boundary: Option<Vec<Vec2>>,
     /// The name text, then the area text; a reference holding them as attributes.
     pub handles: Vec<Handle>,
+}
+
+/// A text that names a room, where it is written.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct RoomLabel {
+    pub text: String,
+    pub at: Vec2,
+    pub handle: Handle,
 }
 
 /// One line of a text, where it is written.
@@ -90,6 +117,26 @@ pub(crate) fn rooms(d: &Drawing, walls: &[Found], layers: &[String], window: Opt
         out.retain(|r| r.boundary.as_ref().map_or(Bounds2::new(r.at, r.at), |b| Bounds2::from_points(b.iter().copied())).intersects(&w));
     }
     out
+}
+
+/// The lines of the model-space texts that name a room (see [`ROOM_WORDS`]) and are written in
+/// `window`, the rooms `arch.apply` drew left out.
+pub(crate) fn room_labels(d: &Drawing, window: Option<Bounds2>) -> Vec<RoomLabel> {
+    let taken: HashSet<Handle> = tagged(d).iter().flat_map(|r| r.handles.iter().copied()).collect();
+    let (names, _) = notes(d, &taken);
+    names
+        .into_iter()
+        .filter(|n| names_room(&n.text) && window.is_none_or(|w| w.contains(n.at)))
+        .map(|n| RoomLabel { text: n.text, at: n.at, handle: n.handle })
+        .collect()
+}
+
+/// Whether `text` holds a room word, a number allowed after it (`WC2`, `P.NGỦ1`).
+fn names_room(text: &str) -> bool {
+    let folded = fold(text);
+    let tokens: Vec<&str> = folded.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).collect();
+    let is = |token: &str, word: &str| token.strip_prefix(word).is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit()));
+    ROOM_WORDS.iter().any(|words| tokens.windows(words.len()).any(|run| run.iter().zip(words.iter()).all(|(t, w)| is(t, w))))
 }
 
 /// The bounded faces of the wall lines, with their bounds and areas.
@@ -326,6 +373,16 @@ mod tests {
             assert!(is_area_text(area), "{area}");
         }
         assert!(!is_name("12") && !is_name("A") && !is_name("+3.600"));
+    }
+
+    #[test]
+    fn room_words_are_whole_words() {
+        for name in ["P.NGỦ 2", "P. NGỦ", "PHÒNG KHÁCH", "Bếp", "WC1", "vệ sinh", "P.ĂN", "SẢNH", "KHO", "GARA", "BAN CÔNG", "LOGIA"] {
+            assert!(names_room(name), "{name}");
+        }
+        for text in ["THANG", "BANG", "MẶT BẰNG", "PNGU", "12", "KHOẢNG", "ANH"] {
+            assert!(!names_room(text), "{text}");
+        }
     }
 
     #[test]

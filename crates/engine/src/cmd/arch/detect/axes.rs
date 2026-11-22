@@ -1,10 +1,11 @@
 //! Grid axes of a drawing: the long centre lines (or lines on an axis layer) a customer drew, each
-//! labelled by the short text or bubble attribute just past one of its ends; and the axis lines of
-//! the grids `arch.apply` drew, named by their grid.
+//! labelled by the short text or bubble attribute just past one of its ends, and the shorter ones
+//! that end at a bubble, labelled by it; and the axis lines of the grids `arch.apply` drew, named
+//! by their grid.
 
 use std::collections::{HashMap, HashSet};
 
-use cadcraft_doc::{Drawing, EntityKind, HAlign, Handle, Text, VAlign};
+use cadcraft_doc::{DashElement, Drawing, EntityKind, HAlign, Handle, Text, VAlign, entity_bounds};
 use cadcraft_geom::{Bounds2, Vec2};
 use cadcraft_render::paper::insunits_mm;
 use serde_json::Value;
@@ -27,6 +28,27 @@ const MAX_LABEL_CHARS: usize = 3;
 
 /// Folded words of the layers that hold axes, whatever their linetype.
 const AXIS_WORDS: [&str; 3] = ["GRID", "TRUC", "AXIS"];
+
+/// A folded word of a layer name that marks axes only standing alone (`KT-AX`), since many
+/// names hold the letters.
+const AXIS_TOKEN: &str = "AX";
+
+/// A bubble's label: one or two characters (`B`, `12`, `C'`).
+const MAX_BUBBLE_CHARS: usize = 2;
+
+/// Largest bubble radius, in mm: a bigger reference is a plan or a title block, not a bubble.
+const MAX_BUBBLE_MM: f64 = 1500.0;
+
+/// How far from a bubble's centre an axis end may stop, in bubble radii: inside it, on its edge or
+/// just short of it.
+const BUBBLE_REACH: f64 = 2.0;
+
+/// Shortest axis ending at a bubble, in bubble radii, so the strokes of a bubble drawn on the axis
+/// layer are not axes of their own.
+const BUBBLE_MIN_LENGTH: f64 = 3.0;
+
+/// How far from a circle's centre its label may sit, in radii.
+const CIRCLE_LABEL_REACH: f64 = 1.25;
 
 const CENTRE_LINETYPES: [&str; 3] = ["CENTER", "DASHDOT", "PHANTOM"];
 const HIDDEN_LINETYPES: [&str; 2] = ["HIDDEN", "DASHED"];
@@ -52,10 +74,18 @@ pub(crate) struct Axis {
     pub nested: bool,
 }
 
-/// A short text that may name an axis.
+/// A short text that may name an axis, and the reference it is an attribute or a text of.
 struct Label {
     at: Vec2,
     text: String,
+    of: Option<usize>,
+}
+
+/// A circle or a small block reference holding a label: the end an axis is drawn to.
+struct Bubble {
+    at: Vec2,
+    radius: f64,
+    label: String,
 }
 
 /// The axes whose line meets `window`, nested ones included (`nested: true`). Axis lines of an
@@ -67,11 +97,17 @@ pub(crate) fn axes(d: &Drawing, window: Option<Bounds2>) -> Vec<Axis> {
     let listed: HashSet<Handle> = out.iter().map(|a| a.handle).collect();
     let mut found: Vec<Axis> = Vec::new();
     let mut labels: Vec<Label> = Vec::new();
+    let mut circles: Vec<(Vec2, f64)> = Vec::new();
+    // The bounds of each reference walked, and which one the contents on a path belong to: the
+    // walk visits a reference just before its contents.
+    let mut refs: Vec<Bounds2> = Vec::new();
+    let mut opened: HashMap<Vec<Handle>, usize> = HashMap::new();
     // The effective linetype of each reference walked, for the BYBLOCK objects inside it.
     let mut byblock: HashMap<Handle, String> = HashMap::new();
     let mut budget = VISIT_BUDGET;
     leaves(d, &d.model, &mut budget, &mut |leaf| {
         let e = &*leaf.entity;
+        let of = opened.get(&leaf.path).copied();
         match &e.kind {
             EntityKind::Line(l) => {
                 let (a, b) = (l.a.xy(), l.b.xy());
@@ -79,33 +115,89 @@ pub(crate) fn axes(d: &Drawing, window: Option<Bounds2>) -> Vec<Axis> {
                 if !tagged_here
                     && a.is_finite()
                     && b.is_finite()
-                    && a.dist(b) >= MIN_LENGTH_MM * mm
-                    && is_axis(&leaf.layer, &effective_linetype(d, &leaf, &byblock))
+                    && a.dist(b) > 0.0
+                    && is_axis(d, &leaf.layer, &effective_linetype(d, &leaf, &byblock))
                 {
                     found.push(Axis { id: None, label: None, a, b, layer: leaf.layer.clone(), handle: e.handle, nested: !leaf.path.is_empty() });
                 }
             }
+            EntityKind::Circle(c) if c.center.xy().is_finite() && c.radius.is_finite() && c.radius > 0.0 => circles.push((c.center.xy(), c.radius)),
             EntityKind::Insert(ins) => {
+                let own = refs.len();
+                refs.push(entity_bounds(d, e, 0));
+                opened.insert([leaf.path.as_slice(), &[e.handle]].concat(), own);
                 for at in ins.attribs.iter().filter(|at| !at.invisible) {
-                    push_label(&mut labels, anchor(&at.text), &readable(d, &at.text.value, Some(&at.text.style)).text);
+                    push_label(&mut labels, anchor(&at.text), &readable(d, &at.text.value, Some(&at.text.style)).text, Some(own));
                 }
                 let linetype = effective_linetype(d, &leaf, &byblock);
                 byblock.insert(e.handle, linetype);
             }
-            EntityKind::Text(t) => push_label(&mut labels, anchor(t), &readable(d, &t.value, Some(&t.style)).text),
-            EntityKind::MText(t) => push_label(&mut labels, t.insert.xy(), &readable_mtext(d, &t.contents, Some(&t.style)).text),
+            EntityKind::Text(t) => push_label(&mut labels, anchor(t), &readable(d, &t.value, Some(&t.style)).text, of),
+            EntityKind::MText(t) => push_label(&mut labels, t.insert.xy(), &readable_mtext(d, &t.contents, Some(&t.style)).text, of),
             _ => {}
         }
     });
+    let bubbles = bubbles(&labels, &circles, &refs, MAX_BUBBLE_MM * mm);
     let reach = LABEL_REACH_MM * mm;
-    for axis in &mut found {
-        axis.label = label_of(axis.a, axis.b, &labels, reach);
-    }
+    found.retain_mut(|axis| match bubble_at(axis.a, axis.b, &bubbles) {
+        Some(bubble) => {
+            axis.label = Some(bubble.label.clone());
+            true
+        }
+        None if axis.a.dist(axis.b) >= MIN_LENGTH_MM * mm => {
+            axis.label = label_of(axis.a, axis.b, &labels, reach);
+            true
+        }
+        None => false,
+    });
     out.extend(found);
     if let Some(w) = window {
         out.retain(|a| Bounds2::new(a.a, a.b).intersects(&w));
     }
     out
+}
+
+/// The bubbles: each circle up to `max_radius` with a label of one or two characters at its
+/// centre, and each reference that small holding such a label as an attribute or a text.
+fn bubbles(labels: &[Label], circles: &[(Vec2, f64)], refs: &[Bounds2], max_radius: f64) -> Vec<Bubble> {
+    let short = |l: &&Label| l.text.chars().count() <= MAX_BUBBLE_CHARS;
+    let mut out: Vec<Bubble> = circles
+        .iter()
+        .filter(|(_, r)| *r <= max_radius)
+        .filter_map(|(at, radius)| {
+            let label = labels
+                .iter()
+                .filter(short)
+                .filter(|l| l.at.dist(*at) <= radius * CIRCLE_LABEL_REACH)
+                .min_by(|p, q| p.at.dist(*at).total_cmp(&q.at.dist(*at)))?;
+            Some(Bubble { at: *at, radius: *radius, label: label.text.clone() })
+        })
+        .collect();
+    for (i, b) in refs.iter().enumerate().filter(|(_, b)| !b.is_empty()) {
+        let radius = b.width().max(b.height()) / 2.0;
+        if !(radius > 0.0 && radius <= max_radius) {
+            continue;
+        }
+        if let Some(label) = labels.iter().filter(short).find(|l| l.of == Some(i)) {
+            out.push(Bubble { at: b.center(), radius, label: label.text.clone() });
+        }
+    }
+    out
+}
+
+/// The bubble nearest an end of the line from `a` to `b` that the end stops at, when the line is
+/// long enough to be an axis drawn to it.
+fn bubble_at(a: Vec2, b: Vec2, bubbles: &[Bubble]) -> Option<&Bubble> {
+    let len = a.dist(b);
+    bubbles
+        .iter()
+        .filter(|bub| len >= bub.radius * BUBBLE_MIN_LENGTH)
+        .filter_map(|bub| {
+            let gap = bub.at.dist(a).min(bub.at.dist(b));
+            (gap <= bub.radius * BUBBLE_REACH).then_some((gap / bub.radius, bub))
+        })
+        .min_by(|p, q| p.0.total_cmp(&q.0))
+        .map(|(_, bub)| bub)
 }
 
 /// The axis lines of the grids `arch.apply` drew that still lie where their tags put them.
@@ -171,16 +263,29 @@ fn effective_linetype(d: &Drawing, leaf: &Leaf, byblock: &HashMap<Handle, String
     }
 }
 
-/// A line in a centre-line type, or on an axis layer in any type but a hidden one.
-fn is_axis(layer: &str, linetype: &str) -> bool {
+/// A line in a centre-line or dash-dot type, or on an axis layer in any type but a hidden one.
+fn is_axis(d: &Drawing, layer: &str, linetype: &str) -> bool {
     let lt = linetype.trim().to_ascii_uppercase();
     if HIDDEN_LINETYPES.iter().any(|h| lt.starts_with(h)) {
         return false;
     }
-    is_centre_linetype(linetype) || {
-        let name = fold(layer);
-        AXIS_WORDS.iter().any(|w| name.contains(w))
-    }
+    is_centre_linetype(linetype) || is_dash_dot(d, linetype) || is_axis_layer(layer)
+}
+
+fn is_axis_layer(layer: &str) -> bool {
+    let name = fold(layer);
+    AXIS_WORDS.iter().any(|w| name.contains(w)) || name.split(|c: char| !c.is_alphanumeric()).any(|t| t == AXIS_TOKEN)
+}
+
+/// A linetype of the drawing whose pattern holds a dot and a dash, whatever it is called: customers
+/// name their axis linetypes freely.
+fn is_dash_dot(d: &Drawing, name: &str) -> bool {
+    d.linetype(name.trim()).is_some_and(|lt| {
+        let plain = |e: &&DashElement| e.text.is_none() && e.shape.is_none();
+        let dot = lt.pattern.iter().filter(plain).any(|e| e.length.abs() < 1e-9);
+        let dash = lt.pattern.iter().filter(plain).any(|e| e.length > 1e-9);
+        dot && dash
+    })
 }
 
 /// `CENTER*`, `DASHDOT*`, `PHANTOM*` and the ISO dash-dot types `ACAD_ISO04W100`…`ACAD_ISO10W100`.
@@ -199,10 +304,10 @@ pub(super) fn anchor(t: &Text) -> Vec2 {
     }
 }
 
-fn push_label(labels: &mut Vec<Label>, at: Vec2, text: &str) {
+fn push_label(labels: &mut Vec<Label>, at: Vec2, text: &str, of: Option<usize>) {
     let text = text.trim();
     if at.is_finite() && (1..=MAX_LABEL_CHARS).contains(&text.chars().count()) {
-        labels.push(Label { at, text: text.to_string() });
+        labels.push(Label { at, text: text.to_string(), of });
     }
 }
 
@@ -239,13 +344,16 @@ mod tests {
         for name in ["HIDDEN", "DASHED", "Continuous", "ACAD_ISO02W100", "ACAD_ISO11W100"] {
             assert!(!is_centre_linetype(name), "{name}");
         }
-        assert!(!is_axis("A-GRID", "HIDDEN2"));
-        assert!(is_axis("Lưới trục", "Continuous"));
+        let d = Drawing::default();
+        assert!(!is_axis(&d, "A-GRID", "HIDDEN2"));
+        assert!(is_axis(&d, "Lưới trục", "Continuous"));
+        assert!(is_axis(&d, "KT-AX", "Continuous") && is_axis(&d, "ax", "Continuous"));
+        assert!(!is_axis(&d, "MAX-HEIGHT", "Continuous") && !is_axis(&d, "TAXI", "Continuous"));
     }
 
     #[test]
     fn a_label_beside_the_axis_is_not_past_its_end() {
-        let labels = [Label { at: Vec2::new(500.0, 5000.0), text: "C".into() }];
+        let labels = [Label { at: Vec2::new(500.0, 5000.0), text: "C".into(), of: None }];
         assert_eq!(label_of(Vec2::new(0.0, 0.0), Vec2::new(0.0, 10000.0), &labels, 1500.0), None);
     }
 }

@@ -839,3 +839,54 @@ fn ramp_rise_must_be_positive() {
     let err = apply_err(&mut s, json!([{"op": "ramp", "path": [[0, 0], [0, 6000]], "width": 1200, "rise": 0}]));
     assert!(err.contains("rise"), "{err}");
 }
+
+#[test]
+fn a_stair_picks_the_fewest_risers_that_keep_the_rule() {
+    let mut s = metric();
+    plan(&mut s, "A-T1", ("L1", 0.0, Some(3600.0)), [0.0, 0.0], "arch");
+    apply(&mut s, json!([{"op": "stair", "start": [1000, 0], "angle": 90, "width": 1000}]));
+    let tag = tag_of(&s, tagged(&s, "stair")[0]).unwrap();
+    assert_eq!(tag["risers"], 21);
+    assert!((tag["riser"].as_f64().unwrap() - 3600.0 / 21.0).abs() < 1e-9, "{tag}");
+    assert_eq!(format!("{:.1}", tag["riser"].as_f64().unwrap()), "171.4");
+}
+
+#[test]
+fn a_riser_count_that_breaks_the_rule_is_refused() {
+    let mut s = metric();
+    plan(&mut s, "A-T1", ("L1", 0.0, Some(3600.0)), [0.0, 0.0], "arch");
+    let err = apply_err(&mut s, json!([{"op": "stair", "start": [1000, 0], "angle": 90, "width": 1000, "risers": 18}]));
+    assert!(err.contains("STAIR_RISER"), "{err}");
+    assert!(err.contains("18 risers make each riser 200.0 mm") && err.contains("at least 21"), "{err}");
+}
+
+/// The texts of plan `id`'s title.
+fn title_box(s: &cadcraft_engine::Session, id: &str) -> cadcraft_engine::geom::Bounds2 {
+    let d = s.doc().unwrap();
+    tagged(s, "plan")
+        .into_iter()
+        .filter(|h| tag_of(s, *h).unwrap()["id"] == id)
+        .filter_map(|h| d.entity(h))
+        .fold(cadcraft_engine::geom::Bounds2::EMPTY, |b, e| b.union(&cadcraft_engine::doc::entity_bounds(d, e, 0)))
+}
+
+#[test]
+fn view_titles_of_regions_side_by_side_do_not_collide() {
+    let mut s = metric();
+    let long = "MẶT BẰNG TẦNG 1 - PHƯƠNG ÁN KIẾN TRÚC CHI TIẾT";
+    let plan_at = |id: &str, level: &str, elevation: f64, x: f64| {
+        json!({
+            "op": "plan", "id": id, "title": long,
+            "level": {"id": level, "name": level, "elevation": elevation, "height": 3600},
+            "origin": [x, 0.0], "extent": [[x, 0.0], [x + 7000.0, 21000.0]],
+        })
+    };
+    apply(&mut s, json!([plan_at("A-T1", "T1", 0.0, 0.0), plan_at("A-T2", "T2", 3600.0, 8000.0)]));
+    let (one, two) = (title_box(&s, "A-T1"), title_box(&s, "A-T2"));
+    assert!(one.max.x <= 7000.0 + 1.0 && one.min.x >= -1.0 && one.max.y <= 0.0, "{one:?}");
+    assert!(two.min.x >= 8000.0 - 1.0 && two.max.x <= 15000.0 + 1.0 && two.max.y <= 0.0, "{two:?}");
+    let r = s.execute("drawing.check", &json!({"rules": ["TEXT_OVERLAP"]})).unwrap();
+    assert!(r["findings"].as_array().unwrap().is_empty(), "{r}");
+    let building = s.execute("drawing.profile", &json!({})).unwrap();
+    assert_eq!(building["building"]["plans"].as_array().map(Vec::len), Some(2), "both titles still mark their plans: {building}");
+}

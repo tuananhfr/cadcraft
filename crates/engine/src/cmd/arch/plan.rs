@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cadcraft_doc::{Drawing, EntityKind, HAlign, Handle, VAlign};
+use cadcraft_doc::{Drawing, EntityKind, HAlign, Handle, Text, VAlign, entity_bounds};
 use cadcraft_geom::{Bounds2, Vec2};
 use serde_json::{Map, Value, json};
 
@@ -14,7 +14,7 @@ use super::ops::{Discipline, Plan, PlanLevel};
 use super::tag::{self, read_tag};
 use super::text::{label, line};
 use super::wall::VALID_TOL;
-use super::{Build, Ctx, LIMIT, Role, invalid, point, positive, units};
+use super::{Build, Ctx, LIMIT, Role, invalid, place, point, positive, units};
 use crate::Result;
 
 pub(crate) const KIND: &str = "plan";
@@ -26,6 +26,9 @@ const TITLE_GAP_MM: f64 = 1000.0;
 /// How far below its extent a title may lie and still mark the plan; further away it is a moved
 /// copy.
 const TITLE_REACH_MM: f64 = 3000.0;
+
+/// How much of the plan's width a title too long for it is shrunk to.
+const TITLE_FIT: f64 = 0.98;
 
 /// The kinds `drawing.profile` counts for the building, by distinct id.
 const COUNTED: [&str; 15] = [
@@ -116,8 +119,10 @@ impl Build for Plan {
         });
         let at = Vec2::new((extent.min.x + extent.max.x) / 2.0, extent.min.y - units::mm(cx.doc, TITLE_GAP_MM));
         let height = units::mm(cx.doc, TITLE_MM);
-        let text = EntityKind::Text(label(cx, at, &title, height, HAlign::Center, VAlign::Top));
         let old = if replacing { titles(cx.doc, &id) } else { Vec::new() };
+        let mut text = label(cx, at, &title, height, HAlign::Center, VAlign::Top);
+        fit_title(cx, &mut text, &extent, &id, &old);
+        let text = EntityKind::Text(text);
         let made = match old.split_first() {
             // In place, so the plan keeps its handle and its turn among plans that overlap.
             Some((first, rest)) => {
@@ -144,6 +149,34 @@ impl Build for Plan {
         }
         cx.id = Some(id);
         Ok(made)
+    }
+}
+
+/// The title kept within the plan's width, shrunk when it is longer, and moved off the texts
+/// already there (its own old title aside) while it stays under the extent, close enough to mark
+/// the plan.
+fn fit_title(cx: &mut Ctx, t: &mut Text, extent: &Bounds2, id: &str, old: &[Handle]) {
+    let width = place::text_box(cx.doc, t).width();
+    if width > extent.width() * TITLE_FIT {
+        t.height *= extent.width() * TITLE_FIT / width;
+    }
+    let want = place::text_box(cx.doc, t);
+    let reach = units::mm(cx.doc, TITLE_REACH_MM);
+    let own: Vec<Bounds2> = old.iter().filter_map(|h| cx.doc.entity(*h)).map(|e| entity_bounds(cx.doc, e, 0)).collect();
+    let mut taken = cx.texts.near(cx.doc, want.expand(place::search_margin(t.height, place::TEXT_RINGS)));
+    taken.retain(|b| !own.contains(b));
+    let under = |b: &Bounds2| {
+        b.min.x >= extent.min.x - VALID_TOL && b.max.x <= extent.max.x + VALID_TOL && b.max.y <= extent.min.y && b.max.y >= extent.min.y - reach
+    };
+    match place::free_offset(want, &taken, t.height, &under, place::TEXT_RINGS) {
+        Some(off) if off == Vec2::ZERO => {}
+        Some(off) => {
+            t.insert = (t.insert.xy() + off).to3(0.0);
+            t.align_pt = t.align_pt.map(|p| (p.xy() + off).to3(0.0));
+            cx.warn("LABEL_MOVED", format!("the title of plan `{id}` was moved by [{}, {}] off a text already there", num(off.x), num(off.y)));
+        }
+        None if !want.is_empty() => cx.warn("LABEL_CROWDED", format!("the title of plan `{id}` overlaps other texts and was left under the plan")),
+        None => {}
     }
 }
 

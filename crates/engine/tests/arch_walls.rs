@@ -832,3 +832,55 @@ fn a_far_wall_is_not_butted() {
     assert!(capped_at(&s, "w1", 600.0), "{r}");
     assert!(!has_warning(&r, "WALL_BUTTED"), "{r}");
 }
+
+/// A 4 x 5 m room loop with its lower-left centre-line corner at `x`.
+fn room_loop(x: f64) -> Value {
+    json!({"op": "wall", "path": [[x, 0.0], [x + 4000.0, 0.0], [x + 4000.0, 5000.0], [x, 5000.0]], "closed": true, "thickness": 200})
+}
+
+/// The straight walls the drawing's tagged walls draw, each centre-line segment once per wall.
+fn wall_segments(s: &Session) -> Vec<(Vec2, Vec2)> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for h in tagged(s, "wall") {
+        let tag = tag_of(s, h).unwrap();
+        if !seen.insert(tag["id"].as_str().unwrap().to_string()) {
+            continue;
+        }
+        let pts: Vec<Vec2> = tag["path"].as_array().unwrap().iter().map(|p| Vec2::new(p[0].as_f64().unwrap(), p[1].as_f64().unwrap())).collect();
+        out.extend(pts.windows(2).map(|w| (w[0], w[1])));
+        if tag["closed"] == true {
+            out.push((pts[pts.len() - 1], pts[0]));
+        }
+    }
+    out
+}
+
+fn assert_shared_once(s: &mut Session, r: &Value) {
+    let segments = wall_segments(s);
+    assert_eq!(segments.len(), 7, "two rooms sharing an edge are 7 walls: {segments:?}");
+    let party = |(a, b): &(Vec2, Vec2)| (a.x - 4000.0).abs() < TOL && (b.x - 4000.0).abs() < TOL;
+    assert_eq!(segments.iter().filter(|seg| party(seg)).count(), 1, "the shared edge is drawn once: {segments:?}");
+    let codes = |r: &Value| -> Vec<String> { r["findings"].as_array().unwrap().iter().map(|f| f["code"].as_str().unwrap().to_string()).collect() };
+    let batch = codes(&r["check"]);
+    let all = codes(&s.execute("drawing.check", &json!({})).unwrap());
+    for code in ["WALL_OVERLAP", "WALL_OPEN_END"] {
+        assert!(!batch.iter().chain(&all).any(|c| c == code), "{code}: batch {batch:?}, drawing {all:?}");
+    }
+}
+
+#[test]
+fn room_loops_in_one_batch_share_their_common_wall() {
+    let mut s = metric();
+    let r = apply(&mut s, json!([room_loop(0.0), room_loop(4000.0)]));
+    assert_shared_once(&mut s, &r);
+    assert!(r["warnings"].as_array().unwrap().iter().any(|w| w["code"] == "WALL_SHARED"), "{r}");
+}
+
+#[test]
+fn a_room_loop_beside_an_earlier_wall_shares_it() {
+    let mut s = metric();
+    apply(&mut s, json!([room_loop(0.0)]));
+    let r = apply(&mut s, json!([room_loop(4000.0)]));
+    assert_shared_once(&mut s, &r);
+}
