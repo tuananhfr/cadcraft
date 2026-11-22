@@ -120,7 +120,13 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       block: {name (a block the drawing has; the standard's blocks are added to it when pi-core applies the standard), \
                       at (its insertion point), rotation?: degrees, attributes?: {TAG: value}, scaled?: bool (default true: \
                       times the plot scale, for blocks drawn at paper size), layer?: layer name (default the symbol layer; \
-                      created when missing), id?} (its id as a symbol's);                       plan: {id, level: {id, name, elevation, height?: floor to floor} (drawing units; plans naming one level id                       must give it the same values, and two level ids never share an elevation), origin: [x, y] (the plan's                       building 0,0), extent: [[x0,y0],[x1,y1]] (the region it takes; objects drawn later without `plan` belong to                       the plan holding their first point), discipline?: arch|structure|water|electrical (default arch),                       title?: 1 line (default MẶT BẰNG and the level name), base?: plan id, replace?: bool (an existing id is                       refused unless true)} (its title centred under the extent); \
+                      created when missing), id?} (its id as a symbol's); \
+                      plan: {id, level: {id, name, elevation, height?: floor to floor} (drawing units; plans naming one level id \
+                      must give it the same values, and two level ids never share an elevation), origin: [x, y] (the plan's \
+                      building 0,0), extent: [[x0,y0],[x1,y1]] (the region it takes; objects drawn later without `plan` belong to \
+                      the plan holding their first point), discipline?: arch|structure|water|electrical (default arch), \
+                      title?: 1 line (default MẶT BẰNG and the level name), base?: plan id, replace?: bool (an existing id is \
+                      refused unless true)} (its title centred under the extent); \
                       column: {at, size: [width, depth] | [diameter] | mark: a member schedule key (exactly one; a structure plan \
                       takes only mark, the size its row gives), shape?: rect|round (default rect; one size value is round), \
                       angle?: degrees, plan?: plan id (default the plan holding `at`), base?, height?, id?} (an outline and a solid fill, \
@@ -142,7 +148,11 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       next level, or the level's height, over 175 mm, rounded up), going? (default 260 mm), landings?: [{at: the riser \
                       it follows, turn: 0|90|-90|180|-180}], show?: base|top|full (default base: cut 1200 mm above the floor, the \
                       treads above it hidden; top: seen from the floor above), plan?: plan id (default the plan holding `start`), id?} \
-                      (runs, landings, a line per riser, the walk line with its arrow and LÊN or XUỐNG; ids st<n>);                       fixture: {symbol: a block the drawing has, else a built-in one: wc, lavabo, shower, kitchen_sink, bathtub,                       urinal, floor_drain, water_point, light, light_wall, socket, switch, switch_2, panel, fan, riser, at, angle?:                       degrees, plan?: plan id (default the plan holding `at`), id?} (one INSERT on the fixture layer, a built-in                       symbol at its real size; ids f<n>); \
+                      (runs, landings, a line per riser, the walk line with its arrow and LÊN or XUỐNG; ids st<n>); \
+                      fixture: {symbol: a block the drawing has, else a built-in one: wc, lavabo, shower, kitchen_sink, bathtub, \
+                      urinal, floor_drain, water_point, light, light_wall, socket, switch, switch_2, panel, fan, riser, at, angle?: \
+                      degrees, plan?: plan id (default the plan holding `at`), id?} (one INSERT on the fixture layer, a built-in \
+                      symbol at its real size; ids f<n>); \
                       mep_point: {system: cold|hot|drain|vent|lighting|power, symbol (as fixture's), at, angle?: degrees, ref?: a \
                       schedule key (a circuit) written beside it, label?: up to 64 characters (sketches only: refused on water and \
                       electrical plans), plan?: plan id (default the plan holding `at`), id?} (one INSERT on the system's layer; \
@@ -155,7 +165,11 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       legend: {at (its top-left corner), plan?: plan id (default the plan holding `at`)} (a title CHÚ THÍCH and one \
                       row per symbol of the plan's fixtures and MEP points, then per run system it uses: the symbol, or a 1000 mm \
                       line on the system's layer, and its name, rows at least 600 mm apart); \
-                      lift: {at: the shaft's corner, size: [width, depth], angle?: degrees about `at`, door_side?:                       bottom|top|left|right (default bottom), door_width? (default 800 mm), plan?: plan id (default the plan                       holding `at`), id?} (the shaft, its diagonals, a heavy door line and THANG MÁY; ids tm<n>);                       ramp: {path: [[x, y], [x, y]] (its centre line, bottom to top), width, rise, plan?: plan id (default the plan                       holding the first point), id?} (its outline, an arrow up and its slope i = p%; ids dc<n>); \
+                      lift: {at: the shaft's corner, size: [width, depth], angle?: degrees about `at`, door_side?: \
+                      bottom|top|left|right (default bottom), door_width? (default 800 mm), plan?: plan id (default the plan \
+                      holding `at`), id?} (the shaft, its diagonals, a heavy door line and THANG MÁY; ids tm<n>); \
+                      ramp: {path: [[x, y], [x, y]] (its centre line, bottom to top), width, rise, plan?: plan id (default the plan \
+                      holding the first point), id?} (its outline, an arrow up and its slope i = p%; ids dc<n>); \
                       section: {plan: plan id (`cut` is in its coordinates), cut: [[x, y], [x, y]] (the cut line), look?: left|right \
                       (the side of the cut line's first -> last point it looks toward, default left), depth?: how far beyond the cut \
                       it shows (default all), at: [x, y] (where level +-0.000 meets the cut's first point), ground?: the ground \
@@ -173,7 +187,10 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       heights and the title MẶT ĐỨNG TRỤC <first>-<last>, else MẶT ĐỨNG and the side; ids md<n>, shared with sections)), \
                       scale?: \"1:N\" (default: the drawing's CANNOSCALE unless 1:1, else 1:100; default sizes are paper mm at this scale, \
                       and CANNOSCALE becomes it), \
-                      layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?, symbol?, table? (or schedule?), plan?,                       column?, struct_column?, beam?, slab?, stair?, lift?, ramp?, footing?, fixture?, furniture?, mark?, background?,                       section_cut?, section_hatch?, section_beyond?, elevation_outline?, elevation?, level?, water_cold?, water_hot?,                       drain?, vent?, lighting?, power?: layer name}, \
+                      layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?, symbol?, table? (or schedule?), plan?, \
+                      column?, struct_column?, beam?, slab?, stair?, lift?, ramp?, footing?, fixture?, furniture?, mark?, background?, \
+                      section_cut?, section_hatch?, section_beyond?, elevation_outline?, elevation?, level?, water_cold?, water_hot?, \
+                      drain?, vent?, lighting?, power?: layer name}, \
                       wall_fill?: \"solid\" (default) | \"none\" | hatch pattern name (cut walls around the batch are filled again; \
                       adopted walls stay unfilled unless wall_fill is given), \
                       styles?: {text?: text style name (default PICORE-VN, Arial, added when missing), \
