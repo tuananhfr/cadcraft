@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use cadcraft_engine::cmd::file::base64_decode;
 use cadcraft_engine::remote::{ERASE, with_confirmed};
 use cadcraft_mcp::{Backend, call_tool};
 use cadcraft_ui_egui::control::RenderJob;
@@ -20,9 +21,11 @@ use super::protocol::{
     SavedFile, TurnStatus,
 };
 use parked::Parked;
+use reopen::OpenedFiles;
 
 mod marks;
 mod parked;
+mod reopen;
 mod turn;
 
 /// Largest drawing file, decoded, in either direction.
@@ -69,6 +72,8 @@ pub struct Runner {
     own_prompt: Option<(u64, Option<String>)>,
     /// The tab where a pi-core call left a LISP routine running on later frames.
     own_lisp: Option<u64>,
+    /// The files `open` put in tabs, so opening one again goes back to its tab.
+    opened: OpenedFiles,
 }
 
 /// The active tab and the command waiting in it, if any.
@@ -187,10 +192,17 @@ fn list_drawings(app: &CadApp) -> Value {
 
 /// Runs `tool` on the active tab with the headless service's mapping; also returns the tab a
 /// successful `new_drawing` or `open` created, and the job of a `render`.
-fn call(app: &mut CadApp, ctx: &egui::Context, protocol: u32, tool: &str, args: &Value) -> (Reply, Option<u64>, Option<RenderJob>) {
+fn call(
+    app: &mut CadApp,
+    ctx: &egui::Context,
+    opened: &mut OpenedFiles,
+    protocol: u32,
+    tool: &str,
+    args: &Value,
+) -> (Reply, Option<u64>, Option<RenderJob>) {
     match tool {
         "open" => {
-            let (reply, created) = open(app, ctx, args);
+            let (reply, created) = open(app, ctx, opened, args);
             (reply, created, None)
         }
         "save" => (save(app, ctx, protocol, args), None, None),
@@ -289,7 +301,7 @@ impl Runner {
             _ => {}
         }
         if matches!(tool, "new_drawing" | "open") && protocol >= PROTOCOL_3 && request.background {
-            return open_in_background(app, ctx, protocol, tool, args);
+            return open_in_background(app, ctx, &mut self.opened, protocol, tool, args);
         }
         if matches!(tool, "new_drawing" | "open" | "list_commands") {
             // Opening a tab ends the command in progress, whichever tab it is in.
@@ -364,7 +376,7 @@ impl Runner {
         args: &Value,
     ) -> (Reply, Option<u64>, Option<RenderJob>) {
         let before = if EDIT_TOOLS.contains(&tool) { tab_revision(app) } else { None };
-        let (reply, created, render) = call(app, ctx, protocol, tool, args);
+        let (reply, created, render) = call(app, ctx, &mut self.opened, protocol, tool, args);
         let after = tab_revision(app);
         let same_tab = matches!((before, after), (Some((uid, _)), Some((uid_after, _))) if uid == uid_after);
         // Also after an error reply: a refused line may still have drawn something.
@@ -425,7 +437,8 @@ fn on_background_tab(
     if let Some(session) = turn {
         let _ = app.session.ai_group_touch(session);
     }
-    let (reply, _, render) = call(app, ctx, protocol, tool, args);
+    // `open` never targets a tab, so it never runs here and has no files to note.
+    let (reply, _, render) = call(app, ctx, &mut OpenedFiles::default(), protocol, tool, args);
     let left_waiting = app.session.prompting() || app.session.lisp_running();
     // Bounded: a transparent command ends first, then the command or routine around it.
     for _ in 0..4 {
@@ -461,14 +474,14 @@ fn mark(app: &mut CadApp, index: usize, root: &str, from_turn: bool, args: &Valu
 
 /// Protocol 3 `new_drawing` or `open` with `background`: the new tab opens behind the one the
 /// user sees, and the user's command in progress there goes on.
-fn open_in_background(app: &mut CadApp, ctx: &egui::Context, protocol: u32, tool: &str, args: &Value) -> Answer {
+fn open_in_background(app: &mut CadApp, ctx: &egui::Context, opened: &mut OpenedFiles, protocol: u32, tool: &str, args: &Value) -> Answer {
     // As on a background tab: a running routine cannot be set aside.
     if app.session.lisp_running() {
         return Answer::untargeted(Reply::refused(ErrorCode::Busy, BUSY_MESSAGE));
     }
     let home = active_uid(app);
     let parked = Parked::take(&mut app.session);
-    let (reply, created, _) = call(app, ctx, protocol, tool, args);
+    let (reply, created, _) = call(app, ctx, opened, protocol, tool, args);
     if let Some(home) = home.and_then(|uid| app.session.docs.iter().position(|doc| doc.uid == uid)) {
         app.session.active = home;
         parked.restore(&mut app.session);
@@ -476,8 +489,9 @@ fn open_in_background(app: &mut CadApp, ctx: &egui::Context, protocol: u32, tool
     Answer { reply: hide_reply_paths(app, reply), drawing: created, render: None }
 }
 
-/// `open {name, data}`: a new tab without a path; returns it.
-fn open(app: &mut CadApp, ctx: &egui::Context, args: &Value) -> (Reply, Option<u64>) {
+/// `open {name, data}`: a new tab without a path, or the open tab already holding that file made
+/// active; returns it.
+fn open(app: &mut CadApp, ctx: &egui::Context, opened: &mut OpenedFiles, args: &Value) -> (Reply, Option<u64>) {
     let text = |key: &str| args.get(key).and_then(Value::as_str);
     let (Some(name), Some(data)) = (text("name"), text("data")) else { return (bad_request("`open` needs `name` and `data`."), None) };
     if name.trim().is_empty() || name.chars().count() > OPEN_NAME_MAX_CHARS {
@@ -486,13 +500,26 @@ fn open(app: &mut CadApp, ctx: &egui::Context, args: &Value) -> (Reply, Option<u
     if decoded_len(data) > MAX_FILE_BYTES {
         return (bad_request("The file is larger than 50 MiB."), None);
     }
-    let opened = cadcraft_engine::lisp::trust::with_mcp_input(|| {
+    // Data that does not decode goes on to the engine, which says what is wrong with it.
+    let bytes = base64_decode(data);
+    if let Some(index) = bytes.as_deref().and_then(|bytes| opened.find(app, name, bytes)) {
+        // As `document.switch` does: a command left waiting belongs to the tab it started in.
+        app.session.cancel();
+        app.session.active = index;
+        let doc = &app.session.docs[index].doc;
+        let value = json!({"index": index, "entities": doc.entity_count(), "warnings": doc.read_notes, "alreadyOpen": true});
+        return (Reply::Done { result: text_result(&value), file: None }, Some(app.session.docs[index].uid));
+    }
+    let result = cadcraft_engine::lisp::trust::with_mcp_input(|| {
         AppBackend { app, ctx, render: None }.call("engine.execute", json!({"command": "open", "params": {"data": data, "name": name}}))
     });
-    match opened {
+    match result {
         Ok(value) => {
             let index = value.get("index").and_then(Value::as_u64).and_then(|index| usize::try_from(index).ok());
             let created = index.and_then(|index| app.session.docs.get(index)).map(|doc| doc.uid);
+            if let (Some(uid), Some(bytes)) = (created, &bytes) {
+                opened.record(app, uid, name, bytes);
+            }
             (Reply::Done { result: text_result(&value), file: None }, created)
         }
         Err(message) => (Reply::Done { result: error_result(&message), file: None }, None),

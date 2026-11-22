@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use cadcraft_engine::Session;
-use cadcraft_engine::doc::geom::Vec3;
-use cadcraft_engine::doc::{Attrib, Block, Circle, Common, Entity, EntityKind, HAlign, Handle, Insert, Line, Space, Text, VAlign};
+use cadcraft_engine::doc::geom::{PolyVertex, Vec2, Vec3};
+use cadcraft_engine::doc::{Attrib, Block, Circle, Common, Entity, EntityKind, HAlign, Handle, Insert, Line, LwPolyline, Space, Text, VAlign};
 
 /// The bubble block every axis ends at: a 400 mm circle and the attribute `SO` for its label.
 pub const BUBBLE: &str = "BLOCK TRỤC";
@@ -108,5 +108,42 @@ pub fn two_room_plan(s: &mut Session) {
     }
     for (name, at) in [("P. NGỦ", [1200.0, 2500.0]), ("BẾP", [5500.0, 2500.0]), ("BAN CÔNG", [3000.0, -900.0])] {
         put(s, "TEXT", EntityKind::Text(text(name, at, false)));
+    }
+}
+
+/// A closed polyline through `pts`.
+pub fn outline(pts: &[[f64; 2]]) -> EntityKind {
+    let vertices = pts.iter().map(|&[x, y]| PolyVertex::new(Vec2::new(x, y))).collect();
+    EntityKind::LwPolyline(LwPolyline { vertices, closed: true, const_width: 0.0, elevation: 0.0, plinegen: false })
+}
+
+/// The rooms of [`layout_plan`] and their areas in m².
+pub const LAYOUT_ROOMS: [(&str, f64); 4] = [("Bếp + ăn", 20.8853), ("Gara + cửa hàng", 41.9684), ("Sảnh", 5.7441), ("WC", 4.5141)];
+
+/// The brief's approved layout of floor 1, drawn without walls: closed outlines on `LAYOUT` round
+/// the names `Gara + cửa hàng`, `WC`, `Sảnh` and `Bếp + ăn` (an L), the stair outline with `Thang`
+/// and the skylight with `Giếng trời`, which name no room, and the axes on `GRID`.
+pub fn layout_plan(s: &mut Session) {
+    let rooms: [(&[[f64; 2]], &str, [f64; 2]); 6] = [
+        (&[[110.0, 110.0], [4890.0, 110.0], [4890.0, 8890.0], [110.0, 8890.0]], "Gara + cửa hàng", [1900.0, 4500.0]),
+        (&[[110.0, 9110.0], [2570.0, 9110.0], [2570.0, 10945.0], [110.0, 10945.0]], "WC", [740.0, 10028.0]),
+        (&[[110.0, 11055.0], [2570.0, 11055.0], [2570.0, 13390.0], [110.0, 13390.0]], "Sảnh", [740.0, 12222.0]),
+        (&[[2790.0, 9110.0], [4890.0, 9110.0], [4890.0, 13390.0], [2790.0, 13390.0]], "Thang", [3240.0, 11250.0]),
+        (
+            &[[110.0, 13610.0], [4890.0, 13610.0], [4890.0, 16580.0], [3280.0, 16580.0], [3280.0, 18690.0], [110.0, 18690.0]],
+            "Bếp + ăn",
+            [2160.0, 16293.0],
+        ),
+        (&[[3390.0, 16690.0], [4890.0, 16690.0], [4890.0, 18690.0], [3390.0, 18690.0]], "Giếng trời", [3540.0, 17690.0]),
+    ];
+    for (ring, name, at) in rooms {
+        put(s, "LAYOUT", outline(ring));
+        put(s, "LAYOUT", EntityKind::Text(text(name, at, false)));
+    }
+    for x in [0.0, 5000.0] {
+        put(s, "GRID", line([x, -1500.0], [x, 20300.0]));
+    }
+    for y in [0.0, 4500.0, 9000.0, 13500.0, 18800.0] {
+        put(s, "GRID", line([-1500.0, y], [6500.0, y]));
     }
 }

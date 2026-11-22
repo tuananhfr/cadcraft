@@ -272,7 +272,7 @@ fn is_axis(d: &Drawing, layer: &str, linetype: &str) -> bool {
     is_centre_linetype(linetype) || is_dash_dot(d, linetype) || is_axis_layer(layer)
 }
 
-fn is_axis_layer(layer: &str) -> bool {
+pub(super) fn is_axis_layer(layer: &str) -> bool {
     let name = fold(layer);
     AXIS_WORDS.iter().any(|w| name.contains(w)) || name.split(|c: char| !c.is_alphanumeric()).any(|t| t == AXIS_TOKEN)
 }

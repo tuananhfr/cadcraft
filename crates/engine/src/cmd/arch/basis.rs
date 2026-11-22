@@ -26,7 +26,7 @@ use crate::{Result, Session};
 
 const ID: &str = "drawing.basis_extract";
 
-const PARAMS: &str = "{window?: [[x,y],[x,y]] (crossing)} → {units, mmPerUnit, walls: [{path, thickness, layer, handles, source}], grids: [{label, dir: X|Y, coord, handle, source}], rooms: [{name, areaM2?, handle, source}], members: [{kind: column|beam|footing, mark, level?, at?, from?, to?, bx?, by?, b?, h?, lx?, ly?, handle, source}], dropped}: the PICORE_ARCH-tagged walls, axes, rooms and structural members (source: tagged); walls, axes or rooms with none tagged in scope are read from the untagged drawing (source: detected: walls from paired wall lines, axes from axis lines ending at their bubbles, rooms from closed wall loops and the room names inside the walls, areaM2 only with a loop), under 20,000 bytes";
+const PARAMS: &str = "{window?: [[x,y],[x,y]] (crossing)} → {units, mmPerUnit, walls: [{path, thickness, layer, handles, source}], grids: [{label, dir: X|Y, coord, handle, source}], rooms: [{name, areaM2?, handle, source}], members: [{kind: column|beam|footing, mark, level?, at?, from?, to?, bx?, by?, b?, h?, lx?, ly?, handle, source}], dropped}: the PICORE_ARCH-tagged walls, axes, rooms and structural members (source: tagged); walls, axes or rooms with none tagged in scope are read from the untagged drawing (source: detected: walls from paired wall lines, axes from axis lines ending at their bubbles, rooms from closed wall loops, from closed outlines holding one room name and the room names inside the walls, areaM2 only with a loop or an outline), under 20,000 bytes";
 
 const MEMBER_KINDS: [&str; 3] = ["column", "beam", "footing"];
 const MEMBER_TEXTS: [&str; 2] = ["mark", "level"];
@@ -164,8 +164,9 @@ fn detected_axes(doc: &Drawing, window: Option<Bounds2>) -> Vec<Value> {
         .collect()
 }
 
-/// The named rooms in closed loops of the wall lines, with their clear area; then the other texts
-/// naming a room inside the walls' bounds, without one.
+/// The named rooms in closed loops of the wall lines, with their clear area, and those drawn as a
+/// closed outline round one room name, with the outline's area; then the other texts naming a room
+/// inside the walls' bounds, without one.
 fn detected_rooms(doc: &Drawing, walls: &[Found], layers: &[String], window: Option<Bounds2>) -> Vec<Value> {
     let found: Vec<detect::Room> = detect::rooms(doc, walls, layers, window).into_iter().filter(|r| r.id.is_none()).collect();
     let named: HashSet<cadcraft_doc::Handle> = found.iter().flat_map(|r| r.handles.iter().copied()).collect();

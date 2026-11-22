@@ -1,6 +1,7 @@
 //! Rooms of a drawing: the names written inside closed loops of wall lines, each with the area
-//! text of its loop and the loop's clear area; the rooms `arch.apply` drew, by their id; and every
-//! text that names a room, loop or not.
+//! text of its loop and the loop's clear area; the rest of the room names alone in a closed outline
+//! (a layout drawn without walls); the rooms `arch.apply` drew, by their id; and every text that
+//! names a room, loop or not.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -13,7 +14,7 @@ use super::super::check::stale::stale;
 use super::super::loops::{self, RoomFace};
 use super::super::{opening, room, wall};
 use super::Found;
-use super::axes::anchor;
+use super::axes::{anchor, is_axis_layer};
 use super::layers::fold;
 use crate::cmd::inquiry::leaves::leaves;
 use crate::cmd::inquiry::readable::{readable, readable_mtext};
@@ -27,6 +28,9 @@ const ARC_TOL_MM: f64 = 10.0;
 
 /// Fewest letters in a room name (`WC`); a single letter names an axis or a mark.
 const MIN_LETTERS: usize = 2;
+
+/// Folded words of the dimension layers (`A-DIMS`, `KÍCH THƯỚC`), whose outlines are no rooms.
+const DIM_WORDS: [&str; 2] = ["DIM", "KICH THUOC"];
 
 /// Objects the wall-line walk visits at most, as `drawing.query` with `blocks: true`.
 const VISIT_BUDGET: usize = 200_000;
@@ -82,7 +86,8 @@ struct Note {
 
 /// The rooms whose boundary (or name, without one) meets `window`: those `arch.apply` drew and
 /// still lie where their tags put them, then the names inside closed loops of the wall lines on
-/// `layers`, the faces of tagged walls across their openings and `walls` across their gaps.
+/// `layers`, the faces of tagged walls across their openings and `walls` across their gaps, then
+/// the other room names alone in a closed outline.
 pub(crate) fn rooms(d: &Drawing, walls: &[Found], layers: &[String], window: Option<Bounds2>) -> Vec<Room> {
     let mm = 1.0 / insunits_mm(d.header.i64("INSUNITS", 0)).filter(|v| v.is_finite() && *v > 0.0).unwrap_or(1.0);
     let sq_m = {
@@ -112,6 +117,9 @@ pub(crate) fn rooms(d: &Drawing, walls: &[Found], layers: &[String], window: Opt
                 }
             }
         }
+        let looped: HashSet<Handle> = out.iter().flat_map(|r| r.handles.iter().copied()).collect();
+        names.retain(|n| !looped.contains(&n.handle));
+        out.extend(outlined(d, layers, &names, mm, sq_m));
     }
     if let Some(w) = window {
         out.retain(|r| r.boundary.as_ref().map_or(Bounds2::new(r.at, r.at), |b| Bounds2::from_points(b.iter().copied())).intersects(&w));
@@ -137,6 +145,69 @@ fn names_room(text: &str) -> bool {
     let tokens: Vec<&str> = folded.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).collect();
     let is = |token: &str, word: &str| token.strip_prefix(word).is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit()));
     ROOM_WORDS.iter().any(|words| tokens.windows(words.len()).any(|run| run.iter().zip(words.iter()).all(|(t, w)| is(t, w))))
+}
+
+/// The rooms drawn as named outlines, as a layout is: a closed polyline, on any layer but the wall
+/// (`layers`), axis and dimension layers, that holds exactly one of the room names `names`. A name
+/// belongs to the smallest outline around it, so an outline inside another is a room of its own.
+fn outlined(d: &Drawing, layers: &[String], names: &[Note], mm: f64, sq_m: f64) -> Vec<Room> {
+    let walls: HashSet<String> = layers.iter().map(|l| l.to_ascii_lowercase()).collect();
+    let tol = ARC_TOL_MM * mm;
+    let rings: Vec<(Vec<Vec2>, Bounds2, f64)> = d
+        .model
+        .iter()
+        .filter(|e| !walls.contains(&e.common.layer.to_ascii_lowercase()) && !is_axis_layer(&e.common.layer) && !is_dim_layer(&e.common.layer))
+        .filter_map(|e| ring(e, tol))
+        .map(|r| {
+            let (bounds, area) = (Bounds2::from_points(r.iter().copied()), shoelace(&r).abs());
+            (r, bounds, area)
+        })
+        .filter(|(_, _, area)| *area > 0.0)
+        .collect();
+    let mut held: BTreeMap<usize, Vec<&Note>> = BTreeMap::new();
+    for n in names.iter().filter(|n| names_room(&n.text)) {
+        let around = (0..rings.len())
+            .filter(|&i| rings[i].1.contains(n.at) && point_in_polygon(&rings[i].0, n.at))
+            .min_by(|&i, &j| rings[i].2.total_cmp(&rings[j].2));
+        if let Some(i) = around {
+            held.entry(i).or_default().push(n);
+        }
+    }
+    held.into_iter()
+        .filter_map(|(i, held)| {
+            let [n] = held.as_slice() else { return None };
+            let (outline, _, area) = &rings[i];
+            Some(Room {
+                id: None,
+                name: n.text.clone(),
+                at: n.at,
+                area: Some(area * sq_m),
+                area_text: None,
+                boundary: Some(corners(outline)),
+                handles: vec![n.handle],
+            })
+        })
+        .collect()
+}
+
+/// The ring a closed polyline draws, its arcs followed within `tol`.
+fn ring(e: &Entity, tol: f64) -> Option<Vec<Vec2>> {
+    let closed = match &e.kind {
+        EntityKind::LwPolyline(p) => p.closed,
+        EntityKind::Polyline3d(p) => p.closed,
+        _ => false,
+    };
+    if !closed {
+        return None;
+    }
+    let mut segments = Vec::new();
+    lines_of(e, tol, &mut segments);
+    (segments.len() >= 3).then(|| segments.into_iter().map(|(a, _)| a).collect())
+}
+
+fn is_dim_layer(layer: &str) -> bool {
+    let name = fold(layer);
+    DIM_WORDS.iter().any(|w| name.contains(w))
 }
 
 /// The bounded faces of the wall lines, with their bounds and areas.

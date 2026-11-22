@@ -36,7 +36,9 @@ const PARAMS: &str = "{kinds?: [walls | axes | rooms] (default all), window?: [[
                       ACAD_ISO04W100-ACAD_ISO10W100, or on a layer named GRID, TRUC or AXIS; never HIDDEN* or DASHED*), \
                       rooms: [{id (arch.apply's, else null), name, at, area (m², holes taken out), areaText (the S=… or \
                       …m2 text in the same loop, else null), boundary}] (texts of 2 or more letters, no number, level mark \
-                      or area, inside a closed loop of the wall layers' lines, closed across wall gaps and openings), \
+                      or area, inside a closed loop of the wall layers' lines, closed across wall gaps and openings; else a \
+                      room name, as labels lists them, alone in a closed polyline on any layer but the wall, axis and \
+                      dimension layers, the outline its boundary and area), \
                       labels: [{text, at}] (with rooms: every text naming a room, P.NGỦ, PHÒNG, BẾP, WC, VỆ SINH, KHÁCH, ĂN, \
                       SẢNH, KHO, GARA, BAN CÔNG or LOGIA, any case or accent, loop or not; the tagged rooms' left out), \
                       next?, dropped?}: lists sorted by layer, then position; a page ends early before 20,000 bytes";

@@ -1185,3 +1185,60 @@ fn the_users_command_is_named() {
     app.session.cancel();
     assert_eq!(users_command(&app), None);
 }
+
+fn dxf_with_two_circles() -> String {
+    crate::install_io();
+    let mut session = Session::new();
+    session.new_drawing(true);
+    session.execute("circle", &json!({"center": [0, 0], "radius": 5})).unwrap();
+    session.execute("circle", &json!({"center": [20, 0], "radius": 5})).unwrap();
+    session.execute("document.bytes", &json!({"format": "dxf"})).unwrap()["data"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn open_of_an_open_file_reuses_its_tab() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (data, before) = (dxf_with_circle(), app.session.docs.len());
+    let first = run2(&mut runner, &mut app, "open", json!({"name": "plan.dxf", "data": data}), None);
+    done(&first.reply);
+    app.session.execute("document.switch", &json!({"index": 0})).unwrap();
+    let again = run2(&mut runner, &mut app, "open", json!({"name": "plan.dxf", "data": data}), None);
+    let text = done(&again.reply);
+    assert!(text.contains("\"alreadyOpen\": true"), "{text}");
+    assert_eq!(app.session.docs.len(), before + 1, "one tab");
+    assert_eq!(again.drawing, first.drawing, "same id");
+    assert_eq!(Some(app.session.state().unwrap().uid), first.drawing, "its tab is active again");
+}
+
+#[test]
+fn open_reuses_a_tab_the_user_opened_from_disk() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let data = dxf_with_circle();
+    let path = folder("reopen-disk").join("Plan.dxf");
+    std::fs::write(&path, base64_decode(&data).unwrap()).unwrap();
+    app.session.execute("open", &json!({"path": path.to_str().unwrap()})).unwrap();
+    let (index, docs) = (app.session.active, app.session.docs.len());
+    app.session.execute("document.switch", &json!({"index": 0})).unwrap();
+    let answer = run2(&mut runner, &mut app, "open", json!({"name": "plan.dxf", "data": data}), None);
+    done(&answer.reply);
+    assert_eq!(app.session.docs.len(), docs, "no second tab");
+    assert_eq!(answer.drawing, Some(app.session.docs[index].uid));
+    assert_eq!(app.session.active, index);
+}
+
+#[test]
+fn open_of_a_same_named_file_with_other_bytes_opens_a_new_tab() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let data = dxf_with_circle();
+    let first = run2(&mut runner, &mut app, "open", json!({"name": "plan.dxf", "data": data}), None);
+    done(&first.reply);
+    let path = folder("reopen-other").join("plan.dxf");
+    std::fs::write(&path, base64_decode(&data).unwrap()).unwrap();
+    app.session.execute("open", &json!({"path": path.to_str().unwrap()})).unwrap();
+    let docs = app.session.docs.len();
+    let other = run2(&mut runner, &mut app, "open", json!({"name": "plan.dxf", "data": dxf_with_two_circles()}), None);
+    done(&other.reply);
+    assert_eq!(app.session.docs.len(), docs + 1, "a new tab");
+    assert_ne!(other.drawing, first.drawing);
+    assert_eq!(entities(&app, app.session.active), 2);
+}

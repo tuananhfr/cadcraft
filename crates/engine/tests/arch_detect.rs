@@ -8,6 +8,8 @@ use cadcraft_engine::doc::geom::{PolyVertex, Vec2, Vec3};
 use cadcraft_engine::doc::{Arc as ArcKind, Attrib, Block, Common, Entity, EntityKind, Handle, Insert, Line, LwPolyline, Space, Text, TextStyle};
 use serde_json::{Value, json};
 
+mod common;
+
 fn metric() -> Session {
     let mut s = Session::new();
     s.new_drawing(true);
@@ -579,4 +581,48 @@ fn room_labels_keep_to_the_window_and_leave_tagged_rooms_out() {
     let out = detect(&mut s, json!({"kinds": ["rooms"], "window": [[-1000, -1000], [20000, 5000]]}));
     let labels: Vec<&str> = list(&out, "labels").iter().map(|l| l["text"].as_str().unwrap()).collect();
     assert_eq!(labels, ["KHO"], "{out}");
+}
+
+#[test]
+fn a_layout_of_named_outlines_lists_its_rooms() {
+    let mut s = metric();
+    common::untagged::layout_plan(&mut s);
+    let out = detect(&mut s, json!({"kinds": ["rooms"]}));
+    let mut found: Vec<(&str, f64)> = rooms(&out).iter().map(|r| (r["name"].as_str().unwrap(), r["area"].as_f64().unwrap())).collect();
+    found.sort_by(|a, b| a.0.cmp(b.0));
+    assert_eq!(found.len(), common::untagged::LAYOUT_ROOMS.len(), "Thang and Giếng trời name no room: {out}");
+    for ((name, area), (want, want_area)) in found.iter().zip(common::untagged::LAYOUT_ROOMS) {
+        assert_eq!(*name, want, "{out}");
+        assert!((area - want_area).abs() < 1e-3, "{name}: {area}, want {want_area}");
+    }
+    let kitchen = rooms(&out).iter().find(|r| r["name"] == "Bếp + ăn").unwrap();
+    assert_eq!(kitchen["boundary"].as_array().unwrap().len(), 6, "{kitchen}");
+    assert!(rooms(&out).iter().all(|r| r["id"].is_null()), "{out}");
+}
+
+#[test]
+fn an_outline_without_a_room_name_is_no_room() {
+    let mut s = metric();
+    put(&mut s, "LAYOUT", common::untagged::outline(&[[0.0, 0.0], [3000.0, 0.0], [3000.0, 3000.0], [0.0, 3000.0]]));
+    put(&mut s, "LAYOUT", EntityKind::Text(text_at("Thang", 1000.0, 1500.0)));
+    put(&mut s, "LAYOUT", common::untagged::outline(&[[5000.0, 0.0], [8000.0, 0.0], [8000.0, 3000.0], [5000.0, 3000.0]]));
+    put(&mut s, "A-DIMS", common::untagged::outline(&[[10000.0, 0.0], [13000.0, 0.0], [13000.0, 3000.0], [10000.0, 3000.0]]));
+    put(&mut s, "A-ANNO", EntityKind::Text(text_at("KHO", 11000.0, 1500.0)));
+    let out = detect(&mut s, json!({"kinds": ["rooms"]}));
+    assert!(rooms(&out).is_empty(), "{out}");
+}
+
+#[test]
+fn an_outline_inside_a_named_outline_is_its_own_room() {
+    let mut s = metric();
+    put(&mut s, "LAYOUT", common::untagged::outline(&[[0.0, 0.0], [6000.0, 0.0], [6000.0, 5000.0], [0.0, 5000.0]]));
+    put(&mut s, "LAYOUT", EntityKind::Text(text_at("PHÒNG KHÁCH", 1000.0, 1000.0)));
+    put(&mut s, "LAYOUT", common::untagged::outline(&[[4000.0, 3000.0], [5000.0, 3000.0], [5000.0, 4000.0], [4000.0, 4000.0]]));
+    put(&mut s, "LAYOUT", EntityKind::Text(text_at("KHO", 4200.0, 3500.0)));
+    let out = detect(&mut s, json!({"kinds": ["rooms"]}));
+    let mut found: Vec<(&str, f64)> = rooms(&out).iter().map(|r| (r["name"].as_str().unwrap(), r["area"].as_f64().unwrap())).collect();
+    found.sort_by(|a, b| a.0.cmp(b.0));
+    let names: Vec<&str> = found.iter().map(|(name, _)| *name).collect();
+    assert_eq!(names, ["KHO", "PHÒNG KHÁCH"], "{out}");
+    assert!((found[0].1 - 1.0).abs() < 1e-6 && (found[1].1 - 30.0).abs() < 1e-6, "{found:?}");
 }

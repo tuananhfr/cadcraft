@@ -10,7 +10,7 @@ use super::super::context::{Seg, context};
 use super::super::joins::clip;
 use super::super::tag::read_tag;
 use super::super::wall::{Face, Shape, VALID_TOL, end_caps, free_ends};
-use super::super::{detect, opening};
+use super::super::{column, detect, opening};
 use super::{Report, Rule, num};
 
 /// A wall end closer than this to another wall touches it.
@@ -226,7 +226,7 @@ pub(super) fn free_ends_alone(
 }
 
 /// An end point of a tagged wall line that comes within [`GAP_MIN_MM`] of no other wall line,
-/// opening line or plain line: the wall's outline is open there.
+/// opening line, column outline or plain line: the wall's outline is open there.
 pub(super) fn open_ends(doc: &Drawing, shapes: &BTreeMap<String, Shape>, faces: &[Face], per_mm: f64, report: &mut Report) {
     let tol = GAP_MIN_MM * per_mm;
     let mut connectors = strokes(doc, tol, report);
@@ -234,6 +234,8 @@ pub(super) fn open_ends(doc: &Drawing, shapes: &BTreeMap<String, Shape>, faces: 
         EntityKind::Line(l) => Some((l.a.xy(), l.b.xy())),
         _ => None,
     }));
+    // A column cuts the walls it stands in, and its outline closes their faces, as fill and rooms read it.
+    connectors.extend(column::edges(doc));
     let mut reported = HashSet::new();
     for f in faces {
         for p in [f.a, f.b] {

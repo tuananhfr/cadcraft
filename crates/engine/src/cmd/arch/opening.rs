@@ -260,32 +260,19 @@ fn cut(cx: &mut Ctx, c: &Cut) -> Result<Vec<Handle>> {
     }
     let (t0, t1) = (spot.along - width / 2.0, spot.along + width / 2.0);
     let faces = wall::wall_faces(cx.doc);
+    let sides: Vec<(f64, Vec<Held>)> = [l, r].into_iter().map(|off| (off, face_pieces(&faces, &spot, off, eps))).collect();
+    let fits = |p: &Held| p.lo.0 <= t0 + eps && t1 <= p.hi.0 + eps;
+    if !sides.iter().all(|(_, pieces)| pieces.iter().any(fits)) {
+        if c.stored.is_some() {
+            return Err(no_longer_fits(id, width, &spot.wall.id));
+        }
+        return Err(unfit(&spot, &free_spans(&sides, eps), width, &where_, eps));
+    }
     let mut held = Vec::with_capacity(2);
-    for off in [l, r] {
-        let base = spot.at(0.0, off);
-        let on = |p: Vec2| spot.dir.cross(p - base).abs() <= eps;
-        let pieces: Vec<Held> = faces
-            .iter()
-            .filter(|f| f.wall == spot.wall.id && on(f.a) && on(f.b))
-            .map(|f| {
-                let (sa, sb) = ((f.a - base).dot(spot.dir), (f.b - base).dot(spot.dir));
-                let (lo, hi) = if sa <= sb { ((sa, f.a), (sb, f.b)) } else { ((sb, f.b), (sa, f.a)) };
-                Held { handle: f.handle, lo, hi }
-            })
-            .collect();
-        let room = pieces.iter().filter(|p| p.lo.0 <= spot.along && spot.along <= p.hi.0).map(|p| p.hi.0 - p.lo.0).fold(0.0, f64::max);
-        let Some(piece) = pieces.into_iter().find(|p| p.lo.0 <= t0 + eps && t1 <= p.hi.0 + eps) else {
-            if c.stored.is_some() {
-                return Err(no_longer_fits(id, width, &spot.wall.id));
-            }
-            return Err(invalid(format!(
-                "a {} wide opening does not fit on wall `{}` at {where_}: the face there runs {} between corners, joins and other openings",
-                num(width),
-                spot.wall.id,
-                num(room)
-            )));
-        };
-        held.push((piece, off));
+    for (off, pieces) in sides {
+        if let Some(piece) = pieces.into_iter().find(fits) {
+            held.push((piece, off));
+        }
     }
 
     let mut made = Vec::new();
@@ -523,6 +510,53 @@ fn taken_ids(d: &Drawing) -> BTreeSet<String> {
 /// An opening drawn again after an edit that its wall has no room for any more.
 fn no_longer_fits(id: &str, width: f64, wall: &str) -> EngineError {
     invalid(format!("after this op, opening `{id}` ({width:.0} wide) no longer fits on wall `{wall}`; move, resize or delete it first"))
+}
+
+/// The lines of `spot`'s wall on its face at `off` along `spot`'s segment, ordered along it.
+fn face_pieces(faces: &[wall::Face], spot: &Spot, off: f64, eps: f64) -> Vec<Held> {
+    let base = spot.at(0.0, off);
+    let on = |p: Vec2| spot.dir.cross(p - base).abs() <= eps;
+    faces
+        .iter()
+        .filter(|f| f.wall == spot.wall.id && on(f.a) && on(f.b))
+        .map(|f| {
+            let (sa, sb) = ((f.a - base).dot(spot.dir), (f.b - base).dot(spot.dir));
+            let (lo, hi) = if sa <= sb { ((sa, f.a), (sb, f.b)) } else { ((sb, f.b), (sa, f.a)) };
+            Held { handle: f.handle, lo, hi }
+        })
+        .collect()
+}
+
+/// Where both faces run unbroken, as spans along the segment, in order.
+fn free_spans(sides: &[(f64, Vec<Held>)], eps: f64) -> Vec<(f64, f64)> {
+    let [(_, a), (_, b)] = sides else { return Vec::new() };
+    let mut spans: Vec<(f64, f64)> =
+        a.iter().flat_map(|p| b.iter().map(move |q| (p.lo.0.max(q.lo.0), p.hi.0.min(q.hi.0)))).filter(|(lo, hi)| hi - lo > eps).collect();
+    spans.sort_by(|x, y| x.0.total_cmp(&y.0));
+    spans
+}
+
+/// Why a `width` wide opening at `where_` does not fit: the free span around it, else the nearest
+/// one long enough, and the centres that fit there.
+fn unfit(spot: &Spot, spans: &[(f64, f64)], width: f64, where_: &str, eps: f64) -> EngineError {
+    let head = format!("a {} wide opening centred at {where_} does not fit on wall `{}`", num(width), spot.wall.id);
+    let away = |(lo, hi): &(f64, f64)| (lo - spot.along).max(spot.along - hi).max(0.0);
+    let span = spans.iter().filter(|(lo, hi)| hi - lo >= width - eps).min_by(|x, y| away(x).total_cmp(&away(y)));
+    let Some(&(lo, hi)) = span else {
+        return invalid(format!("{head}: no free part of that face is {} long; move it to another wall", num(width)));
+    };
+    let point = |t: f64| {
+        let p = spot.at(t, spot.wall.centre());
+        format!("[{}, {}]", num(p.x), num(p.y))
+    };
+    invalid(format!(
+        "{head}: the free part of that face runs from {} to {} ({}); centre it between {} and {}",
+        point(lo),
+        point(hi),
+        num(hi - lo),
+        point(lo + width / 2.0),
+        point(hi - width / 2.0)
+    ))
 }
 
 /// The point of `wall`'s centre line nearest `at`, and how far `at` is from it.
