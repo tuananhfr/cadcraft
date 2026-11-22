@@ -72,7 +72,7 @@ pub(crate) use layers::{Layers, Role};
 use locate::FrameName;
 pub use marks::level_text;
 use ops::{Op, Pt, Raw};
-pub(crate) use plan::building_section;
+pub(crate) use plan::{building_section, plans};
 use standard::{Scale, Standard};
 pub(crate) use styles::ensure_vn;
 use styles::{StyleNames, Styles};
