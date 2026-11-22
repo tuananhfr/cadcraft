@@ -785,10 +785,25 @@ fn stair_on_3600(s: &mut Session, extra: Value) {
     apply(s, json!([op]));
 }
 
+/// Rewrites the riser in the tags of every stair, as a stair drawn before the op kept the riser
+/// rule still has it.
+fn set_stair_riser(s: &mut Session, riser: f64) {
+    for h in common::arch::tagged(s, "stair") {
+        let mut tag = common::arch::tag_of(s, h).unwrap();
+        tag["riser"] = json!(riser);
+        let text = tag.to_string();
+        let chars: Vec<char> = text.chars().collect();
+        let mut xdata = vec![cadcraft_engine::doc::RawTag { code: 1001, value: "PICORE_ARCH".into() }];
+        xdata.extend(chars.chunks(200).map(|c| cadcraft_engine::doc::RawTag { code: 1000, value: c.iter().collect() }));
+        s.doc_mut().unwrap().modify_entity(h, |e| e.common.xdata = xdata.clone()).unwrap();
+    }
+}
+
 #[test]
 fn a_steep_stair_warns() {
     let mut s = metric();
-    stair_on_3600(&mut s, json!({"risers": 18}));
+    stair_on_3600(&mut s, json!({}));
+    set_stair_riser(&mut s, 200.0);
     let r = check(&mut s, json!({}));
     assert_found(&r, "STAIR_RISER", "warning");
     let message = with_code(&r, "STAIR_RISER")[0]["message"].as_str().unwrap().to_string();

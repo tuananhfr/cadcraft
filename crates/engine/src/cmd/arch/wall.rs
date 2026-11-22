@@ -1,6 +1,7 @@
 //! The `wall` op and the wall model the other ops share: a path, a thickness and a justification,
 //! drawn as two face lines per segment meeting in mitred corners, plus a line across each free
-//! end of an open wall.
+//! end of an open wall. A closed loop that runs along walls already drawn (a room beside another)
+//! draws only the rest of itself, as open walls joined to them.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -10,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::ops::{Justify, Wall};
 use super::tag::{self, read_tag};
-use super::{Build, Ctx, LIMIT, invalid, joins, plan, positive};
+use super::{Build, Ctx, LIMIT, invalid, joins, plan, positive, wall_share};
 use crate::Result;
 
 pub(crate) const KIND: &str = "wall";
@@ -59,10 +60,44 @@ impl Build for Wall {
         let mut shape = Shape::from_op(self, id.clone(), tag::next_seq(cx.doc))?;
         let first = shape.path.first().copied().unwrap_or_default();
         shape.plan = plan::plan_for(cx.doc, self.plan.as_deref(), first)?.map(|p| p.id);
+        if shape.closed {
+            let drawn = shapes(cx.doc);
+            let others: Vec<&Shape> = drawn.values().collect();
+            if let Some(paths) = wall_share::unshared(&shape, &others) {
+                return draw_unshared(cx, shape, paths);
+            }
+        }
         let made = joins::join(cx, shape)?;
         cx.id = Some(id);
         Ok(made)
     }
+}
+
+/// The parts of the closed `shape` that no wall draws yet, as open walls: the first keeps the op's
+/// id, the others take the next free ones.
+fn draw_unshared(cx: &mut Ctx, shape: Shape, paths: Vec<Vec<Vec2>>) -> Result<Vec<Handle>> {
+    let justify = wall_share::open_justify(&shape);
+    let mut made = Vec::new();
+    let mut ids = Vec::with_capacity(paths.len());
+    for path in paths {
+        let id = if ids.is_empty() { shape.id.clone() } else { tag::new_id(None, "w", &tag::ids(cx.doc, KIND), KIND)? };
+        let part = Shape { id: id.clone(), path, justify, closed: false, seq: tag::next_seq(cx.doc), ..shape.clone() };
+        part.check().map_err(|e| invalid(format!("the part of the loop no other wall draws: {e}")))?;
+        made.extend(joins::join(cx, part)?);
+        ids.push(id);
+    }
+    let message = match ids.as_slice() {
+        [] => format!("wall `{}` runs only along walls already drawn; nothing was added", shape.id),
+        [one] => format!("wall `{one}` leaves out the edges walls already drawn share with its loop and joins them"),
+        many => format!("walls {} draw the loop of `{}` without the edges walls already drawn share with it", quoted(many), shape.id),
+    };
+    cx.warn("WALL_SHARED", message);
+    cx.id = ids.first().cloned();
+    Ok(made)
+}
+
+fn quoted(ids: &[String]) -> String {
+    ids.iter().map(|id| format!("`{id}`")).collect::<Vec<_>>().join(", ")
 }
 
 impl Shape {

@@ -53,6 +53,7 @@ mod tag;
 mod text;
 mod units;
 pub(crate) mod wall;
+mod wall_share;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
