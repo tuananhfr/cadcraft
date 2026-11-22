@@ -312,6 +312,9 @@ fn frame(s: &mut Session, sheet: &Sheet, warnings: &mut Vec<(&'static str, Strin
                     warnings.push(("UNKNOWN_ATTRIBUTE", format!("block `{}` has no {noun} {}; {what} not set", block, unknown.join(", "))));
                 }
                 let handle = out["handle"].as_str().and_then(Handle::parse_hex);
+                if let Some(h) = handle {
+                    clear_unset_attributes(s, h, &tb.attributes)?;
+                }
                 let area = tb.area.map(|[a, b]| Bounds2::new(Vec2::new(a[0], a[1]), Vec2::new(b[0], b[1]))).unwrap_or(printable);
                 return Ok(Frame { title_block: handle, area, keep_out: None });
             }
@@ -322,6 +325,20 @@ fn frame(s: &mut Session, sheet: &Sheet, warnings: &mut Vec<(&'static str, Strin
         }
     }
     built_in(s, sheet)
+}
+
+/// Empty every attribute of title block `h` that `given` has no value for (tags in any case):
+/// a standard's title block keeps a past project's client, names and placeholders as defaults.
+/// Constant attributes stay.
+fn clear_unset_attributes(s: &mut Session, h: Handle, given: &BTreeMap<String, String>) -> Result<()> {
+    s.doc_mut()?.modify_entity(h, |e| {
+        if let EntityKind::Insert(ins) = &mut e.kind {
+            for a in ins.attribs.iter_mut().filter(|a| !a.constant && !given.keys().any(|k| k.eq_ignore_ascii_case(&a.tag))) {
+                a.text.value.clear();
+            }
+        }
+    })?;
+    Ok(())
 }
 
 /// A border 10 mm in on the left and 5 mm on the other sides, and a 180 x 40 mm title box in its

@@ -112,6 +112,54 @@ fn sheet_inserts_the_title_block_with_fields() {
 }
 
 #[test]
+fn a_title_block_shows_only_the_values_given() {
+    let mut s = drawing();
+    let mut parts = Vec::new();
+    for (tag, default, y) in [("CLIENT", "OLD CLIENT", 0), ("TITLE", "", 500), ("FIRM", "LPC", 1000)] {
+        let h = s.execute("attdef", &json!({"tag": tag, "default": default, "at": [0, y], "height": 250})).unwrap();
+        parts.push(h["handle"].as_str().unwrap().to_string());
+    }
+    let firm = cadcraft_engine::doc::Handle::parse_hex(&parts[2]).unwrap();
+    s.doc_mut()
+        .unwrap()
+        .modify_entity(firm, |e| {
+            if let EntityKind::AttDef(a) = &mut e.kind {
+                a.constant = true;
+            }
+        })
+        .unwrap();
+    s.execute("block", &json!({"name": "FRAME", "base": [0, 0], "handles": parts, "keep": "delete"})).unwrap();
+    s.execute(
+        "sheet.make",
+        &json!({
+            "name": "KT-101",
+            "paper": "A3",
+            "title_block": {"block": "FRAME", "scale": 0.01, "at": [0, 0], "attributes": {"title": "MB"}},
+            "views": [view(6000.0, 4000.0)],
+        }),
+    )
+    .unwrap();
+    let ins = layout_entities(&s, "KT-101")
+        .into_iter()
+        .find_map(|e| match e.kind {
+            EntityKind::Insert(i) if i.block == "FRAME" => Some(i),
+            _ => None,
+        })
+        .unwrap();
+    let value = |tag: &str| ins.attribs.iter().find(|a| a.tag == tag && !a.constant).map(|a| a.text.value.clone());
+    assert_eq!(value("CLIENT").as_deref(), Some(""));
+    assert_eq!(value("TITLE").as_deref(), Some("MB"));
+    // A constant attribute shows its definition's value; the reference holds no copy to clear.
+    assert_eq!(value("FIRM"), None);
+    let d = s.doc().unwrap();
+    let constant = d.block("FRAME").unwrap().entities.iter().find_map(|e| match &e.kind {
+        EntityKind::AttDef(a) if a.tag == "FIRM" => Some((a.constant, a.text.value.clone())),
+        _ => None,
+    });
+    assert_eq!(constant, Some((true, "LPC".to_string())));
+}
+
+#[test]
 fn views_pack_left_to_right() {
     let mut s = drawing();
     s.execute("sheet.make", &json!({"name": "KT-101", "paper": "A3", "views": [view(6000.0, 4000.0), view(6000.0, 4000.0)]})).unwrap();
