@@ -202,6 +202,43 @@ fn grid_axes_are_tagged() {
     assert_eq!(x2["axis"], "2");
 }
 
+/// How far grid `g1`'s axes reach below its lowest level axis and left of its leftmost upright one.
+fn grid_reach(s: &cadcraft_engine::Session) -> (f64, f64) {
+    let d = s.doc().unwrap();
+    let mut low = (f64::INFINITY, f64::INFINITY);
+    for h in tagged(s, "grid") {
+        let tag = tag_of(s, h).unwrap();
+        let Some(EntityKind::Line(l)) = d.entity(h).map(|e| &e.kind) else { continue };
+        match tag["dir"].as_str() {
+            Some("x") => low.0 = low.0.min(l.a.y.min(l.b.y)),
+            Some("y") => low.1 = low.1.min(l.a.x.min(l.b.x)),
+            _ => {}
+        }
+    }
+    (-low.0, -low.1)
+}
+
+fn grid_extend_warning(r: &Value) -> Option<String> {
+    let warnings = r["warnings"].as_array().unwrap();
+    warnings.iter().find(|w| w["code"] == "GRID_EXTEND_RAISED").and_then(|w| w["message"].as_str()).map(str::to_owned)
+}
+
+#[test]
+fn grid_bubbles_at_a_corner_do_not_touch() {
+    let mut s = metric();
+    let r = apply(&mut s, json!([{"op": "grid", "xs": [0, 6000], "ys": [0, 4000], "extend": 0, "bubble": 300}]));
+    assert_eq!(grid_reach(&s), (150.0, 150.0), "{r}");
+    assert_eq!(grid_extend_warning(&r).as_deref(), Some("grid g1: extend raised to 150 so the bubbles at its corners do not touch"), "{r}");
+}
+
+#[test]
+fn grid_default_extend_is_unchanged_and_not_warned() {
+    let mut s = metric();
+    let r = apply(&mut s, json!([{"op": "grid", "xs": [0, 6000], "ys": [0, 4000]}]));
+    assert_eq!(grid_reach(&s), (1500.0, 1500.0));
+    assert_eq!(grid_extend_warning(&r), None, "{r}");
+}
+
 #[test]
 fn unknown_op_and_field_errors_name_them() {
     let mut s = metric();
