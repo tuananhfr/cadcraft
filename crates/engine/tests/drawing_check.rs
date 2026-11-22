@@ -1023,7 +1023,7 @@ fn t2_member_schedule() -> Value {
     let columns = (1..=10).map(|k| json!({"key": format!("C{k}"), "cells": {"member": "column", "b": 220, "h": 300}}));
     let beams = (1..=15).map(|k| json!({"key": format!("B{k}"), "cells": {"member": "beam", "b": 220, "h": 400}}));
     json!({"ops": [{
-        "op": "schedule", "kind": "members", "at": [32000, 18000], "plan": "T2-plan",
+        "op": "schedule", "kind": "members", "at": [36900, 18800], "plan": "T2-plan",
         "source": {"system": "basis", "project_id": 0, "jobs": ["structure v1"], "calculation_ids": [], "reviewed": false},
         "rows": columns.chain(beams).collect::<Vec<_>>(),
     }]})

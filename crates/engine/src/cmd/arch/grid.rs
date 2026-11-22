@@ -18,6 +18,9 @@ pub(crate) const GRID_KIND: &str = "grid";
 const MAX_AXES: usize = 200;
 /// Bubble labels are this part of the bubble diameter high.
 const LABEL_HEIGHT: f64 = 0.5;
+/// Dimension text heights the axes reach past the outer ones with `dims`, so the chain, the overall
+/// and their texts sit short of the bubbles; six is the default extend (15 mm on paper).
+const DIM_ROOM_TEXTS: f64 = 6.0;
 
 impl Build for Grid {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
@@ -27,9 +30,14 @@ impl Build for Grid {
         let (labels_x, labels_y) = self.labels(xs.len(), ys.len(), cx.standard.and_then(|st| st.grid_skip()))?;
         let asked = non_negative("extend", self.extend.unwrap_or(cx.scale.size(units::GRID_EXTEND_MM)))?;
         let bubble = positive("bubble", self.bubble.unwrap_or(cx.scale.size(units::GRID_BUBBLE_MM)))?;
-        let extend = clear_of_bubbles(asked, bubble);
-        if extend > asked {
-            cx.warn("GRID_EXTEND_RAISED", format!("grid {id}: extend raised to {extend} so the bubbles at its corners do not touch"));
+        let dims_room = self.dims.then(|| cx.scale.size(DIM_ROOM_TEXTS * units::DIM_TEXT_MM));
+        let (extend, raise) = clear_of_bubbles(asked, bubble, dims_room);
+        match raise {
+            Some(Raise::Corners) => {
+                cx.warn("GRID_EXTEND_RAISED", format!("grid {id}: extend raised to {extend} so the bubbles at its corners do not touch"))
+            }
+            Some(Raise::Dims) => cx.warn("GRID_EXTEND_RAISED", format!("grid {id}: extend raised to {extend} so its dimensions clear the bubbles")),
+            None => {}
         }
         let (x0, x1) = span(&xs);
         let (y0, y1) = span(&ys);
@@ -114,7 +122,8 @@ impl Grid {
             let (labels_x, labels_y) = self.labels(xs.len(), ys.len(), skip)?;
             let extend = non_negative("extend", self.extend.unwrap_or(units::GRID_EXTEND_MM * paper))?;
             let bubble = positive("bubble", self.bubble.unwrap_or(units::GRID_BUBBLE_MM * paper))?;
-            Ok(axis_lines(&xs, &ys, &labels_x, &labels_y, clear_of_bubbles(extend, bubble)))
+            let dims_room = self.dims.then_some(DIM_ROOM_TEXTS * units::DIM_TEXT_MM * paper);
+            Ok(axis_lines(&xs, &ys, &labels_x, &labels_y, clear_of_bubbles(extend, bubble, dims_room).0))
         };
         layout().unwrap_or_default()
     }
@@ -131,10 +140,22 @@ impl Grid {
     }
 }
 
-/// `extend`, raised to half the `bubble` diameter: shorter, the bubbles of the upright and level
-/// axes at a corner touch. Every grid has bubbles on one side at least.
-fn clear_of_bubbles(extend: f64, bubble: f64) -> f64 {
-    extend.max(bubble / 2.0)
+/// What raised a grid's `extend`.
+enum Raise {
+    Corners,
+    Dims,
+}
+
+/// `extend`, raised to half the `bubble` diameter (shorter, the bubbles of the upright and level
+/// axes at a corner touch) and, with dimensions, to `dims_room`; with the rule that raised it.
+/// Every grid has bubbles on one side at least.
+fn clear_of_bubbles(extend: f64, bubble: f64, dims_room: Option<f64>) -> (f64, Option<Raise>) {
+    let corners = bubble / 2.0;
+    match dims_room {
+        Some(room) if room > extend && room >= corners => (room, Some(Raise::Dims)),
+        _ if corners > extend => (corners, Some(Raise::Corners)),
+        _ => (extend, None),
+    }
 }
 
 /// The axes at `xs` (upright) and `ys` (level), each reaching `extend` past the outer axes across it.

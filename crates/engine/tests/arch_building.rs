@@ -226,7 +226,7 @@ fn grid_extend_warning(r: &Value) -> Option<String> {
 #[test]
 fn grid_bubbles_at_a_corner_do_not_touch() {
     let mut s = metric();
-    let r = apply(&mut s, json!([{"op": "grid", "xs": [0, 6000], "ys": [0, 4000], "extend": 0, "bubble": 300}]));
+    let r = apply(&mut s, json!([{"op": "grid", "xs": [0, 6000], "ys": [0, 4000], "extend": 0, "bubble": 300, "dims": false}]));
     assert_eq!(grid_reach(&s), (150.0, 150.0), "{r}");
     assert_eq!(grid_extend_warning(&r).as_deref(), Some("grid g1: extend raised to 150 so the bubbles at its corners do not touch"), "{r}");
 }
@@ -236,6 +236,41 @@ fn grid_default_extend_is_unchanged_and_not_warned() {
     let mut s = metric();
     let r = apply(&mut s, json!([{"op": "grid", "xs": [0, 6000], "ys": [0, 4000]}]));
     assert_eq!(grid_reach(&s), (1500.0, 1500.0));
+    assert_eq!(grid_extend_warning(&r), None, "{r}");
+}
+
+/// The grid of the live run that put the overall dimension texts over the middle bubbles.
+fn grid_500(dims: bool) -> Value {
+    json!({"scale": "1:100", "ops": [{
+        "op": "grid", "xs": [0, 6000, 12000], "ys": [0, 6000, 12000],
+        "extend": 500, "bubble": 300, "bubbles": "both", "dims": dims,
+    }]})
+}
+
+#[test]
+fn grid_dimensions_clear_the_bubbles() {
+    let mut s = metric();
+    let r = apply(&mut s, grid_500(true));
+    assert_eq!(grid_reach(&s), (1500.0, 1500.0), "{r}");
+    assert_eq!(grid_extend_warning(&r).as_deref(), Some("grid g1: extend raised to 1500 so its dimensions clear the bubbles"), "{r}");
+    let check = s.execute("drawing.check", &json!({"rules": ["TEXT_OVERLAP"]})).unwrap();
+    let overlaps: Vec<&Value> = check["findings"].as_array().unwrap().iter().filter(|f| f["code"] == "TEXT_OVERLAP").collect();
+    assert!(overlaps.is_empty(), "{check}");
+}
+
+#[test]
+fn grid_without_dimensions_keeps_the_corner_raise_only() {
+    let mut s = metric();
+    let r = apply(&mut s, grid_500(false));
+    assert_eq!(grid_reach(&s), (500.0, 500.0), "{r}");
+    assert_eq!(grid_extend_warning(&r), None, "{r}");
+}
+
+#[test]
+fn grid_default_extend_with_dimensions_at_1_100_is_not_warned() {
+    let mut s = metric();
+    let r = apply(&mut s, json!({"scale": "1:100", "ops": [{"op": "grid", "xs": [0, 6000, 12000], "ys": [0, 6000, 12000], "dims": true}]}));
+    assert_eq!(grid_reach(&s), (1500.0, 1500.0), "{r}");
     assert_eq!(grid_extend_warning(&r), None, "{r}");
 }
 
