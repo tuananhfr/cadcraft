@@ -126,11 +126,23 @@ fn basis_extract_lists_members_drawn_by_mark() {
 }
 
 #[test]
-fn basis_extract_skips_members_without_a_mark() {
+fn basis_extract_lists_members_without_a_mark() {
     let mut s = metric();
-    tagged_line(&mut s, [0.0, 0.0], [1.0, 1.0], &json!({"kind": "column", "id": "k1", "at": [0, 0], "bx": 250, "by": 250}));
+    let handle =
+        tagged_line(&mut s, [0.0, 0.0], [1.0, 1.0], &json!({"kind": "column", "id": "k1", "level": "T1", "at": [0, 0], "bx": 250, "by": 250}));
+    // A structure plan refuses a column without a mark; a marked one is in the tests above.
+    apply(&mut s, json!([{"op": "column", "at": [6000, 0], "size": [220, 300]}]));
     let r = extract(&mut s, json!({}));
-    assert!(list(&r, "members").is_empty(), "{r}");
+    let members = list(&r, "members");
+    assert_eq!(members.len(), 2, "one entry per member: {r}");
+    let tagged = members.iter().find(|m| m["handle"] == handle).unwrap_or_else(|| panic!("the tagged column: {r}"));
+    let fields = |m: &Value| ["kind", "mark", "level", "at", "bx", "by", "source"].map(|key| m.get(key).cloned());
+    let tagged_fields = [json!("column"), Value::Null, json!("T1"), json!([0, 0]), json!(250), json!(250), json!("tagged")].map(Some);
+    assert_eq!(fields(tagged), tagged_fields, "{tagged}");
+    let drawn = members.iter().find(|m| m["at"] == json!([6000.0, 0.0])).unwrap_or_else(|| panic!("the column drawn without a mark: {r}"));
+    let drawn_fields =
+        [Some(json!("column")), Some(Value::Null), None, Some(json!([6000.0, 0.0])), Some(json!(220.0)), Some(json!(300.0)), Some(json!("tagged"))];
+    assert_eq!(fields(drawn), drawn_fields, "drawn on no plan, it has no level: {drawn}");
 }
 
 #[test]
