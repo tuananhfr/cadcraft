@@ -11,7 +11,7 @@ use super::{invalid, units};
 use crate::Result;
 
 /// What a structure plan refuses in place of a mark.
-pub(crate) const TYPED_SIZE: &str = "sizes on a structure plan come from the member schedule; draw the schedule with cad_schedule and give `mark`";
+pub(crate) const TYPED_SIZE: &str = "sizes on a structure plan come from the member schedule; draw it with cad_schedule (source basis when UbotBuild has no member calculation) and give `mark`";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Member {

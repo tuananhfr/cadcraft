@@ -576,8 +576,8 @@ impl ScheduleKind {
     }
 }
 
-/// Where a schedule's rows come from: UbotBuild calculation jobs, and whether an engineer
-/// reviewed them.
+/// Where a schedule's rows come from: UbotBuild calculation jobs, or for members the design basis
+/// (`jobs` then names the basis), and whether an engineer reviewed them.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ScheduleSource {
@@ -592,6 +592,8 @@ pub(crate) struct ScheduleSource {
 #[serde(rename_all = "lowercase")]
 pub(crate) enum SourceSystem {
     Ubotbuild,
+    /// Member sizes read from the design basis, with no calculation behind them.
+    Basis,
 }
 
 /// One calculation row: its mark or run reference `key`, its cells, and whether its check passed.

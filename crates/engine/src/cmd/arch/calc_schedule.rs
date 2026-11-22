@@ -1,7 +1,8 @@
 //! Schedules of UbotBuild calculation rows (design §5.2): the member, water or electrical table,
 //! drawn as lines and texts so it looks the same in every viewer and export. Each key text is
 //! tagged with its row, which members and runs on discipline plans read their sizes from; the
-//! rows come only from pi-core's `cad_schedule`.
+//! rows come only from pi-core's `cad_schedule`. A member table may instead hold the design
+//! basis's sizes when UbotBuild has no member calculation; it then claims no check.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,7 +11,7 @@ use cadcraft_geom::Vec2;
 use serde_json::{Map, Value, json};
 
 use super::joins::line;
-use super::ops::{Schedule, ScheduleKind, ScheduleRow, ScheduleSource};
+use super::ops::{Schedule, ScheduleKind, ScheduleRow, ScheduleSource, SourceSystem};
 use super::tag::{self, read_tag};
 use super::text::label;
 use super::{Ctx, Role, beam, column, footing, invalid, place, plan, units};
@@ -29,6 +30,9 @@ const TEXT_MM: f64 = 250.0;
 const ROW_MM: f64 = 600.0;
 const PAD_MM: f64 = 150.0;
 
+/// What a basis row writes for a cell it does not have.
+const NONE: &str = "—";
+
 /// A row of a schedule as its key text's tag holds it.
 #[derive(Clone, Debug)]
 pub(crate) struct RowRec {
@@ -42,7 +46,8 @@ pub(super) fn build(op: &Schedule, cx: &mut Ctx) -> Result<Vec<Handle>> {
     let (Some(source), Some(rows)) = (op.source.as_ref(), op.rows.as_ref()) else {
         return Err(invalid(format!("a {} schedule needs `source` and `rows`; cad_schedule sends them", kind.name())));
     };
-    check_source(source)?;
+    check_source(source, kind)?;
+    let basis = source.system == SourceSystem::Basis;
     if rows.is_empty() || rows.len() > MAX_ROWS {
         return Err(invalid(format!("`rows` needs 1 to {MAX_ROWS} rows")));
     }
@@ -58,7 +63,7 @@ pub(super) fn build(op: &Schedule, cx: &mut Ctx) -> Result<Vec<Handle>> {
         if let Some((cell, _)) = row.cells.iter().find(|(_, v)| text_of(v).is_some_and(|t| t.chars().count() > MAX_CHARS)) {
             return Err(invalid(format!("row `{}`: `{cell}` is longer than {MAX_CHARS} characters", row.key)));
         }
-        table.push(cells(cx.doc, kind, row)?);
+        table.push(cells(cx.doc, kind, row, basis)?);
     }
     let on = plan::plan_for(cx.doc, op.plan.as_deref(), at)?.map(|p| p.id);
 
@@ -110,8 +115,13 @@ fn collect(doc: &Drawing, table: ScheduleKind, plan: Option<&str>) -> BTreeMap<S
     out
 }
 
-fn check_source(source: &ScheduleSource) -> Result<()> {
-    if source.project_id == 0 {
+fn check_source(source: &ScheduleSource, kind: ScheduleKind) -> Result<()> {
+    let basis = source.system == SourceSystem::Basis;
+    if basis && kind != ScheduleKind::Members {
+        return Err(invalid(format!("a {} schedule needs UbotBuild rows", kind.name())));
+    }
+    // A basis has no UbotBuild project behind it.
+    if !basis && source.project_id == 0 {
         return Err(invalid("`source.project_id` must be 1 or more"));
     }
     if source.jobs.is_empty() {
@@ -123,8 +133,9 @@ fn check_source(source: &ScheduleSource) -> Result<()> {
     Ok(())
 }
 
-/// The texts of `row`'s cells under its kind's header, checked against the cells that kind needs.
-fn cells(doc: &Drawing, kind: ScheduleKind, row: &ScheduleRow) -> Result<Vec<String>> {
+/// The texts of `row`'s cells under its kind's header, checked against the cells that kind needs;
+/// a `basis` row needs only its member and sizes.
+fn cells(doc: &Drawing, kind: ScheduleKind, row: &ScheduleRow, basis: bool) -> Result<Vec<String>> {
     let key = row.key.as_str();
     let text = |cell: &str| -> Result<String> {
         row.cells.get(cell).and_then(text_of).filter(|t| !t.trim().is_empty()).ok_or_else(|| invalid(format!("row `{key}` needs `{cell}`")))
@@ -147,11 +158,15 @@ fn cells(doc: &Drawing, kind: ScheduleKind, row: &ScheduleRow) -> Result<Vec<Str
                 "footing" => ("Móng", format!("{}x{}x{}", length("B")?, length("L")?, length("H")?)),
                 _ => return Err(invalid(format!("row `{key}`: `member` must be column, beam or footing"))),
             };
-            let (concrete, rebar) = (text("concrete")?, text("rebar")?);
-            text("element")?;
-            text("module")?;
+            let (concrete, rebar, check) = if basis {
+                let or_none = |cell: &str| Some(optional(cell)).filter(|t| !t.trim().is_empty()).unwrap_or_else(|| NONE.to_string());
+                (or_none("concrete"), or_none("rebar"), NONE)
+            } else {
+                text("element")?;
+                text("module")?;
+                (text("concrete")?, text("rebar")?, if row.ok { "ĐẠT" } else { "KHÔNG ĐẠT" })
+            };
             let count = count(doc, &member, key);
-            let check = if row.ok { "ĐẠT" } else { "KHÔNG ĐẠT" };
             Ok(vec![key.to_string(), name.to_string(), section, concrete, rebar, count.to_string(), check.to_string()])
         }
         ScheduleKind::Water => {
@@ -230,7 +245,9 @@ fn header(kind: ScheduleKind) -> &'static [&'static str] {
 /// The note under the table: where the rows come from and whether an engineer checked them.
 fn note(source: &ScheduleSource) -> String {
     let jobs = source.jobs.join(", ");
-    if source.reviewed {
+    if source.system == SourceSystem::Basis {
+        format!("Kích thước từ cơ sở thiết kế {jobs}; chưa có kết quả tính, CHƯA được kỹ sư kiểm.")
+    } else if source.reviewed {
         format!("Số liệu từ UbotBuild job {jobs}; đã được kỹ sư kiểm.")
     } else {
         format!("Số liệu từ UbotBuild job {jobs}; tính bằng máy, CHƯA được kỹ sư kiểm.")

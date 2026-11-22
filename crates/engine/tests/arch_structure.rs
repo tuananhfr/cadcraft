@@ -167,7 +167,7 @@ fn no_schedule_says_draw_it_first() {
 fn a_size_on_a_structure_plan_is_refused() {
     let mut s = metric();
     members(&mut s);
-    let refused = "sizes on a structure plan come from the member schedule; draw the schedule with cad_schedule and give `mark`";
+    let refused = "sizes on a structure plan come from the member schedule; draw it with cad_schedule (source basis when UbotBuild has no member calculation) and give `mark`";
     let err = apply_err(&mut s, json!([{"op": "column", "size": [220, 220], "at": [0, 0], "plan": "S-T2"}]));
     assert!(err.contains(refused), "{err}");
     let err = apply_err(&mut s, json!([{"op": "beam", "path": [[0, 0], [6000, 0]], "width": 220, "depth": 400, "plan": "S-T2"}]));
@@ -547,4 +547,77 @@ fn legend_rows_fit_their_symbols() {
     assert_eq!(rows.len(), 2, "{rows:?}");
     rows.sort_by(|a, b| b.1.total_cmp(&a.1));
     assert!(rows[0].0 > rows[1].1, "the bathtub row overlaps the next: {rows:?}");
+}
+
+/// The member schedule `bt1` from the design basis: sizes only, as pi-core's `cad_schedule` sends
+/// them when UbotBuild has no member calculation.
+fn basis_schedule() -> Value {
+    json!({
+        "op": "schedule", "id": "bt1", "kind": "members", "at": [20000, 0],
+        "source": {"system": "basis", "project_id": 0, "jobs": ["structure v3"], "calculation_ids": [], "reviewed": false},
+        "rows": [
+            {"key": "C1", "cells": {"member": "column", "b": 250, "h": 400}, "ok": true},
+            {"key": "D1", "cells": {"member": "beam", "b": 220, "h": 450, "concrete": "B25"}, "ok": true},
+        ],
+    })
+}
+
+#[test]
+fn a_basis_member_schedule_draws_dashes_for_what_it_lacks() {
+    let mut s = metric();
+    plan(&mut s, "S-T2", ("L2", 3600.0, Some(3300.0)), [0.0, 0.0], "structure");
+    apply(&mut s, json!([basis_schedule()]));
+    let values = texts(&s);
+    for text in ["250x400", "220x450", "B25", "Cột", "Dầm"] {
+        assert!(values.iter().any(|v| v == text), "no TEXT {text}: {values:?}");
+    }
+    // C1 lacks concrete and rebar, D1 rebar; neither has a check: 3 + 2 cells of `—`.
+    assert_eq!(values.iter().filter(|v| *v == "—").count(), 5, "{values:?}");
+    assert!(!values.iter().any(|v| v == "ĐẠT" || v == "KHÔNG ĐẠT"), "{values:?}");
+    let note = "Kích thước từ cơ sở thiết kế structure v3; chưa có kết quả tính, CHƯA được kỹ sư kiểm.";
+    assert!(values.iter().any(|v| v == note), "{values:?}");
+    let rest = tag_of(&s, tagged(&s, "schedule")[0]).unwrap();
+    assert_eq!(rest["source"]["system"], "basis", "{rest}");
+}
+
+#[test]
+fn a_column_by_mark_takes_its_size_from_the_basis_schedule() {
+    let mut s = metric();
+    plan(&mut s, "S-T2", ("L2", 3600.0, Some(3300.0)), [0.0, 0.0], "structure");
+    apply(&mut s, json!([basis_schedule()]));
+    apply(&mut s, json!([{"op": "column", "mark": "C1", "at": [0, 0], "plan": "S-T2"}]));
+    assert_eq!(outline_bounds(&s, "column"), [[-125.0, -200.0], [125.0, 200.0]]);
+    let tag = tag_of(&s, tagged(&s, "column")[0]).unwrap();
+    assert_eq!(tag["mark"], "C1", "{tag}");
+}
+
+#[test]
+fn a_basis_water_schedule_is_refused() {
+    let mut s = metric();
+    plan(&mut s, "N-T1", ("L1", 0.0, Some(3600.0)), [0.0, 0.0], "water");
+    let mut op = basis_schedule();
+    op["kind"] = json!("water");
+    op["rows"] = json!([{"key": "CN1", "cells": {"system": "cold", "label": "PPR D25"}}]);
+    let err = apply_err(&mut s, json!([op]));
+    assert!(err.contains("a water schedule needs UbotBuild rows"), "{err}");
+}
+
+#[test]
+fn a_ubotbuild_schedule_still_needs_a_project() {
+    let mut s = metric();
+    plan(&mut s, "S-T2", ("L2", 3600.0, Some(3300.0)), [0.0, 0.0], "structure");
+    let mut op = member_schedule();
+    op["source"]["project_id"] = json!(0);
+    let err = apply_err(&mut s, json!([op]));
+    assert!(err.contains("`source.project_id` must be 1 or more"), "{err}");
+}
+
+#[test]
+fn a_basis_schedule_needs_its_reference() {
+    let mut s = metric();
+    plan(&mut s, "S-T2", ("L2", 3600.0, Some(3300.0)), [0.0, 0.0], "structure");
+    let mut op = basis_schedule();
+    op["source"]["jobs"] = json!([]);
+    let err = apply_err(&mut s, json!([op]));
+    assert!(err.contains("`source.jobs` needs at least one job"), "{err}");
 }
