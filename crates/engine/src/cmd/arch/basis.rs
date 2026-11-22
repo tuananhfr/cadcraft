@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use cadcraft_doc::{Drawing, EntityKind};
+use cadcraft_doc::{Drawing, EntityKind, Line};
 use cadcraft_geom::Bounds2;
 use cadcraft_render::paper::insunits_mm;
 use serde_json::{Map, Value, json};
@@ -35,6 +35,10 @@ const MEMBER_SIZES: [&str; 6] = ["bx", "by", "b", "h", "lx", "ly"];
 
 const TAGGED: &str = "tagged";
 const DETECTED: &str = "detected";
+
+/// Drawing units an axis line's two ends may differ across its direction and still be read as
+/// that axis.
+const AXIS_SKEW: f64 = 1.0;
 
 /// Room for the keys, `units`, `mmPerUnit` and `dropped` around the four lists.
 const FRAME: usize = 200;
@@ -76,7 +80,7 @@ pub(crate) fn extract(doc: &Drawing, window: Option<Bounds2>, limit: usize) -> V
         }
         let handle = e.handle.hex();
         if kind == GRID_KIND {
-            grids.extend(axis(&data, handle));
+            grids.extend(axis(&data, &e.kind, handle));
         } else if kind == ROOM_KIND {
             // A room's name and area are two texts with one tag: the first stands for the room.
             let first =
@@ -189,15 +193,21 @@ fn detected_rooms(doc: &Drawing, walls: &[Found], layers: &[String], window: Opt
 }
 
 /// An axis line of a grid (its bubbles, labels and dimensions share the tag without `axis`). The
-/// tag's `dir` "x" is the line x = `at`, which pi-core calls `X`.
-fn axis(data: &Value, handle: String) -> Option<Value> {
+/// tag's `dir` "x" is the line x = `at`, which pi-core calls `X`. A line moved by hand is read
+/// where it lies; one turned off its direction keeps the tag's `at`.
+fn axis(data: &Value, kind: &EntityKind, handle: String) -> Option<Value> {
     let label = data.get("axis")?.as_str()?;
-    let dir = match data.get("dir")?.as_str()? {
-        "x" => "X",
-        "y" => "Y",
+    let (dir, across): (&str, fn(&Line) -> (f64, f64)) = match data.get("dir")?.as_str()? {
+        "x" => ("X", |l| (l.a.x, l.b.x)),
+        "y" => ("Y", |l| (l.a.y, l.b.y)),
         _ => return None,
     };
-    let coord = data.get("at")?.as_f64().filter(|v| v.is_finite())?;
+    let at = data.get("at")?.as_f64().filter(|v| v.is_finite())?;
+    let drawn = match kind {
+        EntityKind::Line(l) => Some(across(l)).filter(|(a, b)| (a - b).abs() <= AXIS_SKEW).map(|(a, b)| (a + b) / 2.0),
+        _ => None,
+    };
+    let coord = drawn.filter(|v| v.is_finite()).unwrap_or(at);
     Some(json!({"label": label, "dir": dir, "coord": coord, "handle": handle, "source": TAGGED}))
 }
 

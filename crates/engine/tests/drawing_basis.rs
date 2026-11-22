@@ -45,6 +45,45 @@ fn basis_extract_lists_grid_axes() {
     assert_eq!((&a["dir"], &a["coord"]), (&json!("Y"), &json!(0.0)), "{a}");
 }
 
+/// A grid whose level axes are `1`, `2`, `3` at y = 0, 4500, 9000, as G-L1 labels them.
+fn numbered_level_grid(s: &mut Session) {
+    apply(s, json!([{"op": "grid", "xs": [0, 6000], "ys": [0, 4500, 9000], "labels_x": ["A", "B"], "labels_y": ["1", "2", "3"]}]));
+}
+
+fn axis_coords(r: &Value) -> Vec<(String, f64)> {
+    let mut coords: Vec<(String, f64)> =
+        list(r, "grids").iter().map(|g| (g["label"].as_str().unwrap().to_owned(), g["coord"].as_f64().unwrap())).collect();
+    coords.sort_by(|a, b| a.0.cmp(&b.0));
+    coords
+}
+
+fn axis_handle(r: &Value, label: &str) -> String {
+    let axis = list(r, "grids").iter().find(|g| g["label"] == label).unwrap_or_else(|| panic!("no axis {label}: {r}"));
+    axis["handle"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn basis_extract_reads_a_moved_axis_where_its_line_is() {
+    let mut s = metric();
+    numbered_level_grid(&mut s);
+    let three = axis_handle(&extract(&mut s, json!({})), "3");
+    s.execute("move", &json!({"handles": [three], "delta": [0, 150]})).unwrap();
+    let r = extract(&mut s, json!({}));
+    let want = [("1", 0.0), ("2", 4500.0), ("3", 9150.0), ("A", 0.0), ("B", 6000.0)].map(|(l, c)| (l.to_owned(), c));
+    assert_eq!(axis_coords(&r), want, "{r}");
+}
+
+#[test]
+fn basis_extract_keeps_the_tag_of_a_rotated_axis_line() {
+    let mut s = metric();
+    numbered_level_grid(&mut s);
+    let three = axis_handle(&extract(&mut s, json!({})), "3");
+    s.execute("rotate", &json!({"handles": [three], "base": [3000, 9000], "angle": 10})).unwrap();
+    let r = extract(&mut s, json!({}));
+    let coords = axis_coords(&r);
+    assert!(coords.contains(&("3".to_owned(), 9000.0)), "{r}");
+}
+
 #[test]
 fn basis_extract_lists_each_room_once() {
     let mut s = metric();
