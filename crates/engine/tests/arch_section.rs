@@ -196,13 +196,45 @@ fn texts(s: &Session, kind: &str) -> Vec<(String, Vec2, String)> {
 fn levels_are_drawn_and_labelled() {
     let s = sectioned();
     let levels: Vec<f64> = lines_on(&s, "A-LEVL").into_iter().filter(|(a, b)| a.y == b.y).map(|(a, _)| a.y).collect();
-    assert_eq!(levels.len(), 3, "{levels:?}");
-    for y in [-30000.0, -26400.0, -23100.0] {
+    assert_eq!(levels.len(), 4, "{levels:?}");
+    for y in [-30000.0, -26400.0, -23100.0, -22200.0] {
         assert!(levels.iter().any(|l| (l - y).abs() < 1e-6), "no level line at y {y}: {levels:?}");
     }
     let values: Vec<String> = texts(&s, "section").into_iter().map(|(v, _, _)| v).collect();
-    for label in ["±0.000", "+3.600", "+6.900"] {
+    for label in ["±0.000", "+3.600", "+6.900", "+7.800"] {
         assert!(values.iter().any(|v| v == label), "no level label {label}: {values:?}");
+    }
+}
+
+/// The level marks among the texts tagged `kind`, sorted.
+fn level_labels(s: &Session, kind: &str) -> Vec<String> {
+    let mut out: Vec<String> = texts(s, kind)
+        .into_iter()
+        .map(|(v, _, _)| v)
+        .filter(|v| {
+            let mut chars = v.chars();
+            matches!(chars.next(), Some('±' | '+' | '-')) && chars.next().is_some_and(|c| c.is_ascii_digit())
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn the_top_of_the_building_is_marked() {
+    let mut s = metric();
+    for (id, level, ox) in [("A-T1", ("L1", 0.0, Some(3300.0)), 0.0), ("A-T2", ("L2", 3300.0, Some(3000.0)), 20000.0)] {
+        apply(
+            &mut s,
+            json!([
+                plan_op(id, level, [ox, 0.0], "arch"),
+                {"op": "wall", "path": [[ox, 0.0], [ox + 8000.0, 0.0], [ox + 8000.0, 12000.0], [ox, 12000.0]], "closed": true, "thickness": 220},
+            ]),
+        );
+    }
+    apply(&mut s, json!([section_op(), elevation_op()]));
+    for kind in ["section", "elevation"] {
+        assert_eq!(level_labels(&s, kind), ["+3.300", "+6.300", "±0.000"], "{kind}");
     }
 }
 
@@ -412,4 +444,84 @@ fn elevation_ids_are_shared_with_sections() {
     again["replace"] = json!(true);
     apply(&mut s, json!([again]));
     assert_eq!(tagged(&s, "elevation").len(), count);
+}
+
+#[test]
+fn replacing_an_unknown_view_is_refused() {
+    let mut s = sectioned();
+    apply(&mut s, json!([elevation_op()]));
+    let mut full = section_op();
+    full["id"] = json!("SEC_A");
+    full["replace"] = json!(true);
+    let err = apply_err(&mut s, json!([full]));
+    assert!(err.contains("there is no section or elevation `SEC_A` to replace; the views in the drawing are 1-1, MD1"), "{err}");
+    let err = apply_err(&mut s, json!([{"op": "elevation", "id": "SEC_A", "replace": true}]));
+    assert!(err.contains("there is no section or elevation `SEC_A` to replace; the views in the drawing are 1-1, MD1"), "{err}");
+    let mut bare = metric();
+    box_building(&mut bare);
+    let err = apply_err(&mut bare, json!([{"op": "section", "id": "1-1", "replace": true}]));
+    assert!(err.contains("there is no section or elevation `1-1` to replace; the views in the drawing are none"), "{err}");
+}
+
+#[test]
+fn a_new_view_still_needs_its_fields() {
+    let mut s = metric();
+    box_building(&mut s);
+    let err = apply_err(&mut s, json!([{"op": "section", "id": "1-1", "cut": [[4000, -2000], [4000, 14000]], "at": [0, -30000]}]));
+    assert!(err.contains("op 0: missing field `plan`"), "{err}");
+    let err = apply_err(&mut s, json!([{"op": "section", "plan": "A-T1", "at": [0, -30000], "replace": true}]));
+    assert!(err.contains("op 0: missing field `cut`"), "{err}");
+    let err = apply_err(&mut s, json!([{"op": "elevation", "id": "MD1", "plan": "A-T1", "at": [0, -60000]}]));
+    assert!(err.contains("op 0: missing field `facing`"), "{err}");
+}
+
+/// The fields a redraw keeps from the view's tag.
+fn placement(tag: &Value) -> Value {
+    json!([tag["plan"], tag["cut"], tag["look"], tag["depth"], tag["at"], tag["ground"], tag["facing"]])
+}
+
+fn stale(s: &mut Session) -> Vec<String> {
+    let r = s.execute("drawing.check", &json!({"rules": ["SECTION_STALE"]})).unwrap();
+    r["findings"].as_array().unwrap().iter().map(|f| f["message"].as_str().unwrap().to_string()).collect()
+}
+
+/// Redraw view `id` (`kind`) from its id alone after a window is added to plan `A-T1`: it keeps
+/// its cut and place, and is no longer stale.
+fn redrawn_by_id(mut s: Session, kind: &str, id: &str) {
+    let before = tag_of(&s, tagged(&s, kind)[0]).unwrap();
+    let titles: Vec<(String, Vec2, String)> = texts(&s, kind).into_iter().filter(|(v, _, _)| v.starts_with("MẶT")).collect();
+    apply(&mut s, json!([{"op": "opening", "type": "window", "at": [2000, 0], "width": 900}]));
+    assert_eq!(stale(&mut s).len(), 1, "{:?}", stale(&mut s));
+    apply(&mut s, json!([{"op": kind, "id": id, "replace": true}]));
+    let after = tag_of(&s, tagged(&s, kind)[0]).unwrap();
+    assert_eq!(placement(&after), placement(&before));
+    assert_ne!(after["inputs"], before["inputs"]);
+    let now: Vec<(String, Vec2, String)> = texts(&s, kind).into_iter().filter(|(v, _, _)| v.starts_with("MẶT")).collect();
+    assert_eq!(now, titles);
+    assert!(stale(&mut s).is_empty(), "{:?}", stale(&mut s));
+}
+
+#[test]
+fn a_section_is_redrawn_by_its_id_alone() {
+    redrawn_by_id(sectioned(), "section", "1-1");
+}
+
+#[test]
+fn an_elevation_is_redrawn_by_its_id_alone() {
+    redrawn_by_id(elevated(), "elevation", "MD1");
+}
+
+#[test]
+fn replace_with_a_new_at_moves_the_view() {
+    let mut s = sectioned();
+    let before = tag_of(&s, tagged(&s, "section")[0]).unwrap();
+    let marks = tagged(&s, "section_mark").len();
+    let title = |s: &Session| texts(s, "section").into_iter().find(|(v, _, _)| v == "MẶT CẮT 1-1").map(|(_, at, _)| at).unwrap();
+    let was = title(&s);
+    apply(&mut s, json!([{"op": "section", "id": "1-1", "replace": true, "at": [0, -50000]}]));
+    let after = tag_of(&s, tagged(&s, "section")[0]).unwrap();
+    assert_eq!(after["at"], json!([0.0, -50000.0]));
+    assert_eq!((&after["cut"], &after["plan"], &after["look"]), (&before["cut"], &before["plan"], &before["look"]));
+    assert!(title(&s).near(was + Vec2::new(0.0, -20000.0), 1e-6), "{:?} {was:?}", title(&s));
+    assert_eq!(tagged(&s, "section_mark").len(), marks);
 }

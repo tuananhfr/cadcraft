@@ -859,6 +859,22 @@ fn a_changed_plan_makes_the_section_stale() {
 }
 
 #[test]
+fn a_windowed_check_still_reports_stale_sections() {
+    let mut s = metric();
+    sectioned_floors(&mut s);
+    let r = apply(&mut s, json!([{"op": "opening", "type": "window", "at": [24000, 0], "width": 1200}]));
+    let opening = r["ops"][0]["handles"][0].clone();
+    assert!(opening.is_string(), "{r}");
+    let around_the_plan = json!({"window": [[17000, -3000], [35000, 15000]]});
+    let r = check(&mut s, around_the_plan);
+    let found = with_code(&r, "SECTION_STALE");
+    assert_eq!(found.len(), 1, "{r}");
+    assert!(found[0]["message"].as_str().unwrap().starts_with("section `1-1` "), "{r}");
+    let r = check(&mut s, json!({"handles": [opening]}));
+    assert_eq!(with_code(&r, "SECTION_STALE").len(), 1, "{r}");
+}
+
+#[test]
 fn a_wall_outside_plans_is_unplaced() {
     let mut s = metric();
     sectioned_floors(&mut s);
