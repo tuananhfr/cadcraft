@@ -9,9 +9,11 @@ pub(super) mod project;
 mod stairs;
 
 use cadcraft_doc::{Drawing, Handle};
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use super::ops::{Discipline, Look, Section};
+use super::ops::{Discipline, Loc, Look, Section};
+use super::schedule::natural;
 use super::tag::{self, read_tag};
 use super::{Build, Ctx, LIMIT, invalid, plan, positive};
 use crate::Result;
@@ -28,19 +30,24 @@ pub(super) const ELEVATION_KIND: &str = "elevation";
 
 impl Build for Section {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
-        let on = plan::plans(cx.doc).remove(&self.plan).ok_or_else(|| invalid(format!("there is no plan `{}` in the drawing", self.plan)))?;
-        let (a, b) = (self.cut[0].point("cut")?, self.cut[1].point("cut")?);
+        let old = replaced(cx.doc, self.id.as_deref(), self.replace, KIND)?;
+        let old = old.as_ref();
+        let plan_id: String = required(or_old(self.plan.clone(), old, "plan"), "plan")?;
+        let on = plan::plans(cx.doc).remove(&plan_id).ok_or_else(|| invalid(format!("there is no plan `{plan_id}` in the drawing")))?;
+        let cut: [Loc; 2] = required(or_old(self.cut.clone(), old, "cut"), "cut")?;
+        let (a, b) = (cut[0].point("cut")?, cut[1].point("cut")?);
         if a == b {
             return Err(invalid("`cut` needs two different points"));
         }
-        let at = self.at.point("at")?;
-        let depth = self.depth.map(|d| positive("depth", d)).transpose()?;
-        let ground = ground(cx.doc, self.ground)?;
+        let at = required(or_old(self.at.clone(), old, "at"), "at")?.point("at")?;
+        let side = or_old(self.look, old, "look").unwrap_or_default();
+        let depth = or_old(self.depth, old, "depth").map(|d| positive("depth", d)).transpose()?;
+        let ground = ground(cx.doc, or_old(self.ground, old, "ground"))?;
         let id = claim(cx.doc, self.id.as_deref(), self.replace, "mc", KIND)?;
 
         let building = model::building(cx.doc)?;
         let along = (b - a).normalized();
-        let look = match self.look {
+        let look = match side {
             Look::Left => along.perp(),
             Look::Right => along.perp() * -1.0,
         };
@@ -54,7 +61,7 @@ impl Build for Section {
             "id": id,
             "plan": on.id,
             "cut": [[a.x, a.y], [b.x, b.y]],
-            "look": match self.look { Look::Left => "left", Look::Right => "right" },
+            "look": match side { Look::Left => "left", Look::Right => "right" },
             "depth": depth,
             "at": [at.x, at.y],
             "ground": ground,
@@ -80,6 +87,35 @@ pub(super) fn ground(doc: &Drawing, given: Option<f64>) -> Result<f64> {
         Some(_) => Err(invalid(format!("`ground` must be a number within ±{LIMIT:e}"))),
         None => Ok(lowest_arch_level(doc)),
     }
+}
+
+/// The tag of the view of `kind` that `replace` redraws, read before [`claim`] erases it; `None`
+/// when not redrawing by id, or when the id is a view of the other kind. An id that names no
+/// section or elevation is refused, rather than taken for a new view beside the one meant.
+pub(super) fn replaced(doc: &Drawing, id: Option<&str>, replace: bool, kind: &str) -> Result<Option<Value>> {
+    let Some(id) = id.filter(|_| replace) else { return Ok(None) };
+    let mut views: Vec<String> = tag::ids(doc, KIND).into_iter().chain(tag::ids(doc, ELEVATION_KIND)).collect();
+    if !views.iter().any(|v| v == id) {
+        views.sort_by(|a, b| natural(a, b));
+        let listed = if views.is_empty() { "none".to_string() } else { views.join(", ") };
+        return Err(invalid(format!("there is no section or elevation `{id}` to replace; the views in the drawing are {listed}")));
+    }
+    Ok(doc
+        .model
+        .iter()
+        .filter_map(|e| read_tag(&e.common))
+        .find(|(k, data)| k == kind && data.get("id").and_then(Value::as_str) == Some(id))
+        .map(|(_, data)| data))
+}
+
+/// `given`, else the value `field` holds in the `old` view's tag.
+pub(super) fn or_old<T: DeserializeOwned>(given: Option<T>, old: Option<&Value>, field: &str) -> Option<T> {
+    given.or_else(|| old.and_then(|d| d.get(field)).and_then(|v| T::deserialize(v).ok()))
+}
+
+/// A field a view cannot be drawn without, in serde's words for one left out.
+pub(super) fn required<T>(value: Option<T>, field: &str) -> Result<T> {
+    value.ok_or_else(|| invalid(format!("missing field `{field}`")))
 }
 
 /// The id of a new section or elevation (`kind`), from the one space they share: the caller's,

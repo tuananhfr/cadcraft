@@ -29,6 +29,9 @@ const CUT_MARK_MM: f64 = 1000.0;
 
 const CUT_MARK_WEIGHT: Lineweight = Lineweight::Mm100(70);
 
+/// How near, relative to its size, an elevation counts as one already marked.
+const LEVEL_TOL: f64 = 1e-9;
+
 /// Bubble labels are half the bubble across, as the grid op draws them.
 const BUBBLE_LABEL: f64 = 0.5;
 
@@ -55,8 +58,7 @@ pub(crate) fn annotate(cx: &mut Ctx, p: &Projection, v: &View) -> Result<Vec<Han
     let ltscale = units::linetype_scale(cx.doc, cx.scale.k);
     let (left, right) = (span.min.x - mm(cx, LEVEL_REACH_MM), span.max.x + mm(cx, LEVEL_REACH_MM));
     let mut lowest = span.min.y;
-    for level in v.levels {
-        let e = level.elevation;
+    for e in v.levels.iter().map(|l| l.elevation).chain(top(v.levels)) {
         let h = cx.add(Role::LevelLine, line(v.at + Vec2::new(left, e), v.at + Vec2::new(right, e)))?;
         cx.doc.modify_entity(h, |x| x.common.ltscale = ltscale)?;
         made.push(h);
@@ -89,6 +91,15 @@ pub(crate) fn annotate(cx: &mut Ctx, p: &Projection, v: &View) -> Result<Vec<Han
     made.extend(view_title(cx, at, v.title, None, &scale, None)?);
     tag_all(cx, &made, v.kind, v.data)?;
     Ok(made)
+}
+
+/// The top of the building, the highest level plus its height, unless a level is already there:
+/// a roof has no plan of its own to give it a level.
+fn top(levels: &[LevelRec]) -> Option<f64> {
+    let highest = levels.last()?;
+    let top = highest.elevation + highest.height?;
+    let scale = 1.0 + top.abs();
+    levels.iter().all(|l| (l.elevation - top).abs() > LEVEL_TOL * scale).then_some(top)
 }
 
 /// The section's cut on its plan: at each end a heavy stroke along the cut and a section head

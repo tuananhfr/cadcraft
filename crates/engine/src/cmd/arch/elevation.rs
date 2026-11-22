@@ -12,7 +12,7 @@ use super::section::annotate::{self, View};
 use super::section::hidden::{Rect, union_outline};
 use super::section::model::{self, Building};
 use super::section::project::{self, Frame};
-use super::section::{ELEVATION_KIND, claim, emit, ground, warn_unplaced};
+use super::section::{ELEVATION_KIND, claim, emit, ground, or_old, replaced, required, warn_unplaced};
 use super::{Build, Ctx, Role, invalid, plan, units};
 use crate::Result;
 
@@ -24,9 +24,13 @@ const GROUND_WEIGHT: Lineweight = Lineweight::Mm100(70);
 
 impl Build for Elevation {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
-        let on = plan::plans(cx.doc).remove(&self.plan).ok_or_else(|| invalid(format!("there is no plan `{}` in the drawing", self.plan)))?;
-        let at = self.at.point("at")?;
-        let ground = ground(cx.doc, self.ground)?;
+        let old = replaced(cx.doc, self.id.as_deref(), self.replace, ELEVATION_KIND)?;
+        let old = old.as_ref();
+        let plan_id: String = required(or_old(self.plan.clone(), old, "plan"), "plan")?;
+        let on = plan::plans(cx.doc).remove(&plan_id).ok_or_else(|| invalid(format!("there is no plan `{plan_id}` in the drawing")))?;
+        let facing: Facing = required(or_old(self.facing, old, "facing"), "facing")?;
+        let at = required(or_old(self.at.clone(), old, "at"), "at")?.point("at")?;
+        let ground = ground(cx.doc, or_old(self.ground, old, "ground"))?;
         let id = claim(cx.doc, self.id.as_deref(), self.replace, "md", ELEVATION_KIND)?;
 
         let building = model::building(cx.doc)?;
@@ -35,14 +39,14 @@ impl Build for Elevation {
             return Err(invalid("the plans hold no wall, slab, column or beam to draw an elevation of"));
         }
         let off = units::mm(cx.doc, STAND_OFF_MM);
-        let frame = frame(self.facing, bbox, off);
+        let frame = frame(facing, bbox, off);
         let projection = project::project(&building, &frame);
         warn_unplaced(cx, &building);
         let (a, b) = (frame.origin + on.origin, frame.origin + frame.along * frame.length + on.origin);
         let data = json!({
             "id": id,
             "plan": on.id,
-            "facing": facing_name(self.facing),
+            "facing": facing_name(facing),
             "cut": [[a.x, a.y], [b.x, b.y]],
             "look": "left",
             "depth": null,
@@ -70,7 +74,7 @@ impl Build for Elevation {
         let levels = plan::levels(&plan::plans(cx.doc));
         let axes = model::grid_axes(cx.doc, &on.extent);
         let mut view = View { at, cut: (a, b), levels: &levels, axes: &axes, whole_axes: true, ground, title: "", kind: ELEVATION_KIND, data: &data };
-        let title = title(self.facing, &annotate::crossings(&view));
+        let title = title(facing, &annotate::crossings(&view));
         view.title = &title;
         made.extend(annotate::annotate(cx, &projection, &view)?);
         cx.id = Some(id);

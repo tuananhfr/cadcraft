@@ -96,10 +96,13 @@ impl Op {
         }
     }
 
-    /// What the op's own schema cannot say: an `edit` field the kind does not have.
+    /// What the op's own schema cannot say: an `edit` field the kind does not have, and the fields
+    /// a section or elevation needs unless it is redrawn by its id.
     pub(crate) fn check(&self) -> std::result::Result<(), String> {
         match self {
             Op::Edit(e) => e.check(),
+            Op::Section(x) => x.required(),
+            Op::Elevation(x) => x.required(),
             _ => Ok(()),
         }
     }
@@ -933,17 +936,21 @@ pub(crate) struct Footing {
 }
 
 /// A section of the building cut along `cut`, given in `plan`'s coordinates, seen toward the `look`
-/// side up to `depth` beyond it; level ±0.000 at the cut's first point is drawn at `at`.
+/// side up to `depth` beyond it; level ±0.000 at the cut's first point is drawn at `at`. Redrawing
+/// one by its id (`replace`), a field left out keeps the old section's value.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Section {
-    pub plan: String,
-    pub cut: [Loc; 2],
     #[serde(default)]
-    pub look: Look,
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub cut: Option<[Loc; 2]>,
+    #[serde(default)]
+    pub look: Option<Look>,
     #[serde(default)]
     pub depth: Option<f64>,
-    pub at: Loc,
+    #[serde(default)]
+    pub at: Option<Loc>,
     #[serde(default)]
     pub ground: Option<f64>,
     #[serde(default)]
@@ -952,20 +959,51 @@ pub(crate) struct Section {
     pub id: Option<String>,
 }
 
+impl Section {
+    fn required(&self) -> std::result::Result<(), String> {
+        if self.replace && self.id.is_some() {
+            return Ok(());
+        }
+        first_missing(&[("plan", self.plan.is_some()), ("cut", self.cut.is_some()), ("at", self.at.is_some())])
+    }
+}
+
 /// An elevation of the building's `facing` side, seen from outside; its level ±0.000 at the left end
 /// of the view, 1000 mm beyond the building, is drawn at `at`. `plan` gives the grid axes it shows.
+/// Redrawing one by its id (`replace`), a field left out keeps the old elevation's value.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Elevation {
-    pub plan: String,
-    pub facing: Facing,
-    pub at: Loc,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub facing: Option<Facing>,
+    #[serde(default)]
+    pub at: Option<Loc>,
     #[serde(default)]
     pub ground: Option<f64>,
     #[serde(default)]
     pub replace: bool,
     #[serde(default)]
     pub id: Option<String>,
+}
+
+impl Elevation {
+    fn required(&self) -> std::result::Result<(), String> {
+        if self.replace && self.id.is_some() {
+            return Ok(());
+        }
+        first_missing(&[("plan", self.plan.is_some()), ("facing", self.facing.is_some()), ("at", self.at.is_some())])
+    }
+}
+
+/// Serde's error for the first field of `fields` (name, given) not given, in its words, so a new
+/// view's required fields read as they did when the schema itself required them.
+fn first_missing(fields: &[(&str, bool)]) -> std::result::Result<(), String> {
+    match fields.iter().find(|(_, given)| !given) {
+        Some((name, _)) => Err(format!("missing field `{name}`")),
+        None => Ok(()),
+    }
 }
 
 /// The side of the building an elevation shows, with +y as north.
