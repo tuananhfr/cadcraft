@@ -113,29 +113,34 @@ pub struct ChatDrawing {
 }
 
 pub fn chat_list(payload: &Value) -> Vec<ChatRow> {
-    items(payload, "sessions")
-        .filter_map(|row| {
-            let id = str_at(row, "sessionId").filter(|id| !id.is_empty())?;
-            let drawing = row.get("cadDrawing").and_then(|drawing| {
-                Some(ChatDrawing {
-                    key: str_at(drawing, "key").filter(|key| !key.is_empty())?.to_owned(),
-                    path_hash: str_at(drawing, "pathHash").map(str::to_owned),
-                    title: str_at(drawing, "title").unwrap_or_default().to_owned(),
-                })
-            });
-            Some(ChatRow {
-                summary: ChatSummary {
-                    id: id.to_owned(),
-                    title: str_at(row, "title").unwrap_or_default().to_owned(),
-                    updated: str_at(row, "lastActiveAt").unwrap_or_default().to_owned(),
-                    this_drawing: false,
-                    project_id: str_at(row, "projectId").filter(|id| !id.is_empty()).map(str::to_owned),
-                },
-                agent_id: str_at(row, "agentId").unwrap_or_default().to_owned(),
-                drawing,
-            })
+    items(payload, "sessions").filter_map(chat_row).collect()
+}
+
+/// `sessions.drawingChat`'s `session`, a row as `sessions.list` gives it; `None` when pi-core found none.
+pub fn drawing_chat(payload: &Value) -> Option<ChatRow> {
+    payload.get("session").and_then(chat_row)
+}
+
+fn chat_row(row: &Value) -> Option<ChatRow> {
+    let id = str_at(row, "sessionId").filter(|id| !id.is_empty())?;
+    let drawing = row.get("cadDrawing").and_then(|drawing| {
+        Some(ChatDrawing {
+            key: str_at(drawing, "key").filter(|key| !key.is_empty())?.to_owned(),
+            path_hash: str_at(drawing, "pathHash").map(str::to_owned),
+            title: str_at(drawing, "title").unwrap_or_default().to_owned(),
         })
-        .collect()
+    });
+    Some(ChatRow {
+        summary: ChatSummary {
+            id: id.to_owned(),
+            title: str_at(row, "title").unwrap_or_default().to_owned(),
+            updated: str_at(row, "lastActiveAt").unwrap_or_default().to_owned(),
+            this_drawing: false,
+            project_id: str_at(row, "projectId").filter(|id| !id.is_empty()).map(str::to_owned),
+        },
+        agent_id: str_at(row, "agentId").unwrap_or_default().to_owned(),
+        drawing,
+    })
 }
 
 /// `sessions.search`: the chats whose messages match, with the matching text.

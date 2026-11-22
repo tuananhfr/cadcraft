@@ -73,6 +73,8 @@ enum Asked {
     Deleted(String),
     /// `sessions.search`, with the search's generation: only the latest search's answer is shown.
     Search(u64),
+    /// `sessions.drawingChat` for the drawing in view at this `drawing_generation`.
+    DrawingChat(u64),
     /// Abort and approve: pi-core's events report what they changed.
     Other,
 }
@@ -245,6 +247,8 @@ pub struct Store {
     drawing_chat: Option<String>,
     /// The drawing in view was matched to its chat since it came into view.
     drawing_decided: bool,
+    /// Counts the changes of the drawing in view: an answer about an earlier one is dropped.
+    drawing_generation: u64,
     /// The gateway on this connection predates `drafts.save`.
     save_unsupported: bool,
 }
@@ -278,6 +282,7 @@ impl Store {
             drawing: None,
             drawing_chat: None,
             drawing_decided: false,
+            drawing_generation: 0,
             save_unsupported: false,
         }
     }
@@ -392,7 +397,35 @@ impl Store {
             self.drawing = drawing;
             self.drawing_chat = None;
             self.drawing_decided = false;
+            self.drawing_generation += 1;
         }
+    }
+
+    /// Asks pi-core for the newest chat of the drawing in view in any project: the loaded list
+    /// holds one project's chats.
+    pub fn ask_drawing_chat(&mut self) {
+        let Some((key, path_hash)) = self.drawing.clone() else { return };
+        if !self.online() {
+            return;
+        }
+        let mut params = json!({"key": key});
+        if let Some(path_hash) = path_hash {
+            params["pathHash"] = json!(path_hash);
+        }
+        self.ask(Asked::DrawingChat(self.drawing_generation), "sessions.drawingChat", params);
+    }
+
+    /// Opens `row`, the drawing's chat pi-core found outside the loaded list, as a pick from the
+    /// history does; it is listed until its project's list arrives.
+    fn open_found_chat(&mut self, row: ChatRow) {
+        let id = row.summary.id.clone();
+        if self.open_id() == Some(id.as_str()) {
+            return;
+        }
+        self.chats.retain(|known| known.summary.id != id);
+        self.chats.insert(0, row);
+        self.drawing_chat = None;
+        self.open_chat(Some(&id));
     }
 
     /// The tab in view took drawing key `key` from its file's chat; it stays matched.
@@ -980,7 +1013,18 @@ impl Store {
                     }));
                 }
             }
-            (Asked::List | Asked::Agents | Asked::Other | Asked::Renamed | Asked::Deleted(_), Err(failure)) => {
+            (Asked::DrawingChat(generation), Ok(payload)) => {
+                // A run started since the request is not switched away from.
+                if generation == self.drawing_generation
+                    && self.idle()
+                    && let Some(row) = frames::drawing_chat(&payload)
+                {
+                    self.open_found_chat(row);
+                }
+            }
+            // `not_found`: a gateway that predates the method; the loaded list is all there is.
+            (Asked::DrawingChat(_), Err(failure)) if failure.code == "not_found" => {}
+            (Asked::List | Asked::Agents | Asked::Other | Asked::Renamed | Asked::Deleted(_) | Asked::DrawingChat(_), Err(failure)) => {
                 log::warn!("pi-core chat: {} ({})", failure.message, failure.code);
             }
             (Asked::Other, Ok(_)) => {}
