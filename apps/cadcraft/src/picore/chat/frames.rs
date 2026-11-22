@@ -6,7 +6,10 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
 
-use cadcraft_ui_egui::assistant::{Agent, Approval, ChatMessage, ChatSummary};
+use cadcraft_ui_egui::assistant::pointing::payload::summary_line;
+use cadcraft_ui_egui::assistant::{
+    Agent, Approval, ChatMessage, ChatSummary, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField, Project, SearchHit,
+};
 
 use super::store::Entry;
 
@@ -16,8 +19,16 @@ const DETAIL_CHARS: usize = 4000;
 const ARGS_CHARS: usize = 2000;
 /// pi-core's per-turn context rides in the user message; the user never typed it.
 const RUNTIME_CONTEXT_TAG: &str = "<runtime_context>";
+/// The context section pi-core renders from the message's `cadPointing` (contract P-C2).
+const POINTING_OPEN: &str = "<ubotcad_pointing>";
+const POINTING_CLOSE: &str = "</ubotcad_pointing>";
 /// Tools whose result is a card only the web app draws.
-const WEB_ONLY_TOOLS: [&str; 2] = ["delegate", "update_plan"];
+const WEB_ONLY_TOOLS: [&str; 1] = ["update_plan"];
+/// The tool whose result may be a form card.
+const FORM_TOOL: &str = "form_request";
+pub const DELEGATE_TOOL: &str = "delegate";
+/// pi-core takes 4 tasks per call; an index past this is not trusted to size the card.
+const MAX_DELEGATE_TASKS: usize = 16;
 
 pub fn request(id: &str, method: &str, params: Value) -> String {
     json!({"type": "req", "id": id, "method": method, "params": params}).to_string()
@@ -28,6 +39,13 @@ pub fn request(id: &str, method: &str, params: Value) -> String {
 pub struct Failure {
     pub code: String,
     pub message: String,
+}
+
+impl Failure {
+    /// The text the panel shows for it.
+    pub fn shown(&self) -> String {
+        super::errors::shown(&self.code, &self.message)
+    }
 }
 
 #[derive(Debug)]
@@ -78,24 +96,62 @@ fn cut(text: &str, chars: usize) -> String {
     }
 }
 
-/// A chat of `sessions.list`, with the agent its runs must name.
+/// A chat of `sessions.list`, with the agent its runs must name and the drawing of its latest message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChatRow {
     pub summary: ChatSummary,
     pub agent_id: String,
+    pub drawing: Option<ChatDrawing>,
+}
+
+/// `sessions.list`'s `cadDrawing`: the drawing key, the path hash while the key was not in the file, and the tab title.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatDrawing {
+    pub key: String,
+    pub path_hash: Option<String>,
+    pub title: String,
 }
 
 pub fn chat_list(payload: &Value) -> Vec<ChatRow> {
-    items(payload, "sessions")
+    items(payload, "sessions").filter_map(chat_row).collect()
+}
+
+/// `sessions.drawingChat`'s `session`, a row as `sessions.list` gives it; `None` when pi-core found none.
+pub fn drawing_chat(payload: &Value) -> Option<ChatRow> {
+    payload.get("session").and_then(chat_row)
+}
+
+fn chat_row(row: &Value) -> Option<ChatRow> {
+    let id = str_at(row, "sessionId").filter(|id| !id.is_empty())?;
+    let drawing = row.get("cadDrawing").and_then(|drawing| {
+        Some(ChatDrawing {
+            key: str_at(drawing, "key").filter(|key| !key.is_empty())?.to_owned(),
+            path_hash: str_at(drawing, "pathHash").map(str::to_owned),
+            title: str_at(drawing, "title").unwrap_or_default().to_owned(),
+        })
+    });
+    Some(ChatRow {
+        summary: ChatSummary {
+            id: id.to_owned(),
+            title: str_at(row, "title").unwrap_or_default().to_owned(),
+            updated: str_at(row, "lastActiveAt").unwrap_or_default().to_owned(),
+            this_drawing: false,
+            project_id: str_at(row, "projectId").filter(|id| !id.is_empty()).map(str::to_owned),
+        },
+        agent_id: str_at(row, "agentId").unwrap_or_default().to_owned(),
+        drawing,
+    })
+}
+
+/// `sessions.search`: the chats whose messages match, with the matching text.
+pub fn search_hits(payload: &Value) -> Vec<SearchHit> {
+    items(payload, "results")
         .filter_map(|row| {
             let id = str_at(row, "sessionId").filter(|id| !id.is_empty())?;
-            Some(ChatRow {
-                summary: ChatSummary {
-                    id: id.to_owned(),
-                    title: str_at(row, "title").unwrap_or_default().to_owned(),
-                    updated: str_at(row, "lastActiveAt").unwrap_or_default().to_owned(),
-                },
-                agent_id: str_at(row, "agentId").unwrap_or_default().to_owned(),
+            Some(SearchHit {
+                id: id.to_owned(),
+                title: str_at(row, "title").unwrap_or_default().to_owned(),
+                snippet: row.get("snippet").and_then(|snippet| str_at(snippet, "text")).unwrap_or_default().to_owned(),
             })
         })
         .collect()
@@ -110,6 +166,38 @@ pub fn agents(payload: &Value) -> (Vec<Agent>, Option<String>) {
         })
         .collect();
     (agents, str_at(payload, "defaultId").map(str::to_owned))
+}
+
+/// `drafts.save`'s answer as one line of the chat.
+pub fn saved_version(payload: &Value) -> String {
+    let path = str_at(payload, "path").unwrap_or_default();
+    let revision = match payload.get("revision") {
+        Some(Value::String(revision)) => revision.clone(),
+        Some(Value::Number(revision)) => revision.to_string(),
+        _ => String::new(),
+    };
+    let count = |key: &str| payload.get("checks").and_then(|checks| checks.get(key)).and_then(Value::as_u64).unwrap_or(0);
+    let deep = match str_at(payload, "deep") {
+        Some("queued") => "đang chạy",
+        Some("unavailable") => "không có trên máy chủ",
+        other => other.unwrap_or_default(),
+    };
+    format!("Đã lưu {path} phiên bản {revision} · kiểm nhanh: {} lỗi, {} cảnh báo · kiểm theo tiêu chuẩn: {deep}", count("errors"), count("warnings"))
+}
+
+/// `projects.cad`: the CAD projects the user owns or is a CAD member of.
+pub fn projects(payload: &Value) -> Vec<Project> {
+    items(payload, "projects")
+        .filter_map(|project| {
+            let id = str_at(project, "id").filter(|id| !id.is_empty())?;
+            Some(Project {
+                id: id.to_owned(),
+                name: str_at(project, "name").unwrap_or(id).to_owned(),
+                owner: project.get("owner").and_then(Value::as_bool).unwrap_or(false),
+                roles: items(project, "roles").filter_map(Value::as_str).map(str::to_owned).collect(),
+            })
+        })
+        .collect()
 }
 
 /// A pending approval of `sessions.history`, `sessions.attach` or `approval.requested`.
@@ -171,6 +259,7 @@ pub fn history(payload: &Value) -> History {
             _ => entries.push(Entry::Shown(ChatMessage::Unsupported)),
         }
     }
+    mark_submitted(&mut entries);
     entries.dedup_by(|a, b| matches!((a, b), (Entry::Shown(ChatMessage::Unsupported), Entry::Shown(ChatMessage::Unsupported))));
     let approvals = items(payload, "approvals").filter(|approval| str_at(approval, "status") == Some("pending")).filter_map(approval).collect();
     History { session_key: str_at(payload, "sessionKey").map(str::to_owned), entries, approvals }
@@ -192,12 +281,37 @@ fn user_entries(message: &Value, entries: &mut Vec<Entry>) {
         entries.push(Entry::Shown(ChatMessage::Unsupported));
         return;
     }
-    let text: Vec<&str> = text_parts(message.get("content")).into_iter().filter(|part| !part.starts_with(RUNTIME_CONTEXT_TAG)).collect();
+    let (context, text): (Vec<&str>, Vec<&str>) =
+        text_parts(message.get("content")).into_iter().partition(|part| part.starts_with(RUNTIME_CONTEXT_TAG));
+    entries.extend(context.into_iter().filter_map(pointed_summary).map(|summary| Entry::Shown(ChatMessage::Pointed { summary })));
     let text = text.join("\n");
     if !text.is_empty() {
         entries.push(Entry::Shown(ChatMessage::User(text)));
     }
     entries.extend(items(message, "attachments").filter_map(file_message).map(Entry::Shown));
+}
+
+/// "Đã chỉ: …" from the `pointed:` line of a runtime context's pointing section; `None` when it
+/// has no such section or nothing was pointed at.
+fn pointed_summary(context: &str) -> Option<String> {
+    let (_, section) = context.split_once(POINTING_OPEN)?;
+    let (section, _) = section.split_once(POINTING_CLOSE)?;
+    let line = section.lines().find_map(|line| line.strip_prefix("pointed: "))?;
+    let mut counts = [0usize; 4];
+    for part in line.split(", ") {
+        let Some((n, noun)) = part.split_once(' ') else { continue };
+        let Ok(n) = n.parse::<usize>() else { continue };
+        let kind = match noun.trim_end_matches('s') {
+            "point" => 0,
+            "region" => 1,
+            "markup" => 2,
+            "selected object" => 3,
+            _ => continue,
+        };
+        counts[kind] += n;
+    }
+    let [points, regions, markups, objects] = counts;
+    counts.iter().any(|&n| n > 0).then(|| summary_line(points, regions, markups, objects))
 }
 
 fn assistant_entries(message: &Value, results: &std::collections::HashMap<&str, &Value>, entries: &mut Vec<Entry>) {
@@ -212,6 +326,18 @@ fn assistant_entries(message: &Value, results: &std::collections::HashMap<&str, 
             continue;
         }
         let result = results.get(call_id);
+        if name == DELEGATE_TOOL {
+            let mut card = delegate_card(call_id, part.get("arguments"));
+            if let Some(result) = result {
+                delegate_results(&mut card, result.get("details"));
+            }
+            entries.push(Entry::Delegate(card));
+            continue;
+        }
+        if let Some(card) = tool_form(name, result.and_then(|result| result.get("details"))) {
+            entries.push(Entry::Shown(ChatMessage::Form(card)));
+            continue;
+        }
         entries.push(Entry::Tool {
             call_id: call_id.to_owned(),
             name: name.to_owned(),
@@ -221,6 +347,167 @@ fn assistant_entries(message: &Value, results: &std::collections::HashMap<&str, 
         });
         entries.extend(files(result.and_then(|result| result.get("details"))).into_iter().map(Entry::Shown));
     }
+}
+
+fn field_kind(name: &str) -> Option<FieldKind> {
+    Some(match name {
+        "text" => FieldKind::Text,
+        "number" => FieldKind::Number,
+        "enum" => FieldKind::Enum,
+        "boolean" => FieldKind::Boolean,
+        "levels" => FieldKind::Levels,
+        "grid" => FieldKind::Grid,
+        "file" => FieldKind::File,
+        _ => return None,
+    })
+}
+
+fn form_field(field: &Value) -> Option<FormField> {
+    let options = match field.get("options") {
+        None => Vec::new(),
+        Some(Value::Array(options)) => {
+            options.iter().filter_map(|option| Some((str_at(option, "value")?.to_owned(), str_at(option, "label")?.to_owned()))).collect()
+        }
+        Some(_) => return None,
+    };
+    Some(FormField {
+        id: str_at(field, "id")?.to_owned(),
+        label: str_at(field, "label")?.to_owned(),
+        kind: field_kind(str_at(field, "type")?)?,
+        unit: str_at(field, "unit").map(str::to_owned),
+        options,
+        why: str_at(field, "why")?.to_owned(),
+        allow_unknown: field.get("allowUnknown") == Some(&Value::Bool(true)),
+        allow_not_applicable: field.get("allowNotApplicable") == Some(&Value::Bool(true)),
+    })
+}
+
+/// A `form_request` result's `details` as a form card. `None` unless it sent a form and the panel
+/// can draw every field (as the web's `formDetails`); a result that only reported known facts has
+/// no instance.
+pub fn form_card(details: &Value) -> Option<FormCard> {
+    let instance_id = str_at(details, "instanceId")?;
+    let form = details.get("form").filter(|form| form.is_object())?;
+    let fields = details.get("fields")?.as_array()?.iter().map(form_field).collect::<Option<Vec<_>>>()?;
+    let form_id = match form.get("id") {
+        Some(Value::String(id)) => id.clone(),
+        Some(id) => id.to_string(),
+        None => String::new(),
+    };
+    let known = details
+        .get("known")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(id, fact)| fact.get("value").filter(|value| !value.is_null()).map(|value| (id.clone(), value.to_string())))
+        .collect();
+    Some(FormCard { instance_id: instance_id.to_owned(), form_id, title: str_at(form, "title")?.to_owned(), fields, known, submitted: None })
+}
+
+/// The form card of tool `name`'s result `details`, if it is one.
+pub fn tool_form(name: &str, details: Option<&Value>) -> Option<FormCard> {
+    details.filter(|_| name == FORM_TOOL).and_then(form_card)
+}
+
+/// Each form card's answer: the first later user message that starts with `Đã điền {title}:`,
+/// unless the same form is asked again first (as the web's `formSubmissionText`).
+fn mark_submitted(entries: &mut [Entry]) {
+    for at in 0..entries.len() {
+        let Entry::Shown(ChatMessage::Form(card)) = &entries[at] else { continue };
+        let heading = format!("Đã điền {}:", card.title);
+        let answer = entries[at + 1..]
+            .iter()
+            .find_map(|entry| match entry {
+                Entry::Shown(ChatMessage::User(text)) if text.starts_with(&heading) => Some(Some(text.clone())),
+                Entry::Shown(ChatMessage::Form(later)) if later.form_id == card.form_id => Some(None),
+                _ => None,
+            })
+            .flatten();
+        if let Entry::Shown(ChatMessage::Form(card)) = &mut entries[at] {
+            card.submitted = answer;
+        }
+    }
+}
+
+fn running_task() -> DelegateTask {
+    DelegateTask {
+        agent: String::new(),
+        region: None,
+        status: DelegateStatus::Running,
+        steps: Vec::new(),
+        started_ms: None,
+        elapsed_ms: None,
+        answer: String::new(),
+    }
+}
+
+/// A `delegate` call's card from its arguments: each task running, named by its agent and region.
+pub fn delegate_card(call_id: &str, arguments: Option<&Value>) -> DelegateCard {
+    let tasks = arguments
+        .into_iter()
+        .flat_map(|arguments| items(arguments, "tasks"))
+        .take(MAX_DELEGATE_TASKS)
+        .map(|task| DelegateTask {
+            agent: str_at(task, "agent").unwrap_or_default().to_owned(),
+            region: task.get("region").and_then(|region| str_at(region, "id")).map(str::to_owned),
+            ..running_task()
+        })
+        .collect();
+    DelegateCard { call_id: call_id.to_owned(), tasks }
+}
+
+/// Task `index` of `card`, added (running) when the card has fewer; `None` past the cap.
+pub fn delegate_task(card: &mut DelegateCard, index: Option<u64>) -> Option<&mut DelegateTask> {
+    let index = usize::try_from(index?).ok().filter(|&index| index < MAX_DELEGATE_TASKS)?;
+    while card.tasks.len() <= index {
+        card.tasks.push(running_task());
+    }
+    card.tasks.get_mut(index)
+}
+
+/// pi-core's `DelegateStatus`, with the reason of a `partial` one.
+pub fn delegate_status(status: &str, reason: Option<&str>) -> Option<DelegateStatus> {
+    Some(match status {
+        "running" => DelegateStatus::Running,
+        "completed" => DelegateStatus::Completed,
+        "partial" => DelegateStatus::Partial(reason.map(str::to_owned)),
+        "needs_input" => DelegateStatus::NeedsInput,
+        "failed" => DelegateStatus::Failed,
+        "interrupted" => DelegateStatus::Interrupted,
+        _ => return None,
+    })
+}
+
+fn millis(value: &Value) -> Option<u64> {
+    value.as_u64().or_else(|| value.as_f64().filter(|ms| ms.is_finite() && *ms >= 0.0).map(|ms| ms.round() as u64))
+}
+
+/// The ended call's `details` (one `DelegateResult` per task) set each task's end; a task left
+/// running, or every task of a call that ended without them, failed.
+pub fn delegate_results(card: &mut DelegateCard, details: Option<&Value>) {
+    for (index, result) in details.and_then(Value::as_array).into_iter().flatten().enumerate() {
+        let Some(status) = str_at(result, "status").and_then(|status| delegate_status(status, str_at(result, "reason"))) else { continue };
+        let Some(task) = delegate_task(card, Some(index as u64)) else { break };
+        task.status = status;
+        if task.agent.is_empty() {
+            task.agent = str_at(result, "agent").unwrap_or_default().to_owned();
+        }
+        if let Some(region) = str_at(result, "region") {
+            task.region = Some(region.to_owned());
+        }
+        task.elapsed_ms = result.get("elapsedMs").and_then(millis);
+        task.answer = str_at(result, "answer").unwrap_or_default().to_owned();
+    }
+    for task in &mut card.tasks {
+        if task.status == DelegateStatus::Running {
+            task.status = DelegateStatus::Failed;
+        }
+    }
+}
+
+/// `forms.submit`'s `{status: "invalid", fieldErrors}`: (field id, message) of each refused answer.
+pub fn field_errors(payload: &Value) -> Vec<(String, String)> {
+    items(payload, "fieldErrors").filter_map(|error| Some((str_at(error, "field")?.to_owned(), str_at(error, "message")?.to_owned()))).collect()
 }
 
 /// `sessions.attach`: the run going on in the chat, if any.
@@ -244,7 +531,58 @@ pub fn attach(payload: &Value) -> Option<ActiveRun> {
 
 /// `files.read`: the file's bytes and MIME type.
 pub fn file(payload: &Value) -> Result<(Vec<u8>, String), String> {
-    let data = str_at(payload, "data").ok_or("pi-core sent no file data")?;
-    let bytes = STANDARD.decode(data).map_err(|e| format!("pi-core sent unreadable file data ({e})"))?;
+    let data = str_at(payload, "data").ok_or("pi-core không gửi dữ liệu tệp.")?;
+    let bytes = STANDARD.decode(data).map_err(|e| format!("Dữ liệu tệp từ pi-core không đọc được ({e})."))?;
     Ok((bytes, str_at(payload, "mime").unwrap_or("application/octet-stream").to_owned()))
+}
+
+/// `files.upload`'s answer: the new file's id and its extraction status.
+pub fn uploaded(payload: &Value) -> Result<(String, String), String> {
+    let id = str_at(payload, "id").filter(|id| !id.is_empty()).ok_or("pi-core không gửi mã tệp.")?;
+    Ok((id.to_owned(), str_at(payload, "extractStatus").unwrap_or("pending").to_owned()))
+}
+
+/// A `file.progress` event: the file id, its extraction status and the error of a failed one.
+pub fn file_progress(payload: &Value) -> Option<(String, String, Option<String>)> {
+    Some((str_at(payload, "fileId")?.to_owned(), str_at(payload, "status")?.to_owned(), str_at(payload, "error").map(str::to_owned)))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn shown(entries: &[Entry]) -> Vec<ChatMessage> {
+        entries.iter().filter_map(|entry| if let Entry::Shown(message) = entry { Some(message.clone()) } else { None }).collect()
+    }
+
+    #[test]
+    fn history_shows_the_pointed_line() {
+        let context = concat!(
+            "<runtime_context>\n<ubotcad>\ndrawing 7\n</ubotcad>\n<ubotcad_pointing>\n",
+            "drawing: \"Tầng 1\" (drawing 7), units mm\npointed: 1 point, 3 selected objects\npoint 1: [1, 2]\n",
+            "selection: 3 objects in [0, 0] to [1, 1]\n</ubotcad_pointing>\n</runtime_context>"
+        );
+        let nothing = "<runtime_context>\n<ubotcad_pointing>\ndrawing: \"Tầng 1\" (drawing 7), units mm\npointed: nothing\n</ubotcad_pointing>\n</runtime_context>";
+        let payload = json!({"messages": [
+            {"role": "user", "content": [{"type": "text", "text": context}, {"type": "text", "text": "Sửa chỗ này"}]},
+            {"role": "user", "content": [{"type": "text", "text": nothing}, {"type": "text", "text": "Còn gì nữa?"}]}
+        ]});
+        assert_eq!(
+            shown(&history(&payload).entries),
+            [
+                ChatMessage::Pointed { summary: "Đã chỉ: 1 điểm, 3 đối tượng".into() },
+                ChatMessage::User("Sửa chỗ này".into()),
+                ChatMessage::User("Còn gì nữa?".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn pointed_counts_every_kind() {
+        let section = "<runtime_context>\n<ubotcad_pointing>\ndrawing: \"A\" (drawing 1), units mm\npointed: 2 points, 1 region, 1 markup, 1 selected object\n</ubotcad_pointing>\n</runtime_context>";
+        assert_eq!(pointed_summary(section).as_deref(), Some("Đã chỉ: 2 điểm, 1 vùng, 1 đám mây, 1 đối tượng"));
+        assert_eq!(pointed_summary("<runtime_context>\n<now>today</now>\n</runtime_context>"), None);
+    }
 }

@@ -137,7 +137,9 @@ impl RenderJob {
             }
         };
         let (w, h) = (view.width, view.height);
-        let png = cadcraft_render::raster::render_png(&list, &view, &cadcraft_render::raster::RasterOptions::default()).ok_or("render failed")?;
+        let images = kept_images(&self.doc, &self.space, &view.world_bounds());
+        let png = cadcraft_render::raster::render_png_with_images(&list, &view, &cadcraft_render::raster::RasterOptions::default(), &images)
+            .ok_or("render failed")?;
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(path) = &self.path {
             std::fs::write(path, &png).map_err(|e| e.to_string())?;
@@ -166,6 +168,55 @@ impl RenderJob {
         }
         done(self.run());
     }
+}
+
+/// Pictures the render shows at once; more would make a `ui.render` slow and large.
+const MAX_RENDER_IMAGES: usize = 16;
+const MAX_RENDER_IMAGE_SIDE: u32 = 2048;
+
+/// The pictures of `space` whose pixels the drawing keeps and whose frame meets `window`,
+/// decoded for the raster render (sides capped, so the pixel vectors grow to match).
+fn kept_images(
+    doc: &cadcraft_doc::Drawing,
+    space: &cadcraft_doc::Space,
+    window: &cadcraft_geom::Bounds2,
+) -> Vec<cadcraft_render::raster::RasterImage> {
+    let Some(store) = doc.space(space) else { return Vec::new() };
+    let mut out = Vec::new();
+    for e in store.iter() {
+        if out.len() >= MAX_RENDER_IMAGES {
+            break;
+        }
+        let cadcraft_doc::EntityKind::Image(i) = &e.kind else { continue };
+        let (Some(bytes), true) = (doc.images.get(&i.path), doc.is_visible(e)) else { continue };
+        let (insert, u, v) = (i.insert.xy(), i.u.xy(), i.v.xy());
+        let (u_side, v_side) = (u * i.size.x, v * i.size.y);
+        let frame = cadcraft_geom::Bounds2::from_points([insert, insert + u_side, insert + v_side, insert + u_side + v_side]);
+        if !frame.intersects(window) {
+            continue;
+        }
+        let Ok(decoded) = image::load_from_memory(bytes) else { continue };
+        let decoded = if decoded.width().max(decoded.height()) > MAX_RENDER_IMAGE_SIDE {
+            decoded.resize(MAX_RENDER_IMAGE_SIDE, MAX_RENDER_IMAGE_SIDE, image::imageops::FilterType::Triangle)
+        } else {
+            decoded
+        };
+        let rgba = decoded.to_rgba8();
+        let (w, h) = rgba.dimensions();
+        if w == 0 || h == 0 {
+            continue;
+        }
+        out.push(cadcraft_render::raster::RasterImage {
+            insert,
+            u: u_side / f64::from(w),
+            v: v_side / f64::from(h),
+            width: w,
+            height: h,
+            rgba: rgba.into_raw(),
+            opacity: (f32::from(100 - i.fade.min(100)) / 100.0).max(0.2),
+        });
+    }
+    out
 }
 
 /// The control reply for a [`RenderJob::run`] result.
@@ -831,6 +882,25 @@ mod tests {
         assert_eq!(result["width"], 64);
         assert_eq!(result["height"], 64);
         assert!(result["pngBase64"].as_str().is_some_and(|png| !png.is_empty()), "{result}");
+    }
+
+    #[test]
+    fn ui_render_shows_kept_image_pixels() {
+        let mut app = CadApp::new(cadcraft_engine::Session::new(), crate::Services::default());
+        app.session.new_drawing(true);
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(4, 4, image::Rgba([255, 0, 0, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let data = cadcraft_engine::cmd::file::base64_encode(&png);
+        app.session.execute("imageattach", &json!({"data": data, "at": [0, 0], "width": 100})).unwrap();
+        let (request, _) = ControlRequest::new("ui.render", json!({"width": 64, "height": 64, "window": [[0, 0], [100, 100]]}));
+        let Outcome::Render(job) = handle(&mut app, &egui::Context::default(), &request) else { panic!("ui.render answered at once") };
+        let result = job.run().unwrap();
+        let bytes = cadcraft_engine::cmd::file::base64_decode(result["pngBase64"].as_str().unwrap()).unwrap();
+        let decoded = image::load_from_memory(&bytes).unwrap().to_rgba8();
+        let px = decoded.get_pixel(32, 32);
+        assert!(px[0] > 200 && px[1] < 60, "{px:?}");
     }
 
     #[test]

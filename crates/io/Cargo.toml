@@ -23,6 +23,12 @@ miniz_oxide = "0.8"
 quick-xml = { workspace = true }
 # PNG pixels of raster images kept in the drawing, for PDF plots (render uses it already).
 tiny-skia = { workspace = true }
+# Parses PDF pages for PDFIMPORT (MIT); exact pin because the UbotCAD team owns dependencies.
+lopdf = { version = "=0.47.0", default-features = false }
+
+# lopdf's encryption pulls getrandom, which needs its browser backend named on the web build.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+lopdf = { version = "=0.47.0", default-features = false, features = ["wasm_js"] }
 
 [dev-dependencies]
 sha2 = { workspace = true }

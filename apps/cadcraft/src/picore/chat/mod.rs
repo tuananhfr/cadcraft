@@ -6,6 +6,7 @@
 //! thread ([`store`]) in [`DesktopAssistant::update`], which the app calls every frame.
 
 mod client;
+mod errors;
 mod frames;
 mod store;
 
@@ -15,8 +16,11 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
 
 use cadcraft_ui_egui::CadApp;
-use cadcraft_ui_egui::assistant::{AgentChoice, ApprovalDecision, AssistantHost, ChatLink, ChatSummary, Conversation, FileFetch};
+use cadcraft_ui_egui::assistant::{
+    AgentChoice, ApprovalDecision, AssistantHost, ChatLink, ChatSummary, Conversation, FileFetch, FormState, ProjectChoice, SearchHit, Upload,
+};
 
+use super::drawing_ref::path_hash;
 use client::{FromClient, ToClient};
 use store::Store;
 
@@ -53,8 +57,9 @@ impl DesktopAssistant {
         DesktopAssistant { ctx, timing, inner: RefCell::new(inner) }
     }
 
-    /// Connects with the device socket's server and token; the same pair again keeps a live connection.
-    pub fn connect(&self, server: &str, token: &str) {
+    /// Connects with the device socket's server and token as this process's `window`; the same
+    /// pair again keeps a live connection.
+    pub fn connect(&self, server: &str, token: &str, window: &str) {
         let Ok(mut inner) = self.inner.try_borrow_mut() else { return };
         let credentials = (server.to_owned(), token.to_owned());
         let live = inner.link.as_ref().is_some_and(|link| !link.ended);
@@ -66,7 +71,7 @@ impl DesktopAssistant {
         if inner.credentials.as_ref() != Some(&credentials) {
             inner.store = Store::new(true);
         }
-        let url = match client::chat_url(server) {
+        let url = match client::chat_url(server, window) {
             Ok(url) => url,
             Err(message) => {
                 log::warn!("pi-core chat: {message}");
@@ -102,8 +107,9 @@ impl DesktopAssistant {
     }
 
     /// Each frame, on the UI thread: notes the open tabs and whether another window holds the
-    /// drawing socket, then applies what the socket received. True once after [`AssistantHost::take_over`].
-    pub fn update(&self, app: &CadApp, device_replaced: bool) -> bool {
+    /// drawing socket, applies what the socket received, then follows the drawing in view to its
+    /// chat. True once after [`AssistantHost::take_over`].
+    pub fn update(&self, app: &mut CadApp, device_replaced: bool) -> bool {
         let Ok(mut inner) = self.inner.try_borrow_mut() else { return false };
         let docs = &app.session.docs;
         let same = docs.len() == inner.titles.len() && docs.iter().all(|doc| inner.titles.get(&doc.uid.to_string()) == Some(&doc.title));
@@ -113,7 +119,48 @@ impl DesktopAssistant {
         inner.store.set_replaced(device_replaced);
         drop(inner);
         self.poll();
+        self.follow_drawing(app);
         self.inner.try_borrow_mut().is_ok_and(|mut inner| std::mem::take(&mut inner.take_over))
+    }
+
+    /// Once per drawing that comes into view: its newest chat opens when the panel is idle and its
+    /// input empty, else the panel offers it. A file saved before it had a key is matched by its
+    /// path and takes its chat's key while the tab is untouched.
+    fn follow_drawing(&self, app: &mut CadApp) {
+        let Ok(mut inner) = self.inner.try_borrow_mut() else { return };
+        let inner = &mut *inner;
+        let seen = app.session.state().ok().and_then(|st| {
+            let key = st.drawing().agent.key.clone()?;
+            // A saved key names the drawing itself; the path only stands in until then.
+            let path_hash = if st.agent_key_saved { None } else { st.path.as_deref().map(path_hash) };
+            Some((st.uid, key, path_hash))
+        });
+        inner.store.set_drawing(seen.as_ref().map(|(_, key, path_hash)| (key.clone(), path_hash.clone())));
+        let Some((uid, key, path_hash)) = seen else { return };
+        if !inner.store.take_undecided() {
+            return;
+        }
+        let Some((id, adopt)) = inner.store.chat_for_drawing(&key, path_hash.as_deref()) else {
+            // The loaded list holds one project's chats; pi-core looks in all of them.
+            if inner.store.idle() && cadcraft_ui_egui::assistant::panel::input_empty(app) {
+                inner.store.ask_drawing_chat();
+                Self::flush(inner);
+            }
+            return;
+        };
+        if let Some(adopt) = adopt
+            && app.session.adopt_agent_key(uid, &adopt)
+        {
+            inner.store.adopted(adopt);
+        }
+        if inner.store.idle() && cadcraft_ui_egui::assistant::panel::input_empty(app) {
+            if inner.store.open_id() != Some(id.as_str()) {
+                inner.store.open_chat(Some(&id));
+            }
+        } else {
+            inner.store.offer_drawing_chat(id);
+        }
+        Self::flush(inner);
     }
 
     /// Applies what the socket thread sent, then sends what the store asked for.
@@ -188,6 +235,14 @@ impl AssistantHost for DesktopAssistant {
         self.inner.try_borrow().map(|inner| inner.store.chats()).unwrap_or_default()
     }
 
+    fn reload_chats(&self) {
+        self.with_store((), Store::reload_chats);
+    }
+
+    fn drawing_chat(&self) -> Option<ChatSummary> {
+        self.inner.try_borrow().ok().and_then(|inner| inner.store.drawing_chat())
+    }
+
     fn current(&self) -> Option<Conversation> {
         self.inner.try_borrow().ok().and_then(|inner| inner.store.current(&inner.titles))
     }
@@ -196,8 +251,21 @@ impl AssistantHost for DesktopAssistant {
         self.with_store((), |store| store.open_chat(id));
     }
 
-    fn send(&self, text: &str) {
-        self.with_store((), |store| store.send(text, uuid_v4()));
+    fn send(&self, text: &str, pointing: Option<serde_json::Value>, files: &[String]) {
+        self.with_store((), |store| store.send(text, uuid_v4(), pointing, files));
+    }
+
+    fn upload(&self, name: &str, bytes: Arc<[u8]>) -> u64 {
+        // Key 0 is never handed out, so a call made while the store is busy reads as no upload.
+        self.with_store(0, |store| store.upload(name, &bytes))
+    }
+
+    fn upload_state(&self, key: u64) -> Option<Upload> {
+        self.inner.try_borrow().ok().and_then(|inner| inner.store.upload_state(key))
+    }
+
+    fn forget_upload(&self, key: u64) {
+        self.with_store((), |store| store.forget_upload(key));
     }
 
     fn stop(&self) {
@@ -216,6 +284,22 @@ impl AssistantHost for DesktopAssistant {
         self.with_store((), |store| store.select_agent(id));
     }
 
+    fn projects(&self) -> ProjectChoice {
+        self.inner.try_borrow().map(|inner| inner.store.projects()).unwrap_or_default()
+    }
+
+    fn select_project(&self, id: Option<&str>) {
+        self.with_store((), |store| store.select_project(id));
+    }
+
+    fn save_version(&self) {
+        self.with_store((), Store::save_version);
+    }
+
+    fn can_save_version(&self) -> bool {
+        self.inner.try_borrow().is_ok_and(|inner| inner.store.can_save_version())
+    }
+
     fn file(&self, file_id: &str) -> FileFetch {
         self.with_store(FileFetch::Pending, |store| store.file(file_id))
     }
@@ -225,6 +309,30 @@ impl AssistantHost for DesktopAssistant {
             inner.take_over = true;
         }
         self.ctx.request_repaint();
+    }
+
+    fn submit_form(&self, instance_id: &str, values: serde_json::Value) {
+        self.with_store((), |store| store.submit_form(instance_id, values));
+    }
+
+    fn form_state(&self, instance_id: &str) -> FormState {
+        self.inner.try_borrow().map(|inner| inner.store.form_state(instance_id)).unwrap_or_default()
+    }
+
+    fn rename_chat(&self, id: &str, title: &str) {
+        self.with_store((), |store| store.rename_chat(id, title));
+    }
+
+    fn delete_chat(&self, id: &str) {
+        self.with_store((), |store| store.delete_chat(id));
+    }
+
+    fn search(&self, query: &str) {
+        self.with_store((), |store| store.search(query));
+    }
+
+    fn search_results(&self) -> Option<Vec<SearchHit>> {
+        self.inner.try_borrow().ok().and_then(|inner| inner.store.search_results())
     }
 }
 

@@ -51,3 +51,36 @@ fn closed_stdout_still_runs_the_commands_and_saves() {
     assert_eq!(out.status.code(), Some(1));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The CLI installs the PDF reader PDFIMPORT needs (`cadcraft-cli mcp` runs headless in pi-core's
+/// cad service, so a missing hook would only show there).
+#[test]
+fn pdfimport_reads_a_pdf_through_the_installed_reader() {
+    let content = "0 0 m 72 0 l S";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 595 842] >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << >> >>".to_string(),
+        format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+    ];
+    let mut pdf = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, o) in objects.iter().enumerate() {
+        offsets.push(pdf.len());
+        pdf.extend(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+    }
+    let xref = pdf.len();
+    pdf.extend(b"xref\n0 5\n0000000000 65535 f \n");
+    for o in offsets {
+        pdf.extend(format!("{o:010} 00000 n \n").as_bytes());
+    }
+    pdf.extend(format!("trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes());
+    let data = cadcraft_engine::cmd::file::base64_encode(&pdf);
+    let out = Command::new(env!("CARGO_BIN_EXE_cadcraft-cli"))
+        .args(["run", "--metric", "--cmd", &format!("pdfimport {{\"data\":\"{data}\"}}")])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{:?}: {}", out.status, String::from_utf8_lossy(&out.stderr));
+    assert!(stdout.contains("\"paths\":1"), "{stdout}");
+}

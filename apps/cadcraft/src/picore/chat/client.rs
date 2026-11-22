@@ -69,10 +69,11 @@ pub struct Config {
     pub timing: Timing,
 }
 
-/// The chat socket's URL for a pi-core address, under the device socket's rules.
-pub fn chat_url(server: &str) -> Result<String, String> {
+/// The chat socket's URL for a pi-core address, under the device socket's rules; `window` lets
+/// pi-core bind this panel's chats to this window.
+pub fn chat_url(server: &str, window: &str) -> Result<String, String> {
     let device = ws_url(server)?;
-    device.strip_suffix(DEVICE_PATH).map(|base| format!("{base}/ws")).ok_or_else(|| format!("Not a pi-core address: {server}"))
+    device.strip_suffix(DEVICE_PATH).map(|base| format!("{base}/ws?window={window}")).ok_or_else(|| format!("Not a pi-core address: {server}"))
 }
 
 /// Starts the socket thread; it runs until `Stop`, until `from_app` is dropped, or until refused.

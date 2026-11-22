@@ -1,24 +1,31 @@
 //! Runs one pi-core request on the app: the target tab (protocol 2) or the chat's tab binding
 //! (protocol 1), the busy rule, the tool mapping shared with the headless MCP server, `open`/`save`
-//! by content, and local paths hidden from replies. On protocol 3 each agent turn is one undo
-//! group per tab ([`Runner::turn_end`]).
+//! by content, and local paths hidden from replies. From protocol 3 each agent turn is one undo
+//! group per tab ([`Runner::turn_end`]), kept as a turn the user keeps or discards
+//! ([`CadApp::ai_turns`]); from protocol 4 the turn is the user's chat's (`req.turn`), so its
+//! delegates share it, and a request may carry the user's approval to erase (`req.confirm`).
 
 use std::collections::HashMap;
 
+use cadcraft_engine::cmd::file::base64_decode;
+use cadcraft_engine::remote::{ERASE, with_confirmed};
 use cadcraft_mcp::{Backend, call_tool};
-use cadcraft_ui_egui::CadApp;
 use cadcraft_ui_egui::control::RenderJob;
+use cadcraft_ui_egui::{AiTurnStatus, CadApp};
 use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
 
 use super::backend::AppBackend;
 use super::protocol::{
-    BACKGROUND_PROMPT_MESSAGE, BUSY_MESSAGE, ErrorCode, NO_DRAWING_MESSAGE, PROTOCOL_1, PROTOCOL_2, PROTOCOL_3, Reply, Request, SavedFile,
+    BACKGROUND_PROMPT_MESSAGE, BUSY_MESSAGE, ErrorCode, NO_DRAWING_MESSAGE, PROTOCOL_1, PROTOCOL_2, PROTOCOL_3, PROTOCOL_4, Reply, Request,
+    SavedFile, TurnStatus,
 };
 use parked::Parked;
-use turn::Highlighting;
+use reopen::OpenedFiles;
 
+mod marks;
 mod parked;
+mod reopen;
 mod turn;
 
 /// Largest drawing file, decoded, in either direction.
@@ -65,7 +72,8 @@ pub struct Runner {
     own_prompt: Option<(u64, Option<String>)>,
     /// The tab where a pi-core call left a LISP routine running on later frames.
     own_lisp: Option<u64>,
-    highlighting: Highlighting,
+    /// The files `open` put in tabs, so opening one again goes back to its tab.
+    opened: OpenedFiles,
 }
 
 /// The active tab and the command waiting in it, if any.
@@ -76,6 +84,30 @@ fn active_prompt(app: &CadApp) -> Option<(u64, Option<String>)> {
 
 fn active_uid(app: &CadApp) -> Option<u64> {
     app.session.state().ok().map(|doc| doc.uid)
+}
+
+/// The user's work that made the app refuse a request as busy, as the panel names it: the running
+/// command's id upper-cased, or `LISP` for a routine.
+pub fn users_command(app: &CadApp) -> Option<String> {
+    match &app.session.running {
+        Some(running) => Some(running.id.to_uppercase()),
+        None => app.session.lisp_running().then(|| "LISP".to_owned()),
+    }
+}
+
+/// The approvals the engine sees for `request`: only `erase`, and only from protocol 4, where
+/// pi-core sends it after the user approved.
+fn approvals(protocol: u32, request: &Request) -> &'static [&'static str] {
+    if protocol >= PROTOCOL_4 && request.confirm.iter().any(|what| what == ERASE) { &[ERASE] } else { &[] }
+}
+
+/// How a turn that pi-core says ended stands; a `turn_end` without a status is a completed run.
+fn ended(status: Option<TurnStatus>) -> AiTurnStatus {
+    match status {
+        None | Some(TurnStatus::Completed) => AiTurnStatus::Completed,
+        Some(TurnStatus::Aborted) => AiTurnStatus::Aborted,
+        Some(TurnStatus::Error) => AiTurnStatus::Error,
+    }
 }
 
 fn tab_revision(app: &CadApp) -> Option<(u64, u64)> {
@@ -142,7 +174,7 @@ impl Answer {
     }
 }
 
-/// `list_drawings`: the open tabs in tab order, and which one the user is looking at.
+/// `list_drawings`: the open tabs in tab order, which one the user is looking at, and each one's drawing key.
 fn list_drawings(app: &CadApp) -> Value {
     let drawings: Vec<Value> = app
         .session
@@ -150,7 +182,9 @@ fn list_drawings(app: &CadApp) -> Value {
         .iter()
         .enumerate()
         .map(
-            |(index, doc)| json!({"id": doc.uid.to_string(), "title": doc.title, "modified": doc.is_dirty(), "viewing": index == app.session.active}),
+            |(index, doc)| {
+                json!({"id": doc.uid.to_string(), "title": doc.title, "modified": doc.is_dirty(), "viewing": index == app.session.active, "key": doc.drawing().agent.key})
+            },
         )
         .collect();
     text_result(&json!({"drawings": drawings}))
@@ -158,13 +192,20 @@ fn list_drawings(app: &CadApp) -> Value {
 
 /// Runs `tool` on the active tab with the headless service's mapping; also returns the tab a
 /// successful `new_drawing` or `open` created, and the job of a `render`.
-fn call(app: &mut CadApp, ctx: &egui::Context, tool: &str, args: &Value) -> (Reply, Option<u64>, Option<RenderJob>) {
+fn call(
+    app: &mut CadApp,
+    ctx: &egui::Context,
+    opened: &mut OpenedFiles,
+    protocol: u32,
+    tool: &str,
+    args: &Value,
+) -> (Reply, Option<u64>, Option<RenderJob>) {
     match tool {
         "open" => {
-            let (reply, created) = open(app, ctx, args);
+            let (reply, created) = open(app, ctx, opened, args);
             (reply, created, None)
         }
-        "save" => (save(app, ctx, args), None, None),
+        "save" => (save(app, ctx, protocol, args), None, None),
         _ => {
             let mut backend = AppBackend { app, ctx, render: None };
             let called = call_tool(&mut backend, tool, args);
@@ -182,27 +223,26 @@ fn call(app: &mut CadApp, ctx: &egui::Context, tool: &str, args: &Value) -> (Rep
 
 impl Runner {
     pub fn run(&mut self, app: &mut CadApp, ctx: &egui::Context, protocol: u32, request: &Request) -> Answer {
-        let answer = if protocol < PROTOCOL_2 {
+        if protocol < PROTOCOL_2 {
             let (reply, render) = self.run_v1(app, ctx, &request.session, &request.tool, &request.arguments);
-            Answer { reply, drawing: None, render }
-        } else {
-            let answer = self.run_v2(app, ctx, protocol, request);
-            match answer.reply {
-                Reply::Done { .. } => answer,
-                Reply::Refused { .. } => Answer::untargeted(answer.reply),
-            }
-        };
-        self.highlighting.seen(app);
-        answer
+            return Answer { reply, drawing: None, render };
+        }
+        let answer = self.run_v2(app, ctx, protocol, request);
+        match answer.reply {
+            Reply::Done { .. } => answer,
+            Reply::Refused { .. } => Answer::untargeted(answer.reply),
+        }
     }
 
-    /// `turn_end`: `session`'s undo groups close; its highlight stays until the user acts.
-    pub fn turn_end(&mut self, app: &mut CadApp, session: &str) {
+    /// `turn_end`: `session`'s undo groups close and its open turns end with `status`; they stay
+    /// until the user keeps or discards them. A delegate's own `turn_end` ends nothing of its
+    /// parent's turn.
+    pub fn turn_end(&mut self, app: &mut CadApp, session: &str, status: Option<TurnStatus>) {
         let tabs: Vec<u64> = app.session.docs.iter().filter(|doc| doc.ai_group.as_deref() == Some(session)).map(|doc| doc.uid).collect();
         for uid in tabs {
             app.session.ai_group_end(uid, session);
         }
-        self.highlighting.turn_ended(app, Some(session));
+        turn::end_turns(app, Some(session), ended(status));
     }
 
     /// The connection ended or was replaced by a new one: no `turn_end` comes any more for the
@@ -212,13 +252,13 @@ impl Runner {
         for (uid, session) in open {
             app.session.ai_group_end(uid, &session);
         }
-        self.highlighting.turn_ended(app, None);
+        turn::end_turns(app, None, AiTurnStatus::Completed);
     }
 
-    /// Each frame, before the requests: the highlight goes once the user acts on its tab.
+    /// Each frame, before the requests: the turns of closed tabs go. The user's own work on a tab
+    /// keeps its turns.
     pub fn observe(&mut self, app: &mut CadApp) {
-        let users_work = self.users_work(app);
-        self.highlighting.observe(app, users_work);
+        turn::drop_closed(app);
     }
 
     /// Protocol 1: a chat works on the tab it is bound to, and only while the user looks at it.
@@ -247,8 +287,8 @@ impl Runner {
 
     /// Protocol 2: a request runs on the tab it names, or on the active tab, without changing the
     /// tab the user sees; only `new_drawing` and `open` switch to the tab they create (protocol 3:
-    /// unless `background`). Protocol 3 runs each edit inside its session's undo group on the tab
-    /// and highlights what it created or changed.
+    /// unless `background`). Protocol 3 runs each edit inside its turn's undo group on the tab and
+    /// records it in the turn.
     fn run_v2(&mut self, app: &mut CadApp, ctx: &egui::Context, protocol: u32, request: &Request) -> Answer {
         let (tool, args) = (request.tool.as_str(), &request.arguments);
         match tool {
@@ -261,7 +301,7 @@ impl Runner {
             _ => {}
         }
         if matches!(tool, "new_drawing" | "open") && protocol >= PROTOCOL_3 && request.background {
-            return open_in_background(app, ctx, tool, args);
+            return open_in_background(app, ctx, &mut self.opened, protocol, tool, args);
         }
         if matches!(tool, "new_drawing" | "open" | "list_commands") {
             // Opening a tab ends the command in progress, whichever tab it is in.
@@ -278,17 +318,27 @@ impl Runner {
         let Some((index, uid)) = target.and_then(|index| app.session.docs.get(index).map(|doc| (index, doc.uid))) else {
             return Answer::untargeted(Reply::refused(ErrorCode::NoDrawing, NO_DRAWING_MESSAGE));
         };
-        let turn = (protocol >= PROTOCOL_3 && EDIT_TOOLS.contains(&tool)).then_some(request.session.as_str());
-        let group = turn.filter(|_| may_edit(tool, args));
-        let before = turn.and_then(|_| app.session.docs.get(index)).map(|doc| doc.doc.clone());
+        // The chat the user talks to owns the turn and its undo group.
+        let from_turn = request.turn.as_deref().filter(|_| protocol >= PROTOCOL_4);
+        let root = from_turn.unwrap_or(&request.session);
+        // Marks touch neither the engine nor the user's command, so nothing waits for them.
+        if tool == "execute" && args.get("command").and_then(Value::as_str) == Some(marks::COMMAND) {
+            let reply = mark(app, index, root, from_turn.is_some(), args);
+            return Answer { reply, drawing: Some(uid), render: None };
+        }
+        let group = (protocol >= PROTOCOL_3 && may_edit(tool, args)).then_some(root);
+        let before = group.and_then(|_| app.session.docs.get(index)).map(|doc| doc.doc.clone());
+        let now = std::time::Instant::now();
+        let approved = approvals(protocol, request);
         let (reply, render) = if index == app.session.active {
             if self.users_work(app) {
                 return Answer::untargeted(Reply::refused(ErrorCode::Busy, BUSY_MESSAGE));
             }
-            if let Some(session) = group {
-                let _ = app.session.ai_group_touch(session);
+            if let Some(root) = group {
+                turn::begin_edit(app, uid, root, from_turn.is_some(), now);
+                let _ = app.session.ai_group_touch(root);
             }
-            let (reply, _, render) = self.on_active_tab(app, ctx, protocol, tool, args);
+            let (reply, _, render) = with_confirmed(approved, || self.on_active_tab(app, ctx, protocol, tool, args));
             (reply, render)
         } else {
             // A routine's state is the engine's own and cannot be set aside, and one waiting in a
@@ -296,10 +346,13 @@ impl Runner {
             if app.session.lisp_running() {
                 return Answer::untargeted(Reply::refused(ErrorCode::Busy, BUSY_MESSAGE));
             }
-            on_background_tab(app, ctx, index, group, tool, args)
+            if let Some(root) = group {
+                turn::begin_edit(app, uid, root, from_turn.is_some(), now);
+            }
+            with_confirmed(approved, || on_background_tab(app, ctx, protocol, index, group, tool, args))
         };
-        if let (Some(session), Some(before)) = (turn, &before) {
-            self.highlighting.record(app, session, uid, before, std::time::Instant::now());
+        if let (Some(root), Some(before)) = (group, &before) {
+            turn::record_edit(app, uid, root, before, now);
         }
         Answer { reply: hide_reply_paths(app, reply), drawing: Some(uid), render }
     }
@@ -323,7 +376,7 @@ impl Runner {
         args: &Value,
     ) -> (Reply, Option<u64>, Option<RenderJob>) {
         let before = if EDIT_TOOLS.contains(&tool) { tab_revision(app) } else { None };
-        let (reply, created, render) = call(app, ctx, tool, args);
+        let (reply, created, render) = call(app, ctx, &mut self.opened, protocol, tool, args);
         let after = tab_revision(app);
         let same_tab = matches!((before, after), (Some((uid, _)), Some((uid_after, _))) if uid == uid_after);
         // Also after an error reply: a refused line may still have drawn something.
@@ -367,11 +420,12 @@ impl Runner {
 /// Runs on tab `index` while the user keeps the active tab: the engine has one command slot for
 /// all tabs, so the user's work there is parked, the tab made current for this call only, and
 /// both put back before the next frame. Nothing zooms, and a command left waiting is cancelled,
-/// since the next call may come while the user works in their own tab. `turn`: the session whose
+/// since the next call may come while the user works in their own tab. `turn`: the chat whose
 /// undo group the call joins (protocol 3).
 fn on_background_tab(
     app: &mut CadApp,
     ctx: &egui::Context,
+    protocol: u32,
     index: usize,
     turn: Option<&str>,
     tool: &str,
@@ -383,7 +437,8 @@ fn on_background_tab(
     if let Some(session) = turn {
         let _ = app.session.ai_group_touch(session);
     }
-    let (reply, _, render) = call(app, ctx, tool, args);
+    // `open` never targets a tab, so it never runs here and has no files to note.
+    let (reply, _, render) = call(app, ctx, &mut OpenedFiles::default(), protocol, tool, args);
     let left_waiting = app.session.prompting() || app.session.lisp_running();
     // Bounded: a transparent command ends first, then the command or routine around it.
     for _ in 0..4 {
@@ -401,16 +456,32 @@ fn on_background_tab(
     if left_waiting { (Reply::Done { result: error_result(BACKGROUND_PROMPT_MESSAGE), file: None }, None) } else { (reply, render) }
 }
 
+/// `execute` of `ai.mark` on tab `index`: the marks join `root`'s turn there.
+fn mark(app: &mut CadApp, index: usize, root: &str, from_turn: bool, args: &Value) -> Reply {
+    let Some(tab) = app.session.docs.get(index) else { return Reply::refused(ErrorCode::NoDrawing, NO_DRAWING_MESSAGE) };
+    let (uid, doc) = (tab.uid, tab.doc.clone());
+    let params = args.get("params").unwrap_or(&Value::Null);
+    let checked = marks::parse_marks(params).and_then(|marks| marks::check_handles(&marks, &doc).map(|()| marks));
+    match checked {
+        Ok(marks) => {
+            let marked = marks.len();
+            turn::add_marks(app, uid, root, from_turn, marks, std::time::Instant::now());
+            Reply::Done { result: text_result(&json!({ "marked": marked })), file: None }
+        }
+        Err(message) => Reply::Done { result: error_result(&message), file: None },
+    }
+}
+
 /// Protocol 3 `new_drawing` or `open` with `background`: the new tab opens behind the one the
 /// user sees, and the user's command in progress there goes on.
-fn open_in_background(app: &mut CadApp, ctx: &egui::Context, tool: &str, args: &Value) -> Answer {
+fn open_in_background(app: &mut CadApp, ctx: &egui::Context, opened: &mut OpenedFiles, protocol: u32, tool: &str, args: &Value) -> Answer {
     // As on a background tab: a running routine cannot be set aside.
     if app.session.lisp_running() {
         return Answer::untargeted(Reply::refused(ErrorCode::Busy, BUSY_MESSAGE));
     }
     let home = active_uid(app);
     let parked = Parked::take(&mut app.session);
-    let (reply, created, _) = call(app, ctx, tool, args);
+    let (reply, created, _) = call(app, ctx, opened, protocol, tool, args);
     if let Some(home) = home.and_then(|uid| app.session.docs.iter().position(|doc| doc.uid == uid)) {
         app.session.active = home;
         parked.restore(&mut app.session);
@@ -418,8 +489,9 @@ fn open_in_background(app: &mut CadApp, ctx: &egui::Context, tool: &str, args: &
     Answer { reply: hide_reply_paths(app, reply), drawing: created, render: None }
 }
 
-/// `open {name, data}`: a new tab without a path; returns it.
-fn open(app: &mut CadApp, ctx: &egui::Context, args: &Value) -> (Reply, Option<u64>) {
+/// `open {name, data}`: a new tab without a path, or the open tab already holding that file made
+/// active; returns it.
+fn open(app: &mut CadApp, ctx: &egui::Context, opened: &mut OpenedFiles, args: &Value) -> (Reply, Option<u64>) {
     let text = |key: &str| args.get(key).and_then(Value::as_str);
     let (Some(name), Some(data)) = (text("name"), text("data")) else { return (bad_request("`open` needs `name` and `data`."), None) };
     if name.trim().is_empty() || name.chars().count() > OPEN_NAME_MAX_CHARS {
@@ -428,25 +500,47 @@ fn open(app: &mut CadApp, ctx: &egui::Context, args: &Value) -> (Reply, Option<u
     if decoded_len(data) > MAX_FILE_BYTES {
         return (bad_request("The file is larger than 50 MiB."), None);
     }
-    let opened = cadcraft_engine::lisp::trust::with_mcp_input(|| {
+    // Data that does not decode goes on to the engine, which says what is wrong with it.
+    let bytes = base64_decode(data);
+    if let Some(index) = bytes.as_deref().and_then(|bytes| opened.find(app, name, bytes)) {
+        // As `document.switch` does: a command left waiting belongs to the tab it started in.
+        app.session.cancel();
+        app.session.active = index;
+        let doc = &app.session.docs[index].doc;
+        let value = json!({"index": index, "entities": doc.entity_count(), "warnings": doc.read_notes, "alreadyOpen": true});
+        return (Reply::Done { result: text_result(&value), file: None }, Some(app.session.docs[index].uid));
+    }
+    let result = cadcraft_engine::lisp::trust::with_mcp_input(|| {
         AppBackend { app, ctx, render: None }.call("engine.execute", json!({"command": "open", "params": {"data": data, "name": name}}))
     });
-    match opened {
+    match result {
         Ok(value) => {
             let index = value.get("index").and_then(Value::as_u64).and_then(|index| usize::try_from(index).ok());
             let created = index.and_then(|index| app.session.docs.get(index)).map(|doc| doc.uid);
+            if let (Some(uid), Some(bytes)) = (created, &bytes) {
+                opened.record(app, uid, name, bytes);
+            }
             (Reply::Done { result: text_result(&value), file: None }, created)
         }
         Err(message) => (Reply::Done { result: error_result(&message), file: None }, None),
     }
 }
 
-/// `save`: the bound tab's bytes in `format`. The tab keeps its own path and title, so the
-/// user's Ctrl+S still saves where it did.
-fn save(app: &mut CadApp, ctx: &egui::Context, args: &Value) -> Reply {
+/// `save`: the bound tab's bytes in `format`, or from protocol 4 its `layout` printed to PDF. The
+/// tab keeps its own path and title, so the user's Ctrl+S still saves where it did.
+fn save(app: &mut CadApp, ctx: &egui::Context, protocol: u32, args: &Value) -> Reply {
     let Some(format) = args.get("format").and_then(Value::as_str).filter(|format| SAVE_FORMATS.contains(format)) else {
         return bad_request("`format` must be one of dwg, dxf, pdf, png, svg.");
     };
+    // pi-core sends `layout` only to a protocol-4 app, so an older request keeps saving as before.
+    let layout = match args.get("layout").filter(|_| protocol >= PROTOCOL_4) {
+        None | Some(Value::Null) => None,
+        Some(Value::String(layout)) => Some(layout.as_str()),
+        Some(_) => return bad_request("`layout` must be a layout name."),
+    };
+    if layout.is_some() && format != "pdf" {
+        return bad_request("`layout` needs format pdf.");
+    }
     let stem = match args.get("name") {
         None | Some(Value::Null) => Some(title_stem(app.session.state().map(|doc| doc.title.as_str()).unwrap_or(""))),
         Some(Value::String(name)) => nfc_stem(name),
@@ -458,9 +552,11 @@ fn save(app: &mut CadApp, ctx: &egui::Context, args: &Value) -> Reply {
             return bad_request("The name may contain only letters, digits, spaces and - _ . ( ), 1 to 100 characters, not starting with a dot.");
         }
     };
-    let saved = cadcraft_engine::lisp::trust::with_mcp_input(|| {
-        AppBackend { app, ctx, render: None }.call("engine.execute", json!({"command": "document.bytes", "params": {"format": format}}))
-    });
+    let command = match layout {
+        Some(layout) => json!({"command": "plot", "params": {"layout": layout}}),
+        None => json!({"command": "document.bytes", "params": {"format": format}}),
+    };
+    let saved = cadcraft_engine::lisp::trust::with_mcp_input(|| AppBackend { app, ctx, render: None }.call("engine.execute", command));
     let mut value = match saved {
         Ok(value) => value,
         Err(message) => return Reply::Done { result: error_result(&message), file: None },

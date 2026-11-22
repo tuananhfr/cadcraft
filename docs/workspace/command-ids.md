@@ -23,9 +23,11 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `-xref` | `cad.other.-xref` | Other | model, paper | available | file | -xr |
 | `3dorbit` | `cad.other.3dorbit` | Other | model, paper | available | read | 3do, orbit |
 | `3dpoly` | `cad.draw.3dpoly` | Draw | model, paper | available | edit | 3p |
+| `ai.discard` | `cad.other.ai.discard` | Other | model, paper | available | edit |  |
 | `ai_deselect` | `cad.other.ai_deselect` | Other | model, paper | available | read |  |
 | `aiobjectscaleadd` | `cad.modify.aiobjectscaleadd` | Modify | model, paper | available | edit |  |
 | `aiobjectscaleremove` | `cad.modify.aiobjectscaleremove` | Modify | model, paper | available | edit |  |
+| `aipick` | `cad.other.aipick` | Other | model | available | read |  |
 | `aliasedit` | `cad.other.aliasedit` | Tools | model, paper | available | read |  |
 | `align` | `cad.modify.align` | Modify | model, paper | available | edit | al |
 | `angle.measure` | `cad.tools.angle.measure` | Tools | model, paper | available | read |  |
@@ -88,6 +90,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `bvshow` | `cad.tools.bvshow` | Tools | model, paper | available | edit |  |
 | `bvstate` | `cad.tools.bvstate` | Tools | model, paper | available | edit | bvs, -bvstate |
 | `cal` | `cad.tools.cal` | Tools | model, paper | available | read | quickcalc, qc |
+| `calibrate` | `cad.other.calibrate` | Other | model, paper | available | edit |  |
 | `centerline` | `cad.draw.centerline` | Draw | model, paper | available | edit |  |
 | `centermark` | `cad.draw.centermark` | Draw | model, paper | available | edit |  |
 | `chamfer` | `cad.modify.chamfer` | Modify | model, paper | available | edit | cha |
@@ -175,8 +178,11 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `document.bytes` | `cad.other.document.bytes` | Other | model, paper | available | read |  |
 | `document.switch` | `cad.other.document.switch` | Other | model, paper | available | read |  |
 | `donut` | `cad.draw.donut` | Draw | model, paper | available | edit | do, doughnut |
+| `drawing.basis_extract` | `cad.other.drawing.basis_extract` | Other | model, paper | available | read |  |
 | `drawing.check` | `cad.other.drawing.check` | Other | model, paper | available | read |  |
+| `drawing.detect` | `cad.other.drawing.detect` | Other | model, paper | available | read |  |
 | `drawing.inspect` | `cad.other.drawing.inspect` | Other | model, paper | available | read |  |
+| `drawing.locate` | `cad.other.drawing.locate` | Other | model, paper | available | read |  |
 | `drawing.profile` | `cad.other.drawing.profile` | Other | model, paper | available | read |  |
 | `drawing.query` | `cad.other.drawing.query` | Other | model, paper | available | read |  |
 | `drawingrecovery` | `cad.file.drawingrecovery` | File | model, paper | available | file |  |
@@ -337,6 +343,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `pasteclip` | `cad.edit.pasteclip` | Edit | model, paper | available | edit |  |
 | `pasteorig` | `cad.edit.pasteorig` | Edit | model, paper | available | edit |  |
 | `pdfbook` | `cad.file.pdfbook` | File | model, paper | available | file | printpdf, pdfb |
+| `pdfimport` | `cad.other.pdfimport` | Other | model, paper | available | edit |  |
 | `pedit` | `cad.modify.pedit` | Modify | model, paper | available | edit | pe |
 | `pickstyle` | `cad.other.pickstyle` | Other | model, paper | available | read |  |
 | `pline` | `cad.draw.pline` | Draw | model, paper | available | edit | pl |
@@ -391,10 +398,12 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `setvar` | `cad.tools.setvar` | Tools | model, paper | available | edit | set |
 | `shapes` | `cad.other.shapes` | Other | model, paper | available | read |  |
 | `share` | `cad.other.share` | Other | model, paper | available | file |  |
+| `sheet.make` | `cad.other.sheet.make` | Other | model, paper | available | edit |  |
 | `snap` | `cad.other.snap` | Other | model, paper | available | read |  |
 | `spline` | `cad.draw.spline` | Draw | model, paper | available | edit | spl |
 | `spline.cv` | `cad.draw.spline.cv` | Draw | model, paper | available | edit |  |
 | `splinedit` | `cad.modify.splinedit` | Modify | model, paper | available | edit | spe |
+| `standard.apply` | `cad.other.standard.apply` | Other | model, paper | available | edit |  |
 | `status` | `cad.tools.status` | Tools | model, paper | available | read |  |
 | `stretch` | `cad.modify.stretch` | Modify | model, paper | available | edit | s |
 | `style` | `cad.format.style` | Format | model, paper | available | edit | st |
@@ -448,6 +457,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `ubplot.templates` | `cad.other.ubplot.templates` | Other | model, paper | available | read |  |
 | `ucs` | `cad.tools.ucs` | Tools | model, paper | available | edit |  |
 | `ucsicon` | `cad.other.ucsicon` | Other | model, paper | available | edit |  |
+| `underlay` | `cad.other.underlay` | Other | model, paper | available | edit |  |
 | `undo` | `cad.other.undo` | Other | model, paper | available | edit |  |
 | `ungroup` | `cad.tools.ungroup` | Tools | model, paper | available | edit |  |
 | `union` | `cad.modify.union` | Modify | model, paper | available | edit | uni |

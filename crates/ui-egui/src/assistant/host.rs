@@ -1,19 +1,36 @@
 //! The host side of the assistant panel. Every method returns at once: the host sends requests on
 //! its own thread and the panel sees their outcome in a later frame.
 
-use super::model::{AgentChoice, ApprovalDecision, ChatLink, ChatSummary, Conversation, FileFetch};
+use std::sync::Arc;
+
+use serde_json::Value;
+
+use super::model::{AgentChoice, ApprovalDecision, ChatLink, ChatSummary, Conversation, FileFetch, FormState, ProjectChoice, SearchHit, Upload};
 
 pub trait AssistantHost {
     /// The chat connection's state.
     fn state(&self) -> ChatLink;
     /// The user's chats, newest first.
     fn chats(&self) -> Vec<ChatSummary>;
+    /// Asks for the chat list again (the chat history opened); [`Self::chats`] keeps the last
+    /// list until the answer.
+    fn reload_chats(&self);
+    /// The chat of the drawing in view that the panel offers instead of opening it (a chat was
+    /// running or the input held text when the drawing came into view).
+    fn drawing_chat(&self) -> Option<ChatSummary>;
     /// The open chat, if any.
     fn current(&self) -> Option<Conversation>;
     /// Opens chat `id` (its history, then its live run), or a new empty chat with `None`.
     fn open_chat(&self, id: Option<&str>);
     /// Sends `text` in the open chat, starting a new chat when none is open; mid-run it steers the run.
-    fn send(&self, text: &str);
+    /// `pointing` is what the user pointed at on the drawing in view (pi-core's `cadPointing`); `files`
+    /// are the pi-core ids of ready uploads, and with them `text` may be empty.
+    fn send(&self, text: &str, pointing: Option<Value>, files: &[String]);
+    /// Starts uploading file `name` for the next message; returns the key its state is read by.
+    fn upload(&self, name: &str, bytes: Arc<[u8]>) -> u64;
+    fn upload_state(&self, key: u64) -> Option<Upload>;
+    /// Drops upload `key` (its chip was removed or sent).
+    fn forget_upload(&self, key: u64);
     /// Stops the open chat's run.
     fn stop(&self);
     /// Answers an approval card of the open chat.
@@ -22,8 +39,29 @@ pub trait AssistantHost {
     fn agents(&self) -> AgentChoice;
     /// Uses agent `id` for new chats; an id not in [`Self::agents`] is ignored.
     fn select_agent(&self, id: &str);
+    /// The CAD projects new chats can belong to and the one they use.
+    fn projects(&self) -> ProjectChoice;
+    /// Starts new chats in project `id` (none with `None`) and lists its chats; ignored while
+    /// locked, and for an id not in [`Self::projects`].
+    fn select_project(&self, id: Option<&str>);
+    /// Saves the drawing of the open chat as a version in its project; the answer joins the chat.
+    fn save_version(&self);
+    /// Online, the open chat has an id and a project, it is not running and no save is in flight.
+    fn can_save_version(&self) -> bool;
     /// File `file_id`'s bytes: asked for on the first call, then kept.
     fn file(&self, file_id: &str) -> FileFetch;
     /// Takes the drawing connection back from another UbotCAD window (after [`ChatLink::Replaced`]).
     fn take_over(&self);
+    /// Sends the answers to form card `instance_id`: per field `{status, value?}`, as pi-core's web sends them.
+    fn submit_form(&self, instance_id: &str, values: Value);
+    /// How the answer to form card `instance_id` stands.
+    fn form_state(&self, instance_id: &str) -> FormState;
+    /// Renames chat `id`; the list is asked again once pi-core has renamed it.
+    fn rename_chat(&self, id: &str, title: &str);
+    /// Deletes chat `id`; when it is the open chat, a new empty chat opens.
+    fn delete_chat(&self, id: &str);
+    /// Searches the user's chats for `query`; an empty query clears the results.
+    fn search(&self, query: &str);
+    /// The last search's results: `None` until pi-core answers.
+    fn search_results(&self) -> Option<Vec<SearchHit>>;
 }

@@ -50,7 +50,7 @@ fn unique_path(d: &Drawing, name: &str, bytes: &[u8], ext: &str) -> String {
 }
 
 /// An image of `w` × `h` pixels at `at`, `width` drawing units wide, turned by `rotation`.
-fn image(at: Vec2, (w, h): (u32, u32), width: f64, rotation: f64, path: &str) -> Image {
+pub(crate) fn image(at: Vec2, (w, h): (u32, u32), width: f64, rotation: f64, path: &str) -> Image {
     let px = width / f64::from(w.max(1));
     let dir = Vec2::from_angle(rotation);
     Image {
@@ -65,7 +65,7 @@ fn image(at: Vec2, (w, h): (u32, u32), width: f64, rotation: f64, path: &str) ->
 }
 
 /// Put image file `bytes` (PNG or JPEG, named `name`) into the drawing at `at`.
-fn attach(s: &mut Session, name: &str, bytes: Arc<Vec<u8>>, at: Vec2, width: Option<f64>, rotation: f64) -> Result<Value> {
+pub(crate) fn attach(s: &mut Session, name: &str, bytes: Arc<Vec<u8>>, at: Vec2, width: Option<f64>, rotation: f64) -> Result<Value> {
     let Some((kind, w, h)) = raster_info(&bytes) else {
         return Err(EngineError::Other("Not a PNG or JPEG image.".into()));
     };
@@ -108,14 +108,32 @@ struct AttachM {
     at: Option<Vec2>,
 }
 
-impl AttachM {
-    /// The default width: four tenths of the view's width, so a pasted picture shows whole.
-    fn default_width(s: &Session) -> f64 {
-        let v = s.state().map(|st| st.view()).ok();
-        let (w, h) = s.viewport_px;
-        let aspect = if w > 0.0 && h > 0.0 { w / h } else { 1.5 };
-        v.map_or(100.0, |v| v.height * aspect * 0.4).max(1e-6)
+/// The default width of a placed picture: four tenths of the view's width, so it shows whole.
+pub(crate) fn default_width(s: &Session) -> f64 {
+    let v = s.state().map(|st| st.view()).ok();
+    let (w, h) = s.viewport_px;
+    let aspect = if w > 0.0 && h > 0.0 { w / h } else { 1.5 };
+    v.map_or(100.0, |v| v.height * aspect * 0.4).max(1e-6)
+}
+
+/// Read the picture file typed at a file name prompt; a file that cannot be read or is not a
+/// PNG or JPEG is reported and gives `None`.
+pub(crate) fn read_picture(s: &mut Session, typed: &str) -> Option<(String, Arc<Vec<u8>>, (u32, u32))> {
+    let path = typed.trim().trim_matches('"');
+    #[cfg(not(target_arch = "wasm32"))]
+    match std::fs::read(path) {
+        Ok(b) => match raster_info(&b) {
+            Some((_, w, h)) => return Some((path.to_string(), Arc::new(b), (w, h))),
+            None => s.echo("Not a PNG or JPEG image."),
+        },
+        Err(e) => s.echo(format!("Cannot read {path}: {e}")),
     }
+    #[cfg(target_arch = "wasm32")]
+    s.echo(format!("Cannot read {path}: pick the file with Insert > Raster Image Reference, or paste the picture."));
+    None
+}
+
+impl AttachM {
     fn preview_image(&self, s: &Session, at: Vec2, width: f64) -> Vec<EntityKind> {
         let Some((_, _, size)) = &self.file else { return Vec::new() };
         vec![EntityKind::Image(image(at, *size, width, s.ucs().angle, ""))]
@@ -140,15 +158,13 @@ impl Interactive for AttachM {
             (Some(_), None) => Prompt::new("Specify insertion point", Accept::POINT),
             (Some(_), Some(at)) => {
                 let d = s.doc().map(|d| (d.header.i64("LUNITS", 2), d.header.i64("LUPREC", 4))).unwrap_or((2, 4));
-                Prompt::new("Specify width", Accept::POINT_OR_NUMBER)
-                    .default(crate::units::format_distance(Self::default_width(s), d.0, d.1))
-                    .base(at)
+                Prompt::new("Specify width", Accept::POINT_OR_NUMBER).default(crate::units::format_distance(default_width(s), d.0, d.1)).base(at)
             }
         }
     }
     fn preview(&self, s: &Session, cursor: Vec2) -> Vec<EntityKind> {
         match self.at {
-            None => self.preview_image(s, cursor, Self::default_width(s)),
+            None => self.preview_image(s, cursor, default_width(s)),
             Some(at) => {
                 let w = s.ucs().to_local(cursor).x - s.ucs().to_local(at).x;
                 self.preview_image(s, at, if w > 1e-9 { w } else { at.dist(cursor).max(1e-9) })
@@ -165,17 +181,7 @@ impl Interactive for AttachM {
         }
         let Some((name, bytes, _)) = self.file.clone() else {
             let (Input::Text(t) | Input::Keyword(t)) = i else { return Ok(Step::Done) };
-            let path = t.trim().trim_matches('"');
-            #[cfg(not(target_arch = "wasm32"))]
-            match std::fs::read(path) {
-                Ok(b) => match raster_info(&b) {
-                    Some((_, w, h)) => self.file = Some((path.to_string(), Arc::new(b), (w, h))),
-                    None => s.echo("Not a PNG or JPEG image."),
-                },
-                Err(e) => s.echo(format!("Cannot read {path}: {e}")),
-            }
-            #[cfg(target_arch = "wasm32")]
-            s.echo(format!("Cannot read {path}: pick the file with Insert > Raster Image Reference, or paste the picture."));
+            self.file = read_picture(s, &t);
             return Ok(Step::Continue);
         };
         let Some(at) = self.at else {
@@ -187,7 +193,7 @@ impl Interactive for AttachM {
             return Ok(Step::Continue);
         };
         let width = match i {
-            Input::Enter => Some(Self::default_width(s)),
+            Input::Enter => Some(default_width(s)),
             Input::Point(p) => {
                 let w = s.ucs().to_local(p).x - s.ucs().to_local(at).x;
                 Some(if w > 1e-9 { w } else { at.dist(p) })

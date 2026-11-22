@@ -43,7 +43,7 @@ pub const COMMAND_VERSION: &str = "1.0.0";
 /// Pin an existing namespace here before moving its command to another menu category.
 // ALIASEDIT gained a menu on upstream; retain its published automation namespace.
 pub const NAMESPACE_PINS: &[(&str, &str)] = &[("aliasedit", "cad.other.aliasedit")];
-pub const MODEL_ONLY: &[&str] = &["kcsarea"];
+pub const MODEL_ONLY: &[&str] = &["kcsarea", "aipick"];
 pub const PAPER_ONLY: &[&str] = &["mspace", "pspace", "mview", "mview.polygonal", "vpclip", "vplayer"];
 
 #[derive(Clone, Debug)]
@@ -115,7 +115,7 @@ pub const FILE_IDS: &[&str] = &[
 ];
 
 // Not undoable (they steer or persist the session, not the drawing's undo stack) yet change state.
-pub const EDIT_IDS: &[&str] = &["undo", "u", "redo", "mredo", "bsave", "bsaveas", "bclose", "layout.set", "ubplot.approve"];
+pub const EDIT_IDS: &[&str] = &["undo", "u", "redo", "mredo", "ai.discard", "bsave", "bsaveas", "bclose", "layout.set", "ubplot.approve"];
 
 pub const LISP_IDS: &[&str] = &[
     "lispaudit",

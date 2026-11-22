@@ -134,6 +134,9 @@ pub struct CanvasState {
     /// The right-click that opened the shortcut menu held Shift or Ctrl: it is the object snap
     /// menu ([`crate::context_menu`]).
     pub snap_menu: bool,
+    /// Where the last right-click on the drawing was, in drawing units: the place "Hỏi Trợ lý AI về
+    /// chỗ này" points the assistant at.
+    pub menu_point: Option<Vec2>,
     /// Tab was pressed over a snap marker: show the next candidate ([`SnapCycle`]).
     pub snap_tab: bool,
     pub snap_cycle: Option<SnapCycle>,
@@ -1827,6 +1830,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     let idle = !app.session.prompting();
     if inside && pressed_secondary {
         app.canvas.snap_menu = mods.shift || mods.ctrl;
+        app.canvas.menu_point = hover_pos.map(|p| xf.to_world(p));
     }
     if crate::context_menu::in_command(app, ui, inside, pressed_secondary) {
         let _ = app.session.input(Input::Enter);
@@ -2017,6 +2021,8 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     app.canvas.draw_ms = crate::now_ms() - t0;
     compare::paint(app, ui.ctx(), &painter, &xf_paper, rect);
     ai_highlight::paint(app, ui.ctx(), &painter, &xf_paper, rect);
+    ai_marks::paint(app, ui.ctx(), &painter, &xf_paper, rect);
+    ai_pointing::paint(app, &painter, &xf_paper, rect);
     blockedit::paint(app, ui.ctx(), &painter, &xf_paper, rect);
     blockedit::refedit_bar(app, ui.ctx(), rect);
     // Constraint bars and dynamic dimensional constraints (model space, or inside a viewport).
@@ -3088,6 +3094,10 @@ pub(crate) mod tests {
 
 /// What the pi-core agent drew, over the tab it drew in.
 pub(crate) mod ai_highlight;
+/// The places the pi-core agent marked for the user, over the tab of its turn.
+pub(crate) mod ai_marks;
+/// What the user points the AI at, over the tab it was picked on.
+mod ai_pointing;
 /// A dynamic block's parameters and actions in the Block Editor.
 mod authoring;
 /// The Block Editor's tint, base point and bar.

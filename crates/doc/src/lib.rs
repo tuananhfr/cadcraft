@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod acis;
+mod agent;
 mod array;
 mod constraint;
 mod entity;
@@ -27,6 +28,7 @@ mod tables;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use acis::MODELER_TYPES;
+pub use agent::{AgentData, AgentRegion, valid_agent_key};
 pub use array::*;
 pub use cadcraft_color as color;
 pub use cadcraft_geom as geom;
@@ -143,6 +145,8 @@ pub struct Drawing {
     /// Records of the file this drawing was read from that the reader could not place (a damaged
     /// file), counted by the section they came from. Never written to a file.
     pub skipped_records: BTreeMap<String, usize>,
+    /// pi-core's drawing key and the regions its assistant drew in, saved with the file.
+    pub agent: AgentData,
 }
 
 impl Default for Drawing {
@@ -203,6 +207,7 @@ impl Drawing {
             read_notes: Vec::new(),
             refedit: None,
             skipped_records: BTreeMap::new(),
+            agent: AgentData::default(),
         }
     }
 

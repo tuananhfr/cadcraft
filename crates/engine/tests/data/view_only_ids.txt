@@ -2,6 +2,7 @@
 -vports
 3dorbit
 ai_deselect
+aipick
 aliasedit
 angle.measure
 annovisible.all
@@ -42,8 +43,11 @@ dimstyle.overrides
 dist
 document.bytes
 document.switch
+drawing.basis_extract
 drawing.check
+drawing.detect
 drawing.inspect
+drawing.locate
 drawing.profile
 drawing.query
 drawingrecovery

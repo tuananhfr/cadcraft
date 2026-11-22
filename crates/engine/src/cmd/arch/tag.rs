@@ -1,5 +1,5 @@
-//! The `PICORE_ARCH` xdata that marks walls, openings and rooms drawn by `arch.apply`, so joins,
-//! cuts, room picks and checks only ever touch objects the batch commands made.
+//! The `PICORE_ARCH` xdata that marks every object `arch.apply` draws, so joins, cuts, room picks
+//! and checks only ever touch objects the batch commands made, and pi-core finds its work again.
 
 use std::collections::BTreeSet;
 
@@ -10,6 +10,14 @@ use super::invalid;
 use crate::Result;
 
 pub(crate) const APP: &str = "PICORE_ARCH";
+
+/// The field `adopt` sets (`true`) on what it redraws of the user's: it stays theirs for the
+/// erase guard, even within the turn that adopted it.
+pub(crate) const ADOPTED: &str = "adopted";
+
+/// The field `adopt` sets (`false`) on a wall it takes back: it is left unfilled unless a batch
+/// gives `wall_fill`.
+pub(crate) const FILL: &str = "fill";
 
 /// A DXF string holds 255 bytes; pieces stay under that on a character boundary.
 const PIECE: usize = 250;
@@ -44,6 +52,25 @@ pub(crate) fn read_tag(common: &Common) -> Option<(String, Value)> {
     Some((kind, Value::Object(fields)))
 }
 
+/// Set `key` in the arch tag of `common`; an object without one stays untagged.
+pub(crate) fn set_field(common: &mut Common, key: &str, value: Value) {
+    let Some((kind, mut data)) = read_tag(common) else { return };
+    if let Value::Object(fields) = &mut data {
+        fields.insert(key.into(), value);
+    }
+    tag(common, &kind, &data);
+}
+
+/// Whether `common`'s arch tag says `adopt` made it of the user's objects.
+pub(crate) fn is_adopted(common: &Common) -> bool {
+    has_tag(common) && read_tag(common).is_some_and(|(_, data)| data.get(ADOPTED) == Some(&Value::Bool(true)))
+}
+
+/// Whether `common` carries arch xdata, judged by the application name alone.
+pub(crate) fn has_tag(common: &Common) -> bool {
+    common.xdata.iter().any(|t| t.code == APP_NAME && t.value.eq_ignore_ascii_case(APP))
+}
+
 /// The ids of the model-space objects tagged as `kind`.
 pub(crate) fn ids(doc: &Drawing, kind: &str) -> BTreeSet<String> {
     doc.model
@@ -52,6 +79,21 @@ pub(crate) fn ids(doc: &Drawing, kind: &str) -> BTreeSet<String> {
         .filter(|(k, _)| k == kind)
         .filter_map(|(_, data)| data.get("id")?.as_str().map(str::to_string))
         .collect()
+}
+
+/// The creation number of a tagged object. A v1 tag has no `seq`: the number its id ends in
+/// stands in, else 0.
+pub(crate) fn seq_of(tag: &Value) -> u64 {
+    if let Some(seq) = tag.get("seq").and_then(Value::as_u64) {
+        return seq;
+    }
+    let id = tag.get("id").and_then(Value::as_str).unwrap_or_default();
+    id.rsplit(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok()).unwrap_or(0)
+}
+
+/// The creation number for the next object: one past the highest in the drawing.
+pub(crate) fn next_seq(doc: &Drawing) -> u64 {
+    doc.model.iter().filter_map(|e| read_tag(&e.common)).map(|(_, data)| seq_of(&data)).max().unwrap_or(0).saturating_add(1)
 }
 
 /// The caller's id for a new object of `kind`, refused when another one has it; without one,
@@ -69,7 +111,8 @@ pub(crate) fn new_id(given: Option<&str>, prefix: &str, taken: &BTreeSet<String>
     Ok(id.to_string())
 }
 
-fn untag(xdata: &mut Vec<RawTag>) {
+/// Take the arch tag off, keeping other applications' xdata.
+pub(crate) fn untag(xdata: &mut Vec<RawTag>) {
     let Some(start) = xdata.iter().position(|t| t.code == APP_NAME && t.value.eq_ignore_ascii_case(APP)) else { return };
     let end = xdata.iter().skip(start + 1).position(|t| t.code == APP_NAME).map_or(xdata.len(), |n| start + 1 + n);
     xdata.drain(start..end);

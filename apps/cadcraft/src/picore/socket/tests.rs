@@ -9,9 +9,14 @@ use std::rc::Rc;
 use serde_json::{Value, json};
 use tungstenite::handshake::server::{ErrorResponse, Request as Upgrade, Response};
 
+use cadcraft_ui_egui::picore::{PicoreHost, Status};
+
 use super::*;
-use crate::picore::Picore;
+use crate::picore::drawing_ref::window_id;
+use crate::picore::pairing::Opener;
+use crate::picore::protocol::PROTOCOL_3;
 use crate::picore::token_store::{Device, FileStore, TokenStore};
+use crate::picore::{DesktopPicore, Picore};
 
 fn fast() -> Timing {
     Timing {
@@ -100,27 +105,46 @@ fn app() -> cadcraft_ui_egui::CadApp {
     app
 }
 
+/// The protocol 4 `view` of the active tab of a drawing with no AI work and no file.
+fn view_of(app: &cadcraft_ui_egui::CadApp) -> Value {
+    let doc = &app.session.docs[app.session.active];
+    json!({"id": doc.uid.to_string(), "title": doc.title, "drawing": {"key": doc.doc.agent.key, "saved": false}})
+}
+
+fn is_window_id(value: &Value) -> bool {
+    value.as_str().is_some_and(|w| w.len() == 32 && w.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)))
+}
+
+/// Runs one egui pass in which the window has, or has not, the OS focus.
+fn focus(ctx: &egui::Context, focused: bool) {
+    let mut input = egui::RawInput::default();
+    if let Some(viewport) = input.viewports.get_mut(&egui::ViewportId::ROOT) {
+        viewport.focused = Some(focused);
+    }
+    ctx.run_ui(input, |_| {}).drop_without_applying_deltas();
+}
+
 #[test]
 fn sends_hello_first() {
     let (listener, server) = listen();
-    let mut picore = Picore::with_timing(egui::Context::default(), fast());
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), fast());
     assert_eq!(picore.status(), PicoreStatus::Off);
     picore.connect(&server, "device-token-1", "PC-1");
     let (mut socket, authorization) = accept(&listener);
     assert_eq!(authorization.as_deref(), Some("Bearer device-token-1"));
     let hello = read_hello(&mut socket);
-    assert_eq!(hello["protocol"], 3);
+    assert_eq!(hello["protocol"], 4);
+    assert!(is_window_id(&hello["window"]), "{hello}");
     assert_eq!(hello["app"], env!("CARGO_PKG_VERSION"));
     assert_eq!(hello["name"], "PC-1");
     assert!(hello["canEdit"].is_boolean());
     assert_eq!(wait_for(&picore, |s| matches!(s, PicoreStatus::Connected { .. })), PicoreStatus::Connected { email_or_name: "PC-1".into() });
     // Before the first drain the socket thread knows no tab yet.
-    assert_eq!(read_state(&mut socket), json!({"t": "state", "canEdit": false, "view": null}));
+    assert_eq!(read_state(&mut socket), json!({"t": "state", "canEdit": false, "active": false, "view": null}));
     // The first drain reports this app's `canEdit` (no licence service, so edits are allowed) and the tab in view.
     let mut app = app();
     picore.drain(&mut app, &egui::Context::default());
-    let view = json!({"id": app.session.docs[app.session.active].uid.to_string(), "title": app.session.docs[app.session.active].title});
-    assert_eq!(read_state(&mut socket), json!({"t": "state", "canEdit": true, "view": view}));
+    assert_eq!(read_state(&mut socket), json!({"t": "state", "canEdit": true, "active": false, "view": view_of(&app)}));
     picore.disconnect();
     assert_eq!(picore.status(), PicoreStatus::Off);
 }
@@ -128,7 +152,7 @@ fn sends_hello_first() {
 #[test]
 fn requests_run_on_the_egui_thread_and_are_answered() {
     let (listener, server) = listen();
-    let mut picore = Picore::with_timing(egui::Context::default(), Timing { reply: Duration::from_secs(30), ..fast() });
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), Timing { reply: Duration::from_secs(30), ..fast() });
     picore.connect(&server, "t", "PC");
     let (mut socket, _) = accept(&listener);
     next_frame(&mut socket);
@@ -156,7 +180,7 @@ fn requests_run_on_the_egui_thread_and_are_answered() {
 #[test]
 fn requests_queued_when_the_connection_drops_never_run() {
     let (listener, server) = listen();
-    let mut picore = Picore::with_timing(egui::Context::default(), Timing { reply: Duration::from_secs(30), ..fast() });
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), Timing { reply: Duration::from_secs(30), ..fast() });
     picore.connect(&server, "t", "PC");
     let (mut socket, _) = accept(&listener);
     next_frame(&mut socket);
@@ -189,7 +213,7 @@ fn requests_queued_when_the_connection_drops_never_run() {
 #[test]
 fn reply_timeout_after_60s() {
     let (listener, server) = listen();
-    let mut picore = Picore::with_timing(egui::Context::default(), fast());
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), fast());
     picore.connect(&server, "t", "PC");
     let (mut socket, _) = accept(&listener);
     next_frame(&mut socket);
@@ -210,7 +234,7 @@ fn reply_timeout_after_60s() {
 #[test]
 fn reconnects_with_backoff() {
     let (listener, server) = listen();
-    let mut picore = Picore::with_timing(egui::Context::default(), fast());
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), fast());
     picore.connect(&server, "t", "PC");
     // Each connection is dropped before the WebSocket handshake, so none succeeds.
     let mut accepted = Vec::new();
@@ -233,7 +257,7 @@ fn reconnects_with_backoff() {
 #[test]
 fn bye_revokes_and_stops() {
     let (listener, server) = listen();
-    let mut picore = Picore::with_timing(egui::Context::default(), fast());
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), fast());
     let revoked = Rc::new(Cell::new(0));
     let seen = revoked.clone();
     picore.on_revoked(Box::new(move || seen.set(seen.get() + 1)));
@@ -260,7 +284,7 @@ fn replaced_keeps_the_token() {
     let store = Arc::new(FileStore::new(dir.path().join("picore-token.json")));
     let device = Device { server: server.clone(), token: "device-token-0123456789".into(), email: "an@example.com".into() };
     store.save(&device).unwrap();
-    let mut picore = Picore::with_timing(egui::Context::default(), fast());
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), fast());
     let cleared = store.clone();
     picore.on_revoked(Box::new(move || cleared.clear().unwrap()));
     picore.connect(&server, &device.token, "PC");
@@ -278,11 +302,100 @@ fn replaced_keeps_the_token() {
     assert_eq!(store.load().unwrap(), Some(device), "the other window's link does not remove this computer's key");
 }
 
+/// Accepts the next device socket with its `Authorization`; the host's chat sockets arriving on
+/// the same listener are kept open in `chats`, unanswered.
+fn accept_device(listener: &TcpListener, chats: &mut Vec<WebSocket<TcpStream>>) -> (WebSocket<TcpStream>, Option<String>) {
+    loop {
+        let (stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let (mut path, mut authorization) = (String::new(), None);
+        let socket = tungstenite::accept_hdr(stream, |request: &Upgrade, response: Response| {
+            path = request.uri().path().to_owned();
+            authorization = request.headers().get("authorization").and_then(|v| v.to_str().ok()).map(str::to_owned);
+            Ok(response)
+        })
+        .unwrap();
+        if path == "/api/cad-device/ws" {
+            return (socket, authorization);
+        }
+        chats.push(socket);
+    }
+}
+
+fn revoke(socket: &mut WebSocket<TcpStream>) {
+    socket.send(Message::text(r#"{"t":"bye","reason":"revoked"}"#)).unwrap();
+    let _ = socket.close(Some(CloseFrame { code: CloseCode::from(CLOSE_REVOKED), reason: Utf8Bytes::from_static("revoked") }));
+    let _ = socket.flush();
+}
+
+/// A host paired as `device`, its device socket accepted and greeted.
+fn paired_host(
+    listener: &TcpListener,
+    server: &str,
+    store: Arc<FileStore>,
+    device: &Device,
+    chats: &mut Vec<WebSocket<TcpStream>>,
+) -> (DesktopPicore, WebSocket<TcpStream>) {
+    store.save(device).unwrap();
+    let open: Opener = Arc::new(|_: &str| Err("no browser in tests".to_owned()));
+    let host = DesktopPicore::new(egui::Context::default(), store, open, server);
+    host.resume();
+    let (mut socket, authorization) = accept_device(listener, chats);
+    assert_eq!(authorization, Some(format!("Bearer {}", device.token)));
+    assert_eq!(read_hello(&mut socket)["t"], "hello");
+    (host, socket)
+}
+
+#[test]
+fn a_revoked_window_picks_up_the_token_another_window_paired() {
+    let (listener, server) = listen();
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(FileStore::new(dir.path().join("picore-token.json")));
+    let mut chats = Vec::new();
+    let first = Device { server: server.clone(), token: "device-token-one-0123456789".into(), email: "an@example.com".into() };
+    let (host, mut socket) = paired_host(&listener, &server, store.clone(), &first, &mut chats);
+    // Another window of this computer paired again: pi-core revoked only the token it replaced.
+    let second = Device { token: "device-token-two-0123456789".into(), ..first.clone() };
+    store.save(&second).unwrap();
+    revoke(&mut socket);
+    let mut app = app();
+    let until = Instant::now() + Duration::from_secs(10);
+    while host.status() != Status::Revoked && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    while host.status() == Status::Revoked && Instant::now() < until {
+        host.drain(&mut app, &egui::Context::default());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let (_socket, authorization) = accept_device(&listener, &mut chats);
+    assert_eq!(authorization, Some(format!("Bearer {}", second.token)));
+    assert_eq!(store.load().unwrap(), Some(second), "the other window's token stays");
+}
+
+#[test]
+fn a_revoked_window_clears_its_own_token() {
+    let (listener, server) = listen();
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(FileStore::new(dir.path().join("picore-token.json")));
+    let mut chats = Vec::new();
+    let device = Device { server: server.clone(), token: "device-token-one-0123456789".into(), email: "an@example.com".into() };
+    let (host, mut socket) = paired_host(&listener, &server, store.clone(), &device, &mut chats);
+    revoke(&mut socket);
+    let mut app = app();
+    let until = Instant::now() + Duration::from_secs(10);
+    while store.load().unwrap().is_some() && Instant::now() < until {
+        host.drain(&mut app, &egui::Context::default());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(store.load().unwrap(), None);
+    assert_eq!(host.status(), Status::Revoked);
+}
+
 #[test]
 fn silence_ends_the_connection() {
     let (listener, server) = listen();
     let idle = Duration::from_millis(300);
-    let mut picore = Picore::with_timing(egui::Context::default(), Timing { idle, backoff_start: Duration::from_millis(500), ..fast() });
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), Timing { idle, backoff_start: Duration::from_millis(500), ..fast() });
     picore.connect(&server, "t", "PC");
     // Kept open but never read or written, as a connection dropped without a FIN.
     let (_silent, _) = accept(&listener);
@@ -298,7 +411,7 @@ fn silence_ends_the_connection() {
 #[test]
 fn pings_while_idle() {
     let (listener, server) = listen();
-    let mut picore = Picore::with_timing(egui::Context::default(), Timing { ping: Duration::from_millis(100), ..fast() });
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), Timing { ping: Duration::from_millis(100), ..fast() });
     picore.connect(&server, "t", "PC");
     let (mut socket, _) = accept(&listener);
     let started = Instant::now();
@@ -317,7 +430,7 @@ fn pings_while_idle() {
 #[test]
 fn any_frame_keeps_it_alive() {
     let (listener, server) = listen();
-    let mut picore = Picore::with_timing(egui::Context::default(), Timing { idle: Duration::from_millis(300), ..fast() });
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), Timing { idle: Duration::from_millis(300), ..fast() });
     picore.connect(&server, "t", "PC");
     let (mut socket, _) = accept(&listener);
     socket.get_mut().set_read_timeout(Some(Duration::from_millis(20))).unwrap();
@@ -344,7 +457,7 @@ fn any_frame_keeps_it_alive() {
 #[test]
 fn too_many_waiting_requests_are_busy() {
     let (listener, server) = listen();
-    let mut picore = Picore::with_timing(egui::Context::default(), Timing { reply: Duration::from_secs(30), ..fast() });
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), Timing { reply: Duration::from_secs(30), ..fast() });
     picore.connect(&server, "t", "PC");
     let (mut socket, _) = accept(&listener);
     next_frame(&mut socket);
@@ -364,7 +477,7 @@ fn too_many_waiting_requests_are_busy() {
 #[test]
 fn unauthorized_token_revokes_and_stops() {
     let (listener, server) = listen();
-    let mut picore = Picore::with_timing(egui::Context::default(), fast());
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), fast());
     picore.connect(&server, "revoked-token", "PC");
     let (stream, _) = listener.accept().unwrap();
     let refused = tungstenite::accept_hdr(stream, |_: &Upgrade, _: Response| {
@@ -382,7 +495,7 @@ fn unauthorized_token_revokes_and_stops() {
 #[test]
 fn message_over_limit_closes_1009() {
     let (listener, server) = listen();
-    let mut picore = Picore::with_timing(egui::Context::default(), fast());
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), fast());
     picore.connect(&server, "t", "PC");
     let (mut socket, _) = accept(&listener);
     next_frame(&mut socket);
@@ -411,7 +524,7 @@ fn server_addresses() {
     for refused in ["http://example.com", "http://127.0.0.1.example.com", "ftp://x", "", "https://", "pi-core.tekshot.ai"] {
         assert!(ws_url(refused).is_err(), "{refused}");
     }
-    let mut picore = Picore::new(egui::Context::default());
+    let mut picore = Picore::new(egui::Context::default(), window_id());
     picore.connect("http://example.com", "t", "");
     assert!(matches!(picore.status(), PicoreStatus::Failed(_)));
     assert!(!computer_name().is_empty());
@@ -420,17 +533,14 @@ fn server_addresses() {
 #[test]
 fn state_is_sent_when_the_active_tab_or_its_title_changes() {
     let (listener, server) = listen();
-    let mut picore = Picore::with_timing(egui::Context::default(), fast());
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), fast());
     picore.connect(&server, "t", "PC");
     let (mut socket, _) = accept(&listener);
     read_hello(&mut socket);
     read_state(&mut socket);
     let mut app = app();
     let ctx = egui::Context::default();
-    let viewing = |app: &cadcraft_ui_egui::CadApp| {
-        let doc = &app.session.docs[app.session.active];
-        json!({"id": doc.uid.to_string(), "title": doc.title})
-    };
+    let viewing = view_of;
     picore.drain(&mut app, &ctx);
     assert_eq!(read_state(&mut socket)["view"], viewing(&app));
     picore.drain(&mut app, &ctx);
@@ -438,7 +548,7 @@ fn state_is_sent_when_the_active_tab_or_its_title_changes() {
     let active = app.session.active;
     app.session.docs[active].title = "Mặt bằng.dwg".into();
     picore.drain(&mut app, &ctx);
-    assert_eq!(read_state(&mut socket)["view"], json!({"id": app.session.docs[active].uid.to_string(), "title": "Mặt bằng.dwg"}));
+    assert_eq!(read_state(&mut socket)["view"]["title"], "Mặt bằng.dwg");
     app.session.new_drawing(true);
     picore.drain(&mut app, &ctx);
     assert_eq!(read_state(&mut socket)["view"], viewing(&app));
@@ -449,7 +559,7 @@ fn state_is_sent_when_the_active_tab_or_its_title_changes() {
         app.session.execute("close", &json!({})).unwrap();
     }
     picore.drain(&mut app, &ctx);
-    assert_eq!(read_state(&mut socket), json!({"t": "state", "canEdit": true, "view": null}));
+    assert_eq!(read_state(&mut socket), json!({"t": "state", "canEdit": true, "active": false, "view": null}));
     // A request that opens a tab reports it before the next frame.
     let request = json!({"t": "req", "id": "r1", "session": "s", "tool": "new_drawing", "arguments": {}});
     socket.send(Message::text(request.to_string())).unwrap();
@@ -477,7 +587,7 @@ fn next_any(socket: &mut WebSocket<TcpStream>) -> Value {
 #[test]
 fn a_1008_close_right_after_a_protocol_2_hello_falls_back_to_1() {
     let (listener, server) = listen();
-    let mut picore = Picore::with_timing(egui::Context::default(), fast());
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), fast());
     // Where a server that refused protocol 3 left this app.
     picore.protocol.store(PROTOCOL_2, Ordering::Release);
     picore.connect(&server, "t", "PC");
@@ -522,7 +632,8 @@ fn refuse_protocol(socket: &mut WebSocket<TcpStream>) {
 #[test]
 fn hello_3_falls_back_to_2_then_1() {
     let (listener, server) = listen();
-    let mut picore = Picore::with_timing(egui::Context::default(), fast());
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), fast());
+    picore.protocol.store(PROTOCOL_3, Ordering::Release);
     picore.connect(&server, "t", "PC");
     let (mut socket, _) = accept(&listener);
     assert_eq!(read_hello(&mut socket)["protocol"], 3);
@@ -542,10 +653,10 @@ fn hello_3_falls_back_to_2_then_1() {
 #[test]
 fn turn_end_and_a_reconnect_end_the_agents_group() {
     let (listener, server) = listen();
-    let mut picore = Picore::with_timing(egui::Context::default(), Timing { reply: Duration::from_secs(30), ..fast() });
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), Timing { reply: Duration::from_secs(30), ..fast() });
     picore.connect(&server, "t", "PC");
     let (mut socket, _) = accept(&listener);
-    assert_eq!(read_hello(&mut socket)["protocol"], 3);
+    assert_eq!(read_hello(&mut socket)["protocol"], 4);
     let mut app = app();
     let ctx = egui::Context::default();
     let group = |app: &cadcraft_ui_egui::CadApp| app.session.state().unwrap().ai_group.clone();
@@ -569,7 +680,7 @@ fn turn_end_and_a_reconnect_end_the_agents_group() {
     // The connection drops before this turn's `turn_end` arrives.
     drop(socket);
     let (mut second, _) = accept(&listener);
-    assert_eq!(read_hello(&mut second)["protocol"], 3);
+    assert_eq!(read_hello(&mut second)["protocol"], 4);
     drain_until(&mut picore, &mut app, &|app| group(app).is_none());
     assert_eq!(group(&app), None, "the reconnect closed the group");
     assert_eq!(app.session.state().unwrap().undo.len(), 2, "one step per turn");
@@ -580,10 +691,10 @@ fn turn_end_and_a_reconnect_end_the_agents_group() {
 fn disconnect_revoke_and_replaced_end_the_agents_group() {
     for how in ["disconnect", "revoked", "replaced"] {
         let (listener, server) = listen();
-        let mut picore = Picore::with_timing(egui::Context::default(), Timing { reply: Duration::from_secs(30), ..fast() });
+        let mut picore = Picore::with_timing(egui::Context::default(), window_id(), Timing { reply: Duration::from_secs(30), ..fast() });
         picore.connect(&server, "t", "PC");
         let (mut socket, _) = accept(&listener);
-        assert_eq!(read_hello(&mut socket)["protocol"], 3);
+        assert_eq!(read_hello(&mut socket)["protocol"], 4);
         let mut app = app();
         let ctx = egui::Context::default();
         let group = |app: &cadcraft_ui_egui::CadApp| app.session.state().unwrap().ai_group.clone();
@@ -610,4 +721,121 @@ fn disconnect_revoke_and_replaced_end_the_agents_group() {
         assert_eq!(app.session.state().unwrap().undo.len(), 1, "{how}");
         picore.disconnect();
     }
+}
+
+#[test]
+fn hello_carries_one_window_id_across_reconnects() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), fast());
+    picore.connect(&server, "t", "PC");
+    let (mut socket, _) = accept(&listener);
+    let first = read_hello(&mut socket);
+    assert_eq!(first["protocol"], 4);
+    assert!(is_window_id(&first["window"]), "{first}");
+    drop(socket);
+    let (mut second, _) = accept(&listener);
+    assert_eq!(read_hello(&mut second)["window"], first["window"], "a reconnect is the same window");
+    // "Use this window" connects again: still the same window.
+    picore.connect(&server, "t", "PC");
+    let (mut third, _) = accept(&listener);
+    assert_eq!(read_hello(&mut third)["window"], first["window"]);
+    picore.disconnect();
+}
+
+#[test]
+fn a_server_refusing_protocol_4_gets_protocol_3_frames() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), fast());
+    picore.connect(&server, "t", "PC");
+    let (mut socket, _) = accept(&listener);
+    assert_eq!(read_hello(&mut socket)["protocol"], 4);
+    refuse_protocol(&mut socket);
+    let (mut second, _) = accept(&listener);
+    let hello = read_hello(&mut second);
+    assert_eq!(hello["protocol"], 3);
+    assert!(hello.get("window").is_none(), "{hello}");
+    assert_eq!(read_state(&mut second), json!({"t": "state", "canEdit": false, "view": null}));
+    let mut app = app();
+    let ctx = egui::Context::default();
+    focus(&ctx, true);
+    picore.drain(&mut app, &ctx);
+    let doc = &app.session.docs[app.session.active];
+    assert_eq!(read_state(&mut second), json!({"t": "state", "canEdit": true, "view": {"id": doc.uid.to_string(), "title": doc.title}}));
+    // Neither the focus nor the drawing is protocol 3's business.
+    focus(&ctx, false);
+    picore.drain(&mut app, &ctx);
+    quiet(&mut second, Duration::from_millis(200));
+    picore.disconnect();
+}
+
+#[test]
+fn discards_are_sent_only_on_protocol_4() {
+    let discard = || cadcraft_ui_egui::AiDiscard { session: "s1".into(), drawing: "7".into(), objects: 25, partial: false };
+    let ctx = egui::Context::default();
+    for protocol in [PROTOCOL_3, protocol::PROTOCOL_4] {
+        let (listener, server) = listen();
+        let mut picore = Picore::with_timing(egui::Context::default(), window_id(), fast());
+        picore.protocol.store(protocol, Ordering::Release);
+        picore.connect(&server, "t", "PC");
+        let (mut socket, _) = accept(&listener);
+        assert_eq!(read_hello(&mut socket)["protocol"], protocol);
+        read_state(&mut socket);
+        let mut app = app();
+        picore.drain(&mut app, &ctx);
+        read_state(&mut socket);
+        app.ai_discards.push(discard());
+        picore.drain(&mut app, &ctx);
+        assert!(app.ai_discards.is_empty(), "protocol {protocol}: the outbox empties");
+        if protocol == PROTOCOL_3 {
+            quiet(&mut socket, Duration::from_millis(200));
+        } else {
+            assert_eq!(next_frame(&mut socket), json!({"t": "discarded", "session": "s1", "drawing": "7", "objects": 25, "partial": false}));
+        }
+        picore.disconnect();
+    }
+}
+
+#[test]
+fn state_follows_focus_and_ai_work() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), Timing { reply: Duration::from_secs(30), ..fast() });
+    picore.connect(&server, "t", "PC");
+    let (mut socket, _) = accept(&listener);
+    read_hello(&mut socket);
+    read_state(&mut socket);
+    let mut app = app();
+    let ctx = egui::Context::default();
+    picore.drain(&mut app, &ctx);
+    let first = read_state(&mut socket);
+    assert_eq!((first["active"].as_bool(), &first["view"]), (Some(false), &view_of(&app)), "no AI work yet: {first}");
+    focus(&ctx, true);
+    picore.drain(&mut app, &ctx);
+    assert_eq!(read_state(&mut socket)["active"], true);
+    picore.drain(&mut app, &ctx);
+    quiet(&mut socket, Duration::from_millis(200));
+    let objects = |app: &cadcraft_ui_egui::CadApp| cadcraft_engine::agent_summary(app.session.state().unwrap().drawing()).objects;
+    for (n, text) in [(1, "A"), (2, "B")] {
+        let params =
+            json!({"region": {"name": "T1", "origin": [0, 0], "size": [8000, 6000]}, "ops": [{"op": "text", "at": [n * 1000, 0], "text": text}]});
+        let request =
+            json!({"t": "req", "id": format!("r{n}"), "session": "s", "tool": "execute", "arguments": {"command": "arch.apply", "params": params}});
+        socket.send(Message::text(request.to_string())).unwrap();
+        let until = Instant::now() + Duration::from_secs(10);
+        while objects(&app) < n && Instant::now() < until {
+            picore.drain(&mut app, &ctx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut frames = [next_any(&mut socket), next_any(&mut socket)];
+        frames.sort_by_key(|frame| frame["t"].as_str().map(str::to_owned));
+        assert_eq!(frames[0]["ok"], true, "{}", frames[0]);
+        assert_eq!(frames[1]["active"], true);
+        assert_eq!(frames[1]["view"]["ai"], json!({"objects": n, "regions": ["T1"]}), "{}", frames[1]);
+        picore.drain(&mut app, &ctx);
+        quiet(&mut socket, Duration::from_millis(200));
+    }
+    focus(&ctx, false);
+    picore.drain(&mut app, &ctx);
+    let state = read_state(&mut socket);
+    assert_eq!((state["active"].as_bool(), state["view"]["ai"]["objects"].as_u64()), (Some(false), Some(2)), "{state}");
+    picore.disconnect();
 }

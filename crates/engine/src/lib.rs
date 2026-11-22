@@ -8,6 +8,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+pub mod ai_turn;
 pub mod assoc;
 pub mod audit;
 pub mod autosave;
@@ -49,9 +50,12 @@ use serde_json::Value;
 pub use cadcraft_doc as doc;
 pub use cadcraft_geom as geom;
 pub use cadcraft_render as render;
+pub use cmd::aipick::AiPick;
 pub use cmd::hatch::{HatchPicks, PatternChoice, PickMode, dialog_preview as hatch_dialog_preview, pattern_choices, user_patterns};
 pub use cmd::outcome::Outcome;
-pub use cmd::{CommandInfo, CommandSpec, command_specs, find_command};
+pub use cmd::pdfimport::PDF_IMPORT_LAYER;
+pub use cmd::underlay::{UNDERLAY_LAYER, UnderlayDone};
+pub use cmd::{AgentSummary, CommandInfo, CommandSpec, agent_summary, command_specs, find_command};
 pub use licence::{EditPolicy, is_view_only};
 pub use prompt::{Accept, Drag, Input, Interactive, Picker, Prompt, Step};
 
@@ -173,12 +177,47 @@ pub struct DocState {
     /// The pi-core session whose agent turn holds an undo group open here
     /// ([`Session::ai_group_touch`]).
     pub ai_group: Option<String>,
+    /// The drawing before the first edit of the AI turn that opened [`Self::ai_group`], kept until
+    /// the turn's group ends: what the erase guard protects.
+    pub ai_base: Option<Arc<Drawing>>,
+    /// The drawing key (`doc.agent.key`) is in the drawing's file: it was read from it or saved
+    /// to it since.
+    pub agent_key_saved: bool,
 }
 
 static NEXT_UID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
+/// A new drawing key: 32 lowercase hex digits. Std only, as `single_instance::key` in the app;
+/// the engine has no random number dependency.
+pub fn new_agent_key() -> String {
+    use std::fmt::Write as _;
+    use std::hash::{BuildHasher, Hasher};
+    static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut out = String::with_capacity(32);
+    for half in 0..2u32 {
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u32(half);
+        h.write_u64(call);
+        h.write_u64(NEXT_UID.load(std::sync::atomic::Ordering::Relaxed));
+        // wasm32 std has no process id or clock: both panic there.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            h.write_u32(std::process::id());
+            h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+        }
+        let _ = write!(out, "{:016x}", h.finish());
+    }
+    out
+}
+
 impl DocState {
-    pub fn new(doc: Drawing, title: &str, path: Option<String>) -> Self {
+    pub fn new(mut doc: Drawing, title: &str, path: Option<String>) -> Self {
+        // Set before `saved` is taken, so the new key leaves the tab clean and is in every undo snapshot.
+        let agent_key_saved = doc.agent.key.as_deref().is_some_and(cadcraft_doc::valid_agent_key);
+        if !agent_key_saved {
+            doc.agent.key = Some(new_agent_key());
+        }
         let doc = Arc::new(doc);
         DocState {
             saved: doc.clone(),
@@ -204,6 +243,8 @@ impl DocState {
             ucs_previous: Vec::new(),
             from_remote: false,
             ai_group: None,
+            ai_base: None,
+            agent_key_saved,
         }
     }
     /// The drawing has changes not saved to its file, or the Block Editor has changes not yet
@@ -732,8 +773,12 @@ pub struct Session {
     pub clipboard_source: Option<cmd::clipboard::ClipSource>,
     /// The file picked for XATTACH (its name and contents) while its name is fed to the prompt.
     pub(crate) xref_picked: Option<(String, Vec<u8>)>,
-    /// The image file (its name and contents) IMAGEATTACH starts with, picked or pasted.
+    /// The image file (its name and contents) IMAGEATTACH or UNDERLAY starts with, picked or pasted.
     pub(crate) image_picked: Option<(String, std::sync::Arc<Vec<u8>>)>,
+    /// What the last UNDERLAY placed, until the assistant panel takes it.
+    pub(crate) underlay_done: Option<UnderlayDone>,
+    /// The PDF PDFIMPORT starts with (picked or pasted) and its first page, already read.
+    pub(crate) pdf_picked: Option<(std::sync::Arc<Vec<u8>>, cmd::file::PdfPaths)>,
     /// The window last picked with PLOTWINDOW (the Plot dialog's "Window <").
     pub plot_window: Option<cadcraft_geom::Bounds2>,
     pub ubplot: cmd::ubplot::UbplotState,
@@ -748,6 +793,8 @@ pub struct Session {
     /// The Hatch and Gradient dialog's settings for HATCHPICK's preview, as HATCH or GRADIENT
     /// params (`gradient: true` for a gradient) with the dialog's earlier `points` and `handles`.
     pub hatch_pick_style: Option<serde_json::Value>,
+    /// The points and regions AIPICK picked for the AI assistant, until the panel takes them.
+    pub(crate) ai_picks: Vec<cmd::aipick::AiPick>,
     pub(crate) edit_policy: Option<Box<dyn EditPolicy>>,
     /// Drawing saves the host has accepted but not yet confirmed.
     pub(crate) pending_stores: Vec<cmd::file::PendingStore>,
@@ -800,6 +847,8 @@ impl Session {
             clipboard_source: None,
             xref_picked: None,
             image_picked: None,
+            underlay_done: None,
+            pdf_picked: None,
             plot_window: None,
             ubplot: cmd::ubplot::UbplotState::default(),
             plot_jobs: sheetplan::queue::SessionJobs::default(),
@@ -808,6 +857,7 @@ impl Session {
             lisp_last: None,
             hatch_picks: None,
             hatch_pick_style: None,
+            ai_picks: Vec::new(),
             edit_policy: None,
             pending_stores: Vec::new(),
         }
@@ -891,6 +941,42 @@ impl Session {
     }
     pub fn selection(&self) -> Vec<Handle> {
         self.state().map(|s| s.selection.clone()).unwrap_or_default()
+    }
+    /// What AIPICK picked for the AI since the last [`Session::take_ai_picks`], oldest first.
+    pub fn ai_picks(&self) -> &[cmd::aipick::AiPick] {
+        &self.ai_picks
+    }
+    pub fn take_ai_picks(&mut self) -> Vec<cmd::aipick::AiPick> {
+        std::mem::take(&mut self.ai_picks)
+    }
+    /// Start UNDERLAY with picture file `name` (its bytes, picked or pasted): the prompts ask where
+    /// it goes, then for two points of a known length.
+    pub fn start_underlay_from_bytes(&mut self, name: &str, bytes: Vec<u8>) -> Result<()> {
+        if cadcraft_doc::raster_info(&bytes).is_none() {
+            return Err(EngineError::Other(format!("{name}: not a PNG or JPEG image.")));
+        }
+        self.image_picked = Some((name.to_string(), Arc::new(bytes)));
+        let r = self.start("underlay");
+        self.image_picked = None;
+        r
+    }
+    /// Start PDFIMPORT with PDF file `name` (its bytes, picked or pasted): the prompts ask for the
+    /// page when there are several, where it goes, then for two points of a known length.
+    pub fn start_pdfimport_from_bytes(&mut self, name: &str, bytes: Vec<u8>) -> Result<()> {
+        let first = cmd::pdfimport::read_page(&bytes, 1)?;
+        log::debug!("PDFIMPORT of {name}: {} page(s)", first.pages);
+        self.pdf_picked = Some((Arc::new(bytes), first));
+        let r = self.start("pdfimport");
+        self.pdf_picked = None;
+        r
+    }
+    /// What the last UNDERLAY placed, once. `None` while UNDERLAY still runs: the record is kept
+    /// from the moment the picture is placed but its calibration may still change it.
+    pub fn take_underlay_done(&mut self) -> Option<UnderlayDone> {
+        if self.running.as_ref().is_some_and(|r| r.id == "underlay") {
+            return None;
+        }
+        self.underlay_done.take()
     }
     pub fn set_selection(&mut self, sel: Vec<Handle>) {
         if sel.is_empty() {
@@ -1018,6 +1104,11 @@ impl Session {
             (Ok(v), Some((doc, sel, uid))) if spec.undoable => self.refuse_non_finite(Some(*uid), doc, sel, spec.id).map(|()| v),
             (r, _) => r,
         };
+        // `arch.apply` redraws its own objects in place; its raw ops and `delete` are guarded on their own.
+        let result = match &before {
+            Some((doc, sel, uid)) if spec.id != "arch.apply" && !editing => self.refuse_removal(Some(*uid), doc, sel).and(result),
+            _ => result,
+        };
         let grouped = self.lisp_groups_undo();
         if spec.undoable
             && let Some((doc, sel, uid)) = before
@@ -1037,6 +1128,11 @@ impl Session {
     /// undo takes back the whole turn. Another session's group there ends first.
     pub fn ai_group_touch(&mut self, session: &str) -> Result<()> {
         let st = self.state_mut()?;
+        // Kept when another session takes the group over: the base stays the drawing before the
+        // first of them edited.
+        if st.ai_base.is_none() {
+            st.ai_base = Some(st.drawing().clone());
+        }
         // An UNDO End or a save inside the turn may have closed the engine's group under it.
         if st.ai_group.as_deref() == Some(session) && st.undo_ctl.group.is_some() {
             return Ok(());
@@ -1056,8 +1152,30 @@ impl Session {
             return false;
         }
         st.ai_group = None;
+        st.ai_base = None;
         st.end_undo_group();
         true
+    }
+
+    /// Gives tab `uid` the drawing key `key` its chats know it by (its file was saved before it
+    /// had a key of its own). Only while the tab is untouched and its key not yet in the file, so
+    /// no undo snapshot keeps the old key; the tab stays clean.
+    pub fn adopt_agent_key(&mut self, uid: u64, key: &str) -> bool {
+        let Some(st) = self.docs.iter_mut().find(|d| d.uid == uid) else { return false };
+        if !st.undo.is_empty() || !st.redo.is_empty() || st.block_edit.is_some() || st.agent_key_saved || !cadcraft_doc::valid_agent_key(key) {
+            return false;
+        }
+        let clean = Arc::ptr_eq(&st.doc, &st.saved);
+        Arc::make_mut(&mut st.doc).agent.key = Some(key.to_owned());
+        if clean {
+            st.saved = st.doc.clone();
+        }
+        true
+    }
+
+    /// The active tab's drawing before the first edit of the AI turn now open there.
+    pub fn ai_base(&self) -> Option<Arc<Drawing>> {
+        self.state().ok()?.ai_base.clone()
     }
 
     /// A command of the user's lands outside the agent's group, as its own undo step.
@@ -1068,6 +1186,7 @@ impl Session {
         if let Ok(st) = self.state_mut()
             && st.ai_group.take().is_some()
         {
+            st.ai_base = None;
             st.end_undo_group();
         }
     }
@@ -1097,7 +1216,6 @@ impl Session {
     /// Start a command by name or alias as if typed at the command line.
     pub fn start(&mut self, name: &str) -> Result<()> {
         lisp::trust::check_input(self)?;
-        self.end_ai_group_for_user();
         self.last_polar = None;
         let name = name.trim();
         let (transparent, name) = match name.strip_prefix('\'') {
@@ -1108,6 +1226,11 @@ impl Session {
         // A command-line form with an id of its own (-ATTEDIT) is not the command it prefixes.
         let dashed = cmd::resolve_alias(&name.trim_start_matches(['_', '.']).to_ascii_lowercase());
         let id = if find_command(&dashed).is_some() { dashed } else { cmd::resolve_alias(&lower) };
+        // View and inquiry commands are not the user's work on the drawing; LISP commands and
+        // unknown names close the group as before.
+        if find_command(&id).is_none_or(|c| c.undoable || UNDO_HISTORY_IDS.contains(&c.id)) {
+            self.end_ai_group_for_user();
+        }
         let Some(spec) = find_command(&id) else {
             // A command defined in LISP: (defun c:NAME …).
             if !transparent && let Some(f) = self.lisp_command(&lower) {
@@ -1454,6 +1577,9 @@ impl Session {
         {
             self.echo(e.to_string());
         }
+        if let Err(e) = self.refuse_removal(None, &run.before, &run.selection_before) {
+            self.echo(e.to_string());
+        }
         // A command outside undo that changed the drawing (UNDO, which swapped it for an earlier
         // one) records no undo step, as in `execute`.
         if find_command(&run.id).is_some_and(|c| !c.undoable) && self.state().is_ok_and(|st| !Arc::ptr_eq(&run.before, &st.doc)) {
@@ -1493,8 +1619,20 @@ impl Session {
     ///
     /// `before` is the drawing the command started from; `uid` (when known) is the document it
     /// started in, so associativity is not applied across a document switch; `ok` is false for a
-    /// failed or non-undoable programmatic command, which skips the constraint pass.
+    /// failed or non-undoable programmatic command, which skips the constraint pass. Last, the
+    /// `arch.apply` objects the command moved or copied whole get their tags rewritten.
     fn after_command(&mut self, before: Option<&Arc<Drawing>>, uid: Option<u64>, ok: bool) {
+        self.after_edit(before, uid, ok);
+        if let Some(before) = before
+            && uid.is_none_or(|u| self.state().is_ok_and(|st| st.uid == u))
+        {
+            cmd::arch::follow::after_command(self, before);
+        }
+    }
+
+    /// [`Self::after_command`] without the arch tag pass, for `arch.apply`, which writes its own
+    /// tags: the lines its joins split off would read as copies of a wall's own lines.
+    fn after_edit(&mut self, before: Option<&Arc<Drawing>>, uid: Option<u64>, ok: bool) {
         cmd::groups::after_command(self, before);
         cmd::constraints::after_command(self, before, ok);
         assoc::after_command(self, before, uid);

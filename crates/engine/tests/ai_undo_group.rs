@@ -140,3 +140,79 @@ fn ai_group_end_for_a_closed_or_foreign_group_is_false() {
     assert!(!s.ai_group_end(uid, "a"), "already closed");
     assert!(Session::empty().ai_group_touch("a").is_err(), "no drawing is open");
 }
+
+/// An AI circle, the user's `command` started and cancelled, then a second AI circle, all in turn
+/// `s1`. Returns the session and the undo length before the turn.
+fn turn_around_a_users_command(command: &str) -> (Session, usize) {
+    let mut s = metric();
+    let uid = tab(&s);
+    let before = undo_len(&s);
+    s.ai_group_touch("s1").unwrap();
+    remote_circle(&mut s, 0.0);
+    s.start(command).unwrap();
+    s.cancel();
+    s.ai_group_touch("s1").unwrap();
+    remote_circle(&mut s, 20.0);
+    assert!(s.ai_group_end(uid, "s1"));
+    (s, before)
+}
+
+#[test]
+fn a_users_zoom_mid_turn_keeps_the_group() {
+    let (mut s, before) = turn_around_a_users_command("zoom");
+    assert_eq!(handles(&s).len(), 2);
+    assert_eq!(undo_len(&s), before + 1, "ZOOM does not split the turn");
+    s.undo().unwrap();
+    assert!(handles(&s).is_empty(), "one undo removes the whole turn");
+}
+
+#[test]
+fn a_users_dist_mid_turn_keeps_the_group() {
+    let (mut s, before) = turn_around_a_users_command("dist");
+    assert_eq!(handles(&s).len(), 2);
+    assert_eq!(undo_len(&s), before + 1, "DIST does not split the turn");
+    s.undo().unwrap();
+    assert!(handles(&s).is_empty(), "one undo removes the whole turn");
+}
+
+#[test]
+fn a_users_line_mid_turn_still_splits_the_group() {
+    let mut s = metric();
+    let uid = tab(&s);
+    let before = undo_len(&s);
+    s.ai_group_touch("s1").unwrap();
+    remote_circle(&mut s, 0.0);
+    s.start("line").unwrap();
+    s.input(Input::Point(Vec2::new(100.0, 100.0))).unwrap();
+    s.input(Input::Point(Vec2::new(200.0, 100.0))).unwrap();
+    s.input(Input::Enter).unwrap();
+    let with_users_line = handles(&s);
+    assert_eq!(with_users_line.len(), 2);
+    s.ai_group_touch("s1").unwrap();
+    remote_circle(&mut s, 20.0);
+    assert!(s.ai_group_end(uid, "s1"));
+    assert_eq!(undo_len(&s), before + 3, "AI, user, AI");
+    s.undo().unwrap();
+    assert_eq!(handles(&s), with_users_line, "one undo removes only the second AI circle");
+}
+
+#[test]
+fn a_users_undo_mid_turn_closes_the_group() {
+    let mut s = metric();
+    let uid = tab(&s);
+    let before = undo_len(&s);
+    s.ai_group_touch("s1").unwrap();
+    remote_circle(&mut s, 0.0);
+    s.start("u").unwrap();
+    assert_eq!(group(&s), None, "U closes the AI group before it undoes");
+    assert!(handles(&s).is_empty(), "U took back the first group, the first circle");
+    assert_eq!(undo_len(&s), before);
+    s.ai_group_touch("s1").unwrap();
+    remote_circle(&mut s, 20.0);
+    assert_eq!(handles(&s).len(), 1);
+    assert!(s.ai_group_end(uid, "s1"));
+    assert_eq!(undo_len(&s), before + 1, "the second circle is a group of its own");
+    s.undo().unwrap();
+    assert!(handles(&s).is_empty());
+    assert_eq!(undo_len(&s), before);
+}

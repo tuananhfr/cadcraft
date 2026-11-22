@@ -2,3 +2,5 @@
 #![allow(dead_code)]
 
 pub mod arch;
+pub mod golden;
+pub mod untagged;

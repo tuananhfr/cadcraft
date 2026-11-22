@@ -1,0 +1,1385 @@
+{
+  "dim_styles": [
+    {
+      "DIMDEC": 0,
+      "DIMTSZ": 1.0,
+      "DIMTXSTY": "PICORE-VN",
+      "DIMTXT": 2.5,
+      "DIMZIN": 8,
+      "name": "PICORE-VN"
+    }
+  ],
+  "entities": [
+    {
+      "geom": {
+        "at": [
+          -1125.0,
+          18000.0
+        ],
+        "p1": [
+          -1500.0,
+          0.0
+        ],
+        "p2": [
+          -1500.0,
+          18000.0
+        ],
+        "style": "PICORE-VN",
+        "value": "18000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "at": [
+          -750.0,
+          12000.0
+        ],
+        "p1": [
+          -1500.0,
+          6000.0
+        ],
+        "p2": [
+          -1500.0,
+          12000.0
+        ],
+        "style": "PICORE-VN",
+        "value": "6000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "at": [
+          -750.0,
+          18000.0
+        ],
+        "p1": [
+          -1500.0,
+          12000.0
+        ],
+        "p2": [
+          -1500.0,
+          18000.0
+        ],
+        "style": "PICORE-VN",
+        "value": "6000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "at": [
+          -750.0,
+          6000.0
+        ],
+        "p1": [
+          -1500.0,
+          0.0
+        ],
+        "p2": [
+          -1500.0,
+          6000.0
+        ],
+        "style": "PICORE-VN",
+        "value": "6000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "at": [
+          12000.0,
+          -750.0
+        ],
+        "p1": [
+          6000.0,
+          -1500.0
+        ],
+        "p2": [
+          12000.0,
+          -1500.0
+        ],
+        "style": "PICORE-VN",
+        "value": "6000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "at": [
+          12000.0,
+          18750.0
+        ],
+        "p1": [
+          6000.0,
+          19500.0
+        ],
+        "p2": [
+          12000.0,
+          19500.0
+        ],
+        "style": "PICORE-VN",
+        "value": "6000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "at": [
+          18000.0,
+          -750.0
+        ],
+        "p1": [
+          12000.0,
+          -1500.0
+        ],
+        "p2": [
+          18000.0,
+          -1500.0
+        ],
+        "style": "PICORE-VN",
+        "value": "6000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "at": [
+          18000.0,
+          18750.0
+        ],
+        "p1": [
+          12000.0,
+          19500.0
+        ],
+        "p2": [
+          18000.0,
+          19500.0
+        ],
+        "style": "PICORE-VN",
+        "value": "6000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "at": [
+          24000.0,
+          -750.0
+        ],
+        "p1": [
+          18000.0,
+          -1500.0
+        ],
+        "p2": [
+          24000.0,
+          -1500.0
+        ],
+        "style": "PICORE-VN",
+        "value": "6000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "at": [
+          24000.0,
+          18750.0
+        ],
+        "p1": [
+          18000.0,
+          19500.0
+        ],
+        "p2": [
+          24000.0,
+          19500.0
+        ],
+        "style": "PICORE-VN",
+        "value": "6000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "at": [
+          30000.0,
+          -1125.0
+        ],
+        "p1": [
+          0.0,
+          -1500.0
+        ],
+        "p2": [
+          30000.0,
+          -1500.0
+        ],
+        "style": "PICORE-VN",
+        "value": "30000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "at": [
+          30000.0,
+          -750.0
+        ],
+        "p1": [
+          24000.0,
+          -1500.0
+        ],
+        "p2": [
+          30000.0,
+          -1500.0
+        ],
+        "style": "PICORE-VN",
+        "value": "6000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "at": [
+          30000.0,
+          18750.0
+        ],
+        "p1": [
+          24000.0,
+          19500.0
+        ],
+        "p2": [
+          30000.0,
+          19500.0
+        ],
+        "style": "PICORE-VN",
+        "value": "6000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "at": [
+          30000.0,
+          19125.0
+        ],
+        "p1": [
+          0.0,
+          19500.0
+        ],
+        "p2": [
+          30000.0,
+          19500.0
+        ],
+        "style": "PICORE-VN",
+        "value": "30000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "at": [
+          30750.0,
+          12000.0
+        ],
+        "p1": [
+          31500.0,
+          6000.0
+        ],
+        "p2": [
+          31500.0,
+          12000.0
+        ],
+        "style": "PICORE-VN",
+        "value": "6000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "at": [
+          30750.0,
+          18000.0
+        ],
+        "p1": [
+          31500.0,
+          12000.0
+        ],
+        "p2": [
+          31500.0,
+          18000.0
+        ],
+        "style": "PICORE-VN",
+        "value": "6000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "at": [
+          30750.0,
+          6000.0
+        ],
+        "p1": [
+          31500.0,
+          0.0
+        ],
+        "p2": [
+          31500.0,
+          6000.0
+        ],
+        "style": "PICORE-VN",
+        "value": "6000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "at": [
+          31125.0,
+          18000.0
+        ],
+        "p1": [
+          31500.0,
+          0.0
+        ],
+        "p2": [
+          31500.0,
+          18000.0
+        ],
+        "style": "PICORE-VN",
+        "value": "18000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "at": [
+          6000.0,
+          -750.0
+        ],
+        "p1": [
+          0.0,
+          -1500.0
+        ],
+        "p2": [
+          6000.0,
+          -1500.0
+        ],
+        "style": "PICORE-VN",
+        "value": "6000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "at": [
+          6000.0,
+          18750.0
+        ],
+        "p1": [
+          0.0,
+          19500.0
+        ],
+        "p2": [
+          6000.0,
+          19500.0
+        ],
+        "style": "PICORE-VN",
+        "value": "6000"
+      },
+      "layer": "A-DIMS",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Dimension"
+    },
+    {
+      "geom": {
+        "c": [
+          -1900.0,
+          0.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": {
+        "c": [
+          -1900.0,
+          12000.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": {
+        "c": [
+          -1900.0,
+          18000.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": {
+        "c": [
+          -1900.0,
+          6000.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": {
+        "c": [
+          0.0,
+          -1900.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": {
+        "c": [
+          0.0,
+          19900.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": {
+        "c": [
+          12000.0,
+          -1900.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": {
+        "c": [
+          12000.0,
+          19900.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": {
+        "c": [
+          18000.0,
+          -1900.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": {
+        "c": [
+          18000.0,
+          19900.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": {
+        "c": [
+          24000.0,
+          -1900.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": {
+        "c": [
+          24000.0,
+          19900.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": {
+        "c": [
+          30000.0,
+          -1900.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": {
+        "c": [
+          30000.0,
+          19900.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": {
+        "c": [
+          31900.0,
+          0.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": {
+        "c": [
+          31900.0,
+          12000.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": {
+        "c": [
+          31900.0,
+          18000.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": {
+        "c": [
+          31900.0,
+          6000.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": {
+        "c": [
+          6000.0,
+          -1900.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": {
+        "c": [
+          6000.0,
+          19900.0
+        ],
+        "r": 400.0
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Circle"
+    },
+    {
+      "geom": [
+        [
+          -1500.0,
+          0.0
+        ],
+        [
+          31500.0,
+          0.0
+        ]
+      ],
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          -1500.0,
+          12000.0
+        ],
+        [
+          31500.0,
+          12000.0
+        ]
+      ],
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          -1500.0,
+          18000.0
+        ],
+        [
+          31500.0,
+          18000.0
+        ]
+      ],
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          -1500.0,
+          6000.0
+        ],
+        [
+          31500.0,
+          6000.0
+        ]
+      ],
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          0.0,
+          -1500.0
+        ],
+        [
+          0.0,
+          19500.0
+        ]
+      ],
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          12000.0,
+          -1500.0
+        ],
+        [
+          12000.0,
+          19500.0
+        ]
+      ],
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          18000.0,
+          -1500.0
+        ],
+        [
+          18000.0,
+          19500.0
+        ]
+      ],
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          24000.0,
+          -1500.0
+        ],
+        [
+          24000.0,
+          19500.0
+        ]
+      ],
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          30000.0,
+          -1500.0
+        ],
+        [
+          30000.0,
+          19500.0
+        ]
+      ],
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          6000.0,
+          -1500.0
+        ],
+        [
+          6000.0,
+          19500.0
+        ]
+      ],
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": {
+        "at": [
+          -1900.0,
+          0.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "A"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          -1900.0,
+          12000.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "C"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          -1900.0,
+          18000.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "D"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          -1900.0,
+          6000.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "B"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          0.0,
+          -1900.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "1"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          0.0,
+          19900.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "1"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          12000.0,
+          -1900.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "3"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          12000.0,
+          19900.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "3"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          18000.0,
+          -1900.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "4"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          18000.0,
+          19900.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "4"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          24000.0,
+          -1900.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "5"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          24000.0,
+          19900.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "5"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          30000.0,
+          -1900.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "6"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          30000.0,
+          19900.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "6"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          31900.0,
+          0.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "A"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          31900.0,
+          12000.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "C"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          31900.0,
+          18000.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "D"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          31900.0,
+          6000.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "B"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          6000.0,
+          -1900.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "2"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    },
+    {
+      "geom": {
+        "at": [
+          6000.0,
+          19900.0
+        ],
+        "h": 400.0,
+        "h_align": "middle",
+        "style": "PICORE-VN",
+        "v_align": "baseline",
+        "value": "2"
+      },
+      "layer": "A-GRID",
+      "tag": {
+        "id": "g1",
+        "kind": "grid"
+      },
+      "type": "Text"
+    }
+  ],
+  "layers": [
+    {
+      "color": {
+        "kind": "index",
+        "value": 3
+      },
+      "linetype": "Continuous",
+      "lineweight": {
+        "mm100": 18
+      },
+      "name": "A-DIMS"
+    },
+    {
+      "color": {
+        "kind": "index",
+        "value": 1
+      },
+      "linetype": "CENTER",
+      "lineweight": {
+        "mm100": 18
+      },
+      "name": "A-GRID"
+    }
+  ],
+  "text_styles": [
+    {
+      "family": "Arial",
+      "font": "arial.ttf",
+      "name": "PICORE-VN"
+    }
+  ]
+}

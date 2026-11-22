@@ -1,9 +1,9 @@
 //! The pi-core WebSocket, on its own thread: connects with the device token, says hello, hands
 //! each `req` to the egui thread and sends back its reply, or `timeout` once the reply limit has
 //! passed (the request runs on the egui thread, so it cannot be interrupted; its late result is
-//! dropped). Reconnects with backoff until stopped, revoked or replaced. Speaks protocol 3 until a
+//! dropped). Reconnects with backoff until stopped, revoked or replaced. Speaks protocol 4 until a
 //! server that predates it refuses the hello, then one protocol lower each time, for the life of
-//! the [`Config::protocol`].
+//! the [`Config::protocol`]. Every connection says hello with the same window id.
 
 use std::collections::HashMap;
 use std::convert::Infallible;
@@ -13,6 +13,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use cadcraft_ui_egui::AiDiscard;
 use tungstenite::client::IntoClientRequest;
 use tungstenite::http::header::{AUTHORIZATION, HeaderValue};
 use tungstenite::protocol::frame::coding::CloseCode;
@@ -21,7 +22,7 @@ use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Error, HandshakeError, Message, Utf8Bytes, WebSocket};
 
 use super::PicoreStatus;
-use super::protocol::{self, ErrorCode, PROTOCOL_1, PROTOCOL_2, PROTOCOL_LATEST, Reply, Request, ServerFrame, View};
+use super::protocol::{self, ErrorCode, PROTOCOL_1, PROTOCOL_2, PROTOCOL_4, PROTOCOL_LATEST, Reply, Request, ServerFrame, TurnStatus, View};
 
 /// Largest WebSocket message either way: a 50 MiB file in base64 plus the frame around it.
 pub const MAX_MESSAGE_BYTES: usize = 72 * 1024 * 1024;
@@ -89,8 +90,10 @@ pub enum ToApp {
     Connected,
     /// Another window took over this computer's token: no `turn_end` comes any more.
     Replaced,
+    /// `status`: protocol 4 only.
     TurnEnd {
         session: String,
+        status: Option<TurnStatus>,
     },
 }
 
@@ -103,8 +106,11 @@ pub enum ToSocket {
     },
     State {
         can_edit: bool,
+        active: bool,
         view: Option<View>,
     },
+    /// Written only to a protocol-4 connection.
+    Discarded(AiDiscard),
     Stop,
 }
 
@@ -113,13 +119,15 @@ pub struct Shared {
     status: Mutex<PicoreStatus>,
     /// The hello's `canEdit`; the egui thread keeps it current.
     pub can_edit: AtomicBool,
+    /// The window has the OS focus, for the `state` after each protocol-4 hello.
+    pub active: AtomicBool,
     /// The tab in view, for the `state` after each protocol-2 hello; the egui thread keeps it current.
     view: Mutex<Option<View>>,
 }
 
 impl Shared {
     pub fn new(status: PicoreStatus) -> Self {
-        Shared { status: Mutex::new(status), can_edit: AtomicBool::new(false), view: Mutex::new(None) }
+        Shared { status: Mutex::new(status), can_edit: AtomicBool::new(false), active: AtomicBool::new(false), view: Mutex::new(None) }
     }
     pub fn view(&self) -> Option<View> {
         self.view.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
@@ -142,6 +150,8 @@ pub struct Config {
     pub timing: Timing,
     /// The protocol to say hello with; lowered by one each time a server refuses it.
     pub protocol: Arc<AtomicU32>,
+    /// This window's id (protocol 4): pi-core replaces only a socket of the same window.
+    pub window: String,
 }
 
 /// The WebSocket URL of a pi-core server address. Plain `ws://` only to this computer (dev and tests).
@@ -297,14 +307,15 @@ fn connection(config: &Config, shared: &Shared, to_app: &Sender<ToApp>, from_app
     }
     let version = config.protocol.load(Ordering::Acquire).clamp(PROTOCOL_1, PROTOCOL_LATEST);
     let can_edit = shared.can_edit.load(Ordering::Acquire);
-    let hello = protocol::hello(version, env!("CARGO_PKG_VERSION"), can_edit, &config.name);
+    let hello = protocol::hello(version, env!("CARGO_PKG_VERSION"), can_edit, &config.name, Some(&config.window));
     if let Err(error) = socket.send(Message::text(hello)) {
         return lost(error, false);
     }
     let greeting = Greeting { protocol: version, at: Instant::now() };
     // pi-core learns the tab in view from `state` alone, also after a reconnect.
+    let active = shared.active.load(Ordering::Acquire);
     if version >= PROTOCOL_2
-        && let Err(error) = socket.send(Message::text(protocol::state(version, can_edit, shared.view().as_ref())))
+        && let Err(error) = socket.send(Message::text(protocol::state(version, can_edit, active, shared.view().as_ref())))
     {
         return lost(error, false);
     }
@@ -360,14 +371,20 @@ fn serve(
                     let _ = socket.flush();
                     return Err(End::Stop);
                 }
-                Ok(ToSocket::State { can_edit, view }) => {
-                    send(socket, &mut sent, Message::text(protocol::state(greeting.protocol, can_edit, view.as_ref())))?;
+                Ok(ToSocket::State { can_edit, active, view }) => {
+                    send(socket, &mut sent, Message::text(protocol::state(greeting.protocol, can_edit, active, view.as_ref())))?;
                 }
                 // A reply after its timeout was already answered.
                 Ok(ToSocket::Reply { id, reply, drawing }) => {
                     if pending.remove(&id).is_some() {
                         let drawing = drawing.as_deref().filter(|_| greeting.protocol >= PROTOCOL_2);
                         send(socket, &mut sent, Message::text(protocol::res(&id, &reply, drawing)))?;
+                    }
+                }
+                // An older pi-core refuses frames it does not know.
+                Ok(ToSocket::Discarded(discard)) => {
+                    if greeting.protocol >= PROTOCOL_4 {
+                        send(socket, &mut sent, Message::text(protocol::discarded(&discard)))?;
                     }
                 }
                 Err(TryRecvError::Empty) => break,
@@ -418,8 +435,8 @@ fn serve(
                     send(socket, &mut sent, Message::text(protocol::res(&id, &Reply::refused(ErrorCode::BadRequest, message), None)))?;
                 }
                 ServerFrame::Bye { replaced } => return Err(if replaced { End::Replaced } else { End::Revoked }),
-                ServerFrame::TurnEnd { session } => {
-                    if to_app.send(ToApp::TurnEnd { session }).is_err() {
+                ServerFrame::TurnEnd { session, status } => {
+                    if to_app.send(ToApp::TurnEnd { session, status }).is_err() {
                         return Err(End::Stop);
                     }
                     wake();

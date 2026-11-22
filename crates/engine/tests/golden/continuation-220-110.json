@@ -1,0 +1,222 @@
+{
+  "dim_styles": [],
+  "entities": [
+    {
+      "geom": [
+        [
+          0.0,
+          -110.0
+        ],
+        [
+          0.0,
+          110.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          0.0,
+          -110.0
+        ],
+        [
+          3000.0,
+          -110.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          0.0,
+          110.0
+        ],
+        [
+          3000.0,
+          110.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          3000.0,
+          -110.0
+        ],
+        [
+          3000.0,
+          -55.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          3000.0,
+          -55.0
+        ],
+        [
+          6000.0,
+          -55.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w2",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          3000.0,
+          55.0
+        ],
+        [
+          3000.0,
+          110.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w1",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          3000.0,
+          55.0
+        ],
+        [
+          6000.0,
+          55.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w2",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": [
+        [
+          6000.0,
+          -55.0
+        ],
+        [
+          6000.0,
+          55.0
+        ]
+      ],
+      "layer": "A-WALL",
+      "tag": {
+        "id": "w2",
+        "kind": "wall"
+      },
+      "type": "Line"
+    },
+    {
+      "geom": {
+        "loops": [
+          [
+            [
+              0.0,
+              110.0
+            ],
+            [
+              0.0,
+              -110.0
+            ],
+            [
+              3000.0,
+              -110.0
+            ],
+            [
+              3000.0,
+              -55.0
+            ],
+            [
+              6000.0,
+              -55.0
+            ],
+            [
+              6000.0,
+              55.0
+            ],
+            [
+              3000.0,
+              55.0
+            ],
+            [
+              3000.0,
+              110.0
+            ]
+          ]
+        ],
+        "pattern": "SOLID",
+        "solid": true
+      },
+      "layer": "A-WALL-PATT",
+      "tag": {
+        "id": null,
+        "kind": "wall_fill"
+      },
+      "type": "Hatch"
+    }
+  ],
+  "layers": [
+    {
+      "color": {
+        "kind": "index",
+        "value": 7
+      },
+      "linetype": "Continuous",
+      "lineweight": {
+        "mm100": 50
+      },
+      "name": "A-WALL"
+    },
+    {
+      "color": {
+        "kind": "index",
+        "value": 8
+      },
+      "linetype": "Continuous",
+      "lineweight": {
+        "mm100": 9
+      },
+      "name": "A-WALL-PATT"
+    }
+  ],
+  "text_styles": []
+}

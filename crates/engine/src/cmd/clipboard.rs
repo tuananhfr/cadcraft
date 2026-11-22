@@ -589,16 +589,22 @@ fn merge(d: &mut Drawing, defs: &Drawing) -> CopiedDefs {
         d.blocks.insert(to.clone(), Arc::new(nb));
         cadcraft_doc::dynblock::author::copy(defs, from, d, to, &handles);
     }
-    // Block reference metadata is copied after all definitions exist (including anonymous ones).
-    for (from, to) in &renames.blocks {
-        if let (Some(src), Some(dst)) = (defs.block(from), d.block(to).cloned()) {
-            for (old, new) in src.entities.iter().zip(dst.entities.iter()) {
-                cadcraft_doc::dynblock::author::copy_reference(defs, old.handle, d, new.handle, &renames.blocks);
+    copy_block_references(defs, d, &renames.blocks);
+    renames
+}
+
+/// The dynamic data of the references inside blocks copied from `src` (`renames`: source name →
+/// name in `d`) and of anonymous blocks' links to their dynamic block.
+pub(super) fn copy_block_references(src: &Drawing, d: &mut Drawing, renames: &BTreeMap<String, String>) {
+    // Run after all definitions exist (including anonymous ones): the data names them.
+    for (from, to) in renames {
+        if let (Some(b), Some(dst)) = (src.block(from), d.block(to).cloned()) {
+            for (old, new) in b.entities.iter().zip(dst.entities.iter()) {
+                cadcraft_doc::dynblock::author::copy_reference(src, old.handle, d, new.handle, renames);
             }
         }
-        cadcraft_doc::dynblock::author::copy_representation_tag(defs, from, d, to, &renames.blocks);
+        cadcraft_doc::dynblock::author::copy_representation_tag(src, from, d, to, renames);
     }
-    renames
 }
 
 /// Which blocks of `defs` to copy, and under which name: a new name keeps its own, a generated

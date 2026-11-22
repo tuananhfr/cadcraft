@@ -1,6 +1,7 @@
 //! The `wall` op and the wall model the other ops share: a path, a thickness and a justification,
 //! drawn as two face lines per segment meeting in mitred corners, plus a line across each free
-//! end of an open wall.
+//! end of an open wall. A closed loop that runs along walls already drawn (a room beside another)
+//! draws only the rest of itself, as open walls joined to them.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -10,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::ops::{Justify, Wall};
 use super::tag::{self, read_tag};
-use super::{Build, Ctx, LIMIT, invalid, joins, point, positive};
+use super::{Build, Ctx, LIMIT, invalid, joins, plan, positive, wall_share};
 use crate::Result;
 
 pub(crate) const KIND: &str = "wall";
@@ -37,6 +38,12 @@ pub(crate) struct Shape {
     pub thickness: f64,
     pub justify: Justify,
     pub closed: bool,
+    /// The drawing-wide creation number, the order a rebuild re-adds walls in.
+    pub seq: u64,
+    pub plan: Option<String>,
+    /// Bottom above the plan's level, and height (`None`: up to the next level).
+    pub base: f64,
+    pub height: Option<f64>,
 }
 
 /// One line of a tagged wall: a face, or the line across a free end.
@@ -50,20 +57,56 @@ pub(crate) struct Face {
 impl Build for Wall {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
         let id = tag::new_id(self.id.as_deref(), "w", &tag::ids(cx.doc, KIND), KIND)?;
-        let shape = Shape::from_op(self, id.clone())?;
+        let mut shape = Shape::from_op(self, id.clone(), tag::next_seq(cx.doc))?;
+        let first = shape.path.first().copied().unwrap_or_default();
+        shape.plan = plan::plan_for(cx.doc, self.plan.as_deref(), first)?.map(|p| p.id);
+        if shape.closed {
+            let drawn = shapes(cx.doc);
+            let others: Vec<&Shape> = drawn.values().collect();
+            if let Some(paths) = wall_share::unshared(&shape, &others) {
+                return draw_unshared(cx, shape, paths);
+            }
+        }
         let made = joins::join(cx, shape)?;
         cx.id = Some(id);
         Ok(made)
     }
 }
 
+/// The parts of the closed `shape` that no wall draws yet, as open walls: the first keeps the op's
+/// id, the others take the next free ones.
+fn draw_unshared(cx: &mut Ctx, shape: Shape, paths: Vec<Vec<Vec2>>) -> Result<Vec<Handle>> {
+    let justify = wall_share::open_justify(&shape);
+    let mut made = Vec::new();
+    let mut ids = Vec::with_capacity(paths.len());
+    for path in paths {
+        let id = if ids.is_empty() { shape.id.clone() } else { tag::new_id(None, "w", &tag::ids(cx.doc, KIND), KIND)? };
+        let part = Shape { id: id.clone(), path, justify, closed: false, seq: tag::next_seq(cx.doc), ..shape.clone() };
+        part.check().map_err(|e| invalid(format!("the part of the loop no other wall draws: {e}")))?;
+        made.extend(joins::join(cx, part)?);
+        ids.push(id);
+    }
+    let message = match ids.as_slice() {
+        [] => format!("wall `{}` runs only along walls already drawn; nothing was added", shape.id),
+        [one] => format!("wall `{one}` leaves out the edges walls already drawn share with its loop and joins them"),
+        many => format!("walls {} draw the loop of `{}` without the edges walls already drawn share with it", quoted(many), shape.id),
+    };
+    cx.warn("WALL_SHARED", message);
+    cx.id = ids.first().cloned();
+    Ok(made)
+}
+
+fn quoted(ids: &[String]) -> String {
+    ids.iter().map(|id| format!("`{id}`")).collect::<Vec<_>>().join(", ")
+}
+
 impl Shape {
-    fn from_op(w: &Wall, id: String) -> Result<Shape> {
+    pub(crate) fn from_op(w: &Wall, id: String, seq: u64) -> Result<Shape> {
         let thickness = positive("thickness", w.thickness)?;
         if w.path.len() > MAX_POINTS {
             return Err(invalid(format!("`path` holds more than {MAX_POINTS} points")));
         }
-        let mut path = w.path.iter().map(|p| point("path", *p)).collect::<Result<Vec<_>>>()?;
+        let mut path = w.path.iter().map(|p| p.point("path")).collect::<Result<Vec<_>>>()?;
         let mut closed = w.closed;
         // A path that comes back to its start is a closed wall, without a doubled corner.
         if path.len() > 3 && path.first().zip(path.last()).is_some_and(|(a, b)| a.near(*b, thickness * TOL)) {
@@ -77,7 +120,12 @@ impl Shape {
         if matches!(w.justify, Justify::Inside | Justify::Outside) && !closed {
             return Err(invalid("`justify` inside and outside need a closed wall"));
         }
-        let shape = Shape { id, path, thickness, justify: w.justify, closed };
+        let base = w.base.unwrap_or(0.0);
+        if !(base.is_finite() && base.abs() <= LIMIT) {
+            return Err(invalid(format!("`base` must be a number within ±{LIMIT:e}")));
+        }
+        let height = w.height.map(|h| positive("height", h)).transpose()?;
+        let shape = Shape { id, path, thickness, justify: w.justify, closed, seq, plan: w.plan.clone(), base, height };
         shape.check().map_err(invalid)?;
         Ok(shape)
     }
@@ -102,7 +150,11 @@ impl Shape {
         if path.len() < if closed { 3 } else { 2 } || (!closed && matches!(justify, Justify::Inside | Justify::Outside)) {
             return None;
         }
-        let shape = Shape { id, path, thickness, justify, closed };
+        // Tags written before walls had heights read with the defaults.
+        let plan = data.get("plan").and_then(Value::as_str).map(str::to_string);
+        let base = data.get("base").and_then(Value::as_f64).filter(|b| b.abs() <= LIMIT).unwrap_or(0.0);
+        let height = data.get("height").and_then(Value::as_f64).filter(|h| *h > 0.0 && *h <= LIMIT);
+        let shape = Shape { id, path, thickness, justify, closed, seq: tag::seq_of(data), plan, base, height };
         shape.check().ok().map(|()| shape)
     }
 
@@ -155,7 +207,7 @@ impl Shape {
         v
     }
 
-    fn ccw(&self) -> bool {
+    pub(crate) fn is_ccw(&self) -> bool {
         shoelace(&self.path) > 0.0
     }
 
@@ -167,8 +219,8 @@ impl Shape {
             Justify::Center => return (t / 2.0, -t / 2.0),
             Justify::Left => true,
             Justify::Right => false,
-            Justify::Inside => self.ccw(),
-            Justify::Outside => !self.ccw(),
+            Justify::Inside => self.is_ccw(),
+            Justify::Outside => !self.is_ccw(),
         };
         if left { (t, 0.0) } else { (0.0, -t) }
     }
@@ -231,6 +283,10 @@ impl Shape {
             "path": self.path.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(),
             "justify": justify,
             "closed": self.closed,
+            "seq": self.seq,
+            "plan": self.plan,
+            "base": self.base,
+            "height": self.height,
         })
     }
 }
@@ -290,6 +346,36 @@ impl Outline {
     }
 }
 
+/// The two face points across each end of an open wall, and the direction out of the wall there.
+pub(crate) fn free_ends(shape: &Shape) -> Vec<(Vec2, Vec2, Vec2)> {
+    let (l, r) = shape.offsets();
+    let (fa, fb) = (shape.face(l), shape.face(r));
+    let segments = shape.segments();
+    let mut ends = Vec::with_capacity(2);
+    if let (Some(a), Some(b), Some((p, q))) = (fa.first(), fb.first(), segments.first()) {
+        ends.push((a.0, b.0, (*p - *q).normalized()));
+    }
+    if let (Some(a), Some(b), Some((p, q))) = (fa.last(), fb.last(), segments.last()) {
+        ends.push((a.1, b.1, (*q - *p).normalized()));
+    }
+    ends
+}
+
+/// The lines of `shape` that cap its free end `p`-`q`.
+pub(crate) fn end_caps<'a>(shape: &Shape, faces: &'a [Face], p: Vec2, q: Vec2, tol: f64) -> Vec<&'a Face> {
+    faces.iter().filter(|f| f.wall == shape.id && near_segment(f.a, p, q, tol) && near_segment(f.b, p, q, tol)).collect()
+}
+
+/// The two face points across each free end of an open wall that still has a line across it:
+/// an end no other wall was joined to.
+pub(crate) fn free_end_caps(shape: &Shape, faces: &[Face]) -> Vec<(Vec2, Vec2)> {
+    if shape.closed {
+        return Vec::new();
+    }
+    let tol = (shape.thickness * 0.05).min(VALID_TOL);
+    free_ends(shape).into_iter().filter(|(p, q, _)| !end_caps(shape, faces, *p, *q, tol).is_empty()).map(|(p, q, _)| (p, q)).collect()
+}
+
 fn near_segment(p: Vec2, a: Vec2, b: Vec2, tol: f64) -> bool {
     let d = b - a;
     let t = if d.len2() > 0.0 { ((p - a).dot(d) / d.len2()).clamp(0.0, 1.0) } else { 0.0 };
@@ -339,4 +425,18 @@ pub(crate) fn shapes(doc: &Drawing) -> BTreeMap<String, Shape> {
 /// The lines of the tagged walls with their wall id, only those lying where their tag puts them.
 pub(crate) fn wall_faces(doc: &Drawing) -> Vec<Face> {
     tagged(doc).1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tags_without_heights_still_read() {
+        let tag = json!({"id": "w1", "thickness": 200.0, "path": [[0, 0], [1000, 0]], "justify": "center", "closed": false});
+        let shape = Shape::from_tag(&tag).expect("an old tag reads");
+        assert_eq!(shape.height, None);
+        assert_eq!(shape.base, 0.0);
+        assert_eq!(shape.plan, None);
+    }
 }

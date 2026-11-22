@@ -52,10 +52,16 @@ pub trait PicoreHost {
     fn disconnect(&self);
 }
 
+/// How long the panel says what the AI waits for after the app last refused it as busy; pi-core
+/// asks again every second while it waits.
+const WAITING_MS: f64 = 3000.0;
+
 #[derive(Default)]
 pub struct State {
     /// The address being edited; `None` until the dialog first shows the host's.
     address: Option<String>,
+    /// The user's command that last made the app refuse pi-core as busy, and when (ms).
+    waiting: Option<(String, f64)>,
 }
 
 pub fn enabled(app: &CadApp) -> bool {
@@ -83,6 +89,31 @@ pub fn drawing(app: &mut CadApp, tab: Option<u64>) {
         None => crate::tl!("AI (pi-core) is drawing…").to_owned(),
     });
     app.set_status(text);
+}
+
+fn waiting_text(command: &str) -> String {
+    crate::tf!("Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.", command = command)
+}
+
+/// pi-core's request was refused because the user's `command` (or `LISP`) is in progress: the
+/// status bar says so, and the assistant panel while the refusals go on ([`waiting_banner`]).
+pub fn waiting(app: &mut CadApp, command: &str) {
+    app.picore.waiting = Some((command.to_owned(), crate::now_ms()));
+    let text = crate::i18n::with_language(app.language(), || waiting_text(command));
+    app.set_status(text);
+}
+
+/// What the panel's header says at `now_ms`: the AI waits for the user's command, while the last
+/// refusal is recent and the user is still in a command or routine.
+pub fn waiting_banner(app: &CadApp, now_ms: f64) -> Option<String> {
+    let (command, at) = app.picore.waiting.as_ref()?;
+    let users_work = app.session.prompting() || app.session.lisp_running();
+    (users_work && now_ms - at < WAITING_MS).then(|| waiting_text(command))
+}
+
+/// How long the banner of [`waiting_banner`] still shows from `now_ms`, to redraw when it goes.
+pub(crate) fn waiting_left_ms(app: &CadApp, now_ms: f64) -> Option<f64> {
+    app.picore.waiting.as_ref().map(|(_, at)| WAITING_MS - (now_ms - at)).filter(|left| *left > 0.0)
 }
 
 /// Pairing again replaces the connection, so it is offered only when there is none.
@@ -259,5 +290,35 @@ mod tests {
         assert_eq!(app.status.as_ref().map(|s| s.0.as_str()), Some("AI (pi-core) is drawing…"), "a tab closed meanwhile");
         let vietnamese = crate::i18n::with_language("vi", || crate::tf!("AI (pi-core) is drawing in {drawing}…", drawing = "A.dwg"));
         assert_eq!(vietnamese, "AI (pi-core) đang vẽ trong A.dwg…");
+    }
+
+    const WAITING_LINE: &str = "Trợ lý AI đang chờ bạn xong lệnh LINE. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.";
+
+    /// A drawing with the user's LINE waiting for a point.
+    fn user_in_line() -> CadApp {
+        let mut app = CadApp::new(Session::new(), Services::default());
+        app.session.new_drawing(true);
+        assert!(app.cmdline("line").is_none());
+        assert!(app.session.prompting());
+        app
+    }
+
+    #[test]
+    fn the_banner_lasts_three_seconds_while_the_command_runs() {
+        let mut app = user_in_line();
+        let t = crate::now_ms();
+        waiting(&mut app, "LINE");
+        assert_eq!(waiting_banner(&app, t + 1000.0).as_deref(), Some(WAITING_LINE));
+        assert_eq!(app.status.as_ref().map(|s| s.0.as_str()), Some(WAITING_LINE), "the status bar says it too");
+        assert_eq!(waiting_banner(&app, t + 3100.0), None);
+    }
+
+    #[test]
+    fn the_banner_goes_when_the_command_ends() {
+        let mut app = user_in_line();
+        waiting(&mut app, "LINE");
+        assert!(waiting_banner(&app, crate::now_ms()).is_some());
+        app.session.cancel();
+        assert_eq!(waiting_banner(&app, crate::now_ms()), None);
     }
 }

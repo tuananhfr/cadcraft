@@ -7,7 +7,7 @@
 //! stays I/O-agnostic; the JSON forms never open dialogs (the UI asks for files when these
 //! commands come from a menu, the tool bar or the command line).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use cadcraft_color::Rgb;
@@ -184,16 +184,6 @@ fn read_file(_path: &str) -> Result<Vec<u8>> {
 /// Add the source's layers, linetypes and styles that this drawing doesn't have (a name that
 /// exists keeps this drawing's definition). Returns how many layers and how many other records were added.
 fn merge_tables(d: &mut Drawing, src: &Drawing) -> (usize, usize) {
-    fn merge<T: Clone>(ours: &mut Vec<T>, theirs: &[T], name: fn(&T) -> &str) -> usize {
-        let mut n = 0;
-        for t in theirs {
-            if !ours.iter().any(|o| name(o).eq_ignore_ascii_case(name(t))) {
-                ours.push(t.clone());
-                n += 1;
-            }
-        }
-        n
-    }
     let layers = merge(&mut d.layers, &src.layers, |l| &l.name);
     let others = merge(&mut d.linetypes, &src.linetypes, |l| &l.name)
         + merge(&mut d.text_styles, &src.text_styles, |t| &t.name)
@@ -201,6 +191,18 @@ fn merge_tables(d: &mut Drawing, src: &Drawing) -> (usize, usize) {
         + merge(&mut d.mleader_styles, &src.mleader_styles, |t| &t.name)
         + merge(&mut d.table_styles, &src.table_styles, |t| &t.name);
     (layers, others)
+}
+
+/// Add the records of `theirs` whose name `ours` lacks (names compare without case); how many.
+fn merge<'a, T: Clone + 'a>(ours: &mut Vec<T>, theirs: impl IntoIterator<Item = &'a T>, name: fn(&T) -> &str) -> usize {
+    let mut n = 0;
+    for t in theirs {
+        if !ours.iter().any(|o| name(o).eq_ignore_ascii_case(name(t))) {
+            ours.push(t.clone());
+            n += 1;
+        }
+    }
+    n
 }
 
 /// Which source blocks to copy, and under which name: new names keep theirs, generated
@@ -252,6 +254,82 @@ fn adopt(d: &mut Drawing, e: &Entity, renames: &BTreeMap<String, String>) -> Ent
         _ => {}
     }
     e
+}
+
+/// Copy blocks `names` of `src` that this drawing lacks, with the blocks they nest (through
+/// INSERTs, anonymous ones included, and dimensions) and the layers, linetypes and text styles
+/// their objects use; dynamic blocks stay dynamic. Returns the copied blocks' names here.
+pub(crate) fn copy_blocks(d: &mut Drawing, src: &Drawing, names: &[String]) -> Vec<String> {
+    let all = block_names(d, src);
+    let by_upper: BTreeMap<String, &String> = all.keys().map(|k| (k.to_ascii_uppercase(), k)).collect();
+    let find = |n: &str| by_upper.get(&n.trim().to_ascii_uppercase()).map(|k| (*k).clone());
+    let mut renames = BTreeMap::new();
+    let mut todo: Vec<String> = names.iter().filter_map(|n| find(n)).collect();
+    while let Some(from) = todo.pop() {
+        if renames.contains_key(&from) {
+            continue;
+        }
+        let Some(b) = src.blocks.get(&from) else { continue };
+        for e in b.entities.iter() {
+            let nested = match &e.kind {
+                EntityKind::Insert(i) => Some(i.block.as_str()),
+                EntityKind::Dimension(dm) => dm.block.as_deref(),
+                _ => None,
+            };
+            todo.extend(nested.and_then(find));
+        }
+        renames.insert(from.clone(), all[&from].clone());
+    }
+    merge_used_tables(d, src, &renames);
+    let mut copied = Vec::new();
+    for (from, to) in &renames {
+        let Some(b) = src.blocks.get(from) else { continue };
+        let mut nb = (**b).clone();
+        nb.name = to.clone();
+        nb.entities = Default::default();
+        let mut handles = HashMap::new();
+        for e in b.entities.iter() {
+            let n = adopt(d, e, &renames);
+            d.ensure_layer(&n.common.layer);
+            handles.insert(e.handle, n.handle);
+            nb.entities.push(n);
+        }
+        d.blocks.insert(to.clone(), Arc::new(nb));
+        cadcraft_doc::dynblock::author::copy(src, from, d, to, &handles);
+        copied.push(to.clone());
+    }
+    super::clipboard::copy_block_references(src, d, &renames);
+    copied
+}
+
+/// Add the layers, linetypes and text styles of `src` that the objects of blocks `renames` use
+/// (with those layers' linetypes) when this drawing lacks them.
+fn merge_used_tables(d: &mut Drawing, src: &Drawing, renames: &BTreeMap<String, String>) {
+    let (mut layers, mut linetypes, mut styles) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    for b in renames.keys().filter_map(|from| src.blocks.get(from)) {
+        for e in b.entities.iter() {
+            layers.insert(e.common.layer.to_ascii_uppercase());
+            linetypes.insert(e.common.linetype.to_ascii_uppercase());
+            match &e.kind {
+                EntityKind::Text(t) => {
+                    styles.insert(t.style.to_ascii_uppercase());
+                }
+                EntityKind::MText(t) => {
+                    styles.insert(t.style.to_ascii_uppercase());
+                }
+                EntityKind::AttDef(a) => {
+                    styles.insert(a.text.style.to_ascii_uppercase());
+                }
+                EntityKind::Insert(i) => styles.extend(i.attribs.iter().map(|a| a.text.style.to_ascii_uppercase())),
+                _ => {}
+            }
+        }
+    }
+    let used_layers: Vec<_> = src.layers.iter().filter(|l| layers.contains(&l.name.to_ascii_uppercase())).collect();
+    linetypes.extend(used_layers.iter().map(|l| l.linetype.to_ascii_uppercase()));
+    merge(&mut d.layers, used_layers, |l| &l.name);
+    merge(&mut d.linetypes, src.linetypes.iter().filter(|l| linetypes.contains(&l.name.to_ascii_uppercase())), |l| &l.name);
+    merge(&mut d.text_styles, src.text_styles.iter().filter(|t| styles.contains(&t.name.to_ascii_uppercase())), |t| &t.name);
 }
 
 // ---------- PREVIEW ----------

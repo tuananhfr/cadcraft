@@ -185,6 +185,8 @@ pub struct Tokens {
     pub compare_area: Color32,
     /// What a pi-core agent's turn created or changed; unlike the selection and COMPARE colours.
     pub ai_highlight: Color32,
+    /// The points and regions the user points the AI at; unlike the selection, COMPARE and AI colours.
+    pub ai_pointing: Color32,
     pub window_stroke: Color32,
     pub crossing_stroke: Color32,
     pub cmd_bg: Color32,
@@ -247,6 +249,7 @@ impl Tokens {
         compare_other: Color32::from_rgb(0xff, 0x5c, 0x5c),
         compare_area: Color32::from_rgb(0xff, 0xb4, 0x3c),
         ai_highlight: Color32::from_rgb(0xff, 0x4f, 0xd8),
+        ai_pointing: Color32::from_rgb(0x3d, 0xd6, 0xff),
         window_stroke: Color32::from_rgb(0x6f, 0xa8, 0xff),
         crossing_stroke: Color32::from_rgb(0x7f, 0xe0, 0x7f),
         cmd_bg: Color32::from_rgba_premultiplied(0x1a, 0x28, 0x38, 0xf0),
@@ -324,6 +327,7 @@ impl Tokens {
             axis_x: mix(bg, Color32::from_rgb(0xd0, 0x30, 0x30), 0.55),
             axis_y: mix(bg, Color32::from_rgb(0x30, 0xb0, 0x40), 0.55),
             ai_highlight: if light { Color32::from_rgb(0xb8, 0x10, 0x96) } else { Tokens::DARK.ai_highlight },
+            ai_pointing: if light { Color32::from_rgb(0x00, 0x7a, 0xa3) } else { Tokens::DARK.ai_pointing },
             canvas_ink: if light { Color32::from_rgb(0x47, 0x50, 0x5c) } else { Tokens::DARK.canvas_ink },
             crosshair: if light { Color32::from_rgb(0x20, 0x20, 0x20) } else { Tokens::DARK.crosshair },
             ..self
@@ -888,6 +892,22 @@ mod tests {
         }
         let white = Tokens::DARK.with_model_background(Color32::WHITE);
         assert!(super::contrast_ratio(white.ai_highlight, white.canvas) >= 3.0);
+    }
+
+    /// What the user points the AI at stays readable and apart from the selection, COMPARE and AI colours.
+    #[test]
+    fn ai_pointing_contrasts_with_the_canvas() {
+        for theme in [Theme::Dark, Theme::Light] {
+            let t = Tokens::of(theme);
+            assert_eq!(t.ai_pointing, Color32::from_rgb(0x3d, 0xd6, 0xff));
+            assert!(super::contrast_ratio(t.ai_pointing, t.canvas) >= 3.0, "{theme:?}");
+            for other in [t.selection, t.compare_this, t.compare_other, t.compare_area, t.ai_highlight] {
+                assert_ne!(t.ai_pointing, other);
+            }
+        }
+        let white = Tokens::DARK.with_model_background(Color32::WHITE);
+        assert_eq!(white.ai_pointing, Color32::from_rgb(0x00, 0x7a, 0xa3));
+        assert!(super::contrast_ratio(white.ai_pointing, white.canvas) >= 3.0);
     }
 
     #[test]

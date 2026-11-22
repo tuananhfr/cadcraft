@@ -5373,10 +5373,12 @@ echo	{path} is in a folder UbotCAD only reads; delete the file there	{path} nằ
 echo	there is no plot styles folder that can be written here	không có thư mục nét in (Plot Styles) nào ghi được ở đây
 	Architectural Batch	Lô vẽ kiến trúc
 	`layers`: {n:?} is not a valid layer name	`layers`: {n:?} không phải tên lớp hợp lệ
+	`standard.layers`: {n:?} is not a valid layer name	`standard.layers`: {n:?} không phải tên lớp hợp lệ
 	`path` point {} is the same as the point before it	điểm {} của `path` trùng với điểm trước nó
 	`path` turns back on itself at point {}	`path` quay ngược lại chính nó tại điểm {}
 	the closed `path` encloses no area	`path` khép kín không bao diện tích nào
 	segment {i} of `path` is too short for the wall thickness at its corners	đoạn {i} của `path` quá ngắn so với chiều dày tường tại các góc của nó
+	`{field}` does not apply to a {}	`{field}` không áp dụng cho {}
 	Profile Drawing	Tóm tắt bản vẽ
 	Query Drawing	Truy vấn bản vẽ
 	`{key}` must hold names	`{key}` phải chứa các tên
@@ -5384,7 +5386,6 @@ echo	there is no plot styles folder that can be written here	không có thư m�
 	`mode` must be "count" or "list", not `{other}`	`mode` phải là "count" hoặc "list", không phải `{other}`
 	`group_by` must be layer, type or block, not `{g}`	`group_by` phải là layer, type hoặc block, không phải `{g}`
 	AI đang vẽ ở {tab}	AI đang vẽ ở {tab}
-	AI vừa vẽ ở {tab}	AI vừa vẽ ở {tab}
 	Xem	Xem
 	Check Drawing	Soát lỗi bản vẽ
 	the parameters must be an object	các tham số phải là một đối tượng
@@ -5394,3 +5395,212 @@ echo	there is no plot styles folder that can be written here	không có thư m�
 	`handles` holds {h}, which is not a handle	`handles` có {h}, không phải mã đối tượng
 	`rules` must be a list of rule codes	`rules` phải là danh sách mã luật kiểm tra
 	`rules` holds {r}, which is not a rule; the rules are {codes}	`rules` có {r}, không phải luật kiểm tra; các luật là {codes}
+	`standard`: {e}	`standard`: {e}
+	`{field}.id` must be 1 to 120 characters	`{field}.id` phải dài từ 1 đến 120 ký tự
+	`{field}.room_min`: `min_m2` must be zero or a positive number of m²	`{field}.room_min`: `min_m2` phải là 0 hoặc một số m² dương
+	`tag` takes kind, id and region, not `{other}`	`tag` nhận kind, id và region, không phải `{other}`
+	`tag.{key}` must be a string	`tag.{key}` phải là chuỗi
+	Locate in Drawing	Định vị trong bản vẽ
+	Detect in Drawing	Nhận diện trong bản vẽ
+	`kinds` must be a list of walls, axes and rooms	`kinds` phải là danh sách gồm walls, axes và rooms
+	`layers` must be a list of layer names	`layers` phải là danh sách tên lớp
+	Apply Drafting Standard	Áp dụng tiêu chuẩn bản vẽ
+	`id` must be 1 to {max} characters	`id` phải dài từ 1 đến {max} ký tự
+	`{field}` holds more than {max} entries	`{field}` có hơn {max} mục
+	`scale` must be "1:N" with N from 1 to 100000	`scale` phải có dạng "1:N" với N từ 1 đến 100000
+	`{name}` is not a valid layer name	`{name}` không phải tên lớp hợp lệ
+	layer `{name}`: `color` must be 1 to 255, "r,g,b" or a colour name	lớp `{name}`: `color` phải là số từ 1 đến 255, "r,g,b" hoặc tên màu
+	layer `{name}`: `lineweight` must be a standard lineweight in mm, such as 0.13, 0.18, 0.25 or 0.35	lớp `{name}`: `lineweight` phải là một độ dày nét chuẩn tính bằng mm, như 0.13, 0.18, 0.25 hoặc 0.35
+	`{name}` is not a valid text style name	`{name}` không phải tên kiểu chữ hợp lệ
+	text style `{name}` needs a `font`	kiểu chữ `{name}` cần có `font`
+	text style `{name}`: `width_factor` must be above 0 and at most 100	kiểu chữ `{name}`: `width_factor` phải lớn hơn 0 và không quá 100
+	text style `{name}`: `height` must be 0 or more	kiểu chữ `{name}`: `height` phải từ 0 trở lên
+	`{name}` is not a valid dimension style name	`{name}` không phải tên kiểu kích thước hợp lệ
+	dimension style `{name}`: `{key}` is not a DIM* variable	kiểu kích thước `{name}`: `{key}` không phải biến DIM*
+	dimension style `{name}`: unusable values for {values}	kiểu kích thước `{name}`: giá trị không dùng được cho {values}
+	`library` holds more than {max} files	`library` có hơn {max} tệp
+	`library` file {name}: invalid base64	tệp `library` {name}: base64 không hợp lệ
+	`library` file {name} is larger than 16 MiB	tệp `library` {name} lớn hơn 16 MiB
+	`library` file {name}: {error}	tệp `library` {name}: {error}
+	`library` file {name}: the file could not be read	tệp `library` {name}: không thể đọc tệp
+	give exactly one of `point`, `window` and `handles`	chỉ đưa một trong `point`, `window` và `handles`
+	`point` must be [x, y]	`point` phải là [x, y]
+	Discard AI Turn	Bỏ lượt vẽ của AI
+	Finish the running command, then discard.	Hãy kết thúc lệnh đang chạy rồi mới bỏ.
+	Another AI turn is drawing in this drawing.	Một lượt AI khác đang vẽ trong bản vẽ này.
+	No AI turn to discard.	Không có lượt vẽ AI nào để bỏ.
+	Point for AI	Chỉ cho AI
+	Chuyển sang Model để chỉ cho AI	Chuyển sang Model để chỉ cho AI
+	Chọn điểm cho AI	Chọn điểm cho AI
+	Chọn vùng cho AI	Chọn vùng cho AI
+	Enter để xong	Enter để xong
+	`windows` is an array of [[x, y], [x, y]]	`windows` là mảng [[x, y], [x, y]]
+	`mode` must be "point" or "region"	`mode` phải là "point" hoặc "region"
+echo	at most {MAX_JSON_PICKS} picks	tối đa {MAX_JSON_PICKS} chỉ trỏ
+	Chỉ điểm	Chỉ điểm
+	Chỉ vùng	Chỉ vùng
+	Điểm {n}	Điểm {n}
+	Vùng {n}	Vùng {n}
+	Đã chọn {n} đối tượng	Đã chọn {n} đối tượng
+	Đã bỏ các chỉ trỏ của bản vẽ trước	Đã bỏ các chỉ trỏ của bản vẽ trước
+	Mỗi tin nhắn chỉ trỏ tối đa 10 điểm và 10 vùng.	Mỗi tin nhắn chỉ trỏ tối đa 10 điểm và 10 vùng.
+	P{n}	P{n}
+	V{n}	V{n}
+	AI đang vẽ ở {tab}…	AI đang vẽ ở {tab}…
+	AI đã vẽ ở {tab}	AI đã vẽ ở {tab}
+	Đã dừng. AI đã vẽ ở {tab} trước khi dừng.	Đã dừng. AI đã vẽ ở {tab} trước khi dừng.
+	Lượt AI gặp lỗi. AI đã vẽ ở {tab}.	Lượt AI gặp lỗi. AI đã vẽ ở {tab}.
+	AI đánh dấu ở {tab}	AI đánh dấu ở {tab}
+	Thêm {added} · Sửa {changed} · Xoá {erased}	Thêm {added} · Sửa {changed} · Xoá {erased}
+	Tường	Tường
+	Cửa	Cửa
+	Phòng	Phòng
+	Trục	Trục
+	Kích thước	Kích thước
+	Chữ	Chữ
+	Khác	Khác
+	Giữ	Giữ
+	Bỏ	Bỏ
+	Ẩn	Ẩn
+	Tô sáng	Tô sáng
+	Bấm Bỏ để hoàn tác cả lượt, hoặc Ctrl+Z.	Bấm Bỏ để hoàn tác cả lượt, hoặc Ctrl+Z.
+	{n} đối tượng của lượt này đã bị sửa sau đó. Bỏ sẽ hoàn lại cả các sửa đó.	{n} đối tượng của lượt này đã bị sửa sau đó. Bỏ sẽ hoàn lại cả các sửa đó.
+	Vẫn bỏ	Vẫn bỏ
+	Huỷ	Huỷ
+	Kết thúc lệnh đang chạy rồi bấm Bỏ.	Kết thúc lệnh đang chạy rồi bấm Bỏ.
+	AI khác đang vẽ trên bản vẽ này; đợi xong rồi bấm Bỏ.	AI khác đang vẽ trên bản vẽ này; đợi xong rồi bấm Bỏ.
+	Đã bỏ {n} thay đổi của AI.	Đã bỏ {n} thay đổi của AI.
+	Đã bỏ {n} thay đổi của AI. Thay đổi ngoài Model (layout, block, thiết lập) chưa được hoàn tác.	Đã bỏ {n} thay đổi của AI. Thay đổi ngoài Model (layout, block, thiết lập) chưa được hoàn tác.
+	AI: chờ Giữ/Bỏ	AI: chờ Giữ/Bỏ
+	{n} điểm	{n} điểm
+	{n} vùng	{n} vùng
+	{n} đám mây	{n} đám mây
+	{n} đối tượng	{n} đối tượng
+	Đã chỉ: {parts}	Đã chỉ: {parts}
+	Hỏi Trợ lý AI về chỗ này	Hỏi Trợ lý AI về chỗ này
+	Đánh dấu của AI	Đánh dấu của AI
+	`blocks` must be true or false	`blocks` phải là true hoặc false
+	Make Sheet	Tạo tờ bản vẽ
+	a layout named `{name}` exists; pass replace: true to replace it	đã có bố cục tên `{name}`; truyền replace: true để thay thế
+	`views` must hold 1 to {max} views	`views` phải có từ 1 đến {max} khung nhìn
+	`title_block.scale` must be above 0	`title_block.scale` phải lớn hơn 0
+	`title_block` points must be finite numbers	các điểm của `title_block` phải là số hữu hạn
+	`paper` must be A0, A1, A2, A3, A4 or {width, height} in mm	`paper` phải là A0, A1, A2, A3, A4 hoặc {width, height} tính bằng mm
+	view {i}: `scale` must be "1:N" with N from 1 to 100000	khung nhìn {i}: `scale` phải có dạng "1:N" với N từ 1 đến 100000
+	view {i}: `window` is empty	khung nhìn {i}: `window` rỗng
+	view {i}: `at` must be finite numbers	khung nhìn {i}: `at` phải là số hữu hạn
+	SHEET_TOO_SMALL: view {i} ({w} x {h} mm at 1:{k}) does not fit {paper}'s drawing area; {hint}	SHEET_TOO_SMALL: khung nhìn {i} ({w} x {h} mm ở tỉ lệ 1:{k}) không vừa vùng vẽ của {paper}; {hint}
+	the new layout is missing	không thấy bố cục mới
+	the viewport was not made	không tạo được khung nhìn
+	Pick the first point of a known length	Chọn điểm đầu của một đoạn đã biết chiều dài
+	Pick the second point	Chọn điểm thứ hai
+	Real length	Chiều dài thật
+	Select the objects to calibrate first.	Chọn đối tượng cần hiệu chỉnh tỷ lệ trước.
+	`p1` and `p2` must differ	`p1` và `p2` phải khác nhau
+	`distance` must be positive	`distance` phải dương
+	`handles` must name at least one object	`handles` phải chỉ ra ít nhất một đối tượng
+	Underlay	Ảnh nền
+	the underlay picture is missing	không thấy ảnh nền
+	`p1`, `p2` and `distance` are given together	`p1`, `p2` và `distance` phải cho cùng nhau
+	PDF Import	Nhập PDF
+	PDF import is not available in this build.	Không nhập được PDF trong bản dựng này.
+	This page has no vector lines (a scanned PDF); place a picture of it as an underlay instead.	Trang này không có nét vẽ (PDF scan); hãy đặt ảnh chụp trang làm ảnh nền.
+	`data` (a base64 PDF) is required	cần `data` (tệp PDF dạng base64)
+	`page` must be a page number from 1	`page` phải là số trang từ 1 trở lên
+	Enter a page number from 1 to {pages}.	Nhập số trang từ 1 đến {pages}.
+	Enter PDF file name	Nhập tên tệp PDF
+	Page number	Số trang
+	not a PDF	không phải tệp PDF
+	PDF page is too large to import	Trang PDF quá lớn để nhập
+	the PDF has {count} page(s); there is no page {page}	tệp PDF có {count} trang; không có trang {page}
+	the PDF cannot be read: {e}	không đọc được tệp PDF: {e}
+echo	PDF: {n} paths imported; {t} text blocks and {i} images skipped.	PDF: đã nhập {n} nét; bỏ qua {t} khối chữ và {i} ảnh.
+echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc được {path}: chọn tệp bằng Insert > Nhập PDF...
+	Đính kèm…	Đính kèm…
+	Đính kèm ảnh, PDF hoặc bản vẽ (Ctrl+V để dán ảnh)	Đính kèm ảnh, PDF hoặc bản vẽ (Ctrl+V để dán ảnh)
+	Đang tải lên…	Đang tải lên…
+	Đang xử lý…	Đang xử lý…
+	Lỗi: {reason}	Lỗi: {reason}
+	Bỏ tệp này	Bỏ tệp này
+	Chờ tệp tải lên xong	Chờ tệp tải lên xong
+	Tối đa 10 tệp mỗi tin nhắn.	Tối đa 10 tệp mỗi tin nhắn.
+	Máy chủ pi-core chưa hỗ trợ đính kèm từ UbotCAD.	Máy chủ pi-core chưa hỗ trợ đính kèm từ UbotCAD.
+	Files for the assistant	Tệp gửi Trợ lý AI
+	PDF Import...	Nhập PDF...
+	Đặt làm ảnh nền	Đặt làm ảnh nền
+	Nhập nét PDF	Nhập nét PDF
+	Mở một bản vẽ trước.	Mở một bản vẽ trước.
+	Đã đặt ảnh nền.	Đã đặt ảnh nền.
+	Đã đặt ảnh nền (chưa hiệu chỉnh tỷ lệ).	Đã đặt ảnh nền (chưa hiệu chỉnh tỷ lệ).
+	Chưa biết	Chưa biết
+	Không áp dụng	Không áp dụng
+	Vì sao cần: {why}	Vì sao cần: {why}
+	Chọn…	Chọn…
+	Có	Có
+	Không	Không
+	Tầng {n}	Tầng {n}
+	Trục X	Trục X
+	Trục Y	Trục Y
+	VD: 6000, 6000, 4500	VD: 6000, 6000, 4500
+	Chọn tệp…	Chọn tệp…
+	Đã gửi	Đã gửi
+	xong	xong
+	dở	dở
+	dở (hết hạn mức)	dở (hết hạn mức)
+	dở (lặp lỗi)	dở (lặp lỗi)
+	dở (mất kết nối)	dở (mất kết nối)
+	cần thông tin	cần thông tin
+	lỗi	lỗi
+	bị dừng	bị dừng
+	Đang giao cho {agent}…	Đang giao cho {agent}…
+	{n} bước	{n} bước
+	{line} sau {time}	{line} sau {time}
+	{line} · {n} bước	{line} · {n} bước
+	Bấm để xem câu trả lời	Bấm để xem câu trả lời
+	Vừa khung	Vừa khung
+	Lưu ảnh…	Lưu ảnh…
+	Bấm để phóng to	Bấm để phóng to
+	Tìm chat…	Tìm chat…
+	Không tìm thấy chat nào.	Không tìm thấy chat nào.
+	Đổi tên	Đổi tên
+	Xoá	Xoá
+	Xoá chat này? Không hoàn tác được.	Xoá chat này? Không hoàn tác được.
+	Thôi	Thôi
+	pi-core gặp lỗi. Thử lại sau.	pi-core gặp lỗi. Thử lại sau.
+	Không tìm thấy cuộc trò chuyện hoặc tệp này.	Không tìm thấy cuộc trò chuyện hoặc tệp này.
+	Yêu cầu không hợp lệ: {message}	Yêu cầu không hợp lệ: {message}
+	Máy này chưa được liên kết lại với pi-core.	Máy này chưa được liên kết lại với pi-core.
+	pi-core đang chuyển máy chủ cho cuộc trò chuyện này. Thử lại sau giây lát.	pi-core đang chuyển máy chủ cho cuộc trò chuyện này. Thử lại sau giây lát.
+	Trợ lý chưa có tài khoản mô hình. Nhờ quản trị kiểm tra.	Trợ lý chưa có tài khoản mô hình. Nhờ quản trị kiểm tra.
+	Tệp lớn hơn 50 MB.	Tệp lớn hơn 50 MB.
+	Loại tệp này chưa được hỗ trợ.	Loại tệp này chưa được hỗ trợ.
+	Biểu mẫu này đã được gửi hoặc đã hủy.	Biểu mẫu này đã được gửi hoặc đã hủy.
+	pi-core trả lời quá lâu. Thử lại.	pi-core trả lời quá lâu. Thử lại.
+	pi-core báo lỗi: {message}	pi-core báo lỗi: {message}
+	pi-core báo lỗi.	pi-core báo lỗi.
+	Chưa có agent nào bật công cụ UbotCAD.	Chưa có agent nào bật công cụ UbotCAD.
+	Lượt trả lời bị lỗi.	Lượt trả lời bị lỗi.
+	pi-core không gửi dữ liệu tệp.	pi-core không gửi dữ liệu tệp.
+	Dữ liệu tệp từ pi-core không đọc được ({e}).	Dữ liệu tệp từ pi-core không đọc được ({e}).
+	Không tìm thấy biểu mẫu này.	Không tìm thấy biểu mẫu này.
+	pi-core trả lời biểu mẫu không rõ.	pi-core trả lời biểu mẫu không rõ.
+	pi-core không gửi mã tệp.	pi-core không gửi mã tệp.
+	Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.	Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.
+	Huỷ lệnh của tôi	Huỷ lệnh của tôi
+	Bản vẽ này	Bản vẽ này
+	Chat khác	Chat khác
+	Bản vẽ này có chat: {title}	Bản vẽ này có chat: {title}
+	Dự án	Dự án
+	Không gắn dự án	Không gắn dự án
+	Dự án cho chat mới	Dự án cho chat mới
+	Lưu phiên bản	Lưu phiên bản
+	Lưu bản vẽ đang mở thành một phiên bản trong dự án	Lưu bản vẽ đang mở thành một phiên bản trong dự án
+	Đã lưu {path} phiên bản {revision} · kiểm nhanh: {errors} lỗi, {warnings} cảnh báo · kiểm theo tiêu chuẩn: {deep}	Đã lưu {path} phiên bản {revision} · kiểm nhanh: {errors} lỗi, {warnings} cảnh báo · kiểm theo tiêu chuẩn: {deep}
+	đang chạy	đang chạy
+	không có trên máy chủ	không có trên máy chủ
+	Chat chưa gắn dự án.	Chat chưa gắn dự án.
+	Bản vẽ không mở trên UbotCAD này.	Bản vẽ không mở trên UbotCAD này.
+	Bạn chưa có quyền vẽ trong dự án này.	Bạn chưa có quyền vẽ trong dự án này.
+	Bản vẽ đã duyệt hoặc phát hành; trưởng nhóm CAD phải trả về bản nháp trước.	Bản vẽ đã duyệt hoặc phát hành; trưởng nhóm CAD phải trả về bản nháp trước.
+	Mở	Mở
+	Extract Design Basis	Trích cơ sở thiết kế

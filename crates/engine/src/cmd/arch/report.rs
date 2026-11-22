@@ -1,7 +1,8 @@
 //! The `arch.apply` result within the read limit: a batch of hundreds of ops lists thousands of
-//! handles. Handle lists are cut first, then warnings, then whole op entries, and every cut is
-//! counted under `dropped`.
+//! handles. Handle lists are cut first, then the wall fills, then warnings, then whole op entries,
+//! and every cut is counted under `dropped`.
 
+use cadcraft_doc::Handle;
 use cadcraft_geom::Bounds2;
 use serde_json::{Value, json};
 
@@ -11,9 +12,19 @@ use crate::cmd::inquiry::budget::{Budget, READ_LIMIT};
 /// The share of the read limit the embedded check may take; the ops and warnings get the rest.
 pub(super) const CHECK_LIMIT: usize = READ_LIMIT / 2;
 
-pub(super) fn result(made: Vec<Made>, bbox: Bounds2, warnings: &[Warning], check: Value) -> Value {
+/// The batch's result; it also names the plot `scale` it drew at and the `standard` it drew by.
+pub(super) fn result(
+    made: Vec<Made>,
+    bbox: Bounds2,
+    warnings: &[Warning],
+    fills: &[Handle],
+    check: Value,
+    scale: &str,
+    standard: Option<&str>,
+) -> Value {
     let bbox = if bbox.is_empty() { Value::Null } else { json!([[bbox.min.x, bbox.min.y], [bbox.max.x, bbox.max.y]]) };
     let mut warnings: Vec<Value> = warnings.iter().map(|w| json!({"code": w.code, "op": w.op, "message": w.message})).collect();
+    let mut fills: Vec<String> = fills.iter().map(|h| h.hex()).collect();
     let lists: Vec<Vec<String>> = made.iter().map(|m| m.handles.iter().map(|h| h.hex()).collect()).collect();
     // Each entry is sized with the longest `dropped` count it could carry, so cutting its list
     // never pushes the result over the limit.
@@ -27,12 +38,17 @@ pub(super) fn result(made: Vec<Made>, bbox: Bounds2, warnings: &[Warning], check
             entry
         })
         .collect();
-    let frame = json!({"ops": [], "bbox": bbox, "warnings": [], "check": check, "dropped": {"handles": most, "warnings": most, "ops": most}});
+    let frame = json!({
+        "ops": [], "bbox": bbox, "warnings": [], "fills": [], "check": check, "scale": scale, "standard": standard,
+        "dropped": {"handles": most, "warnings": most, "fills": most, "ops": most},
+    });
     let fixed = frame.to_string().len();
     let budget = Budget::new(READ_LIMIT);
     let dropped_ops = budget.fit(&mut entries, fixed);
     let dropped_warnings = budget.fit(&mut warnings, fixed.saturating_add(Budget::size_of(&entries)));
-    let room = READ_LIMIT.saturating_sub(fixed.saturating_add(Budget::size_of(&entries)).saturating_add(Budget::size_of(&warnings)));
+    let listed = fixed.saturating_add(Budget::size_of(&entries)).saturating_add(Budget::size_of(&warnings));
+    let dropped_fills = budget.fit(&mut fills, listed);
+    let room = READ_LIMIT.saturating_sub(listed.saturating_add(Budget::size_of(&fills)));
     for entry in &mut entries {
         if let Some(o) = entry.as_object_mut() {
             o.remove("dropped");
@@ -53,9 +69,9 @@ pub(super) fn result(made: Vec<Made>, bbox: Bounds2, warnings: &[Warning], check
             dropped_handles += list.len() - n;
         }
     }
-    let mut out = json!({"ops": entries, "bbox": bbox, "warnings": warnings, "check": check});
-    if dropped_handles > 0 || dropped_warnings > 0 || dropped_ops > 0 {
-        out["dropped"] = json!({"handles": dropped_handles, "warnings": dropped_warnings, "ops": dropped_ops});
+    let mut out = json!({"ops": entries, "bbox": bbox, "warnings": warnings, "fills": fills, "check": check, "scale": scale, "standard": standard});
+    if dropped_handles > 0 || dropped_warnings > 0 || dropped_fills > 0 || dropped_ops > 0 {
+        out["dropped"] = json!({"handles": dropped_handles, "warnings": dropped_warnings, "fills": dropped_fills, "ops": dropped_ops});
     }
     out
 }

@@ -244,7 +244,13 @@ pub(crate) fn insert_with(
     values: &serde_json::Map<String, Value>,
 ) -> Result<Handle> {
     let blk = s.doc()?.block(name).cloned().ok_or_else(|| EngineError::Other(format!("Block \"{name}\" not found.")))?;
-    let mut ins = insert_entity(&blk, at, scale, rotation, base);
+    s.add_entity(EntityKind::Insert(reference(&blk, at, scale, rotation, base, values)))
+}
+
+/// A reference to `blk` as INSERT places it (see [`insert_entity`]), its attributes taking
+/// `values` by tag and their defaults otherwise.
+pub(crate) fn reference(blk: &Block, at: Vec2, scale: Vec2, rotation: f64, base: Option<Vec2>, values: &serde_json::Map<String, Value>) -> Insert {
+    let mut ins = insert_entity(blk, at, scale, rotation, base);
     let m = ins.transform(blk.base.xy());
     for e in blk.entities.iter() {
         if let EntityKind::AttDef(ad) = &e.kind {
@@ -271,7 +277,7 @@ pub(crate) fn insert_with(
             });
         }
     }
-    s.add_entity(EntityKind::Insert(ins))
+    ins
 }
 
 fn run_block(s: &mut Session, p: &Value) -> Result<Value> {

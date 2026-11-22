@@ -29,6 +29,21 @@ pub struct ChatSummary {
     pub title: String,
     /// When the chat was last active: an RFC 3339 time as pi-core sent it.
     pub updated: String,
+    /// Its latest message was about the drawing in view.
+    pub this_drawing: bool,
+    /// The CAD project the chat belongs to.
+    pub project_id: Option<String>,
+}
+
+/// A chat whose messages match a search (`sessions.search`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SearchHit {
+    /// pi-core's session id.
+    pub id: String,
+    /// Empty until pi-core names the chat.
+    pub title: String,
+    /// The matching text with some context around it.
+    pub snippet: String,
 }
 
 /// The open chat.
@@ -54,6 +69,8 @@ pub struct Conversation {
 pub enum ChatMessage {
     /// What the user typed.
     User(String),
+    /// What the user pointed at with the message that follows, e.g. "Đã chỉ: 1 điểm, 3 đối tượng".
+    Pointed { summary: String },
     /// The assistant's reply, in Markdown.
     Assistant(String),
     /// One tool call.
@@ -68,8 +85,111 @@ pub enum ChatMessage {
     },
     /// A file the user attached or a tool produced; [`super::AssistantHost::file`] fetches it.
     File { id: String, name: String, mime: String, size: u64 },
-    /// Something only the web app can show (a plan card, a delegated task, a notice…).
+    /// A form the assistant asked the user to fill (`form_request`).
+    Form(FormCard),
+    /// Tasks the assistant handed to other assistants (`delegate`).
+    Delegate(DelegateCard),
+    /// Something only the web app can show (a plan card, a notice…).
     Unsupported,
+}
+
+/// Where a delegated task stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DelegateStatus {
+    Running,
+    Completed,
+    /// Stopped before the end; pi-core's reason (`quota`, `loop_guard`, `connectivity`) when it gave one.
+    Partial(Option<String>),
+    NeedsInput,
+    Failed,
+    Interrupted,
+}
+
+/// One tool call of a delegated task.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepStatus {
+    Running,
+    Done,
+    Error,
+}
+
+/// One task of a `delegate` call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DelegateTask {
+    pub agent: String,
+    /// The region id the task was limited to.
+    pub region: Option<String>,
+    pub status: DelegateStatus,
+    /// Its tool calls, oldest first; only seen live, never in history.
+    pub steps: Vec<(String, StepStatus)>,
+    /// When the panel saw it start (Unix ms).
+    pub started_ms: Option<u64>,
+    /// How long it ran, as pi-core measured it.
+    pub elapsed_ms: Option<u64>,
+    pub answer: String,
+}
+
+/// A `delegate` call and its tasks, in the call's order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DelegateCard {
+    pub call_id: String,
+    pub tasks: Vec<DelegateTask>,
+}
+
+/// What a form field takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldKind {
+    Text,
+    Number,
+    Enum,
+    Boolean,
+    /// One height per level.
+    Levels,
+    /// Axis spacings in X and in Y.
+    Grid,
+    /// Files the user uploads.
+    File,
+}
+
+/// One question of a form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormField {
+    pub id: String,
+    pub label: String,
+    pub kind: FieldKind,
+    pub unit: Option<String>,
+    /// The choices of an enum field: (value, label).
+    pub options: Vec<(String, String)>,
+    /// Why the assistant needs it, shown under the field.
+    pub why: String,
+    pub allow_unknown: bool,
+    pub allow_not_applicable: bool,
+}
+
+/// A form card: pi-core's `form_request` details.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormCard {
+    /// The id [`super::AssistantHost::submit_form`] takes.
+    pub instance_id: String,
+    pub form_id: String,
+    pub title: String,
+    pub fields: Vec<FormField>,
+    /// field id → the known value as compact JSON
+    pub known: Vec<(String, String)>,
+    /// the user turn that answered it, when the transcript has one
+    pub submitted: Option<String>,
+}
+
+/// How the answer to a form card is getting to pi-core.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum FormState {
+    #[default]
+    Idle,
+    Sending,
+    /// pi-core refused some answers: (field id, why).
+    Invalid(Vec<(String, String)>),
+    Failed(String),
+    Submitted,
 }
 
 /// A tool call waiting for the user's decision.
@@ -115,6 +235,30 @@ pub struct AgentChoice {
     pub loaded: bool,
 }
 
+/// A CAD project the user owns or is a CAD member of.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub owner: bool,
+    /// The user's CAD roles in it, e.g. `drafter`.
+    pub roles: Vec<String>,
+}
+
+/// The project picker: new chats start in `selected`; an open chat keeps its own project.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProjectChoice {
+    pub projects: Vec<Project>,
+    /// `None`: new chats belong to no project.
+    pub selected: Option<String>,
+    /// The list has arrived, so an empty one means there is none.
+    pub loaded: bool,
+    /// The pi-core server offers projects to the panel; the picker is hidden otherwise.
+    pub available: bool,
+    /// The open chat already belongs to `selected`, so the choice cannot change.
+    pub locked: bool,
+}
+
 /// A file's bytes, fetched over the chat connection once and kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileFetch {
@@ -122,4 +266,28 @@ pub enum FileFetch {
     /// The bytes and their MIME type.
     Ready(Arc<[u8]>, String),
     Failed(String),
+}
+
+/// How a file the user added to the next message is getting to pi-core.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UploadStatus {
+    Uploading,
+    /// pi-core has it and is reading it; a message can carry it once it is ready.
+    Processing,
+    /// Ready to send: pi-core's file id.
+    Ready(String),
+    /// Why it cannot be sent; the user removes it.
+    Failed(String),
+    /// The pi-core server predates uploads from UbotCAD.
+    Unsupported,
+}
+
+/// A file the user added to the next message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Upload {
+    pub name: String,
+    /// Empty until pi-core has stored it.
+    pub mime: String,
+    pub size: u64,
+    pub status: UploadStatus,
 }

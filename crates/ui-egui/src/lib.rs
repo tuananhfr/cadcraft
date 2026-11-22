@@ -40,6 +40,7 @@ pub mod fullscreen;
 pub mod hatchdlg;
 mod mtext_editor;
 pub mod notifications;
+pub mod pdf_import;
 pub mod spacemouse;
 // The External References palette.
 pub mod image_attach;
@@ -321,13 +322,60 @@ impl Services {
     }
 }
 
-/// What a pi-core agent's turn created or changed in one tab (`DocState::uid`), shown until the
-/// user starts a command there or the session's next turn edits.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AiHighlight {
+/// How an AI turn stands: still drawing, or ended as pi-core said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AiTurnStatus {
+    Open,
+    Completed,
+    Aborted,
+    Error,
+}
+
+/// Where an [`AiMark`] points.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AiMarkShape {
+    At(cadcraft_geom::Vec2),
+    Window(cadcraft_geom::Vec2, cadcraft_geom::Vec2),
+    Handles(Vec<cadcraft_engine::doc::Handle>),
+}
+
+/// A place the AI marked for the user.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AiMark {
+    pub label: String,
+    pub shape: AiMarkShape,
+}
+
+/// One pi-core agent turn on one tab (`DocState::uid`), kept until the user keeps or discards it,
+/// whatever the user does meanwhile.
+#[derive(Clone, Debug)]
+pub struct AiTurn {
     pub uid: u64,
+    /// The chat the user talks to: the request's `turn`, else its own session.
+    pub root: String,
+    /// `root` came from the request's `turn`, so pi-core is told when the user discards the turn.
+    pub from_turn: bool,
+    pub ledger: cadcraft_engine::ai_turn::TurnLedger,
+    pub status: AiTurnStatus,
+    pub marks: Vec<AiMark>,
+    /// "Tô sáng": the canvas highlights what the turn drew.
+    pub highlight: bool,
+    pub last_edit: std::time::Instant,
+}
+
+/// Turns kept at once; making one more keeps the oldest.
+pub const MAX_AI_TURNS: usize = 8;
+
+/// An AI turn the user discarded, for pi-core to tell the model (device protocol 4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AiDiscard {
+    /// The chat whose turn it was: the request's `turn`.
     pub session: String,
-    pub handles: Vec<cadcraft_engine::doc::Handle>,
+    /// The tab's `DocState::uid` in decimal.
+    pub drawing: String,
+    pub objects: usize,
+    /// Changes outside model space were not undone.
+    pub partial: bool,
 }
 
 pub struct CadApp {
@@ -357,7 +405,10 @@ pub struct CadApp {
     pub account: account::State,
     pub updates: updates::State,
     pub picore: picore::State,
-    pub ai_highlight: Option<AiHighlight>,
+    /// pi-core agent turns awaiting Keep or Discard, oldest first.
+    pub ai_turns: Vec<AiTurn>,
+    /// Discards not yet sent to pi-core; the host empties it each frame.
+    pub ai_discards: Vec<AiDiscard>,
     /// The "Trợ lý AI" panel's draft, chat list and other view state ([`assistant::panel`]).
     pub assistant: assistant::panel::State,
     pub cmd: cmdline::CmdLine,
@@ -454,7 +505,8 @@ impl CadApp {
             account: account::State::default(),
             updates: updates::State::default(),
             picore: picore::State::default(),
-            ai_highlight: None,
+            ai_turns: Vec::new(),
+            ai_discards: Vec::new(),
             assistant: assistant::panel::State::default(),
             cmd: cmdline::CmdLine::default(),
             status: None,
@@ -562,6 +614,54 @@ impl CadApp {
     pub fn with_control(mut self, rx: Receiver<ControlRequest>) -> Self {
         self.control_rx = Some(rx);
         self
+    }
+
+    /// The open turn of `root` on tab `uid`, made from the tab as it is now when there is none.
+    /// Making one keeps an ended turn of the same tab and chat, and the oldest beyond
+    /// [`MAX_AI_TURNS`].
+    pub fn ai_turn_mut(&mut self, uid: u64, root: &str) -> &mut AiTurn {
+        let same = |turn: &AiTurn| turn.uid == uid && turn.root == root;
+        if let Some(at) = self.ai_turns.iter().position(|turn| same(turn) && turn.status == AiTurnStatus::Open) {
+            return &mut self.ai_turns[at];
+        }
+        self.ai_turns.retain(|turn| !same(turn));
+        let excess = (self.ai_turns.len() + 1).saturating_sub(MAX_AI_TURNS);
+        self.ai_turns.drain(..excess);
+        let (base, depth) = match self.session.docs.iter().find(|doc| doc.uid == uid) {
+            Some(doc) => (doc.doc.clone(), doc.undo.len()),
+            // The tab is gone: the turn goes with the next `observe`.
+            None => (std::sync::Arc::new(cadcraft_doc::Drawing::default()), 0),
+        };
+        let at = self.ai_turns.len();
+        self.ai_turns.push(AiTurn {
+            uid,
+            root: root.to_owned(),
+            from_turn: false,
+            ledger: cadcraft_engine::ai_turn::TurnLedger::new(base, depth),
+            status: AiTurnStatus::Open,
+            marks: Vec::new(),
+            highlight: true,
+            last_edit: std::time::Instant::now(),
+        });
+        &mut self.ai_turns[at]
+    }
+
+    /// Keep: the turn's work stays and its card and highlight go.
+    pub fn ai_turn_keep(&mut self, index: usize) {
+        if index < self.ai_turns.len() {
+            self.ai_turns.remove(index);
+        }
+    }
+
+    /// Discard: take the turn back (one step the user can undo) and queue the notice to pi-core.
+    pub fn ai_turn_discard(&mut self, index: usize) -> Result<cadcraft_engine::ai_turn::DiscardReport, String> {
+        let turn = self.ai_turns.get(index).ok_or_else(|| cadcraft_engine::EngineError::NoDocument.to_string())?;
+        let report = self.session.ai_turn_discard(turn.uid, &turn.ledger).map_err(|error| error.to_string())?;
+        let turn = self.ai_turns.remove(index);
+        if turn.from_turn {
+            self.ai_discards.push(AiDiscard { session: turn.root, drawing: turn.uid.to_string(), objects: report.objects, partial: report.partial });
+        }
+        Ok(report)
     }
 
     /// Run a command programmatically (or a UI command).
@@ -991,6 +1091,8 @@ impl CadApp {
         wsprofile::apply::remap_screen(self, ctx);
         wsprofile::tick(self, ctx);
         menus::shortcuts(self, ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        assistant::panel::take_drops(self, ctx);
         #[cfg(not(target_arch = "wasm32"))]
         for f in ctx.input(|i| i.raw.dropped_files.clone()) {
             let p = f.path().to_string_lossy().to_string();

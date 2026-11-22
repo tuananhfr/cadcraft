@@ -7,9 +7,11 @@
 -xref	cad.other.-xref
 3dorbit	cad.other.3dorbit
 3dpoly	cad.draw.3dpoly
+ai.discard	cad.other.ai.discard
 ai_deselect	cad.other.ai_deselect
 aiobjectscaleadd	cad.modify.aiobjectscaleadd
 aiobjectscaleremove	cad.modify.aiobjectscaleremove
+aipick	cad.other.aipick
 aliasedit	cad.other.aliasedit
 align	cad.modify.align
 angle.measure	cad.tools.angle.measure
@@ -72,6 +74,7 @@ bvhide	cad.tools.bvhide
 bvshow	cad.tools.bvshow
 bvstate	cad.tools.bvstate
 cal	cad.tools.cal
+calibrate	cad.other.calibrate
 centerline	cad.draw.centerline
 centermark	cad.draw.centermark
 chamfer	cad.modify.chamfer
@@ -159,8 +162,11 @@ divide	cad.draw.divide
 document.bytes	cad.other.document.bytes
 document.switch	cad.other.document.switch
 donut	cad.draw.donut
+drawing.basis_extract	cad.other.drawing.basis_extract
 drawing.check	cad.other.drawing.check
+drawing.detect	cad.other.drawing.detect
 drawing.inspect	cad.other.drawing.inspect
+drawing.locate	cad.other.drawing.locate
 drawing.profile	cad.other.drawing.profile
 drawing.query	cad.other.drawing.query
 drawingrecovery	cad.file.drawingrecovery
@@ -321,6 +327,7 @@ pasteblock	cad.edit.pasteblock
 pasteclip	cad.edit.pasteclip
 pasteorig	cad.edit.pasteorig
 pdfbook	cad.file.pdfbook
+pdfimport	cad.other.pdfimport
 pedit	cad.modify.pedit
 pickstyle	cad.other.pickstyle
 pline	cad.draw.pline
@@ -375,10 +382,12 @@ selectsimilar	cad.other.selectsimilar
 setvar	cad.tools.setvar
 shapes	cad.other.shapes
 share	cad.other.share
+sheet.make	cad.other.sheet.make
 snap	cad.other.snap
 spline	cad.draw.spline
 spline.cv	cad.draw.spline.cv
 splinedit	cad.modify.splinedit
+standard.apply	cad.other.standard.apply
 status	cad.tools.status
 stretch	cad.modify.stretch
 style	cad.format.style
@@ -432,6 +441,7 @@ ubplot.scan	cad.other.ubplot.scan
 ubplot.templates	cad.other.ubplot.templates
 ucs	cad.tools.ucs
 ucsicon	cad.other.ucsicon
+underlay	cad.other.underlay
 undo	cad.other.undo
 ungroup	cad.tools.ungroup
 union	cad.modify.union

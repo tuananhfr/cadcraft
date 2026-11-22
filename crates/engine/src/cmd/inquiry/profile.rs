@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 
 use super::budget::{Budget, READ_LIMIT};
 use super::query::{num, point_json, text_parts, truncated};
+use crate::cmd::arch::{agent_section, building_section};
+use crate::ucs;
 use crate::{Result, Session};
 
 const LABELS: usize = 50;
@@ -25,6 +27,8 @@ struct LayerRow {
     on: bool,
     frozen: bool,
     locked: bool,
+    linetype: String,
+    lineweight: String,
 }
 
 #[derive(Serialize)]
@@ -35,6 +39,7 @@ struct BlockRow {
 
 struct Label {
     text: String,
+    legacy: Option<&'static str>,
     at: cadcraft_geom::Vec2,
     height: f64,
     count: usize,
@@ -43,6 +48,8 @@ struct Label {
 #[derive(Serialize)]
 struct LabelRow {
     text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    legacy: Option<&'static str>,
     at: Value,
     height: Value,
     count: usize,
@@ -77,16 +84,63 @@ fn unit_name(insunits: i64) -> &'static str {
 fn units(d: &Drawing, longest_side: Option<f64>) -> Value {
     let insunits = d.header.i64("INSUNITS", 0);
     let measurement = d.header.i64("MEASUREMENT", 1);
-    let (name, inferred) = if insunits == 0 {
-        match longest_side {
-            None => ("mm", true),
-            Some(side) if side >= MM_EXTENT => ("mm", true),
-            Some(_) => ("unknown", false),
-        }
-    } else {
-        (unit_name(insunits), false)
-    };
+    let (name, inferred) = named_units(insunits, longest_side);
     json!({ "insunits": insunits, "measurement": measurement, "name": name, "inferred": inferred })
+}
+
+/// The unit name and whether it was inferred: a unitless drawing reads as millimetres when empty or large enough.
+fn named_units(insunits: i64, longest_side: Option<f64>) -> (&'static str, bool) {
+    if insunits != 0 {
+        return (unit_name(insunits), false);
+    }
+    match longest_side {
+        None => ("mm", true),
+        Some(side) if side >= MM_EXTENT => ("mm", true),
+        Some(_) => ("unknown", false),
+    }
+}
+
+/// The drawing's unit name as `drawing.profile` reports it.
+pub(crate) fn units_name(d: &Drawing) -> &'static str {
+    let ext = d.extents(&Space::Model);
+    let longest = (!ext.is_empty()).then(|| ext.width().max(ext.height()));
+    named_units(d.header.i64("INSUNITS", 0), longest).0
+}
+
+/// The model-space UCS, or `None` in the World.
+fn ucs_row(d: &Drawing) -> Option<Value> {
+    let f = ucs::current(d, &Space::Model);
+    if f.is_world() {
+        return None;
+    }
+    let name = ucs::current_name(d, &Space::Model);
+    Some(json!({
+        "name": if name.is_empty() { Value::Null } else { json!(name) },
+        "origin": point_json(f.origin),
+        "angle": num(f.angle.to_degrees()),
+    }))
+}
+
+/// The xrefs attached to the drawing, with their references in model space and the layouts.
+fn xref_rows(d: &Drawing) -> Vec<Value> {
+    let mut refs: BTreeMap<&str, usize> = d.blocks.values().filter(|b| b.xref_path.is_some()).map(|b| (b.name.as_str(), 0)).collect();
+    if refs.is_empty() {
+        return Vec::new();
+    }
+    let spaces = std::iter::once(d.model.iter()).chain(d.layouts.iter().map(|l| l.entities.iter()));
+    for e in spaces.flatten() {
+        if let EntityKind::Insert(i) = &e.kind
+            && let Some(n) = refs.get_mut(i.block.as_str())
+        {
+            *n += 1;
+        }
+    }
+    refs.into_iter()
+        .filter_map(|(name, references)| {
+            let b = d.blocks.get(name)?;
+            Some(json!({ "name": name, "status": b.xref_status.label(), "references": references }))
+        })
+        .collect()
 }
 
 fn color_name(c: cadcraft_color::Color) -> String {
@@ -111,9 +165,10 @@ pub(super) fn run(s: &mut Session, _p: &Value) -> Result<Value> {
         if let EntityKind::Insert(i) = &e.kind {
             *inserts.entry(i.block.clone()).or_default() += 1;
         }
-        for t in text_parts(e) {
+        for t in text_parts(d, e) {
             let label = labels.entry(t.value.clone()).or_insert_with(|| Label {
                 text: truncated(&t.value, LABEL_TEXT_CAP),
+                legacy: t.legacy,
                 at: t.at.xy(),
                 height: t.height,
                 count: 0,
@@ -141,6 +196,8 @@ pub(super) fn run(s: &mut Session, _p: &Value) -> Result<Value> {
             on: l.on,
             frozen: l.frozen,
             locked: l.locked,
+            linetype: l.linetype.clone(),
+            lineweight: l.lineweight.name(),
         })
         .collect();
     layers.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
@@ -154,8 +211,10 @@ pub(super) fn run(s: &mut Session, _p: &Value) -> Result<Value> {
     let mut ranked: Vec<Label> = labels.into_values().collect();
     ranked.sort_by(|a, b| b.height.total_cmp(&a.height).then_with(|| a.text.cmp(&b.text)));
     ranked.truncate(LABELS);
-    let labels: Vec<LabelRow> =
-        ranked.into_iter().map(|l| LabelRow { text: l.text, at: point_json(l.at), height: num(l.height), count: l.count }).collect();
+    let labels: Vec<LabelRow> = ranked
+        .into_iter()
+        .map(|l| LabelRow { text: l.text, legacy: l.legacy, at: point_json(l.at), height: num(l.height), count: l.count })
+        .collect();
 
     let layouts: Vec<Value> = std::iter::once(json!({ "name": "Model", "entityCount": d.model.len() }))
         .chain(d.layouts.iter().map(|l| json!({ "name": l.name, "entityCount": l.entities.len() })))
@@ -167,6 +226,23 @@ pub(super) fn run(s: &mut Session, _p: &Value) -> Result<Value> {
         "entityCount": d.entity_count(),
         "counts": counts,
     });
+    // Before the size of the fixed part is taken, so the lists shrink to leave it room.
+    if let (Some(agent), Some(o)) = (agent_section(d), out.as_object_mut()) {
+        o.insert("agent".into(), agent);
+    }
+    if let (Some(building), Some(o)) = (building_section(d), out.as_object_mut()) {
+        o.insert("building".into(), building);
+    }
+    if let (Some(ucs), Some(o)) = (ucs_row(d), out.as_object_mut()) {
+        o.insert("ucs".into(), ucs);
+    }
+    let mut xrefs = xref_rows(d);
+    let has_xrefs = !xrefs.is_empty();
+    // Capped like the style lists, since the fixed part never shrinks.
+    let xrefs_dropped = Budget::new(NAMES_SHARE).fit(&mut xrefs, 0);
+    if let (true, Some(o)) = (has_xrefs, out.as_object_mut()) {
+        o.insert("xrefs".into(), Value::Array(xrefs));
+    }
     let fixed = serde_json::to_string(&out).map_or(0, |t| t.len()).saturating_add(FRAME);
     let mut lists = [
         ("labels", labels.iter().map(|r| json!(r)).collect::<Vec<_>>()),
@@ -193,6 +269,9 @@ pub(super) fn run(s: &mut Session, _p: &Value) -> Result<Value> {
         for ((key, list), n) in lists.into_iter().zip(dropped) {
             o.insert(key.into(), Value::Array(list));
             counts.insert(key.into(), json!(n));
+        }
+        if has_xrefs {
+            counts.insert("xrefs".into(), json!(xrefs_dropped));
         }
         o.insert("dropped".into(), Value::Object(counts));
     }

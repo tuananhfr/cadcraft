@@ -24,6 +24,8 @@ log = { workspace = true }
 sha2 = { workspace = true }
 # R-tree spatial index for picking, window selection and object snaps (MIT OR Apache-2.0).
 rstar = { version = "0.12", default-features = false }
+# NFC for room names the drafting standard's rules match (MIT OR Apache-2.0; already in the lock for ui-egui).
+unicode-normalization = "0.1.26"
 
 [dev-dependencies]
 # Real DXF files for the external reference tests (io is a lower layer).

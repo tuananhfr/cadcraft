@@ -32,18 +32,41 @@ fn clipboard_png() -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Where a pasted picture goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PasteTarget {
+    /// IMAGEATTACH on the drawing.
+    Canvas,
+    /// The assistant panel's next message.
+    Panel,
+    /// Another text field has the keys and keeps the key press.
+    Ignore,
+}
+
+fn paste_target(wants_keyboard: bool, panel_focused: bool) -> PasteTarget {
+    match (wants_keyboard, panel_focused) {
+        (true, true) => PasteTarget::Panel,
+        (true, false) => PasteTarget::Ignore,
+        (false, _) => PasteTarget::Canvas,
+    }
+}
+
 /// Before the app sees this frame's input: a Ctrl+V with a picture on the clipboard starts
-/// IMAGEATTACH with it and is taken out of the input; otherwise the key goes on to PASTECLIP.
-/// A text field with the focus keeps the key.
+/// IMAGEATTACH with it, or adds it to the assistant's next message when the panel's input has the
+/// keys, and is taken out of the input; otherwise the key goes on to PASTECLIP.
 pub fn hook(app: &mut cadcraft_ui_egui::CadApp, ctx: &egui::Context, raw: &mut egui::RawInput) {
     offer_sheet_html(ctx, raw);
     let Some(at) = untexted_paste(raw) else { return };
-    if ctx.egui_wants_keyboard_input() {
+    let target = paste_target(ctx.egui_wants_keyboard_input(), cadcraft_ui_egui::assistant::panel::input_focused(app));
+    if target == PasteTarget::Ignore {
         return;
     }
     let Some(png) = clipboard_png() else { return };
     raw.events.remove(at);
-    app.attach_image_bytes("clipboard.png", png);
+    match target {
+        PasteTarget::Panel => cadcraft_ui_egui::assistant::panel::paste_image(app, png),
+        _ => app.attach_image_bytes("clipboard.png", png),
+    }
 }
 
 /// A text paste of spreadsheet cells: Excel's HTML on the clipboard tells their merged cells and
@@ -77,5 +100,13 @@ mod tests {
         assert_eq!(untexted_paste(&raw), None);
         raw.events = vec![key(egui::Key::V, true), egui::Event::Paste("LINE".into())];
         assert_eq!(untexted_paste(&raw), None);
+    }
+
+    #[test]
+    fn paste_target_routes_the_key() {
+        assert_eq!(paste_target(true, true), PasteTarget::Panel);
+        assert_eq!(paste_target(true, false), PasteTarget::Ignore);
+        assert_eq!(paste_target(false, true), PasteTarget::Canvas);
+        assert_eq!(paste_target(false, false), PasteTarget::Canvas);
     }
 }

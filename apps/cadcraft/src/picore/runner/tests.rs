@@ -14,10 +14,20 @@ fn app() -> CadApp {
     app
 }
 
-use crate::picore::protocol::{PROTOCOL_1, PROTOCOL_2, PROTOCOL_3};
+use crate::picore::protocol::{PROTOCOL_1, PROTOCOL_2, PROTOCOL_3, PROTOCOL_4, TurnStatus};
+use cadcraft_ui_egui::{AiDiscard, AiTurnStatus};
 
 fn request(session: &str, tool: &str, args: Value, drawing: Option<String>) -> Request {
-    Request { id: "r".into(), session: session.into(), tool: tool.into(), arguments: args, drawing, background: false }
+    Request {
+        id: "r".into(),
+        session: session.into(),
+        tool: tool.into(),
+        arguments: args,
+        drawing,
+        background: false,
+        turn: None,
+        confirm: Vec::new(),
+    }
 }
 
 /// A protocol-1 request, with the chat's binding.
@@ -254,6 +264,53 @@ fn save_rejects_bad_stem() {
     assert!(valid_stem(&"ă".repeat(100)));
 }
 
+/// A `save` on the active tab at `protocol`.
+fn save_at(runner: &mut Runner, app: &mut CadApp, protocol: u32, args: Value) -> Reply {
+    runner.run(app, &egui::Context::default(), protocol, &request("s1", "save", args, None)).reply
+}
+
+/// A tab with a circle and a layout `KT-101`; returns its save stem.
+fn with_sheet(app: &mut CadApp) -> String {
+    app.session.execute("circle", &json!({"center": [0, 0], "radius": 5})).unwrap();
+    app.session.execute("layout.new", &json!({"name": "KT-101"})).unwrap();
+    title_stem(&app.session.state().unwrap().title)
+}
+
+#[test]
+fn save_prints_a_layout() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let stem = with_sheet(&mut app);
+    let reply = save_at(&mut runner, &mut app, PROTOCOL_4, json!({"format": "pdf", "layout": "KT-101"}));
+    let text = done(&reply);
+    let Reply::Done { file: Some(file), .. } = &reply else { panic!("no file: {reply:?}") };
+    assert_eq!(file.name, format!("{stem}.pdf"));
+    assert!(base64_decode(&file.data).unwrap().starts_with(b"%PDF"));
+    assert!(text.contains("KT-101"), "{text}");
+    assert!(!text.contains(&file.data), "the file is not repeated in the text");
+}
+
+#[test]
+fn save_layout_needs_pdf() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let stem = with_sheet(&mut app);
+    let (error, message) = refused(&save_at(&mut runner, &mut app, PROTOCOL_4, json!({"format": "dwg", "layout": "KT-101"})));
+    assert_eq!((error, message.as_str()), (ErrorCode::BadRequest, "`layout` needs format pdf."));
+    // pi-core sends `layout` only to a protocol-4 app; an older request saves as before.
+    let reply = save_at(&mut runner, &mut app, PROTOCOL_3, json!({"format": "dwg", "layout": "KT-101"}));
+    let Reply::Done { file: Some(file), .. } = &reply else { panic!("no file: {reply:?}") };
+    assert_eq!(file.name, format!("{stem}.dwg"));
+}
+
+#[test]
+fn save_unknown_layout_is_an_error_result() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    with_sheet(&mut app);
+    let reply = save_at(&mut runner, &mut app, PROTOCOL_4, json!({"format": "pdf", "layout": "NOPE"}));
+    let text = error_text(&reply);
+    assert!(text.contains("NOPE"), "{text}");
+    assert!(matches!(reply, Reply::Done { file: None, .. }), "{reply:?}");
+}
+
 #[test]
 fn open_rejects_over_50_mib() {
     let (mut runner, mut app) = (Runner::default(), app());
@@ -460,11 +517,13 @@ fn list_drawings_lists_tabs_in_order_with_viewing() {
     assert_eq!(answer.drawing, None);
     let list: Value = serde_json::from_str(&done(&answer.reply)).unwrap();
     let title = app.session.docs[0].title.clone();
+    let key = |index: usize| app.session.docs[index].doc.agent.key.clone();
+    assert!(key(0).is_some() && key(0) != key(1), "every tab has its own drawing key");
     assert_eq!(
         list,
         json!({"drawings": [
-            {"id": a.to_string(), "title": title, "modified": true, "viewing": true},
-            {"id": b.to_string(), "title": "Mặt bằng.dwg", "modified": false, "viewing": false},
+            {"id": a.to_string(), "title": title, "modified": true, "viewing": true, "key": key(0)},
+            {"id": b.to_string(), "title": "Mặt bằng.dwg", "modified": false, "viewing": false, "key": key(1)},
         ]})
     );
     let mut empty = CadApp::new(Session::empty(), Services::default());
@@ -700,9 +759,9 @@ fn protocol_3_execute_opens_a_group_and_turn_end_closes_it() {
         done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(x), None).reply);
         assert_eq!(app.session.docs[index].ai_group.as_deref(), Some("s1"));
     }
-    runner.turn_end(&mut app, "s2");
+    runner.turn_end(&mut app, "s2", None);
     assert_eq!(app.session.docs[index].ai_group.as_deref(), Some("s1"), "another session's turn_end");
-    runner.turn_end(&mut app, "s1");
+    runner.turn_end(&mut app, "s1", None);
     assert_eq!(app.session.docs[index].ai_group, None);
     assert_eq!(entities(&app, index), 2);
     assert_eq!(app.session.docs[index].undo.len(), 1);
@@ -717,10 +776,10 @@ fn protocol_2_does_not_group() {
     for x in [0.0, 20.0] {
         done(&run2(&mut runner, &mut app, "execute", circle_at(x), None).reply);
     }
-    runner.turn_end(&mut app, "s1");
+    runner.turn_end(&mut app, "s1", None);
     assert_eq!(app.session.docs[index].ai_group, None);
     assert_eq!(app.session.docs[index].undo.len(), 2);
-    assert!(app.ai_highlight.is_none(), "protocol 2 highlights nothing");
+    assert!(app.ai_turns.is_empty(), "protocol 2 keeps no turn");
 }
 
 #[test]
@@ -797,23 +856,23 @@ fn highlight_holds_this_turns_new_and_changed_handles() {
     done(&run3(&mut runner, &mut app, "s1", "execute", moved, None).reply);
     done(&run3(&mut runner, &mut app, "s1", "inspect_drawing", json!({}), None).reply);
     let highlighted = |app: &CadApp| {
-        let highlight = app.ai_highlight.as_ref().expect("a highlight");
-        assert_eq!((highlight.uid, highlight.session.as_str()), (uid, "s1"));
-        assert_eq!(highlight.handles.iter().collect::<BTreeSet<_>>().len(), highlight.handles.len(), "each handle once");
-        highlight.handles.iter().copied().collect::<BTreeSet<_>>()
+        assert_eq!(app.ai_turns.len(), 1, "one turn");
+        let turn = &app.ai_turns[0];
+        assert_eq!((turn.uid, turn.root.as_str()), (uid, "s1"));
+        let summary = turn.ledger.summary();
+        summary.added.iter().chain(&summary.changed).copied().collect::<BTreeSet<_>>()
     };
     assert_eq!(highlighted(&app), BTreeSet::from([circle, line]));
-    runner.turn_end(&mut app, "s1");
+    runner.turn_end(&mut app, "s1", None);
     runner.observe(&mut app);
-    assert_eq!(highlighted(&app), BTreeSet::from([circle, line]), "the highlight stays after the turn");
+    assert_eq!(highlighted(&app), BTreeSet::from([circle, line]), "the turn stays after its end");
     done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(900.0), None).reply);
     let second = *model(&app, index).iter().find(|handle| ![line, circle].contains(handle)).unwrap();
-    assert_eq!(highlighted(&app), BTreeSet::from([second]), "the next turn's first edit replaces it");
+    assert_eq!(highlighted(&app), BTreeSet::from([second]), "the next turn's first edit keeps the ended one");
     runner.observe(&mut app);
-    assert!(app.ai_highlight.is_some(), "nothing of the user's yet");
     app.start("line");
     runner.observe(&mut app);
-    assert!(app.ai_highlight.is_none(), "the user started a command on the tab");
+    assert_eq!(highlighted(&app), BTreeSet::from([second]), "the user's LINE keeps the turn");
     app.session.cancel();
 }
 
@@ -831,14 +890,14 @@ fn reconnect_and_tab_close_end_the_group() {
     assert_eq!((app.session.docs[0].undo.len(), app.session.docs[1].undo.len()), (1, 1));
     done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(20.0), Some(b)).reply);
     assert_eq!(app.session.docs[1].ai_group.as_deref(), Some("s1"));
-    assert_eq!(app.ai_highlight.as_ref().map(|highlight| highlight.uid), Some(b));
+    assert!(app.ai_turns.iter().any(|turn| turn.uid == b && turn.root == "s1"));
     app.session.execute("document.switch", &json!({"index": 1})).unwrap();
     app.session.execute("close", &json!({})).unwrap();
     assert!(app.session.docs.iter().all(|doc| doc.uid != b));
     assert!(!app.session.ai_group_end(b, "s1"), "the group went with its tab");
-    runner.turn_end(&mut app, "s1");
+    runner.turn_end(&mut app, "s1", None);
     runner.observe(&mut app);
-    assert!(app.ai_highlight.is_none(), "the highlighted tab is gone");
+    assert!(app.ai_turns.iter().all(|turn| turn.uid != b), "the turns of the closed tab are gone");
     done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(40.0), None).reply);
     assert_eq!(app.session.state().unwrap().uid, a);
     assert_eq!(app.session.state().unwrap().ai_group.as_deref(), Some("s1"));
@@ -864,11 +923,11 @@ fn a_read_only_execute_opens_no_group() {
         done(&run3(&mut runner, &mut app, "s1", "execute", read(command), None).reply);
         assert_eq!(app.session.docs[index].ai_group, None, "{command}");
     }
-    assert!(app.ai_highlight.is_none());
+    assert!(app.ai_turns.is_empty());
     done(&run3(&mut runner, &mut app, "s2", "execute", circle_at(0.0), None).reply);
     done(&run3(&mut runner, &mut app, "s1", "execute", read("drawing.profile"), None).reply);
     assert_eq!(app.session.docs[index].ai_group.as_deref(), Some("s2"), "a read leaves another session's group open");
-    assert_eq!(app.ai_highlight.as_ref().map(|highlight| highlight.session.as_str()), Some("s2"));
+    assert_eq!(app.ai_turns.iter().map(|turn| turn.root.as_str()).collect::<Vec<_>>(), vec!["s2"]);
 }
 
 #[test]
@@ -878,20 +937,23 @@ fn a_request_long_after_the_last_one_starts_a_new_highlight() {
     let mut app = app();
     let index = app.session.active;
     let uid = app.session.docs[index].uid;
-    let mut highlighting = turn::Highlighting::default();
-    let mut draw = |app: &mut CadApp, x: f64, at: Instant| {
+    let draw = |app: &mut CadApp, x: f64, at: Instant| {
         let before = app.session.docs[index].doc.clone();
+        turn::begin_edit(app, uid, "s1", false, at);
         app.session.execute("circle", &json!({"center": [x, 0], "radius": 5})).unwrap();
-        highlighting.record(app, "s1", uid, &before, at);
-        highlighting.seen(app);
-        app.ai_highlight.as_ref().map_or(0, |highlight| highlight.handles.len())
+        turn::record_edit(app, uid, "s1", &before, at);
+        app.ai_turns.iter().map(|turn| (turn.status, turn.ledger.summary().added.len())).collect::<Vec<_>>()
     };
     let start = Instant::now();
-    assert_eq!(draw(&mut app, 0.0, start), 1);
+    assert_eq!(draw(&mut app, 0.0, start), vec![(AiTurnStatus::Open, 1)]);
     // pi-core lost this turn's `turn_end`.
     let later = start + Duration::from_secs(30);
-    assert_eq!(draw(&mut app, 20.0, later), 2, "the same turn adds to the highlight");
-    assert_eq!(draw(&mut app, 40.0, later + turn::TURN_GAP + Duration::from_secs(1)), 1, "a request that late is the next turn's first edit");
+    assert_eq!(draw(&mut app, 20.0, later), vec![(AiTurnStatus::Open, 2)], "the same turn adds to it");
+    assert_eq!(
+        draw(&mut app, 40.0, later + turn::TURN_GAP + Duration::from_secs(1)),
+        vec![(AiTurnStatus::Open, 1)],
+        "a request that late ends the first turn, and the chat's next turn on the tab keeps it"
+    );
 }
 
 #[test]
@@ -901,4 +963,282 @@ fn reads_do_not_change_the_drawing() {
     assert!(!changes_drawing("execute", &json!({"command": "drawing.profile"})));
     assert!(changes_drawing("execute", &json!({"command": "arch.apply", "params": {}})));
     assert!(changes_drawing("command_line", &json!({"text": "LINE"})));
+}
+
+/// A protocol-4 `execute` of `session` on the active tab, part of `root`'s turn.
+fn run4(runner: &mut Runner, app: &mut CadApp, session: &str, root: &str, args: Value) -> Answer {
+    let request = Request { turn: Some(root.to_owned()), ..request(session, "execute", args, None) };
+    runner.run(app, &egui::Context::default(), PROTOCOL_4, &request)
+}
+
+#[test]
+fn delegates_of_one_chat_share_a_turn() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    for (session, x) in [("c1", 0.0), ("c2", 20.0)] {
+        done(&run4(&mut runner, &mut app, session, "root", circle_at(x)).reply);
+        assert_eq!(app.session.docs[index].ai_group.as_deref(), Some("root"), "{session}");
+    }
+    assert_eq!(app.ai_turns.len(), 1);
+    assert_eq!(app.ai_turns[0].root, "root");
+    assert_eq!(app.ai_turns[0].ledger.summary().added.len(), 2);
+    runner.turn_end(&mut app, "root", None);
+    assert_eq!(app.session.docs[index].ai_group, None);
+    assert_eq!(app.session.docs[index].undo.len(), 1, "one undo group");
+}
+
+#[test]
+fn turn_end_of_the_root_sets_the_status() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    done(&run4(&mut runner, &mut app, "c1", "root", circle_at(0.0)).reply);
+    assert_eq!(app.ai_turns[0].status, AiTurnStatus::Open);
+    runner.turn_end(&mut app, "root", Some(TurnStatus::Aborted));
+    assert_eq!(app.ai_turns[0].status, AiTurnStatus::Aborted);
+}
+
+#[test]
+fn turn_end_of_a_child_does_not_end_the_root_turn() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    done(&run4(&mut runner, &mut app, "c1", "root", circle_at(0.0)).reply);
+    runner.turn_end(&mut app, "c1", None);
+    assert_eq!(app.ai_turns[0].status, AiTurnStatus::Open);
+    assert_eq!(app.session.docs[index].ai_group.as_deref(), Some("root"));
+}
+
+#[test]
+fn a_users_line_keeps_the_turn() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(0.0), None).reply);
+    for text in ["line", "0,100", "100,100", ""] {
+        assert!(app.cmdline(text).is_none(), "{text}");
+        runner.observe(&mut app);
+    }
+    assert_eq!(entities(&app, index), 2);
+    assert_eq!(app.ai_turns.len(), 1, "the turn is still there");
+    assert_eq!(app.ai_turns[0].ledger.summary().added.len(), 1);
+}
+
+#[test]
+fn keep_clears_the_turn() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(0.0), None).reply);
+    runner.turn_end(&mut app, "s1", None);
+    app.ai_turn_keep(0);
+    runner.observe(&mut app);
+    assert!(app.ai_turns.is_empty());
+    assert_eq!(entities(&app, index), 1, "the AI's circle stays");
+    assert!(app.ai_discards.is_empty(), "keeping tells pi-core nothing");
+}
+
+#[test]
+fn discard_removes_the_ai_objects_and_queues_a_notice() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    let uid = app.session.docs[index].uid;
+    done(&run4(&mut runner, &mut app, "c1", "root", circle_at(0.0)).reply);
+    runner.turn_end(&mut app, "root", None);
+    let report = app.ai_turn_discard(0).unwrap();
+    assert_eq!(report.objects, 1);
+    assert_eq!(entities(&app, index), 0);
+    assert!(app.ai_turns.is_empty());
+    assert_eq!(app.ai_discards, vec![AiDiscard { session: "root".into(), drawing: uid.to_string(), objects: 1, partial: false }]);
+    app.ai_discards.clear();
+    done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(0.0), None).reply);
+    runner.turn_end(&mut app, "s1", None);
+    app.ai_turn_discard(0).unwrap();
+    assert_eq!(entities(&app, index), 0);
+    assert!(app.ai_discards.is_empty(), "a turn without `req.turn` is not told to pi-core");
+}
+
+#[test]
+fn a_ninth_turn_drops_the_oldest() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    for i in 0..9 {
+        let session = format!("r{i}");
+        done(&run3(&mut runner, &mut app, &session, "execute", circle_at(f64::from(i) * 20.0), None).reply);
+        runner.turn_end(&mut app, &session, None);
+    }
+    let roots: Vec<&str> = app.ai_turns.iter().map(|turn| turn.root.as_str()).collect();
+    assert_eq!(roots, vec!["r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8"]);
+    assert_eq!(entities(&app, app.session.active), 9, "the oldest is kept, not discarded");
+}
+
+fn mark_args(marks: Value) -> Value {
+    json!({"command": "ai.mark", "params": {"marks": marks}})
+}
+
+/// The text of a reply the app answered with an error result.
+fn error_text(reply: &Reply) -> String {
+    let Reply::Done { result, .. } = reply else { panic!("refused: {reply:?}") };
+    assert!(is_error(result), "not an error: {result}");
+    texts(result)
+}
+
+#[test]
+fn ai_mark_is_answered_by_the_app() {
+    use cadcraft_engine::geom::Vec2;
+    use cadcraft_ui_egui::{AiMark, AiMarkShape};
+
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    let uid = app.session.docs[index].uid;
+    app.session.execute("circle", &json!({"center": [0, 0], "radius": 5})).unwrap();
+    let circle = *model(&app, index).iter().next().unwrap();
+    let (revision, undo) = (app.session.docs[index].revision, app.session.docs[index].undo.len());
+    let marks = json!([{"label": "Chỗ hở tường trục B", "at": [10, 20]}, {"label": "Cột tròn", "handles": [circle.hex()]}]);
+    let answer = run4(&mut runner, &mut app, "c1", "root", mark_args(marks));
+    let reply: Value = serde_json::from_str(&done(&answer.reply)).unwrap();
+    assert_eq!(reply, json!({"marked": 2}));
+    assert_eq!(answer.drawing, Some(uid));
+    assert!(cadcraft_engine::cmd::find_command("ai.mark").is_none(), "not an engine command");
+    assert_eq!((app.session.docs[index].revision, app.session.docs[index].undo.len()), (revision, undo), "the engine is untouched");
+    assert_eq!(app.ai_turns.len(), 1);
+    let turn = &app.ai_turns[0];
+    assert_eq!((turn.uid, turn.root.as_str(), turn.from_turn), (uid, "root", true));
+    assert!(turn.ledger.is_empty());
+    assert_eq!(
+        turn.marks,
+        vec![
+            AiMark { label: "Chỗ hở tường trục B".into(), shape: AiMarkShape::At(Vec2::new(10.0, 20.0)) },
+            AiMark { label: "Cột tròn".into(), shape: AiMarkShape::Handles(vec![circle]) },
+        ]
+    );
+    runner.turn_end(&mut app, "root", None);
+    assert_eq!(app.ai_turns.len(), 1, "a turn that only marked stays for its card");
+    assert_eq!(app.ai_turns[0].status, AiTurnStatus::Completed);
+    done(&run4(&mut runner, &mut app, "c2", "other", mark_args(json!([{"label": "B", "window": [[0, 0], [10, 10]]}]))).reply);
+    done(&run4(&mut runner, &mut app, "c1", "root", circle_at(50.0)).reply);
+    let root = app.ai_turns.iter().find(|turn| turn.root == "root").unwrap();
+    assert!(root.marks.is_empty(), "the chat's next turn keeps the one that marked");
+}
+
+#[test]
+fn ai_mark_with_a_missing_handle_is_an_error() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let missing = mark_args(json!([{"label": "A", "at": [0, 0]}, {"label": "B", "handles": ["FFFF"]}]));
+    let text = error_text(&run3(&mut runner, &mut app, "s1", "execute", missing, None).reply);
+    assert!(text.contains("mark 2") && text.contains("FFFF"), "{text}");
+    let two_shapes = mark_args(json!([{"label": "A", "at": [0, 0], "window": [[0, 0], [1, 1]]}]));
+    let text = error_text(&run3(&mut runner, &mut app, "s1", "execute", two_shapes, None).reply);
+    assert!(text.contains("exactly one"), "{text}");
+    assert!(app.ai_turns.is_empty(), "nothing is marked");
+}
+
+#[test]
+fn ai_mark_opens_no_group() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (a, b) = two_tabs(&mut app);
+    let mark = mark_args(json!([{"label": "A", "at": [0, 0]}]));
+    assert!(!changes_drawing("execute", &mark), "the status bar does not say the AI is drawing");
+    assert!(app.cmdline("line").is_none());
+    done(&run3(&mut runner, &mut app, "s1", "execute", mark.clone(), None).reply);
+    done(&run3(&mut runner, &mut app, "s1", "execute", mark, Some(b)).reply);
+    assert_eq!(running_id(&app), Some("line"), "the user's LINE goes on");
+    assert_eq!(app.session.state().unwrap().uid, a, "a mark on another tab does not switch to it");
+    assert_eq!((app.session.docs[0].ai_group.as_deref(), app.session.docs[1].ai_group.as_deref()), (None, None));
+    assert_eq!(app.ai_turns.iter().map(|turn| (turn.uid, turn.marks.len())).collect::<Vec<_>>(), vec![(a, 1), (b, 1)]);
+    app.session.cancel();
+}
+
+/// A protocol-4 erase of `handle` from session `s`, carrying the user's approvals `confirm`.
+fn erase_request(handle: Handle, confirm: Vec<String>) -> Request {
+    Request { confirm, ..request("s", "execute", json!({"command": "erase", "params": {"handles": [handle.hex()]}}), None) }
+}
+
+/// A tab with one line the user drew; returns its index and the line.
+fn users_line(app: &mut CadApp) -> (usize, Handle) {
+    let index = app.session.active;
+    app.session.execute("line", &json!({"points": [[0, 0], [100, 0]]})).unwrap();
+    let line = *model(app, index).iter().next().unwrap();
+    (index, line)
+}
+
+#[test]
+fn unconfirmed_erase_of_user_objects_is_refused() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (index, line) = users_line(&mut app);
+    let answer = runner.run(&mut app, &egui::Context::default(), PROTOCOL_4, &erase_request(line, Vec::new()));
+    let text = error_text(&answer.reply);
+    assert!(text.starts_with("ERASE_GUARD:"), "{text}");
+    assert_eq!(entities(&app, index), 1);
+}
+
+#[test]
+fn confirmed_erase_runs() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (index, line) = users_line(&mut app);
+    let answer = runner.run(&mut app, &egui::Context::default(), PROTOCOL_4, &erase_request(line, vec!["erase".into()]));
+    done(&answer.reply);
+    assert_eq!(entities(&app, index), 0);
+}
+
+#[test]
+fn the_users_command_is_named() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    bound(&mut runner, &mut app);
+    assert_eq!(users_command(&app), None);
+    assert!(app.cmdline("line").is_none());
+    assert_eq!(users_command(&app), Some("LINE".into()));
+    app.session.cancel();
+    assert_eq!(users_command(&app), None);
+}
+
+fn dxf_with_two_circles() -> String {
+    crate::install_io();
+    let mut session = Session::new();
+    session.new_drawing(true);
+    session.execute("circle", &json!({"center": [0, 0], "radius": 5})).unwrap();
+    session.execute("circle", &json!({"center": [20, 0], "radius": 5})).unwrap();
+    session.execute("document.bytes", &json!({"format": "dxf"})).unwrap()["data"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn open_of_an_open_file_reuses_its_tab() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (data, before) = (dxf_with_circle(), app.session.docs.len());
+    let first = run2(&mut runner, &mut app, "open", json!({"name": "plan.dxf", "data": data}), None);
+    done(&first.reply);
+    app.session.execute("document.switch", &json!({"index": 0})).unwrap();
+    let again = run2(&mut runner, &mut app, "open", json!({"name": "plan.dxf", "data": data}), None);
+    let text = done(&again.reply);
+    assert!(text.contains("\"alreadyOpen\": true"), "{text}");
+    assert_eq!(app.session.docs.len(), before + 1, "one tab");
+    assert_eq!(again.drawing, first.drawing, "same id");
+    assert_eq!(Some(app.session.state().unwrap().uid), first.drawing, "its tab is active again");
+}
+
+#[test]
+fn open_reuses_a_tab_the_user_opened_from_disk() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let data = dxf_with_circle();
+    let path = folder("reopen-disk").join("Plan.dxf");
+    std::fs::write(&path, base64_decode(&data).unwrap()).unwrap();
+    app.session.execute("open", &json!({"path": path.to_str().unwrap()})).unwrap();
+    let (index, docs) = (app.session.active, app.session.docs.len());
+    app.session.execute("document.switch", &json!({"index": 0})).unwrap();
+    let answer = run2(&mut runner, &mut app, "open", json!({"name": "plan.dxf", "data": data}), None);
+    done(&answer.reply);
+    assert_eq!(app.session.docs.len(), docs, "no second tab");
+    assert_eq!(answer.drawing, Some(app.session.docs[index].uid));
+    assert_eq!(app.session.active, index);
+}
+
+#[test]
+fn open_of_a_same_named_file_with_other_bytes_opens_a_new_tab() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let data = dxf_with_circle();
+    let first = run2(&mut runner, &mut app, "open", json!({"name": "plan.dxf", "data": data}), None);
+    done(&first.reply);
+    let path = folder("reopen-other").join("plan.dxf");
+    std::fs::write(&path, base64_decode(&data).unwrap()).unwrap();
+    app.session.execute("open", &json!({"path": path.to_str().unwrap()})).unwrap();
+    let docs = app.session.docs.len();
+    let other = run2(&mut runner, &mut app, "open", json!({"name": "plan.dxf", "data": dxf_with_two_circles()}), None);
+    done(&other.reply);
+    assert_eq!(app.session.docs.len(), docs + 1, "a new tab");
+    assert_ne!(other.drawing, first.drawing);
+    assert_eq!(entities(&app, app.session.active), 2);
 }

@@ -7,9 +7,11 @@
 -xref
 3dorbit
 3dpoly
+ai.discard
 ai_deselect
 aiobjectscaleadd
 aiobjectscaleremove
+aipick
 aliasedit
 align
 angle.measure
@@ -72,6 +74,7 @@ bvhide
 bvshow
 bvstate
 cal
+calibrate
 centerline
 centermark
 chamfer
@@ -159,8 +162,11 @@ divide
 document.bytes
 document.switch
 donut
+drawing.basis_extract
 drawing.check
+drawing.detect
 drawing.inspect
+drawing.locate
 drawing.profile
 drawing.query
 drawingrecovery
@@ -321,6 +327,7 @@ pasteblock
 pasteclip
 pasteorig
 pdfbook
+pdfimport
 pedit
 pickstyle
 pline
@@ -375,10 +382,12 @@ selectsimilar
 setvar
 shapes
 share
+sheet.make
 snap
 spline
 spline.cv
 splinedit
+standard.apply
 status
 stretch
 style
@@ -432,6 +441,7 @@ ubplot.scan
 ubplot.templates
 ucs
 ucsicon
+underlay
 undo
 ungroup
 union

@@ -34,7 +34,8 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.panel.lisp", "LISP", &[], None),
     ("ui.panel.blocks", "Blocks", &["Window", "Blocks"], None),
     ("ui.panel.history", "Command History", &[], None),
-    ("ui.panel.assistant", "Trợ lý AI", &["View", "Trợ lý AI"], None),
+    ("ui.panel.assistant", "Trợ lý AI", &["View", "Trợ lý AI"], Some("Cmd+2")),
+    ("ui.pdfimport", "PDF Import...", &["Insert", "PDF Import..."], None),
     ("ui.panel.toolsets", "Tool Sets", &[], None),
     ("ui.panel.externalreferences", "External References", &[], None),
     ("ui.dock.reset", "Reset Panel Layout", &["Window", "Reset Panel Layout"], None),
@@ -271,6 +272,9 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
         return Some(r);
     }
     if let Some(r) = crate::image_attach::route(app, id, params) {
+        return Some(r);
+    }
+    if let Some(r) = crate::pdf_import::route(app, id, params) {
         return Some(r);
     }
     if let Some(r) = crate::bedit::route(app, id, params) {
@@ -804,6 +808,7 @@ pub fn tree(app: &CadApp) -> Vec<(String, Vec<Entry>)> {
             && (*id != crate::updates::COMMAND || crate::updates::enabled(app))
             && (*id != crate::picore::COMMAND || crate::picore::enabled(app))
             && (*id != crate::assistant::panel::COMMAND || crate::assistant::panel::enabled(app))
+            && (*id != crate::pdf_import::COMMAND || crate::pdf_import::enabled())
         {
             add(menu, label, id, *sc, true);
         }

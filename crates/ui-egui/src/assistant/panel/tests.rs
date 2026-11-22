@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use cadcraft_engine::Session;
 use craft_ui::docking::{Placement, Zone};
@@ -12,22 +13,37 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::Services;
-use crate::assistant::model::{Agent, Approval, ApprovalDecision};
+use crate::assistant::model::{
+    Agent, Approval, ApprovalDecision, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField, FormState, ProjectChoice,
+    SearchHit, StepStatus, Upload, UploadStatus,
+};
 use crate::menus::Entry;
 use crate::picore::{PicoreHost, Status};
 
 #[derive(Default)]
-struct Fake {
-    link: Cell<ChatLink>,
+pub(crate) struct Fake {
+    pub(crate) link: Cell<ChatLink>,
     chats: RefCell<Vec<ChatSummary>>,
     current: RefCell<Option<Conversation>>,
     agents: RefCell<AgentChoice>,
     files: RefCell<HashMap<String, FileFetch>>,
     sent: RefCell<Vec<String>>,
+    pointings: RefCell<Vec<Option<Value>>>,
+    sent_files: RefCell<Vec<Vec<String>>>,
+    pub(crate) uploads: RefCell<Vec<(String, Arc<[u8]>)>>,
+    pub(crate) upload_states: RefCell<HashMap<u64, Upload>>,
+    pub(crate) forgotten: RefCell<Vec<u64>>,
     opened: RefCell<Vec<Option<String>>>,
     stops: Cell<usize>,
     decisions: RefCell<Vec<(String, ApprovalDecision)>>,
     take_overs: Cell<usize>,
+    pub(crate) forms: RefCell<Vec<(String, Value)>>,
+    pub(crate) form_states: RefCell<HashMap<String, FormState>>,
+    renamed: RefCell<Vec<(String, String)>>,
+    deleted: RefCell<Vec<String>>,
+    searches: RefCell<Vec<String>>,
+    hits: RefCell<Option<Vec<SearchHit>>>,
+    reloads: Cell<usize>,
 }
 
 impl AssistantHost for Fake {
@@ -37,14 +53,33 @@ impl AssistantHost for Fake {
     fn chats(&self) -> Vec<ChatSummary> {
         self.chats.borrow().clone()
     }
+    fn reload_chats(&self) {
+        self.reloads.set(self.reloads.get() + 1);
+    }
+    fn drawing_chat(&self) -> Option<ChatSummary> {
+        None
+    }
     fn current(&self) -> Option<Conversation> {
         self.current.borrow().clone()
     }
     fn open_chat(&self, id: Option<&str>) {
         self.opened.borrow_mut().push(id.map(str::to_owned));
     }
-    fn send(&self, text: &str) {
+    fn send(&self, text: &str, pointing: Option<Value>, files: &[String]) {
         self.sent.borrow_mut().push(text.to_owned());
+        self.pointings.borrow_mut().push(pointing);
+        self.sent_files.borrow_mut().push(files.to_vec());
+    }
+    fn upload(&self, name: &str, bytes: Arc<[u8]>) -> u64 {
+        let mut uploads = self.uploads.borrow_mut();
+        uploads.push((name.to_owned(), bytes));
+        uploads.len() as u64
+    }
+    fn upload_state(&self, key: u64) -> Option<Upload> {
+        self.upload_states.borrow().get(&key).cloned()
+    }
+    fn forget_upload(&self, key: u64) {
+        self.forgotten.borrow_mut().push(key);
     }
     fn stop(&self) {
         self.stops.set(self.stops.get() + 1);
@@ -56,11 +91,41 @@ impl AssistantHost for Fake {
         self.agents.borrow().clone()
     }
     fn select_agent(&self, _id: &str) {}
+    fn projects(&self) -> ProjectChoice {
+        ProjectChoice::default()
+    }
+    fn select_project(&self, _id: Option<&str>) {}
+    fn save_version(&self) {}
+    fn can_save_version(&self) -> bool {
+        false
+    }
     fn file(&self, file_id: &str) -> FileFetch {
         self.files.borrow().get(file_id).cloned().unwrap_or(FileFetch::Pending)
     }
     fn take_over(&self) {
         self.take_overs.set(self.take_overs.get() + 1);
+    }
+    fn submit_form(&self, instance_id: &str, values: Value) {
+        self.forms.borrow_mut().push((instance_id.to_owned(), values));
+    }
+    fn form_state(&self, instance_id: &str) -> FormState {
+        self.form_states.borrow().get(instance_id).cloned().unwrap_or_default()
+    }
+    fn rename_chat(&self, id: &str, title: &str) {
+        self.renamed.borrow_mut().push((id.to_owned(), title.to_owned()));
+    }
+    fn delete_chat(&self, id: &str) {
+        self.deleted.borrow_mut().push(id.to_owned());
+    }
+    fn search(&self, query: &str) {
+        if query.is_empty() {
+            *self.hits.borrow_mut() = None;
+        } else {
+            self.searches.borrow_mut().push(query.to_owned());
+        }
+    }
+    fn search_results(&self) -> Option<Vec<SearchHit>> {
+        self.hits.borrow().clone()
     }
 }
 
@@ -78,7 +143,7 @@ impl PicoreHost for Picore {
 }
 
 /// Online, one agent with the UbotCAD tools, and an empty chat `c1` open.
-fn online() -> Rc<Fake> {
+pub(crate) fn online() -> Rc<Fake> {
     let fake = Rc::new(Fake::default());
     fake.link.set(ChatLink::Online);
     *fake.agents.borrow_mut() =
@@ -87,7 +152,7 @@ fn online() -> Rc<Fake> {
     fake
 }
 
-fn app_with(fake: &Rc<Fake>) -> CadApp {
+pub(crate) fn app_with(fake: &Rc<Fake>) -> CadApp {
     let host: Rc<dyn AssistantHost> = fake.clone();
     CadApp::new(Session::empty(), Services { assistant: Some(host), picore: Some(Rc::new(Picore)), ..Services::default() })
 }
@@ -344,8 +409,10 @@ fn web_only_item_links_to_the_web() {
 fn chat_list_opens_a_chat_and_new_chat_starts_one() {
     let fake = online();
     *fake.chats.borrow_mut() = vec![
-        ChatSummary { id: "c1".into(), title: "Lưới trục".into(), updated: "2026-11-12T09:30:00Z".into() },
-        ChatSummary { id: "c0".into(), title: String::new(), updated: "2026-11-11T08:00:00Z".into() },
+        ChatSummary {
+            id: "c1".into(), title: "Lưới trục".into(), updated: "2026-11-12T09:30:00Z".into(), this_drawing: false, project_id: None
+        },
+        ChatSummary { id: "c0".into(), title: String::new(), updated: "2026-11-11T08:00:00Z".into(), this_drawing: false, project_id: None },
     ];
     let mut h = harness(app_with(&fake), 400.0);
     assert!(h.query_by_label("Lưới trục").is_some(), "the open chat's title");
@@ -357,6 +424,17 @@ fn chat_list_opens_a_chat_and_new_chat_starts_one() {
     h.run_steps(2);
     assert_eq!(*fake.opened.borrow(), [Some("c0".to_owned()), None]);
     assert!(!h.state().assistant.show_chats);
+}
+
+#[test]
+fn opening_the_chat_history_reloads_it_each_time() {
+    let fake = online();
+    let mut h = harness(app_with(&fake), 400.0);
+    for (click, reloads) in [(1, 1), (2, 1), (3, 2)] {
+        h.get_by_label("Lịch sử chat").click();
+        h.run_steps(2);
+        assert_eq!(fake.reloads.get(), reloads, "after click {click}: only opening reloads");
+    }
 }
 
 #[test]
@@ -445,17 +523,27 @@ fn narrow_panel_has_no_horizontal_scroll() {
     assert!(wide.is_empty(), "wider than the panel:\n{}", wide.join("\n"));
 }
 
-/// Two drawings; `Drawing1` is in view and the agent's line is on `Drawing2`.
+/// The agent's circle on the drawing in view, in a turn that ended with `status`.
+fn ai_circle_turn(app: &mut CadApp, status: crate::AiTurnStatus) -> u64 {
+    let uid = app.session.state().unwrap().uid;
+    let before = app.session.state().unwrap().doc.clone();
+    app.ai_turn_mut(uid, "s1");
+    app.session.execute("circle", &json!({"center": [110.0, 100.0], "radius": 10.0})).unwrap();
+    let after = app.session.state().unwrap().doc.clone();
+    let turn = app.ai_turn_mut(uid, "s1");
+    turn.ledger.record(&before, &after);
+    turn.status = status;
+    uid
+}
+
+/// Two drawings; `Drawing1` is in view and the agent's circle is on `Drawing2`.
 fn app_with_agent_drawing() -> (Rc<Fake>, CadApp, u64) {
     let fake = online();
     let mut app = app_with(&fake);
     app.session.new_drawing(true);
     app.session.new_drawing(true);
-    app.session.execute("line", &json!({"points": [[100.0, 100.0], [120.0, 100.0]]})).unwrap();
-    let line = app.session.state().unwrap().doc.model.iter().next().unwrap().handle;
-    let uid = app.session.state().unwrap().uid;
+    let uid = ai_circle_turn(&mut app, crate::AiTurnStatus::Completed);
     app.session.active = 0;
-    app.ai_highlight = Some(crate::AiHighlight { uid, session: "s1".into(), handles: vec![line] });
     (fake, app, uid)
 }
 
@@ -463,26 +551,149 @@ fn active_title(app: &CadApp) -> String {
     app.session.state().unwrap().title.clone()
 }
 
+fn kinds_in(app: &CadApp, index: usize) -> (usize, usize) {
+    let model = &app.session.docs[index].doc.model;
+    let circles = model.iter().filter(|e| matches!(e.kind, cadcraft_engine::doc::EntityKind::Circle(_))).count();
+    let lines = model.iter().filter(|e| matches!(e.kind, cadcraft_engine::doc::EntityKind::Line(_))).count();
+    (circles, lines)
+}
+
 #[test]
-fn drawing_row_shows_the_tab_and_xem_switches_to_it() {
+fn card_shows_the_tab_and_xem_switches_to_it() {
     let (_fake, app, _) = app_with_agent_drawing();
     let mut h = harness(app, 400.0);
-    assert!(h.query_by_label("AI vừa vẽ ở Drawing2").is_some());
-    assert_eq!(active_title(h.state()), "Drawing1", "the row alone never switches");
+    assert!(h.query_by_label("AI đã vẽ ở Drawing2").is_some());
+    assert_eq!(active_title(h.state()), "Drawing1", "the card alone never switches");
     h.get_by_label("Xem").click();
     h.run_steps(3);
     assert_eq!(active_title(h.state()), "Drawing2");
     let view = h.state().session.state().unwrap().view();
-    assert!((view.center.x - 110.0).abs() < 1e-6 && (view.center.y - 100.0).abs() < 1e-6, "zoomed to the line: {:?}", view.center);
+    assert!((view.center.x - 110.0).abs() < 1e-6 && (view.center.y - 100.0).abs() < 1e-6, "zoomed to the circle: {:?}", view.center);
 }
 
 #[test]
-fn drawing_row_says_dang_ve_while_a_group_is_open() {
+fn an_open_turn_has_no_keep_button() {
     let (_fake, mut app, _) = app_with_agent_drawing();
-    app.session.docs[1].ai_group = Some("s1".into());
+    app.ai_turns[0].status = crate::AiTurnStatus::Open;
     let h = harness(app, 400.0);
-    assert!(h.query_by_label("AI đang vẽ ở Drawing2").is_some());
-    assert!(h.query_by_label_contains("AI vừa vẽ ở").is_none());
+    assert!(h.query_by_label("AI đang vẽ ở Drawing2…").is_some());
+    assert!(h.query_by_label("Xem").is_some());
+    assert!(h.query_by_label("Giữ").is_none());
+    assert!(h.query_by_label("Bỏ").is_none());
+}
+
+#[test]
+fn a_completed_turn_shows_keep_and_discard() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    ai_circle_turn(&mut app, crate::AiTurnStatus::Completed);
+    let h = harness(app, 400.0);
+    assert!(h.query_by_label("AI đã vẽ ở Drawing1").is_some());
+    assert!(h.query_by_label("Thêm 1 · Sửa 0 · Xoá 0").is_some());
+    for label in ["Xem", "Giữ", "Bỏ", "Tô sáng"] {
+        assert!(h.query_by_label(label).is_some(), "{label}");
+    }
+    assert!(h.query_by_label("Bấm Bỏ để hoàn tác cả lượt, hoặc Ctrl+Z.").is_none(), "a completed turn needs no hint");
+}
+
+#[test]
+fn an_aborted_turn_says_it_stopped() {
+    let (_fake, mut app, _) = app_with_agent_drawing();
+    app.ai_turns[0].status = crate::AiTurnStatus::Aborted;
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("Đã dừng. AI đã vẽ ở Drawing2 trước khi dừng.").is_some());
+    assert!(h.query_by_label("Bấm Bỏ để hoàn tác cả lượt, hoặc Ctrl+Z.").is_some());
+    assert!(h.query_by_label("Giữ").is_some() && h.query_by_label("Bỏ").is_some());
+    h.state_mut().ai_turns[0].status = crate::AiTurnStatus::Error;
+    h.run_steps(2);
+    assert!(h.query_by_label("Lượt AI gặp lỗi. AI đã vẽ ở Drawing2.").is_some());
+}
+
+#[test]
+fn keep_closes_the_card() {
+    let (_fake, app, _) = app_with_agent_drawing();
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Giữ").click();
+    h.run_steps(2);
+    assert!(h.state().ai_turns.is_empty());
+    assert!(h.query_by_label("AI đã vẽ ở Drawing2").is_none());
+    assert_eq!(kinds_in(h.state(), 1), (1, 0), "keeping leaves the drawing alone");
+    assert!(h.state().ai_discards.is_empty(), "nothing is sent to pi-core");
+}
+
+#[test]
+fn discard_removes_the_circles_and_keeps_the_users_line() {
+    let (_fake, mut app, _) = app_with_agent_drawing();
+    app.session.active = 1;
+    app.session.execute("line", &json!({"points": [[0.0, 0.0], [50.0, 0.0]]})).unwrap();
+    app.session.active = 0;
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Bỏ").click();
+    h.run_steps(3);
+    assert_eq!(active_title(h.state()), "Drawing2", "Bỏ goes to the turn's tab");
+    assert_eq!(kinds_in(h.state(), 1), (0, 1));
+    assert!(h.state().ai_turns.is_empty());
+    assert!(h.query_by_label("Đã bỏ 1 thay đổi của AI.").is_some());
+}
+
+#[test]
+fn discard_with_conflicts_asks_first() {
+    let (_fake, mut app, _) = app_with_agent_drawing();
+    app.session.active = 1;
+    let circle = app.session.doc().unwrap().model.iter().next().unwrap().handle;
+    app.session.execute("erase", &json!({"handles": [circle.hex()]})).unwrap();
+    app.session.execute("circle", &json!({"center": [0.0, 0.0], "radius": 5.0})).unwrap();
+    app.session.active = 0;
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Bỏ").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("1 đối tượng của lượt này đã bị sửa sau đó. Bỏ sẽ hoàn lại cả các sửa đó.").is_some());
+    h.get_by_label("Huỷ").click();
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("đã bị sửa sau đó").is_none());
+    assert_eq!(h.state().ai_turns.len(), 1);
+    assert_eq!(kinds_in(h.state(), 1), (1, 0), "Huỷ changes nothing");
+    h.get_by_label("Bỏ").click();
+    h.run_steps(2);
+    h.get_by_label("Vẫn bỏ").click();
+    h.run_steps(3);
+    assert!(h.state().ai_turns.is_empty());
+    assert_eq!(kinds_in(h.state(), 1), (1, 0), "the user's own circle stays");
+}
+
+#[test]
+fn discard_during_a_command_says_why() {
+    let (_fake, mut app, _) = app_with_agent_drawing();
+    app.start("line");
+    assert!(app.session.running.is_some());
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Bỏ").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Kết thúc lệnh đang chạy rồi bấm Bỏ.").is_some());
+    assert_eq!(h.state().ai_turns.len(), 1);
+    assert_eq!(active_title(h.state()), "Drawing1");
+    h.state_mut().session.cancel();
+    h.state_mut().session.docs[1].ai_group = Some("s2".into());
+    h.get_by_label("Bỏ").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("AI khác đang vẽ trên bản vẽ này; đợi xong rồi bấm Bỏ.").is_some());
+    assert_eq!(h.state().ai_turns.len(), 1);
+}
+
+#[test]
+fn status_bar_chip_when_the_panel_is_hidden() {
+    let (_fake, mut app, _) = app_with_agent_drawing();
+    app.ai_turns[0].status = crate::AiTurnStatus::Open;
+    let chip = "AI: chờ Giữ/Bỏ";
+    let mut h = Harness::builder().with_size(vec2(1366.0, 200.0)).build_ui_state(|ui, app: &mut CadApp| crate::chrome::status_bar(app, ui), app);
+    h.run_steps(3);
+    assert!(h.query_by_label(chip).is_none(), "an open turn waits for nothing yet");
+    h.state_mut().ai_turns[0].status = crate::AiTurnStatus::Completed;
+    h.run_steps(3);
+    h.get_by_label(chip).click();
+    h.run_steps(3);
+    assert!(h.state().ui.docking.layout.contains(&Panel::Assistant));
+    assert!(h.query_by_label(chip).is_none(), "the panel shows the card itself");
 }
 
 #[test]
@@ -500,15 +711,12 @@ fn xem_on_a_sheet_switches_tab_but_keeps_the_sheet_view() {
 }
 
 #[test]
-fn no_row_without_a_group_or_highlight() {
+fn no_card_without_a_turn() {
     let (_fake, mut app, _) = app_with_agent_drawing();
-    app.ai_highlight = None;
-    let mut h = harness(app, 400.0);
-    assert!(h.query_by_label_contains("AI đang vẽ ở").is_none());
+    app.ai_turns.clear();
+    let h = harness(app, 400.0);
+    assert!(h.query_by_label_contains("AI đã vẽ ở").is_none());
     assert!(h.query_by_label("Xem").is_none());
-    h.state_mut().session.docs[1].ai_group = Some("s1".into());
-    h.run_steps(2);
-    assert!(h.query_by_label("AI đang vẽ ở Drawing2").is_some(), "an open group shows it before any highlight");
 }
 
 #[test]
@@ -522,4 +730,981 @@ fn status_bar_names_the_ai_tab_while_the_user_views_another() {
     h.state_mut().session.docs[1].ai_group = None;
     h.run_steps(3);
     assert!(h.query_by_label("AI đang vẽ ở Drawing2").is_none());
+}
+
+fn two_marks() -> Vec<crate::AiMark> {
+    use cadcraft_engine::geom::Vec2;
+    vec![
+        crate::AiMark { label: "Chỗ hở tường trục B".into(), shape: crate::AiMarkShape::At(Vec2::new(500.0, 300.0)) },
+        crate::AiMark { label: "Cửa D3 chạm tủ".into(), shape: crate::AiMarkShape::Window(Vec2::new(0.0, 0.0), Vec2::new(100.0, 50.0)) },
+    ]
+}
+
+fn view_center(app: &CadApp) -> (f64, f64) {
+    let view = app.session.state().unwrap().view();
+    (view.center.x, view.center.y)
+}
+
+#[test]
+fn marks_rows_zoom_to_the_mark() {
+    let (_fake, mut app, _) = app_with_agent_drawing();
+    app.ai_turns[0].marks = two_marks();
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("AI đã vẽ ở Drawing2").is_some(), "a turn that drew keeps its title");
+    assert!(h.query_by_label("Đánh dấu của AI").is_some());
+    h.get_by_label("2. Cửa D3 chạm tủ").click();
+    h.run_steps(3);
+    assert_eq!(active_title(h.state()), "Drawing2", "a mark row goes to the turn's tab");
+    let (x, y) = view_center(h.state());
+    assert!((x - 50.0).abs() < 1e-6 && (y - 25.0).abs() < 1e-6, "zoomed to the window: {x},{y}");
+    h.get_by_label("1. Chỗ hở tường trục B").click();
+    h.run_steps(3);
+    let (x, y) = view_center(h.state());
+    assert!((x - 500.0).abs() < 1e-6 && (y - 300.0).abs() < 1e-6, "centred on the pin: {x},{y}");
+    h.get_by_label("Giữ").click();
+    h.run_steps(2);
+    assert!(h.state().ai_turns.is_empty(), "keep clears the marks with the turn");
+}
+
+#[test]
+fn a_marks_only_turn_has_no_discard() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    let uid = app.session.state().unwrap().uid;
+    app.ai_turn_mut(uid, "s1").marks = two_marks();
+    let mut h = harness(app, 400.0);
+    // Marking draws nothing, so even while the turn runs the card does not say the AI is drawing.
+    assert!(h.query_by_label("AI đánh dấu ở Drawing1").is_some());
+    h.state_mut().ai_turns[0].status = crate::AiTurnStatus::Completed;
+    h.run_steps(2);
+    assert!(h.query_by_label("AI đánh dấu ở Drawing1").is_some());
+    assert!(h.query_by_label("Đánh dấu của AI").is_some());
+    assert!(h.query_by_label("1. Chỗ hở tường trục B").is_some());
+    for absent in ["Giữ", "Bỏ", "Tô sáng"] {
+        assert!(h.query_by_label(absent).is_none(), "{absent}");
+    }
+    assert!(h.query_by_label("Thêm 0 · Sửa 0 · Xoá 0").is_none());
+    h.get_by_label("Xem").click();
+    h.run_steps(3);
+    let (x, y) = view_center(h.state());
+    assert!((x - 250.0).abs() < 1e-6 && (y - 150.0).abs() < 1e-6, "Xem zooms to all the marks: {x},{y}");
+    h.get_by_label("Ẩn").click();
+    h.run_steps(2);
+    assert!(h.state().ai_turns.is_empty());
+    assert!(h.state().ai_discards.is_empty(), "hiding tells pi-core nothing");
+}
+
+/// Online, with a metric drawing in view.
+pub(crate) fn app_with_drawing(fake: &Rc<Fake>) -> CadApp {
+    let mut app = app_with(fake);
+    app.session.new_drawing(true);
+    app
+}
+
+fn point_picks(h: &mut Harness<'_, CadApp>, points: &[(f64, f64)]) {
+    h.get_by_label("Chỉ điểm").click();
+    h.run_steps(2);
+    for &(x, y) in points {
+        h.state_mut().session.input(cadcraft_engine::Input::Point(cadcraft_engine::geom::Vec2::new(x, y))).unwrap();
+        h.run_steps(2);
+    }
+}
+
+#[test]
+fn pick_point_button_starts_aipick() {
+    let fake = online();
+    let mut h = harness(app_with_drawing(&fake), 400.0);
+    h.get_by_label("Chỉ điểm").click();
+    h.run_steps(2);
+    let session = &h.state().session;
+    assert_eq!(session.running.as_ref().map(|r| r.id.as_str()), Some("aipick"));
+    assert_eq!(session.current_prompt().unwrap().display(), "Chọn điểm cho AI <Enter để xong>:");
+    h.get_by_label("Chỉ vùng").click();
+    h.run_steps(2);
+    assert_eq!(h.state().session.current_prompt().unwrap().display(), "Chọn vùng cho AI <Enter để xong>:");
+    h.state_mut().session.cancel();
+    h.state_mut().session.execute("layout.set", &json!({"name": "Layout1"})).unwrap();
+    h.run_steps(2);
+    assert!(disabled(&h, "Chỉ điểm") && disabled(&h, "Chỉ vùng"), "picking works in model space only");
+}
+
+#[test]
+fn picks_become_chips() {
+    let fake = online();
+    let mut h = harness(app_with_drawing(&fake), 400.0);
+    point_picks(&mut h, &[(10.0, 20.0), (30.0, 40.0)]);
+    assert!(h.query_by_label("Điểm 1").is_some());
+    assert!(h.query_by_label("Điểm 2").is_some());
+    assert!(h.state().session.ai_picks().is_empty(), "the panel took the picks");
+    let uid = h.state().session.state().unwrap().uid;
+    assert_eq!(h.state().assistant.pointing.tab(), Some(uid));
+}
+
+#[test]
+fn chip_close_removes_it() {
+    let fake = online();
+    let mut h = harness(app_with_drawing(&fake), 400.0);
+    point_picks(&mut h, &[(10.0, 20.0), (30.0, 40.0)]);
+    h.state_mut().session.cancel();
+    h.run_steps(2);
+    h.query_all_by_label("×").next().unwrap().click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Điểm 2").is_none());
+    assert!(h.query_by_label("Điểm 1").is_some(), "the other chip is numbered again");
+    let left = &h.state().assistant.pointing.items;
+    assert_eq!(*left, [cadcraft_engine::AiPick::Point(cadcraft_engine::geom::Vec2::new(30.0, 40.0))]);
+}
+
+#[test]
+fn selection_shows_a_chip() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    for x in [0.0, 20.0, 40.0] {
+        app.session.execute("circle", &json!({"center": [x, 0.0], "radius": 5.0})).unwrap();
+    }
+    let all: Vec<_> = app.session.doc().unwrap().model.iter().map(|e| e.handle).collect();
+    app.session.set_selection(all.clone());
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("Đã chọn 3 đối tượng").is_some());
+    h.query_all_by_label("×").next().unwrap().click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Đã chọn 3 đối tượng").is_none(), "× hides it");
+    h.state_mut().session.set_selection(all[..2].to_vec());
+    h.run_steps(2);
+    assert!(h.query_by_label("Đã chọn 2 đối tượng").is_some(), "a new selection brings it back");
+    h.state_mut().session.set_selection(Vec::new());
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Đã chọn").is_none());
+}
+
+#[test]
+fn tab_switch_clears_point_chips() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    app.session.new_drawing(true);
+    let mut h = harness(app, 400.0);
+    point_picks(&mut h, &[(10.0, 20.0)]);
+    assert!(h.query_by_label("Điểm 1").is_some());
+    h.state_mut().run("document.switch", json!({"index": 0})).unwrap();
+    h.run_steps(2);
+    assert!(h.query_by_label("Điểm 1").is_none());
+    assert!(h.state().assistant.pointing.items.is_empty());
+    assert!(h.query_by_label("Đã bỏ các chỉ trỏ của bản vẽ trước").is_some());
+}
+
+#[test]
+fn sending_clears_point_chips_and_keeps_the_selection_chip() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    for x in [0.0, 20.0, 40.0] {
+        app.session.execute("circle", &json!({"center": [x, 0.0], "radius": 5.0})).unwrap();
+    }
+    let all: Vec<_> = app.session.doc().unwrap().model.iter().map(|e| e.handle).collect();
+    app.session.set_selection(all);
+    let mut h = harness(app, 400.0);
+    point_picks(&mut h, &[(10.0, 20.0)]);
+    h.state_mut().session.cancel();
+    h.run_steps(2);
+    assert!(h.query_by_label("Điểm 1").is_some());
+    h.get_by_role(Role::MultilineTextInput).focus();
+    h.run_steps(2);
+    h.get_by_role(Role::MultilineTextInput).type_text("Sửa chỗ này");
+    h.run_steps(1);
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    assert_eq!(*fake.sent.borrow(), ["Sửa chỗ này"]);
+    let pointing = fake.pointings.borrow()[0].clone().expect("a drawing is open, so the message points");
+    let kinds: Vec<&str> = pointing["items"].as_array().unwrap().iter().filter_map(|item| item["kind"].as_str()).collect();
+    assert_eq!(kinds, ["point", "selection"]);
+    assert_eq!(pointing["items"][0]["at"], json!([10, 20]));
+    assert_eq!(pointing["items"][1]["count"], 3);
+    assert!(h.query_by_label("Điểm 1").is_none(), "the point chip went with the message");
+    assert!(h.state().assistant.pointing.items.is_empty());
+    assert!(h.query_by_label("Đã chọn 3 đối tượng").is_some(), "the selection chip follows the selection");
+}
+
+#[test]
+fn without_a_drawing_nothing_is_pointed() {
+    let fake = online();
+    let mut h = harness(app_with(&fake), 400.0);
+    h.get_by_role(Role::MultilineTextInput).focus();
+    h.run_steps(2);
+    h.get_by_role(Role::MultilineTextInput).type_text("Chào");
+    h.run_steps(1);
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    assert_eq!(*fake.pointings.borrow(), [None]);
+}
+
+#[test]
+fn a_pointed_line_shows_in_the_conversation() {
+    let fake = online();
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.messages = vec![ChatMessage::Pointed { summary: "Đã chỉ: 1 điểm".into() }, ChatMessage::User("Sửa chỗ này".into())];
+    }
+    let h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Đã chỉ: 1 điểm").is_some());
+    assert!(h.query_by_label("Sửa chỗ này").is_some());
+}
+
+#[test]
+fn ask_ai_adds_a_point_chip_and_focuses_the_input() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    assert!(!crate::docking::showing(&app.ui.docking.layout, Panel::Assistant));
+    app.canvas.menu_point = Some(cadcraft_engine::geom::Vec2::new(10.0, 20.0));
+    crate::context_menu::choose(&mut app, crate::context_menu::ASK_AI);
+    assert!(crate::docking::showing(&app.ui.docking.layout, Panel::Assistant), "a hidden panel opens");
+    let h = harness(app, 400.0);
+    assert!(h.query_by_label("Điểm 1").is_some());
+    assert_eq!(h.state().assistant.pointing.items, [AiPick::Point(cadcraft_engine::geom::Vec2::new(10.0, 20.0))]);
+    let uid = h.state().session.state().unwrap().uid;
+    assert_eq!(h.state().assistant.pointing.tab(), Some(uid));
+    assert!(h.get_by_role(Role::MultilineTextInput).is_focused());
+}
+
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(width, height, image::Rgba([10, 20, 30, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    png
+}
+
+fn upload_status(fake: &Fake, key: u64, status: UploadStatus) {
+    fake.upload_states.borrow_mut().insert(key, Upload { name: String::new(), mime: String::new(), size: 0, status });
+}
+
+/// Adds `plan.pdf` (8 bytes) to the next message; returns its upload key.
+fn attach_pdf(app: &mut CadApp) -> u64 {
+    let host = app.services.assistant.clone().unwrap();
+    add_draft(&mut app.assistant, host.as_ref(), "plan.pdf", b"%PDF-1.7".as_slice().into());
+    app.assistant.drafts.last().unwrap().key
+}
+
+fn scratch_dir(test: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("cadcraft-assistant-{test}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn attach_button_uploads_each_picked_file() {
+    let fake = online();
+    let dir = scratch_dir("attach");
+    let path = dir.join("x.png");
+    let bytes = png(4, 3);
+    std::fs::write(&path, &bytes).unwrap();
+    let picked = path.to_string_lossy().into_owned();
+    let kinds = Rc::new(RefCell::new(Vec::new()));
+    let log = kinds.clone();
+    let mut app = app_with(&fake);
+    app.services.pick_open_many = Some(Box::new(move |kind: &crate::FileKind| {
+        log.borrow_mut().push(kind.extensions.to_vec());
+        vec![picked.clone()]
+    }));
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Đính kèm…").click();
+    h.run_steps(2);
+    std::fs::remove_dir_all(&dir).unwrap();
+    let uploads = fake.uploads.borrow();
+    assert_eq!(uploads.len(), 1);
+    assert_eq!(uploads[0].0, "x.png");
+    assert_eq!(&*uploads[0].1, bytes.as_slice());
+    assert_eq!(kinds.borrow()[0], ATTACH_KIND.extensions);
+    assert_eq!(h.state().assistant.drafts.len(), 1);
+}
+
+#[test]
+fn a_chip_shows_its_status_and_x_removes_it() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    let key = attach_pdf(&mut app);
+    upload_status(&fake, key, UploadStatus::Processing);
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("plan.pdf · 8 B").is_some());
+    assert!(h.query_by_label("Đang xử lý…").is_some());
+    h.get_by_label("×").click();
+    h.run_steps(2);
+    assert_eq!(*fake.forgotten.borrow(), [key]);
+    assert!(h.state().assistant.drafts.is_empty());
+    assert!(h.query_by_label("plan.pdf · 8 B").is_none());
+    assert!(h.query_by_label("Đang xử lý…").is_none());
+}
+
+#[test]
+fn a_failed_upload_shows_why() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    let key = attach_pdf(&mut app);
+    upload_status(&fake, key, UploadStatus::Failed("Tệp lớn hơn 50 MB.".into()));
+    let h = harness(app, 400.0);
+    assert!(h.query_by_label("Lỗi: Tệp lớn hơn 50 MB.").is_some());
+    assert!(disabled(&h, "Gửi"), "a failed file must be removed before sending");
+}
+
+#[test]
+fn send_waits_for_uploads() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    let key = attach_pdf(&mut app);
+    upload_status(&fake, key, UploadStatus::Uploading);
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("Đang tải lên…").is_some());
+    h.get_by_role(Role::MultilineTextInput).focus();
+    h.run_steps(2);
+    h.get_by_role(Role::MultilineTextInput).type_text("vẽ");
+    h.run_steps(1);
+    assert!(disabled(&h, "Gửi"));
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    assert!(fake.sent.borrow().is_empty(), "Enter waits too");
+    upload_status(&fake, key, UploadStatus::Ready("f1".into()));
+    h.run_steps(2);
+    assert!(!disabled(&h, "Gửi"));
+    h.get_by_label("Gửi").click();
+    h.run_steps(2);
+    assert_eq!(*fake.sent.borrow(), ["vẽ"]);
+    assert_eq!(*fake.sent_files.borrow(), [vec!["f1".to_owned()]]);
+    assert!(h.state().assistant.drafts.is_empty());
+    assert!(h.query_by_label("plan.pdf · 8 B").is_none());
+    assert_eq!(*fake.forgotten.borrow(), [key], "the host forgets what was sent");
+}
+
+#[test]
+fn a_file_alone_can_be_sent() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    let key = attach_pdf(&mut app);
+    upload_status(&fake, key, UploadStatus::Ready("f1".into()));
+    let mut h = harness(app, 400.0);
+    assert!(!disabled(&h, "Gửi"));
+    h.get_by_label("Gửi").click();
+    h.run_steps(2);
+    assert_eq!(*fake.sent.borrow(), [""]);
+    assert_eq!(*fake.sent_files.borrow(), [vec!["f1".to_owned()]]);
+}
+
+#[test]
+fn paste_image_adds_a_chip() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    paste_image(&mut app, png(200, 100));
+    assert_eq!(fake.uploads.borrow()[0].0, "clipboard.png");
+    let h = harness(app, 400.0);
+    let thumbnail = h.get_by_role(Role::Image).rect();
+    assert!((thumbnail.height() - 48.0).abs() < 0.5 && (thumbnail.width() - 96.0).abs() < 0.5, "{thumbnail:?}");
+}
+
+#[derive(Debug)]
+struct Dropped(std::path::PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|error| error.to_string())
+    }
+}
+
+/// One frame with `path` dropped and the pointer at `at`; returns the drops left for the app.
+fn drop_frame(app: &mut CadApp, path: &std::path::Path, at: egui::Pos2) -> usize {
+    let ctx = egui::Context::default();
+    let mut raw = egui::RawInput::default();
+    raw.events.push(egui::Event::PointerMoved(at));
+    raw.dropped_files.push(Arc::new(Dropped(path.to_owned())));
+    let mut left = usize::MAX;
+    let mut output = ctx.run_ui(raw, |ui| {
+        take_drops(app, ui.ctx());
+        left = ui.input(|i| i.raw.dropped_files.len());
+    });
+    output.textures_delta.clear();
+    left
+}
+
+#[test]
+fn files_dropped_on_the_panel_become_chips() {
+    let fake = online();
+    let dir = scratch_dir("drop");
+    let path = dir.join("mặt bằng.pdf");
+    std::fs::write(&path, b"%PDF-1.7").unwrap();
+    let mut app = app_with(&fake);
+    app.run(COMMAND, json!({})).unwrap();
+    app.assistant.rect = Some(egui::Rect::from_min_size(egui::pos2(900.0, 0.0), vec2(400.0, 700.0)));
+    let outside = drop_frame(&mut app, &path, egui::pos2(300.0, 300.0));
+    assert_eq!(outside, 1, "a drop on the canvas stays for the app");
+    assert!(fake.uploads.borrow().is_empty());
+    let inside = drop_frame(&mut app, &path, egui::pos2(1000.0, 300.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(inside, 0, "the panel took the drop");
+    assert_eq!(fake.uploads.borrow().len(), 1);
+    assert_eq!(fake.uploads.borrow()[0].0, "mặt bằng.pdf");
+    assert_eq!(&*fake.uploads.borrow()[0].1, b"%PDF-1.7");
+    assert_eq!(app.assistant.drafts.len(), 1);
+}
+
+#[test]
+fn a_hidden_panel_takes_no_drop() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    app.assistant.rect = Some(egui::Rect::from_min_size(egui::pos2(900.0, 0.0), vec2(400.0, 700.0)));
+    assert_eq!(drop_frame(&mut app, std::path::Path::new("x.pdf"), egui::pos2(1000.0, 300.0)), 1);
+    assert!(fake.uploads.borrow().is_empty());
+}
+
+#[test]
+fn at_most_ten_chips() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    for _ in 0..11 {
+        paste_image(&mut app, png(2, 2));
+    }
+    assert_eq!(fake.uploads.borrow().len(), 10);
+    let h = harness(app, 400.0);
+    assert!(h.query_by_label("Tối đa 10 tệp mỗi tin nhắn.").is_some());
+    assert_eq!(h.state().assistant.drafts.len(), 10);
+    assert_eq!(h.query_all_by_label("×").count(), 10);
+}
+
+#[test]
+fn an_unsupported_server_hides_the_button() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    let key = attach_pdf(&mut app);
+    upload_status(&fake, key, UploadStatus::Unsupported);
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("Máy chủ pi-core chưa hỗ trợ đính kèm từ UbotCAD.").is_some());
+    assert!(h.query_by_label("Đính kèm…").is_none());
+    assert!(h.state().assistant.drafts.is_empty());
+    assert_eq!(*fake.forgotten.borrow(), [key]);
+    h.run_steps(2);
+    assert!(h.query_by_label("Đính kèm…").is_none(), "hidden while the connection lasts");
+    fake.link.set(ChatLink::Offline);
+    h.run_steps(2);
+    fake.link.set(ChatLink::Online);
+    h.run_steps(2);
+    assert!(h.query_by_label("Đính kèm…").is_some(), "a new connection may reach a newer server");
+}
+
+/// The apps install the PDF reader (io is a lower layer); the tests do the same.
+fn install_pdf_reader() {
+    cadcraft_engine::cmd::file::set_pdf_paths(|bytes, page| {
+        cadcraft_io::pdf_read::read_paths(bytes, page)
+            .map(|p| cadcraft_engine::cmd::file::PdfPaths {
+                pages: p.pages,
+                paths: p.paths.into_iter().map(|q| (q.points, q.closed)).collect(),
+                skipped_text: p.skipped_text,
+                skipped_images: p.skipped_images,
+            })
+            .map_err(|error| error.to_string())
+    });
+}
+
+/// A one-page PDF with one 72 pt line, an uncompressed content stream and a classic xref table.
+fn line_pdf() -> Vec<u8> {
+    let content = "0 0 m 72 0 l S";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 595 842] >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << >> >>".to_string(),
+        format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+    ];
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, object) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend(format!("{} 0 obj\n{object}\nendobj\n", i + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+    for offset in offsets {
+        out.extend(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1).as_bytes());
+    out
+}
+
+/// Adds file `name` to the next message, ready as pi-core file `f1`; returns its key.
+fn attach_ready(fake: &Fake, app: &mut CadApp, name: &str, bytes: Vec<u8>) -> u64 {
+    let host = app.services.assistant.clone().unwrap();
+    add_draft(&mut app.assistant, host.as_ref(), name, bytes.into());
+    let key = app.assistant.drafts.last().unwrap().key;
+    upload_status(fake, key, UploadStatus::Ready("f1".into()));
+    key
+}
+
+fn running_id(app: &CadApp) -> Option<&str> {
+    app.session.running.as_ref().map(|running| running.id.as_str())
+}
+
+#[test]
+fn the_underlay_button_starts_underlay() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    attach_ready(&fake, &mut app, "plan.png", png(100, 50));
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Đặt làm ảnh nền").click();
+    h.run_steps(2);
+    assert!(h.state().session.prompting());
+    assert_eq!(running_id(h.state()), Some("underlay"));
+    assert_eq!(h.state().assistant.drafts.len(), 1, "the chip stays for the message");
+}
+
+#[test]
+fn a_finished_underlay_adds_its_line_to_the_draft() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    app.assistant.draft = "vẽ theo ảnh".into();
+    let data = cadcraft_engine::cmd::file::base64_encode(&png(100, 50));
+    app.run("underlay", json!({"data": data, "at": [0, 0], "width": 100, "p1": [0, 0], "p2": [10, 0], "distance": 1000})).unwrap();
+    let mut h = harness(app, 400.0);
+    let draft = h.state().assistant.draft.clone();
+    let (first, second) = draft.split_once('\n').unwrap_or_else(|| panic!("one line: {draft:?}"));
+    assert_eq!(first, "vẽ theo ảnh");
+    assert!(second.starts_with("Ảnh nền image.png: góc dưới trái (0, 0), rộng 10000 × cao 5000 mm, 1 px = 100 mm"), "{second}");
+    assert!(h.query_by_label("Đã đặt ảnh nền.").is_some());
+    h.run_steps(2);
+    assert_eq!(h.state().assistant.draft, draft, "the line is added once");
+}
+
+#[test]
+fn an_uncalibrated_underlay_says_so() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    let data = cadcraft_engine::cmd::file::base64_encode(&png(100, 50));
+    app.run("underlay", json!({"data": data, "at": [0, 0], "width": 100})).unwrap();
+    let h = harness(app, 400.0);
+    assert!(h.state().assistant.draft.starts_with("Ảnh nền image.png: "), "an empty draft takes the line alone");
+    assert!(h.query_by_label("Đã đặt ảnh nền (chưa hiệu chỉnh tỷ lệ).").is_some());
+}
+
+#[test]
+fn the_pdf_button_starts_pdfimport() {
+    install_pdf_reader();
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    attach_ready(&fake, &mut app, "plan.pdf", line_pdf());
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("Đặt làm ảnh nền").is_none(), "a PDF is not a picture");
+    h.get_by_label("Nhập nét PDF").click();
+    h.run_steps(2);
+    assert!(h.state().session.prompting());
+    assert_eq!(running_id(h.state()), Some("pdfimport"));
+}
+
+#[test]
+fn no_tab_means_no_underlay() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    attach_ready(&fake, &mut app, "plan.png", png(100, 50));
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Đặt làm ảnh nền").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Mở một bản vẽ trước.").is_some());
+    assert_eq!(running_id(h.state()), None);
+}
+
+#[test]
+fn insert_pdf_import_picks_a_pdf_and_starts_pdfimport() {
+    install_pdf_reader();
+    let fake = online();
+    let dir = scratch_dir("pdfimport");
+    let path = dir.join("mặt bằng.pdf");
+    std::fs::write(&path, line_pdf()).unwrap();
+    let picked = path.to_string_lossy().into_owned();
+    let kinds = Rc::new(RefCell::new(Vec::new()));
+    let log = kinds.clone();
+    let mut app = app_with_drawing(&fake);
+    app.services.pick_open_kind = Some(Box::new(move |kind: &crate::FileKind| {
+        log.borrow_mut().push(kind.extensions.to_vec());
+        Some(picked.clone())
+    }));
+    let insert = crate::menus::tree(&app).into_iter().find(|(menu, _)| menu == "Insert").map(|(_, entries)| entries).unwrap_or_default();
+    assert!(insert.iter().any(|entry| matches!(entry, Entry::Item { id, label, .. } if id == "ui.pdfimport" && label == "PDF Import...")));
+    crate::menus::activate(&mut app, "ui.pdfimport");
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(*kinds.borrow(), [vec!["pdf"]]);
+    assert_eq!(running_id(&app), Some("pdfimport"));
+}
+
+fn scale_card(submitted: Option<&str>) -> FormCard {
+    FormCard {
+        instance_id: "i1".into(),
+        form_id: "F-CAD-DRAWING-START".into(),
+        title: "Thông tin bản vẽ".into(),
+        fields: vec![FormField {
+            id: "cad.scale".into(),
+            label: "Tỷ lệ bản vẽ".into(),
+            kind: FieldKind::Enum,
+            unit: None,
+            options: vec![("1:100".into(), "1:100".into())],
+            why: "AI dùng tỷ lệ…".into(),
+            allow_unknown: true,
+            allow_not_applicable: false,
+        }],
+        known: Vec::new(),
+        submitted: submitted.map(str::to_owned),
+    }
+}
+
+fn show_card(fake: &Fake, card: FormCard) {
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.messages = vec![ChatMessage::Form(card)];
+    }
+}
+
+/// The card's "Gửi": the input below the chat has one too.
+fn card_send<'a>(h: &'a Harness<'_, CadApp>) -> egui_kittest::Node<'a> {
+    h.query_all_by_label("Gửi").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap()
+}
+
+#[test]
+fn the_card_shows_fields_why_and_choices() {
+    let fake = online();
+    show_card(&fake, scale_card(None));
+    let h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Thông tin bản vẽ").is_some());
+    assert!(h.query_by_label("Tỷ lệ bản vẽ").is_some());
+    assert!(h.query_by_label("Vì sao cần: AI dùng tỷ lệ…").is_some());
+    assert!(h.query_by_role_and_label(Role::CheckBox, "Chưa biết").is_some());
+    assert!(h.query_by_label("Không áp dụng").is_none(), "the field does not allow it");
+    assert!(h.query_by_role_and_label(Role::RadioButton, "1:100").is_some(), "a few options are radios");
+    assert_eq!(h.query_all_by_label("Gửi").count(), 2, "the card's and the input's");
+}
+
+#[test]
+fn gui_submit_calls_the_host() {
+    let fake = online();
+    show_card(&fake, scale_card(None));
+    let mut h = harness(app_with(&fake), 400.0);
+    h.get_by_role_and_label(Role::RadioButton, "1:100").click();
+    h.run_steps(2);
+    card_send(&h).click();
+    h.run_steps(2);
+    assert_eq!(*fake.forms.borrow(), [("i1".to_owned(), json!({"cad.scale": {"status": "USER_CONFIRMED", "value": "1:100"}}))]);
+    fake.form_states.borrow_mut().insert("i1".into(), FormState::Sending);
+    h.run_steps(2);
+    assert!(card_send(&h).accesskit_node().is_disabled(), "no second answer while one is sent");
+    fake.form_states.borrow_mut().insert("i1".into(), FormState::Failed("Mất kết nối pi-core.".into()));
+    h.run_steps(2);
+    assert!(!card_send(&h).accesskit_node().is_disabled());
+    assert!(h.query_by_label("Mất kết nối pi-core.").is_some(), "the failure shows under the button");
+}
+
+#[test]
+fn field_errors_show_under_their_field() {
+    let fake = online();
+    show_card(&fake, scale_card(None));
+    fake.form_states.borrow_mut().insert("i1".into(), FormState::Invalid(vec![("cad.scale".into(), "Chưa trả lời trường này.".into())]));
+    let h = harness(app_with(&fake), 400.0);
+    let error = h.get_by_label("Chưa trả lời trường này.").rect();
+    assert!(error.top() > h.get_by_label("Tỷ lệ bản vẽ").rect().bottom());
+    assert!(error.bottom() < card_send(&h).rect().top());
+}
+
+#[test]
+fn a_submitted_card_is_read_only() {
+    let fake = online();
+    show_card(&fake, scale_card(Some("Đã điền Thông tin bản vẽ:\n- Tỷ lệ bản vẽ: 1:100")));
+    let h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Tỷ lệ bản vẽ: 1:100").is_some());
+    assert!(h.query_by_label("Đã gửi").is_some());
+    assert_eq!(h.query_all_by_label("Gửi").count(), 1, "only the input's");
+    assert!(h.query_by_role(Role::RadioButton).is_none());
+    assert!(h.query_by_label("Chưa biết").is_none());
+}
+
+#[test]
+fn levels_follow_the_level_count() {
+    let fake = online();
+    let field = |id: &str, label: &str, kind: FieldKind| FormField {
+        id: id.into(),
+        label: label.into(),
+        kind,
+        unit: (kind == FieldKind::Levels).then_some("mm".into()),
+        options: Vec::new(),
+        why: "AI dựng các tầng.".into(),
+        allow_unknown: true,
+        allow_not_applicable: false,
+    };
+    show_card(
+        &fake,
+        FormCard {
+            instance_id: "i1".into(),
+            form_id: "F-BIM-MODEL-START".into(),
+            title: "Thông tin mô hình".into(),
+            fields: vec![field("bim.level_count", "Số tầng", FieldKind::Number), field("bim.level_heights", "Chiều cao tầng", FieldKind::Levels)],
+            known: vec![("bim.level_count".into(), "2".into())],
+            submitted: None,
+        },
+    );
+    let mut h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Chiều cao tầng (mm)").is_some());
+    assert!(h.query_by_label("Tầng 2").is_some());
+    assert!(h.query_by_label("Tầng 3").is_none());
+    h.state_mut().assistant.forms.get_mut("i1").unwrap().get_mut("bim.level_count").unwrap().text = "3".into();
+    h.run_steps(2);
+    for label in ["Tầng 1", "Tầng 2", "Tầng 3"] {
+        assert!(h.query_by_label(label).is_some(), "{label}");
+    }
+    assert!(h.query_by_label("Tầng 4").is_none());
+}
+
+#[test]
+fn a_file_field_uploads_through_the_host() {
+    let fake = online();
+    show_card(
+        &fake,
+        FormCard {
+            instance_id: "i1".into(),
+            form_id: "F-CAD-DRAWING-START".into(),
+            title: "Thông tin bản vẽ".into(),
+            fields: vec![FormField {
+                id: "cad.reference_files".into(),
+                label: "Tài liệu tham khảo".into(),
+                kind: FieldKind::File,
+                unit: None,
+                options: Vec::new(),
+                why: "AI vẽ theo bản phác.".into(),
+                allow_unknown: false,
+                allow_not_applicable: true,
+            }],
+            known: Vec::new(),
+            submitted: None,
+        },
+    );
+    let dir = scratch_dir("form-file");
+    let path = dir.join("plan.png");
+    std::fs::write(&path, png(20, 10)).unwrap();
+    let picked = path.to_string_lossy().into_owned();
+    let mut app = app_with(&fake);
+    app.services.pick_open_many = Some(Box::new(move |_: &crate::FileKind| vec![picked.clone()]));
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Chọn tệp…").click();
+    h.run_steps(2);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(fake.uploads.borrow().iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["plan.png"]);
+    assert!(h.query_by_label("Đang tải lên…").is_some(), "the file's chip");
+    assert!(card_send(&h).accesskit_node().is_disabled(), "the upload has not finished");
+    fake.upload_states
+        .borrow_mut()
+        .insert(1, Upload { name: "plan.png".into(), mime: "image/png".into(), size: 3, status: UploadStatus::Ready("f1".into()) });
+    h.run_steps(2);
+    assert!(h.query_by_label("plan.png · 3 B").is_some());
+    card_send(&h).click();
+    h.run_steps(2);
+    assert_eq!(*fake.forms.borrow(), [("i1".to_owned(), json!({"cad.reference_files": {"status": "USER_CONFIRMED", "value": ["f1"]}}))]);
+}
+
+fn drafter_task(status: DelegateStatus) -> DelegateTask {
+    DelegateTask {
+        agent: "cad-drafter".into(),
+        region: None,
+        status,
+        steps: Vec::new(),
+        started_ms: None,
+        elapsed_ms: None,
+        answer: "Đã vẽ xong vùng T1.".into(),
+    }
+}
+
+fn show_delegate(fake: &Fake, task: DelegateTask) {
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.messages = vec![ChatMessage::Delegate(DelegateCard { call_id: "t1".into(), tasks: vec![task] })];
+    }
+}
+
+#[test]
+fn a_running_task_shows_agent_steps_and_elapsed() {
+    let fake = online();
+    let task = DelegateTask {
+        started_ms: Some(crate::now_ms() as u64 - 42_000),
+        steps: vec![("cad_apply".into(), StepStatus::Done)],
+        ..drafter_task(DelegateStatus::Running)
+    };
+    show_delegate(&fake, task);
+    let h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Đang giao cho cad-drafter…").is_some());
+    assert!(h.query_by_label("cad_apply ✓").is_some());
+    assert!(h.query_by_label("0:42").is_some() || h.query_by_label("0:43").is_some());
+    assert!(h.query_by_label("Đã vẽ xong vùng T1.").is_none());
+}
+
+#[test]
+fn an_ended_task_shows_status_and_duration() {
+    let fake = online();
+    show_delegate(&fake, DelegateTask { elapsed_ms: Some(102_000), ..drafter_task(DelegateStatus::Completed) });
+    let h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("cad-drafter: xong sau 1:42").is_some());
+}
+
+#[test]
+fn partial_shows_its_reason() {
+    let fake = online();
+    show_delegate(&fake, drafter_task(DelegateStatus::Partial(Some("quota".into()))));
+    let h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("cad-drafter: dở (hết hạn mức)").is_some());
+}
+
+#[test]
+fn only_the_last_four_steps_show() {
+    let fake = online();
+    let steps = (1..=6).map(|n| (format!("step{n}"), StepStatus::Done)).collect();
+    show_delegate(&fake, DelegateTask { steps, ..drafter_task(DelegateStatus::Running) });
+    let h = harness(app_with(&fake), 400.0);
+    let shown: Vec<bool> = (1..=6).map(|n| h.query_by_label(&format!("step{n} ✓")).is_some()).collect();
+    assert_eq!(shown, [false, false, true, true, true, true]);
+    assert!(h.query_by_label("6 bước").is_some());
+}
+
+#[test]
+fn click_expands_the_answer() {
+    let fake = online();
+    show_delegate(&fake, drafter_task(DelegateStatus::Completed));
+    let mut h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Đã vẽ xong vùng T1.").is_none());
+    h.get_by_label("cad-drafter: xong").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Đã vẽ xong vùng T1.").is_some());
+    h.get_by_label("cad-drafter: xong").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Đã vẽ xong vùng T1.").is_none());
+}
+
+/// The chat shows picture `plan.png` (pi-core file `img`).
+fn show_picture(fake: &Fake) {
+    fake.files.borrow_mut().insert("img".into(), FileFetch::Ready(png(200, 100).into(), "image/png".into()));
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.messages = vec![ChatMessage::File { id: "img".into(), name: "plan.png".into(), mime: "image/png".into(), size: 1000 }];
+    }
+}
+
+#[test]
+fn clicking_a_picture_opens_the_viewer() {
+    let fake = online();
+    show_picture(&fake);
+    let mut h = harness(app_with(&fake), 400.0);
+    assert_eq!(h.query_all_by_label("plan.png").count(), 0);
+    h.get_by_role(Role::Image).click();
+    h.run_steps(2);
+    assert!(h.query_all_by_label("plan.png").count() > 0, "a window titled with the file name");
+    for label in ["Vừa khung", "Lưu ảnh…", "Đặt làm ảnh nền"] {
+        assert!(h.query_by_label(label).is_some(), "{label}");
+    }
+}
+
+#[test]
+fn the_viewer_places_the_picture_as_underlay() {
+    let fake = online();
+    show_picture(&fake);
+    let mut h = harness(app_with_drawing(&fake), 400.0);
+    h.get_by_role(Role::Image).click();
+    h.run_steps(2);
+    h.get_by_label("Đặt làm ảnh nền").click();
+    h.run_steps(2);
+    assert_eq!(running_id(h.state()), Some("underlay"));
+}
+
+fn two_chats(fake: &Fake) {
+    *fake.chats.borrow_mut() = vec![
+        ChatSummary { id: "c1".into(), title: "Nhà phố".into(), updated: "2026-11-20T08:00:00Z".into(), this_drawing: false, project_id: None },
+        ChatSummary { id: "c2".into(), title: "Biệt thự".into(), updated: "2026-11-19T08:00:00Z".into(), this_drawing: false, project_id: None },
+    ];
+}
+
+/// The panel with chats `Nhà phố` (open) and `Biệt thự`, showing the chat list.
+fn chat_history(fake: &Rc<Fake>) -> Harness<'static, CadApp> {
+    two_chats(fake);
+    let mut h = harness(app_with(fake), 400.0);
+    h.get_by_label("Lịch sử chat").click();
+    h.run_steps(2);
+    h
+}
+
+fn type_in_search(h: &mut Harness<'_, CadApp>, text: &str) {
+    h.get_by_role(Role::TextInput).focus();
+    h.run_steps(1);
+    h.get_by_role(Role::TextInput).type_text(text);
+    h.run_steps(2);
+}
+
+#[test]
+fn typing_filters_titles() {
+    let fake = online();
+    let mut h = chat_history(&fake);
+    assert!(h.query_by_label("Biệt thự").is_some());
+    type_in_search(&mut h, "phố");
+    assert!(h.query_by_label("Nhà phố").is_some());
+    assert!(h.query_by_label("Biệt thự").is_none());
+}
+
+#[test]
+fn enter_searches_and_hits_show_their_snippet() {
+    let fake = online();
+    let mut h = chat_history(&fake);
+    type_in_search(&mut h, "cầu thang");
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    assert_eq!(*fake.searches.borrow(), ["cầu thang"]);
+    *fake.hits.borrow_mut() = Some(vec![SearchHit { id: "c2".into(), title: "Biệt thự".into(), snippet: "…cầu thang gỗ…".into() }]);
+    h.run_steps(2);
+    assert!(h.query_by_label("Biệt thự").is_some());
+    assert!(h.query_by_label("…cầu thang gỗ…").is_some());
+    h.get_by_label("Biệt thự").click();
+    h.run_steps(2);
+    assert_eq!(*fake.opened.borrow(), [Some("c2".to_owned())]);
+}
+
+#[test]
+fn rename_saves_on_enter() {
+    let fake = online();
+    let mut h = chat_history(&fake);
+    h.get_by_label("Nhà phố").click_secondary();
+    h.run_steps(2);
+    h.get_by_label("Đổi tên").click();
+    h.run_steps(2);
+    let focused = h.query_all_by_role(Role::TextInput).find(|node| node.is_focused()).expect("the name box takes the keys");
+    focused.type_text("Tầng 2");
+    h.run_steps(1);
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    assert_eq!(*fake.renamed.borrow(), [("c1".to_owned(), "Tầng 2".to_owned())]);
+}
+
+#[test]
+fn delete_asks_first() {
+    let fake = online();
+    let mut h = chat_history(&fake);
+    let confirm = "Xoá chat này? Không hoàn tác được.";
+    h.get_by_label("Nhà phố").click_secondary();
+    h.run_steps(2);
+    h.get_by_label("Xoá").click();
+    h.run_steps(2);
+    assert!(h.query_by_label(confirm).is_some());
+    h.get_by_label("Thôi").click();
+    h.run_steps(2);
+    assert!(fake.deleted.borrow().is_empty());
+    assert!(h.query_by_label(confirm).is_none());
+    h.get_by_label("Nhà phố").click_secondary();
+    h.run_steps(2);
+    h.get_by_label("Xoá").click();
+    h.run_steps(2);
+    h.get_by_label("Xoá").click();
+    h.run_steps(2);
+    assert_eq!(*fake.deleted.borrow(), ["c1"]);
+}
+
+#[test]
+fn the_banner_cancels_the_users_command() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    assert!(app.cmdline("line").is_none());
+    crate::picore::waiting(&mut app, "LINE");
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("Trợ lý AI đang chờ bạn xong lệnh LINE. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.").is_some());
+    h.get_by_label("Huỷ lệnh của tôi").click();
+    h.run_steps(2);
+    assert!(!h.state().session.prompting());
+    assert!(h.query_by_label("Huỷ lệnh của tôi").is_none(), "the banner goes with the command");
 }

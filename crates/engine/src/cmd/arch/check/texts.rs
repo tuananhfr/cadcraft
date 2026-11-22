@@ -1,9 +1,9 @@
-//! TEXT_OVERLAP: every model-space text in scope, tagged or not, against the other texts and the
-//! tagged wall faces.
+//! TEXT_OVERLAP: every model-space text and dimension text in scope, tagged or not, against the
+//! other texts and the tagged wall faces.
 
 use std::collections::BTreeSet;
 
-use cadcraft_doc::{Drawing, EntityKind, Handle, entity_bounds};
+use cadcraft_doc::{Dimension, Drawing, EntityKind, Handle, entity_bounds};
 use cadcraft_geom::{Bounds2, Vec2};
 
 use super::super::joins::clip;
@@ -33,18 +33,32 @@ fn through(a: Vec2, b: Vec2, bx: &Bounds2) -> Option<Vec2> {
     (t1 > t0 && m.x > bx.min.x && m.x < bx.max.x && m.y > bx.min.y && m.y < bx.max.y).then_some(m)
 }
 
+/// A dimension's text and its box. Without strokes or glyphs (no font loaded) the box is
+/// estimated: 0.7 of the text height per character.
+fn dimension_text(doc: &Drawing, dm: &Dimension) -> (String, Bounds2) {
+    let g = cadcraft_render::dimension_in(doc, dm);
+    let drawn = Bounds2::from_points(g.text.iter().flatten().chain(g.text_glyphs.iter().flatten().flatten()).copied());
+    if !drawn.is_empty() {
+        return (g.value, drawn);
+    }
+    let half = Vec2::new(g.value.chars().count() as f64 * 0.7 * g.text_height, g.text_height) * 0.5;
+    let corners = [Vec2::new(-half.x, -half.y), Vec2::new(half.x, -half.y), half, Vec2::new(-half.x, half.y)];
+    let bounds = Bounds2::from_points(corners.into_iter().map(|c| g.text_pos + c.rotate(g.text_angle)));
+    (g.value, bounds)
+}
+
 pub(super) fn overlaps(doc: &Drawing, faces: &[Face], report: &mut Report) {
     let labels: Vec<Label> = doc
         .model
         .iter()
         .filter(|e| doc.is_visible(e))
         .filter_map(|e| {
-            let value = match &e.kind {
-                EntityKind::Text(t) => t.value.clone(),
-                EntityKind::MText(m) => cadcraft_fonts::plain_mtext(&m.contents),
+            let (value, bounds) = match &e.kind {
+                EntityKind::Text(t) => (t.value.clone(), entity_bounds(doc, e, 0)),
+                EntityKind::MText(m) => (cadcraft_fonts::plain_mtext(&m.contents), entity_bounds(doc, e, 0)),
+                EntityKind::Dimension(dm) => dimension_text(doc, dm),
                 _ => return None,
             };
-            let bounds = entity_bounds(doc, e, 0);
             (!bounds.is_empty() && report.meets(&bounds)).then_some(Label { handle: e.handle, bounds, value })
         })
         .collect();

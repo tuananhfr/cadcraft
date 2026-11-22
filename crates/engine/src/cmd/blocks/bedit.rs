@@ -82,7 +82,12 @@ const NOT_IN_EDITOR: &[&str] = &[
 /// Why command `id` can't run now, when the Block Editor is open and it is one of [`NOT_IN_EDITOR`].
 pub(crate) fn refused_in_editor(s: &Session, id: &str) -> Option<String> {
     let name = s.state().ok()?.block_editor()?;
-    NOT_IN_EDITOR.contains(&id).then(|| format!("Not available in the Block Editor (editing \"{name}\"); close it first (BCLOSE)."))
+    NOT_IN_EDITOR.contains(&id).then(|| in_editor_refusal(name))
+}
+
+/// Why something can't be done while the Block Editor edits block `name`.
+pub(crate) fn in_editor_refusal(name: &str) -> String {
+    format!("Not available in the Block Editor (editing \"{name}\"); close it first (BCLOSE).")
 }
 
 /// The block a block reference refers to.
