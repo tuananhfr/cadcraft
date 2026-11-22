@@ -26,7 +26,7 @@ use crate::{Result, Session};
 
 const ID: &str = "drawing.basis_extract";
 
-const PARAMS: &str = "{window?: [[x,y],[x,y]] (crossing)} → {units, mmPerUnit, walls: [{path, thickness, layer, handles, source}], grids: [{label, dir: X|Y, coord, handle, source}], rooms: [{name, areaM2?, handle, source}], members: [{kind: column|beam|footing, mark, level?, at?, from?, to?, bx?, by?, b?, h?, lx?, ly?, handle, source}], dropped}: the PICORE_ARCH-tagged walls, axes, rooms and structural members (source: tagged); walls, axes or rooms with none tagged in scope are read from the untagged drawing (source: detected: walls from paired wall lines, axes from axis lines ending at their bubbles, rooms from closed wall loops, from closed outlines holding one room name and the room names inside the walls, areaM2 only with a loop or an outline), under 20,000 bytes";
+const PARAMS: &str = "{window?: [[x,y],[x,y]] (crossing)} → {units, mmPerUnit, walls: [{path, thickness, layer, handles, source}], grids: [{label, dir: X|Y, coord, handle, source}], rooms: [{name, areaM2?, handle, source}], members: [{kind: column|beam|footing, mark (null: unmarked), level?, at?, from?, to?, bx?, by?, b?, h?, lx?, ly?, handle, source}], dropped}: the PICORE_ARCH-tagged walls, axes, rooms and structural members (source: tagged); walls, axes or rooms with none tagged in scope are read from the untagged drawing (source: detected: walls from paired wall lines, axes from axis lines ending at their bubbles, rooms from closed wall loops, from closed outlines holding one room name and the room names inside the walls, areaM2 only with a loop or an outline), under 20,000 bytes";
 
 const MEMBER_KINDS: [&str; 3] = ["column", "beam", "footing"];
 const MEMBER_TEXTS: [&str; 2] = ["mark", "level"];
@@ -208,13 +208,14 @@ fn room(data: &Value, handle: String) -> Option<Value> {
 }
 
 /// A member's fields as its tag holds them, over those its op's own fields give (see
-/// [`basis_fields`]); one without a `mark` cannot be matched to the basis.
+/// [`basis_fields`]). One without a `mark` is listed with `"mark": null`, so pi-core can tell a
+/// member drawn unmarked at a basis member's place from one that is missing.
 fn member(kind: &str, data: &Value, plans: &BTreeMap<String, PlanRec>, handle: String) -> Option<Value> {
-    data.get("mark")?.as_str()?;
     let mut fields = basis_fields(kind, data, plans);
     fields.extend(data.as_object()?.clone());
     let mut out = Map::new();
     out.insert("kind".into(), json!(kind));
+    out.insert("mark".into(), Value::Null);
     for key in MEMBER_TEXTS {
         if let Some(text) = fields.get(key).and_then(Value::as_str) {
             out.insert(key.into(), json!(text));

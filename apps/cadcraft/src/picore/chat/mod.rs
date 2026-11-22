@@ -140,7 +140,14 @@ impl DesktopAssistant {
         if !inner.store.take_undecided() {
             return;
         }
-        let Some((id, adopt)) = inner.store.chat_for_drawing(&key, path_hash.as_deref()) else { return };
+        let Some((id, adopt)) = inner.store.chat_for_drawing(&key, path_hash.as_deref()) else {
+            // The loaded list holds one project's chats; pi-core looks in all of them.
+            if inner.store.idle() && cadcraft_ui_egui::assistant::panel::input_empty(app) {
+                inner.store.ask_drawing_chat();
+                Self::flush(inner);
+            }
+            return;
+        };
         if let Some(adopt) = adopt
             && app.session.adopt_agent_key(uid, &adopt)
         {
@@ -226,6 +233,10 @@ impl AssistantHost for DesktopAssistant {
 
     fn chats(&self) -> Vec<ChatSummary> {
         self.inner.try_borrow().map(|inner| inner.store.chats()).unwrap_or_default()
+    }
+
+    fn reload_chats(&self) {
+        self.with_store((), Store::reload_chats);
     }
 
     fn drawing_chat(&self) -> Option<ChatSummary> {

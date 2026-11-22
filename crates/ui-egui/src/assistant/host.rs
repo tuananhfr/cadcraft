@@ -12,6 +12,9 @@ pub trait AssistantHost {
     fn state(&self) -> ChatLink;
     /// The user's chats, newest first.
     fn chats(&self) -> Vec<ChatSummary>;
+    /// Asks for the chat list again (the chat history opened); [`Self::chats`] keeps the last
+    /// list until the answer.
+    fn reload_chats(&self);
     /// The chat of the drawing in view that the panel offers instead of opening it (a chat was
     /// running or the input held text when the drawing came into view).
     fn drawing_chat(&self) -> Option<ChatSummary>;

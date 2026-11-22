@@ -408,6 +408,10 @@ fn header(
     ui.horizontal_wrapped(|ui| {
         if ui.selectable_label(state.show_chats, crate::tl!("Lịch sử chat")).clicked() {
             state.show_chats = !state.show_chats;
+            // Chats begun elsewhere (another window, the web) since the list was last asked.
+            if state.show_chats {
+                host.reload_chats();
+            }
         }
         if ui.button(crate::tl!("Chat mới")).clicked() {
             host.open_chat(None);

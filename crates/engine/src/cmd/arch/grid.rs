@@ -25,8 +25,12 @@ impl Build for Grid {
         let ys = axes("ys", &self.ys)?;
         let id = tag::new_id(self.id.as_deref(), "g", &tag::ids(cx.doc, GRID_KIND), GRID_KIND)?;
         let (labels_x, labels_y) = self.labels(xs.len(), ys.len(), cx.standard.and_then(|st| st.grid_skip()))?;
-        let extend = non_negative("extend", self.extend.unwrap_or(cx.scale.size(units::GRID_EXTEND_MM)))?;
+        let asked = non_negative("extend", self.extend.unwrap_or(cx.scale.size(units::GRID_EXTEND_MM)))?;
         let bubble = positive("bubble", self.bubble.unwrap_or(cx.scale.size(units::GRID_BUBBLE_MM)))?;
+        let extend = clear_of_bubbles(asked, bubble);
+        if extend > asked {
+            cx.warn("GRID_EXTEND_RAISED", format!("grid {id}: extend raised to {extend} so the bubbles at its corners do not touch"));
+        }
         let (x0, x1) = span(&xs);
         let (y0, y1) = span(&ys);
         let r = bubble / 2.0;
@@ -109,7 +113,8 @@ impl Grid {
             let ys = axes("ys", &self.ys)?;
             let (labels_x, labels_y) = self.labels(xs.len(), ys.len(), skip)?;
             let extend = non_negative("extend", self.extend.unwrap_or(units::GRID_EXTEND_MM * paper))?;
-            Ok(axis_lines(&xs, &ys, &labels_x, &labels_y, extend))
+            let bubble = positive("bubble", self.bubble.unwrap_or(units::GRID_BUBBLE_MM * paper))?;
+            Ok(axis_lines(&xs, &ys, &labels_x, &labels_y, clear_of_bubbles(extend, bubble)))
         };
         layout().unwrap_or_default()
     }
@@ -124,6 +129,12 @@ impl Grid {
         };
         Ok((labels("labels_x", self.labels_x.as_deref(), nx, by_number)?, labels("labels_y", self.labels_y.as_deref(), ny, by_letter)?))
     }
+}
+
+/// `extend`, raised to half the `bubble` diameter: shorter, the bubbles of the upright and level
+/// axes at a corner touch. Every grid has bubbles on one side at least.
+fn clear_of_bubbles(extend: f64, bubble: f64) -> f64 {
+    extend.max(bubble / 2.0)
 }
 
 /// The axes at `xs` (upright) and `ys` (level), each reaching `extend` past the outer axes across it.

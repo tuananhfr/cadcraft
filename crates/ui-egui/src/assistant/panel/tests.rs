@@ -43,6 +43,7 @@ pub(crate) struct Fake {
     deleted: RefCell<Vec<String>>,
     searches: RefCell<Vec<String>>,
     hits: RefCell<Option<Vec<SearchHit>>>,
+    reloads: Cell<usize>,
 }
 
 impl AssistantHost for Fake {
@@ -51,6 +52,9 @@ impl AssistantHost for Fake {
     }
     fn chats(&self) -> Vec<ChatSummary> {
         self.chats.borrow().clone()
+    }
+    fn reload_chats(&self) {
+        self.reloads.set(self.reloads.get() + 1);
     }
     fn drawing_chat(&self) -> Option<ChatSummary> {
         None
@@ -420,6 +424,17 @@ fn chat_list_opens_a_chat_and_new_chat_starts_one() {
     h.run_steps(2);
     assert_eq!(*fake.opened.borrow(), [Some("c0".to_owned()), None]);
     assert!(!h.state().assistant.show_chats);
+}
+
+#[test]
+fn opening_the_chat_history_reloads_it_each_time() {
+    let fake = online();
+    let mut h = harness(app_with(&fake), 400.0);
+    for (click, reloads) in [(1, 1), (2, 1), (3, 2)] {
+        h.get_by_label("Lịch sử chat").click();
+        h.run_steps(2);
+        assert_eq!(fake.reloads.get(), reloads, "after click {click}: only opening reloads");
+    }
 }
 
 #[test]
