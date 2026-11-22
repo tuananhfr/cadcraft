@@ -4,7 +4,8 @@
 mod common;
 
 use cadcraft_engine::Session;
-use cadcraft_engine::doc::EntityKind;
+use cadcraft_engine::doc::{EntityKind, entity_bounds};
+use cadcraft_engine::geom::Bounds2;
 use common::arch::{apply, apply_err, member_schedule, metric, plan, plan_op, tag_of, tagged};
 use serde_json::{Value, json};
 
@@ -77,6 +78,69 @@ fn schedule_replace_redraws() {
     assert_eq!(tagged(&s, "schedule_row").len(), 2);
     let values = texts(&s);
     assert!(!values.iter().any(|v| v == "M1" || v == "1500x1500x500" || v == "Móng"), "{values:?}");
+}
+
+/// The table's size and the free `at` an overlap error gives: "is {w} × {h} and … put `at` at [x, y]".
+fn overlap_parts(err: &str) -> (f64, f64, [f64; 2]) {
+    let between = |from: &str, to: &str| -> &str {
+        let start = err.find(from).unwrap_or_else(|| panic!("no `{from}` in {err}")) + from.len();
+        let len = err[start..].find(to).unwrap_or_else(|| panic!("no `{to}` after `{from}` in {err}"));
+        &err[start..start + len]
+    };
+    let num = |t: &str| t.trim().parse::<f64>().unwrap_or_else(|_| panic!("`{t}` is not a number in {err}"));
+    let (w, h) = (num(between("schedule is ", " × ")), num(between(" × ", " and at ")));
+    let free = between("put `at` at [", "]");
+    let (x, y) = free.split_once(',').unwrap_or_else(|| panic!("no point in {err}"));
+    (w, h, [num(x), num(y)])
+}
+
+/// The box of everything the schedules drew.
+fn schedule_extent(s: &Session) -> Bounds2 {
+    let d = s.doc().unwrap();
+    tagged(s, "schedule")
+        .into_iter()
+        .chain(tagged(s, "schedule_row"))
+        .fold(Bounds2::EMPTY, |b, h| b.union(&entity_bounds(d, d.entity(h).unwrap(), 0)))
+}
+
+#[test]
+fn a_schedule_over_a_plan_is_refused_and_told_a_free_spot() {
+    let mut s = metric();
+    plan(&mut s, "S-T2", ("L2", 3600.0, Some(3300.0)), [0.0, 0.0], "structure");
+    let mut op = member_schedule();
+    op["at"] = json!([0, 10000]);
+    op["plan"] = json!("S-T2");
+    let err = apply_err(&mut s, json!([op.clone()]));
+    assert!(err.contains("the members schedule is "), "{err}");
+    // Right of the plan's extent (15000) plus 2000, level with the plan's top.
+    assert!(err.contains(" and at [0, 10000] it overlaps plan `S-T2`; put `at` at [17000, 15000]"), "{err}");
+    let (w, h, free) = overlap_parts(&err);
+    op["at"] = json!(free);
+    apply(&mut s, json!([op]));
+    let drawn = schedule_extent(&s);
+    assert!((drawn.min.x - 17000.0).abs() < 1e-6 && (drawn.max.y - 15000.0).abs() < 1e-6, "{drawn:?}");
+    assert!((drawn.width() - w).abs() < 0.01 && (drawn.height() - h).abs() < 0.01, "{drawn:?} is not {w} × {h}");
+}
+
+#[test]
+fn a_schedule_over_another_table_is_refused_but_replacing_that_table_is_not() {
+    let mut s = metric();
+    apply(&mut s, json!([member_schedule()]));
+    let mut other = member_schedule();
+    other["id"] = json!("bt2");
+    other["at"] = json!([21000, -1000]);
+    let err = apply_err(&mut s, json!([other]));
+    assert!(err.contains(" and at [21000, -1000] it overlaps schedule `bt1`; put `at` at ["), "{err}");
+    // The same rows make a table of the same size: right of bt1 plus 2000, level with its top.
+    let (w, _, free) = overlap_parts(&err);
+    assert!((free[0] - (20000.0 + w + 2000.0)).abs() < 0.01 && free[1] == 0.0, "{err}");
+    let mut moved = member_schedule();
+    moved["replace"] = json!(true);
+    moved["at"] = json!([21000, -1000]);
+    apply(&mut s, json!([moved]));
+    assert_eq!(tagged(&s, "schedule_row").len(), 3);
+    let drawn = schedule_extent(&s);
+    assert!((drawn.min.x - 21000.0).abs() < 1e-6 && (drawn.max.y + 1000.0).abs() < 1e-6, "{drawn:?}");
 }
 
 #[test]
