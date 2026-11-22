@@ -5,7 +5,8 @@
 //! boundary is not the walls around them, dimensions that measure nothing and objects edited by
 //! hand away from where their tag puts them, overall dimensions that are not the sum of their
 //! chain, grid labels repeated or using a skipped letter, stairs too steep to climb, sections and
-//! elevations drawn before the plans changed, and elements on no plan; with a
+//! elevations drawn before the plans changed, elements on no plan, members whose mark the member
+//! schedule lacks, beams that rest on nothing and columns with no column under them; with a
 //! drafting standard, also objects off its layers, layers that differ from it and rooms under its
 //! minimum areas.
 //! `arch.apply` runs it over its bbox.
@@ -20,6 +21,7 @@ mod sections;
 mod stairs;
 pub(super) mod stale;
 mod standard;
+mod structure;
 mod texts;
 mod walls;
 
@@ -40,7 +42,7 @@ pub(crate) use standard::CheckStandard;
 const ID: &str = "drawing.check";
 
 const PARAMS: &str = "{window?: [[x,y],[x,y]] (crossing), handles?: [hex], rules?: [WALL_GAP | WALL_OVERLAP | OPENING_OFF_WALL | \
-                      DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH | WALL_END_FREE | WALL_ANGLE | WALL_OPEN_END | OPENING_AT_CORNER | ROOM_BOUNDARY_MISMATCH | DIM_OFF_GEOMETRY | LAYER_NONSTANDARD | LAYER_PROPS | ROOM_AREA_MIN | DIM_CHAIN_SUM | GRID_LABEL | ARCH_STALE | STAIR_RISER | SECTION_STALE | SECTION_UNPLACED] (default all), \
+                      DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH | WALL_END_FREE | WALL_ANGLE | WALL_OPEN_END | OPENING_AT_CORNER | ROOM_BOUNDARY_MISMATCH | DIM_OFF_GEOMETRY | LAYER_NONSTANDARD | LAYER_PROPS | ROOM_AREA_MIN | DIM_CHAIN_SUM | GRID_LABEL | ARCH_STALE | STAIR_RISER | SECTION_STALE | SECTION_UNPLACED | MARK_UNKNOWN | BEAM_UNSUPPORTED | COLUMN_STACK] (default all), \
                       room_min? (m², default 2), standard?: {id, layers: [{name, color, linetype?, lineweight? (mm), plot?}], \
                       room_min?: [{names, min_m2, source}], grid_skip?: [letter] (GRID_LABEL, default [\"I\", \"O\"])} (set by pi-core; LAYER_NONSTANDARD, LAYER_PROPS and ROOM_AREA_MIN run only with it)} \
                       → {findings: [{code, severity: error|warning, at, handles, message}], checked, dropped?}: errors first, \
@@ -88,10 +90,13 @@ pub(crate) enum Rule {
     StairRiser,
     SectionStale,
     SectionUnplaced,
+    MarkUnknown,
+    BeamUnsupported,
+    ColumnStack,
 }
 
 impl Rule {
-    pub(crate) const ALL: [Rule; 22] = [
+    pub(crate) const ALL: [Rule; 25] = [
         Rule::WallGap,
         Rule::WallOverlap,
         Rule::OpeningOffWall,
@@ -114,6 +119,9 @@ impl Rule {
         Rule::StairRiser,
         Rule::SectionStale,
         Rule::SectionUnplaced,
+        Rule::MarkUnknown,
+        Rule::BeamUnsupported,
+        Rule::ColumnStack,
     ];
 
     fn code(self) -> &'static str {
@@ -140,6 +148,9 @@ impl Rule {
             Rule::StairRiser => "STAIR_RISER",
             Rule::SectionStale => "SECTION_STALE",
             Rule::SectionUnplaced => "SECTION_UNPLACED",
+            Rule::MarkUnknown => "MARK_UNKNOWN",
+            Rule::BeamUnsupported => "BEAM_UNSUPPORTED",
+            Rule::ColumnStack => "COLUMN_STACK",
         }
     }
 
@@ -162,6 +173,8 @@ impl Rule {
                 | Rule::StairRiser
                 | Rule::SectionStale
                 | Rule::SectionUnplaced
+                | Rule::BeamUnsupported
+                | Rule::ColumnStack
         )
     }
 }
@@ -372,6 +385,15 @@ pub(crate) fn check(doc: &Drawing, scope: &Scope, rules: &[Rule], room_min: f64,
     }
     if on(Rule::SectionUnplaced) {
         sections::unplaced(doc, &mut report);
+    }
+    if on(Rule::MarkUnknown) {
+        structure::unknown_marks(doc, &mut report);
+    }
+    if on(Rule::BeamUnsupported) {
+        structure::unsupported_beams(doc, &mut report);
+    }
+    if on(Rule::ColumnStack) {
+        structure::unstacked_columns(doc, &mut report);
     }
     report.finish(limit)
 }

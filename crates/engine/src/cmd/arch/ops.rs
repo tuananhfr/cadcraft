@@ -50,6 +50,11 @@ pub(crate) enum Op {
     Section(Section),
     Elevation(Elevation),
     Footing(Footing),
+    #[serde(rename = "mep_point")]
+    MepPoint(MepPoint),
+    #[serde(rename = "mep_run")]
+    MepRun(MepRun),
+    Legend(Legend),
 }
 
 impl Op {
@@ -85,6 +90,9 @@ impl Op {
             Op::Section(_) => "section",
             Op::Elevation(_) => "elevation",
             Op::Footing(_) => "footing",
+            Op::MepPoint(_) => "mep_point",
+            Op::MepRun(_) => "mep_run",
+            Op::Legend(_) => "legend",
         }
     }
 
@@ -125,6 +133,8 @@ impl Op {
             Op::Section(x) => x.id.as_deref(),
             Op::Elevation(x) => x.id.as_deref(),
             Op::Footing(f) => f.id.as_deref(),
+            Op::MepPoint(p) => p.id.as_deref(),
+            Op::MepRun(r) => r.id.as_deref(),
             _ => None,
         }
     }
@@ -789,6 +799,75 @@ pub(crate) struct Fixture {
     pub plan: Option<String>,
     #[serde(default)]
     pub id: Option<String>,
+}
+
+/// What an MEP point or run carries: water (cold, hot, drain, vent) or electricity (lighting, power).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum MepSystem {
+    Cold,
+    Hot,
+    Drain,
+    Vent,
+    Lighting,
+    Power,
+}
+
+impl MepSystem {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            MepSystem::Cold => "cold",
+            MepSystem::Hot => "hot",
+            MepSystem::Drain => "drain",
+            MepSystem::Vent => "vent",
+            MepSystem::Lighting => "lighting",
+            MepSystem::Power => "power",
+        }
+    }
+}
+
+/// An MEP symbol: an INSERT of `symbol` (a block of the drawing, else a built-in one) at `at` on its
+/// system's layer, with the circuit `ref` or, on sketches only, a free `label` beside it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MepPoint {
+    pub system: MepSystem,
+    pub symbol: String,
+    pub at: Loc,
+    #[serde(default)]
+    pub angle: Option<f64>,
+    #[serde(default, rename = "ref")]
+    pub reference: Option<String>,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// An MEP run along `path` on its system's layer; on water and electrical plans `ref` names the
+/// schedule row it is labelled from.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MepRun {
+    pub system: MepSystem,
+    pub path: Vec<Loc>,
+    #[serde(default, rename = "ref")]
+    pub reference: Option<String>,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// A legend at `at` of the symbols and run systems `plan` uses.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Legend {
+    pub at: Loc,
+    #[serde(default)]
+    pub plan: Option<String>,
 }
 
 /// A lift shaft from its corner `at`, `size` [width, depth] turned `angle` degrees about `at`, its door
