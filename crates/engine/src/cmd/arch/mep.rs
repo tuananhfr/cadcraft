@@ -2,18 +2,21 @@
 //! electrical plans a run names its schedule row and is labelled from it, and free labels are
 //! refused: sizes there are UbotBuild's data, which the AI may only copy from a row.
 
-use cadcraft_doc::{EntityKind, HAlign, Handle, Hatch, HatchLoop, LwPolyline, VAlign};
+use std::collections::BTreeSet;
+
+use cadcraft_doc::{Drawing, EntityKind, HAlign, Handle, Hatch, HatchLoop, LwPolyline, VAlign};
 use cadcraft_geom::{PolyVertex, Vec2};
-use serde_json::{Map, json};
+use serde_json::{Map, Value, json};
 
 use super::calc_schedule::{self, RowRec};
-use super::fixture::symbol_block;
+use super::fixture::{symbol_block, tag_point};
 use super::ops::{Discipline, MepPoint, MepRun, MepSystem, ScheduleKind};
 use super::plan::{self, PlanRec};
 use super::ramp::readable;
 use super::schedule::natural;
-use super::tag;
+use super::tag::{self, read_tag};
 use super::text::{label as text_label, line};
+use super::wall::VALID_TOL;
 use super::{Build, Ctx, LIMIT, Role, invalid, units};
 use crate::Result;
 use crate::cmd::blocks;
@@ -39,7 +42,10 @@ const ARROW_HALF_MM: f64 = 70.0;
 const MAX_RUN_POINTS: usize = 1000;
 
 impl MepSystem {
-    fn role(self) -> Role {
+    pub(crate) const ALL: [MepSystem; 6] =
+        [MepSystem::Cold, MepSystem::Hot, MepSystem::Drain, MepSystem::Vent, MepSystem::Lighting, MepSystem::Power];
+
+    pub(crate) fn role(self) -> Role {
         match self {
             MepSystem::Cold => Role::WaterCold,
             MepSystem::Hot => Role::WaterHot,
@@ -207,4 +213,71 @@ fn flow_arrow(at: Vec2, u: Vec2, length: f64, half: f64) -> EntityKind {
         background: None,
         pattern_lines: Vec::new(),
     })
+}
+
+/// An MEP point whose INSERT stands where its tag puts it.
+pub(crate) struct PointRec {
+    pub plan: Option<String>,
+    pub at: Vec2,
+    pub symbol: String,
+    pub system: MepSystem,
+}
+
+/// An MEP run whose polyline lies where its tag puts it.
+pub(crate) struct RunRec {
+    pub plan: Option<String>,
+    pub first: Vec2,
+    pub system: MepSystem,
+}
+
+fn system_of(data: &Value) -> Option<MepSystem> {
+    serde_json::from_value(data.get("system")?.clone()).ok()
+}
+
+/// The MEP points whose INSERT stands where their tag puts it; the first of a repeated id wins.
+pub(crate) fn points(doc: &Drawing) -> Vec<PointRec> {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for e in doc.model.iter() {
+        let EntityKind::Insert(i) = &e.kind else { continue };
+        let Some((kind, data)) = read_tag(&e.common) else { continue };
+        if kind != POINT_KIND {
+            continue;
+        }
+        let (Some(id), Some(at), Some(symbol), Some(system)) =
+            (data.get("id").and_then(Value::as_str), tag_point(&data, "at"), data.get("symbol").and_then(Value::as_str), system_of(&data))
+        else {
+            continue;
+        };
+        if i.insert.xy().near(at, VALID_TOL) && seen.insert(id.to_string()) {
+            out.push(PointRec { plan: data.get("plan").and_then(Value::as_str).map(str::to_string), at, symbol: symbol.to_string(), system });
+        }
+    }
+    out
+}
+
+/// The MEP runs whose polyline lies where their tag puts it; the first of a repeated id wins.
+pub(crate) fn runs(doc: &Drawing) -> Vec<RunRec> {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for e in doc.model.iter() {
+        let EntityKind::LwPolyline(p) = &e.kind else { continue };
+        let Some((kind, data)) = read_tag(&e.common) else { continue };
+        if kind != RUN_KIND {
+            continue;
+        }
+        let (Some(id), Some(system), Some(path)) = (data.get("id").and_then(Value::as_str), system_of(&data), data.get("path").and_then(Value::as_array))
+        else {
+            continue;
+        };
+        let path: Option<Vec<Vec2>> = path.iter().map(|v| Some(Vec2::new(v.get(0)?.as_f64()?, v.get(1)?.as_f64()?))).collect();
+        let Some(path) = path else { continue };
+        let placed = p.vertices.len() == path.len() && p.vertices.iter().zip(&path).all(|(v, w)| v.p.near(*w, VALID_TOL));
+        if let (true, Some(first)) = (placed, path.first().copied())
+            && seen.insert(id.to_string())
+        {
+            out.push(RunRec { plan: data.get("plan").and_then(Value::as_str).map(str::to_string), first, system });
+        }
+    }
+    out
 }

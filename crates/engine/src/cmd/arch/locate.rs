@@ -299,6 +299,7 @@ fn visit(op: &mut Op, f: &mut dyn FnMut(Slot) -> Result<()>) -> Result<()> {
         Op::Footing(x) => f(Slot::Loc(&mut x.at)),
         Op::MepPoint(x) => f(Slot::Loc(&mut x.at)),
         Op::MepRun(r) => r.path.iter_mut().try_for_each(|l| f(Slot::Loc(l))),
+        Op::Legend(x) => f(Slot::Loc(&mut x.at)),
         Op::Plan(p) => {
             f(Slot::Loc(&mut p.origin))?;
             f(Slot::Window(&mut p.extent))

@@ -23,6 +23,7 @@ mod footing;
 mod grid;
 mod joins;
 mod layers;
+mod legend;
 mod lift;
 mod locate;
 mod loops;
@@ -83,7 +84,7 @@ use crate::{EngineError, Result, Session, Snapshot};
 
 const ID: &str = "arch.apply";
 
-const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title|section_mark|elevation_mark|detail_mark|schedule|block|plan|column|beam|footing|slab|stair|fixture|mep_point|mep_run|lift|ramp|section|elevation, ...}] (1 to 500; all or nothing, one undo step; \
+const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit|delete|adopt|level|north_arrow|view_title|section_mark|elevation_mark|detail_mark|schedule|block|plan|column|beam|footing|slab|stair|fixture|mep_point|mep_run|legend|lift|ramp|section|elevation, ...}] (1 to 500; all or nothing, one undo step; \
                       opening: {..., mark?: 1 to 16 characters (a door or window tag beside it, reading the mark and width x height \
                       in mm), height?, sill?, head? (above the floor: sill 900 mm for a window, else 0; head 2200 mm, or sill + height)}; \
                       wall: {..., plan?: plan id (default the plan whose extent holds its first point), base?: its bottom above \
@@ -151,6 +152,9 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       layer; on a water or electrical plan labelled `<key> — <label>` from the row along its longest segment, a \
                       drain with a flow arrow; water plans take cold, hot, drain and vent, electrical plans lighting and power; \
                       ids o<n>); \
+                      legend: {at (its top-left corner), plan?: plan id (default the plan holding `at`)} (a title CHÚ THÍCH and one \
+                      row per symbol of the plan's fixtures and MEP points, then per run system it uses: the symbol, or a 1000 mm \
+                      line on the system's layer, and its name, rows at least 600 mm apart); \
                       lift: {at: the shaft's corner, size: [width, depth], angle?: degrees about `at`, door_side?:                       bottom|top|left|right (default bottom), door_width? (default 800 mm), plan?: plan id (default the plan                       holding `at`), id?} (the shaft, its diagonals, a heavy door line and THANG MÁY; ids tm<n>);                       ramp: {path: [[x, y], [x, y]] (its centre line, bottom to top), width, rise, plan?: plan id (default the plan                       holding the first point), id?} (its outline, an arrow up and its slope i = p%; ids dc<n>); \
                       section: {plan: plan id (`cut` is in its coordinates), cut: [[x, y], [x, y]] (the cut line), look?: left|right \
                       (the side of the cut line's first -> last point it looks toward, default left), depth?: how far beyond the cut \
@@ -458,6 +462,7 @@ fn step(op: &Op) -> Step<'_> {
         Op::Footing(o) => Step::Build(o),
         Op::MepPoint(o) => Step::Build(o),
         Op::MepRun(o) => Step::Build(o),
+        Op::Legend(o) => Step::Build(o),
     }
 }
 

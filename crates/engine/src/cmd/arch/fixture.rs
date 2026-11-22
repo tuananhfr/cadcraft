@@ -2,15 +2,17 @@
 //! block of that name in the drawing (the org's library, copied in before the batch) wins over the
 //! built-in symbol.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use cadcraft_doc::{Block, EntityKind, Handle};
+use cadcraft_doc::{Block, Drawing, EntityKind, Handle};
 use cadcraft_geom::Vec2;
-use serde_json::{Map, json};
+use serde_json::{Map, Value, json};
 
 use super::fixture_symbols::{self, NAMES};
 use super::ops::Fixture;
-use super::tag;
+use super::tag::{self, read_tag};
+use super::wall::VALID_TOL;
 use super::{Build, Ctx, LIMIT, Role, invalid, plan, units};
 use crate::Result;
 use crate::cmd::blocks;
@@ -53,4 +55,38 @@ pub(crate) fn symbol_block(cx: &mut Ctx, symbol: &str) -> Result<(Arc<Block>, f6
     let name = fixture_symbols::ensure_block(cx.doc, s);
     let blk = cx.doc.block(&name).cloned().ok_or_else(|| invalid(format!("block `{name}` could not be defined")))?;
     Ok((blk, units::mm(cx.doc, 1.0)))
+}
+
+/// A fixture whose INSERT stands where its tag puts it.
+pub(crate) struct FixtureRec {
+    pub plan: Option<String>,
+    pub at: Vec2,
+    pub symbol: String,
+}
+
+/// The fixtures whose INSERT stands where their tag puts it; the first of a repeated id wins.
+pub(crate) fn fixtures(doc: &Drawing) -> Vec<FixtureRec> {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for e in doc.model.iter() {
+        let EntityKind::Insert(i) = &e.kind else { continue };
+        let Some((kind, data)) = read_tag(&e.common) else { continue };
+        if kind != KIND {
+            continue;
+        }
+        let (Some(id), Some(at), Some(symbol)) = (data.get("id").and_then(Value::as_str), tag_point(&data, "at"), data.get("symbol").and_then(Value::as_str))
+        else {
+            continue;
+        };
+        if i.insert.xy().near(at, VALID_TOL) && seen.insert(id.to_string()) {
+            out.push(FixtureRec { plan: data.get("plan").and_then(Value::as_str).map(str::to_string), at, symbol: symbol.to_string() });
+        }
+    }
+    out
+}
+
+/// Point `field` `[x, y]` of a tag.
+pub(crate) fn tag_point(data: &Value, field: &str) -> Option<Vec2> {
+    let p = data.get(field)?;
+    Some(Vec2::new(p.get(0)?.as_f64()?, p.get(1)?.as_f64()?))
 }

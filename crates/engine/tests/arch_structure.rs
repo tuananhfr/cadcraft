@@ -451,3 +451,99 @@ fn free_labels_are_refused_on_discipline_plans() {
     let err = apply_err(&mut s, json!([{"op": "mep_point", "system": "lighting", "symbol": "light", "at": [2000, 2000], "label": "2x40W", "plan": "E-T1"}]));
     assert!(err.contains("free labels are not allowed on water and electrical plans; use `ref`"), "{err}");
 }
+
+/// The values of the TEXTs tagged `legend`.
+fn legend_texts(s: &Session) -> Vec<String> {
+    let d = s.doc().unwrap();
+    tagged(s, "legend")
+        .into_iter()
+        .filter_map(|h| match &d.entity(h)?.kind {
+            EntityKind::Text(t) => Some(t.value.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn legend_lists_what_the_plan_uses() {
+    let mut s = metric();
+    mep_plans(&mut s);
+    apply(
+        &mut s,
+        json!([
+            {"op": "mep_point", "system": "lighting", "symbol": "light", "at": [2000, 2000]},
+            {"op": "mep_point", "system": "lighting", "symbol": "light", "at": [5000, 2000]},
+            {"op": "mep_point", "system": "power", "symbol": "socket", "at": [4000, 2000]},
+            {"op": "mep_point", "system": "cold", "symbol": "water_point", "at": [42000, 2000]},
+        ]),
+    );
+    apply(&mut s, json!([{"op": "legend", "at": [10000, 10000]}]));
+    let texts = legend_texts(&s);
+    for text in ["CHÚ THÍCH", "Đèn trần", "Ổ cắm đôi"] {
+        assert!(texts.iter().any(|v| v == text), "no legend TEXT {text}: {texts:?}");
+    }
+    assert!(!texts.iter().any(|v| v == "Điểm cấp nước"), "{texts:?}");
+    let d = s.doc().unwrap();
+    let legend = tagged(&s, "legend");
+    let inserts = legend.iter().filter(|h| matches!(d.entity(**h).unwrap().kind, EntityKind::Insert(_))).count();
+    assert_eq!(inserts, 2);
+    assert_eq!(tag_of(&s, legend[0]).unwrap(), json!({"kind": "legend", "plan": "E-T1"}));
+}
+
+#[test]
+fn legend_lists_run_systems() {
+    let mut s = metric();
+    mep_plans(&mut s);
+    apply(&mut s, json!([{"op": "mep_run", "system": "cold", "path": [[40000, 0], [43000, 0]], "ref": "CN1"}]));
+    apply(&mut s, json!([{"op": "legend", "at": [52000, 10000], "plan": "N-T1"}]));
+    assert!(legend_texts(&s).iter().any(|v| v == "Ống cấp nước lạnh"), "{:?}", legend_texts(&s));
+    let d = s.doc().unwrap();
+    let samples: Vec<f64> = tagged(&s, "legend")
+        .into_iter()
+        .filter_map(|h| {
+            let e = d.entity(h)?;
+            match &e.kind {
+                EntityKind::Line(l) if e.common.layer == "P-DOMW-CWTR" => Some(l.a.xy().dist(l.b.xy())),
+                _ => None,
+            }
+        })
+        .collect();
+    assert_eq!(samples.len(), 1, "{samples:?}");
+    assert!((samples[0] - 1000.0).abs() < 1e-6, "{samples:?}");
+}
+
+#[test]
+fn legend_on_an_empty_plan_fails() {
+    let mut s = metric();
+    mep_plans(&mut s);
+    let err = apply_err(&mut s, json!([{"op": "legend", "at": [10000, 10000], "plan": "E-T1"}]));
+    assert!(err.contains("nothing on plan `E-T1` to list"), "{err}");
+    let err = apply_err(&mut s, json!([{"op": "legend", "at": [100000, 100000]}]));
+    assert!(err.contains("give the `plan` whose symbols to list"), "{err}");
+}
+
+#[test]
+fn legend_rows_fit_their_symbols() {
+    let mut s = metric();
+    mep_plans(&mut s);
+    apply(
+        &mut s,
+        json!([
+            {"op": "fixture", "symbol": "bathtub", "at": [2000, 2000], "plan": "E-T1"},
+            {"op": "fixture", "symbol": "wc", "at": [6000, 2000], "plan": "E-T1"},
+        ]),
+    );
+    apply(&mut s, json!([{"op": "legend", "at": [10000, 10000]}]));
+    let d = s.doc().unwrap();
+    let mut rows: Vec<(f64, f64)> = tagged(&s, "legend")
+        .into_iter()
+        .filter_map(|h| {
+            let e = d.entity(h)?;
+            matches!(e.kind, EntityKind::Insert(_)).then(|| cadcraft_engine::doc::entity_bounds(d, e, 0))
+        })
+        .map(|b| (b.min.y, b.max.y))
+        .collect();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    rows.sort_by(|a, b| b.1.total_cmp(&a.1));
+    assert!(rows[0].0 > rows[1].1, "the bathtub row overlaps the next: {rows:?}");
+}

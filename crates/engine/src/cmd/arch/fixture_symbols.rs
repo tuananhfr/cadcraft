@@ -11,7 +11,7 @@ use cadcraft_geom::{PolyVertex, Vec2};
 use super::joins::line;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code, reason = "B-U23 and B-U24: MEP points and the legend read the family")]
+#[allow(dead_code, reason = "no op groups symbols by family yet; the table records it with each symbol")]
 pub(crate) enum Family {
     Sanitary,
     Water,
@@ -29,10 +29,10 @@ pub(crate) enum Prim {
 }
 
 #[derive(Debug)]
-#[allow(dead_code, reason = "B-U23 and B-U24: MEP points and the legend read the legend and family")]
 pub(crate) struct Symbol {
     pub name: &'static str,
     pub legend: &'static str,
+    #[allow(dead_code, reason = "no op groups symbols by family yet; the table records it with each symbol")]
     pub family: Family,
     pub prims: &'static [Prim],
 }

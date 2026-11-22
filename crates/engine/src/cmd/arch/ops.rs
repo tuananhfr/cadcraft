@@ -54,6 +54,7 @@ pub(crate) enum Op {
     MepPoint(MepPoint),
     #[serde(rename = "mep_run")]
     MepRun(MepRun),
+    Legend(Legend),
 }
 
 impl Op {
@@ -91,6 +92,7 @@ impl Op {
             Op::Footing(_) => "footing",
             Op::MepPoint(_) => "mep_point",
             Op::MepRun(_) => "mep_run",
+            Op::Legend(_) => "legend",
         }
     }
 
@@ -857,6 +859,15 @@ pub(crate) struct MepRun {
     pub plan: Option<String>,
     #[serde(default)]
     pub id: Option<String>,
+}
+
+/// A legend at `at` of the symbols and run systems `plan` uses.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Legend {
+    pub at: Loc,
+    #[serde(default)]
+    pub plan: Option<String>,
 }
 
 /// A lift shaft from its corner `at`, `size` [width, depth] turned `angle` degrees about `at`, its door
