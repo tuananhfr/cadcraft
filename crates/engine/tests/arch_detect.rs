@@ -495,3 +495,88 @@ fn tagged_rooms_are_listed_with_their_id() {
     assert_eq!(rooms[0]["id"], "r1", "{out}");
     assert_eq!(rooms[0]["name"], "P. KHÁCH", "{out}");
 }
+
+/// Block `name`: a circle of `radius` round its base point and the attribute `SO`.
+fn bubble_block(s: &mut Session, name: &str, radius: f64) {
+    let d = s.doc_mut().unwrap();
+    let mut b = Block::new(name);
+    let circle = EntityKind::Circle(cadcraft_engine::doc::Circle { center: Vec3::new(0.0, 0.0, 0.0), radius });
+    for kind in [circle, EntityKind::AttDef(attrib("SO", text_at("?", 0.0, 0.0)))] {
+        let handle = d.new_handle();
+        b.entities.push(Entity { handle, common: Common::default(), kind });
+    }
+    d.blocks.insert(name.into(), Arc::new(b));
+}
+
+#[test]
+fn a_short_axis_ending_at_a_bubble_block_takes_its_label() {
+    let mut s = metric();
+    bubble_block(&mut s, "BLOCK TRỤC", 400.0);
+    put(&mut s, "KT-AX", line(0.0, 0.0, 0.0, 2500.0));
+    let EntityKind::Insert(mut ins) = insert_at("BLOCK TRỤC", 0.0, 2900.0) else { unreachable!() };
+    ins.attribs.push(attrib("SO", text_at("C", -100.0, 2750.0)));
+    put(&mut s, "KT-AX", EntityKind::Insert(ins));
+    let out = detect(&mut s, json!({"kinds": ["axes"]}));
+    let axes = axes(&out);
+    assert_eq!(axes.len(), 1, "{out}");
+    assert_eq!(axes[0]["label"], "C", "{out}");
+    assert_eq!(axes[0]["layer"], "KT-AX", "{out}");
+}
+
+#[test]
+fn a_dash_dot_line_ending_at_a_labelled_circle_is_an_axis() {
+    let mut s = metric();
+    let dash_dot = cadcraft_engine::doc::Linetype::simple("KT_CHAM", "dash dot", &[12.0, -3.0, 0.0, -3.0]);
+    s.doc_mut().unwrap().linetypes.push(dash_dot);
+    let common = Common { layer: "A-ANNO".into(), linetype: "KT_CHAM".into(), ..Common::default() };
+    s.doc_mut().unwrap().add(&Space::Model, common, line(0.0, 0.0, 2000.0, 0.0)).unwrap();
+    put(&mut s, "A-ANNO", EntityKind::Circle(cadcraft_engine::doc::Circle { center: Vec3::new(2300.0, 0.0, 0.0), radius: 300.0 }));
+    put(&mut s, "A-ANNO", EntityKind::Text(text_at("2", 2220.0, -100.0)));
+    let out = detect(&mut s, json!({"kinds": ["axes"]}));
+    let axes = axes(&out);
+    assert_eq!(axes.len(), 1, "{out}");
+    assert_eq!(axes[0]["label"], "2", "{out}");
+}
+
+#[test]
+fn a_bubble_drawn_on_the_axis_layer_is_no_axis() {
+    let mut s = metric();
+    // A square bubble's strokes on the axis layer, round its label.
+    for [x0, y0, x1, y1] in
+        [[-300.0, -300.0, 300.0, -300.0], [300.0, -300.0, 300.0, 300.0], [300.0, 300.0, -300.0, 300.0], [-300.0, 300.0, -300.0, -300.0]]
+    {
+        put(&mut s, "TRUC", line(x0, y0, x1, y1));
+    }
+    put(&mut s, "TRUC", EntityKind::Circle(cadcraft_engine::doc::Circle { center: Vec3::new(0.0, 0.0, 0.0), radius: 300.0 }));
+    put(&mut s, "TRUC", EntityKind::Text(text_at("D", -80.0, -100.0)));
+    let out = detect(&mut s, json!({"kinds": ["axes"]}));
+    assert!(axes(&out).is_empty(), "{out}");
+}
+
+#[test]
+fn room_labels_list_the_texts_that_name_rooms() {
+    let mut s = metric();
+    for (value, x) in [("P.NGỦ 2", 0.0), ("VỆ SINH", 3000.0), ("ban công", 6000.0), ("THANG", 9000.0), ("12", 12000.0), ("PHÒNG ĂN", 15000.0)]
+    {
+        put(&mut s, "A-ANNO", EntityKind::Text(text_at(value, x, 0.0)));
+    }
+    let out = detect(&mut s, json!({"kinds": ["rooms"]}));
+    assert!(rooms(&out).is_empty(), "no walls, no rooms: {out}");
+    let labels: Vec<(&str, f64)> = list(&out, "labels").iter().map(|l| (l["text"].as_str().unwrap(), l["at"][0].as_f64().unwrap())).collect();
+    assert_eq!(labels, [("P.NGỦ 2", 0.0), ("VỆ SINH", 3000.0), ("ban công", 6000.0), ("PHÒNG ĂN", 15000.0)], "{out}");
+}
+
+#[test]
+fn room_labels_keep_to_the_window_and_leave_tagged_rooms_out() {
+    let mut s = metric();
+    let ops = json!([
+        {"op": "wall", "path": [[0, 0], [4000, 0], [4000, 4000], [0, 4000]], "closed": true, "thickness": 200},
+        {"op": "room", "name": "P. KHÁCH", "pick": [2000, 2000]},
+    ]);
+    s.execute("arch.apply", &json!({"ops": ops})).unwrap();
+    put(&mut s, "A-ANNO", EntityKind::Text(text_at("KHO", 10000.0, 0.0)));
+    put(&mut s, "A-ANNO", EntityKind::Text(text_at("WC", 30000.0, 0.0)));
+    let out = detect(&mut s, json!({"kinds": ["rooms"], "window": [[-1000, -1000], [20000, 5000]]}));
+    let labels: Vec<&str> = list(&out, "labels").iter().map(|l| l["text"].as_str().unwrap()).collect();
+    assert_eq!(labels, ["KHO"], "{out}");
+}
