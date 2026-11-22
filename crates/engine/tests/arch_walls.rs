@@ -453,7 +453,61 @@ fn opening_wider_than_the_wall_segment_errors() {
         json!([{"op": "wall", "id": "w1", "path": [[0, 0], [1000, 0]], "thickness": 200}, {"op": "opening", "type": "door", "at": [500, 0], "width": 1200}]),
     );
     assert!(e.contains("op 1 (opening)") && e.contains("does not fit"), "{e}");
+    assert!(
+        e.ends_with(
+            "a 1200 wide opening centred at [500, 0] does not fit on wall `w1`: no free part of that face is 1200 long; move it to another wall"
+        ),
+        "{e}"
+    );
     assert!(tagged(&s, "wall").is_empty());
+}
+
+/// A 5000 long wall `w1` with 100 partitions starting on its centre line at each of `xs`.
+fn wall_with_partitions(xs: &[f64]) -> Vec<Value> {
+    let mut ops = vec![json!({"op": "wall", "id": "w1", "path": [[0, 0], [5000, 0]], "thickness": 200})];
+    ops.extend(xs.iter().map(|x| json!({"op": "wall", "path": [[*x, 0.0], [*x, 3000.0]], "thickness": 100})));
+    ops
+}
+
+#[test]
+fn an_opening_that_does_not_fit_says_where_its_centre_fits() {
+    let mut s = metric();
+    let mut ops = wall_with_partitions(&[2000.0]);
+    ops.push(json!({"op": "opening", "type": "door", "at": [1700, 0], "width": 900}));
+    let e = error(&mut s, json!(ops));
+    assert!(
+        e.ends_with(
+            "a 900 wide opening centred at [1700, 0] does not fit on wall `w1`: the free part of that face runs from [0, 0] to [1950, 0] (1950); \
+             centre it between [450, 0] and [1500, 0]"
+        ),
+        "{e}"
+    );
+}
+
+#[test]
+fn an_opening_in_a_short_free_part_is_pointed_to_the_nearest_one_that_fits() {
+    let mut s = metric();
+    let mut ops = wall_with_partitions(&[1000.0, 1500.0]);
+    ops.push(json!({"op": "opening", "type": "door", "at": [1350, 0], "width": 900}));
+    let e = error(&mut s, json!(ops));
+    assert!(
+        e.ends_with(
+            "a 900 wide opening centred at [1350, 0] does not fit on wall `w1`: the free part of that face runs from [1550, 0] to [5000, 0] (3450); \
+             centre it between [2000, 0] and [4550, 0]"
+        ),
+        "{e}"
+    );
+}
+
+#[test]
+fn a_room_needs_boundary_or_pick_but_not_both() {
+    let mut s = metric();
+    apply(&mut s, json!([closed_wall()]));
+    let both = error(&mut s, json!([{"op": "room", "name": "P1", "boundary": [[200, 200], [7800, 11800]], "pick": [4000, 6000]}]));
+    assert!(both.ends_with("give `boundary` or `pick`, not both"), "{both}");
+    let neither = error(&mut s, json!([{"op": "room", "name": "P1"}]));
+    assert!(neither.ends_with("give `boundary` or `pick`"), "{neither}");
+    assert!(tagged(&s, "room").is_empty());
 }
 
 /// The one door leaf of the drawing, its ends ordered by y.

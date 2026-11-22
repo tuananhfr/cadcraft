@@ -78,7 +78,8 @@ impl Room {
                 }
                 face
             }
-            _ => return Err(invalid("give either `boundary` or `pick`")),
+            (Some(_), Some(_), _) => return Err(invalid("give `boundary` or `pick`, not both")),
+            (None, None, _) => return Err(invalid("give `boundary` or `pick`")),
         };
         if face.outer.len() + face.holes.iter().map(Vec::len).sum::<usize>() > MAX_POINTS {
             return Err(invalid(format!("the room has more than {MAX_POINTS} corners; give it a simpler `boundary`")));
