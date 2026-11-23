@@ -8,7 +8,8 @@ use serde_json::{Map, Value, json};
 
 use cadcraft_ui_egui::assistant::pointing::payload::summary_line;
 use cadcraft_ui_egui::assistant::{
-    Agent, Approval, ChatMessage, ChatSummary, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField, Project, SearchHit,
+    Agent, Approval, ChatKind, ChatMessage, ChatSummary, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField, Project,
+    SearchHit,
 };
 
 use super::store::Entry;
@@ -102,6 +103,7 @@ pub struct ChatRow {
     pub summary: ChatSummary,
     pub agent_id: String,
     pub drawing: Option<ChatDrawing>,
+    pub kind: ChatKind,
 }
 
 /// `sessions.list`'s `cadDrawing`: the drawing key, the path hash while the key was not in the file, and the tab title.
@@ -137,9 +139,12 @@ fn chat_row(row: &Value) -> Option<ChatRow> {
             updated: str_at(row, "lastActiveAt").unwrap_or_default().to_owned(),
             this_drawing: false,
             project_id: str_at(row, "projectId").filter(|id| !id.is_empty()).map(str::to_owned),
+            ..ChatSummary::default()
         },
         agent_id: str_at(row, "agentId").unwrap_or_default().to_owned(),
         drawing,
+        // pi-core sends no kind for chats made before drafter chats.
+        kind: if str_at(row, "cadKind") == Some("drafter") { ChatKind::Drafter } else { ChatKind::Head },
     })
 }
 

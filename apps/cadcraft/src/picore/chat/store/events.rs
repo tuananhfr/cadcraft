@@ -5,13 +5,12 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use cadcraft_ui_egui::assistant::{AgentChoice, ChatMessage, DelegateCard, FileFetch, FormState, ProjectChoice, UploadStatus};
+use cadcraft_ui_egui::assistant::{AgentChoice, ChatKind, ChatMessage, DelegateCard, FileFetch, FormState, ProjectChoice, UploadStatus};
 
 use super::super::errors;
 use super::super::frames::{self, Failure, Incoming};
-use super::conversation::{Entry, Queued};
+use super::conversation::{Chat, Entry};
 use super::forms::FORMS_UNSUPPORTED;
-use super::send::run_params;
 use super::{Asked, Store};
 
 impl Store {
@@ -30,8 +29,18 @@ impl Store {
     fn on_res(&mut self, asked: Asked, outcome: Result<Value, Failure>) {
         match (asked, outcome) {
             (Asked::List, Ok(payload)) => {
-                self.chats = frames::chat_list(&payload);
+                self.rows = frames::chat_list(&payload);
                 self.listed = true;
+                for chat in self.chats.values_mut().filter(|chat| chat.kind.is_none()) {
+                    if let Some(row) = chat.id.as_ref().and_then(|id| self.rows.iter().find(|row| row.summary.id == *id)) {
+                        chat.kind = Some(row.kind);
+                        chat.drawing = row.drawing.clone();
+                    }
+                }
+                let slots: Vec<Option<u64>> = self.chats.keys().copied().collect();
+                for slot in slots {
+                    self.follow_drawing(slot);
+                }
             }
             (Asked::Agents, Ok(payload)) => {
                 let (agents, default) = frames::agents(&payload);
@@ -60,6 +69,9 @@ impl Store {
             }
             (Asked::History { generation, refresh }, Ok(payload)) => {
                 let Some(chat) = self.chat_of(generation) else { return };
+                if refresh {
+                    chat.reloading = false;
+                }
                 // A run started since the refresh was asked: its live items are newer than this history.
                 if refresh && chat.running {
                     return;
@@ -71,6 +83,10 @@ impl Store {
                 chat.loading = false;
                 if !refresh && let Some(id) = chat.id.clone() {
                     self.ask(Asked::Attach { generation }, "sessions.attach", json!({"sessionId": id}));
+                }
+                // The ended run's answer is in place: a message that waited for it follows.
+                if refresh {
+                    self.post_next(generation);
                 }
             }
             (Asked::Attach { generation }, Ok(payload)) => {
@@ -86,6 +102,7 @@ impl Store {
                     None => {
                         chat.running = false;
                         chat.settle_tools(&[]);
+                        self.post_next(generation);
                     }
                 }
             }
@@ -94,17 +111,10 @@ impl Store {
                 if let Some(run_id) = payload.get("runId").and_then(Value::as_str) {
                     chat.runs.insert(run_id.to_owned());
                 }
+                // Waiting messages stay queued: they go after this run's end.
                 if chat.first_run {
                     chat.first_run = false;
                     chat.id = payload.get("sessionId").and_then(Value::as_str).map(str::to_owned);
-                    let queued = std::mem::take(&mut chat.queued);
-                    if let (Some(id), Some(agent_id)) = (chat.id.clone(), chat.agent_id.clone()) {
-                        for Queued { text, key, pointing, files } in queued {
-                            let mut params = run_params(&agent_id, &text, key, pointing, &files);
-                            params["sessionId"] = json!(id);
-                            self.ask(Asked::Run { generation }, "agent.run", params);
-                        }
-                    }
                     self.ask_list();
                 }
             }
@@ -136,7 +146,9 @@ impl Store {
             (Asked::History { generation, .. } | Asked::Attach { generation }, Err(failure)) => {
                 let Some(chat) = self.chat_of(generation) else { return };
                 chat.loading = false;
+                chat.reloading = false;
                 chat.error = Some(failure.shown());
+                self.post_next(generation);
             }
             (Asked::File(file_id), outcome) => {
                 let fetch = match outcome.map_err(|failure| failure.shown()).and_then(|payload| frames::file(&payload)) {
@@ -172,10 +184,12 @@ impl Store {
             }
             (Asked::Renamed, Ok(_)) => self.ask_list(),
             (Asked::Deleted(id), Ok(_)) => {
-                if self.chat.as_ref().and_then(|chat| chat.id.as_deref()) == Some(id.as_str()) {
-                    self.open_chat(None);
+                let open: Vec<Option<u64>> =
+                    self.chats.iter().filter(|(_, chat)| chat.id.as_deref() == Some(id.as_str())).map(|(slot, _)| *slot).collect();
+                for slot in open {
+                    self.open_in(slot, None);
                 }
-                self.chats.retain(|row| row.summary.id != id);
+                self.rows.retain(|row| row.summary.id != id);
                 if let Some(hits) = &mut self.search_results {
                     hits.retain(|hit| hit.id != id);
                 }
@@ -190,12 +204,12 @@ impl Store {
                 }
             }
             (Asked::DrawingChat(generation), Ok(payload)) => {
-                // A run started since the request is not switched away from.
-                if generation == self.drawing_generation
-                    && self.idle()
-                    && let Some(row) = frames::drawing_chat(&payload)
+                // The tab's chat is replaced only while nothing was said in it; an old chat never opens this way.
+                if let Some(row) = frames::drawing_chat(&payload).filter(|row| row.kind == ChatKind::Drafter)
+                    && let Some(slot) = self.slot_of(generation)
+                    && self.chats.get(&slot).is_some_and(Chat::untouched)
                 {
-                    self.open_found_chat(row);
+                    self.open_found_chat(slot, row);
                 }
             }
             // `not_found`: a gateway that predates the method; the loaded list is all there is.
@@ -215,21 +229,28 @@ impl Store {
             }
             return;
         }
-        let Some(chat) = &mut self.chat else { return };
         let run_id = payload.get("runId").and_then(Value::as_str).unwrap_or_default();
         if name == "run.started" {
             let key = payload.get("sessionKey").and_then(Value::as_str);
-            if chat.runs.contains(run_id) || (key.is_some() && key == chat.session_key.as_deref()) {
-                chat.runs.insert(run_id.to_owned());
-                chat.session_key = key.map(str::to_owned).or(chat.session_key.take());
-                chat.running = true;
-                chat.error = None;
+            for chat in self.chats.values_mut() {
+                if chat.runs.contains(run_id) || (key.is_some() && key == chat.session_key.as_deref()) {
+                    chat.runs.insert(run_id.to_owned());
+                    chat.session_key = key.map(str::to_owned).or(chat.session_key.take());
+                    chat.running = true;
+                    chat.error = None;
+                }
             }
             return;
         }
-        if !chat.runs.contains(run_id) {
-            return;
+        // Each chat that owns the run, whichever tab is in view (two tabs may show one chat).
+        let owners: Vec<u64> = self.chats.values().filter(|chat| chat.runs.contains(run_id)).map(|chat| chat.generation).collect();
+        for generation in owners {
+            self.on_run_event(generation, name, run_id, payload);
         }
+    }
+
+    fn on_run_event(&mut self, generation: u64, name: &str, run_id: &str, payload: &Value) {
+        let Some(chat) = self.chat_of(generation) else { return };
         let text = |key: &str| payload.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
         match name {
             "text.delta" => chat.streaming.get_or_insert_with(String::new).push_str(&text("delta")),
@@ -284,13 +305,14 @@ impl Store {
                 let id = text("approvalId");
                 chat.approvals.retain(|approval| approval.id != id);
             }
-            "run.end" => self.run_ended(run_id.to_owned(), payload),
+            "run.end" => self.run_ended(generation, run_id, payload),
             _ => {}
         }
     }
 
-    fn run_ended(&mut self, run_id: String, payload: &Value) {
-        let Some(chat) = &mut self.chat else { return };
+    fn run_ended(&mut self, generation: u64, run_id: &str, payload: &Value) {
+        let in_view = self.slot_of(generation) == Some(self.slot());
+        let Some(chat) = self.chat_of(generation) else { return };
         let final_text = payload.get("text").and_then(Value::as_str).unwrap_or_default();
         // Attached after the reply was written: only run.end carries it.
         if !chat.flush_streaming()
@@ -299,8 +321,9 @@ impl Store {
         {
             chat.entries.push(Entry::Shown(ChatMessage::Assistant(final_text.to_owned())));
         }
-        chat.runs.remove(&run_id);
+        chat.runs.remove(run_id);
         chat.running = false;
+        chat.unread |= !in_view;
         chat.approvals.clear();
         if payload.get("status").and_then(Value::as_str) == Some("error") {
             let error = payload.get("error").filter(|error| error.is_object());
@@ -310,11 +333,13 @@ impl Store {
                 None => errors::RUN_FAILED.to_owned(),
             });
         }
-        let (generation, id) = (chat.generation, chat.id.clone());
+        let id = chat.id.clone();
+        chat.reloading = id.is_some();
         self.ask_list();
         // History names each call's drawing and holds the results, which live events leave out.
-        if let Some(id) = id {
-            self.ask(Asked::History { generation, refresh: true }, "sessions.history", json!({"sessionId": id}));
+        match id {
+            Some(id) => self.ask(Asked::History { generation, refresh: true }, "sessions.history", json!({"sessionId": id})),
+            None => self.post_next(generation),
         }
     }
 }

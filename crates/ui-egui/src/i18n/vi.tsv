@@ -5588,8 +5588,6 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc
 	Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.	Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.
 	Huỷ lệnh của tôi	Huỷ lệnh của tôi
 	Bản vẽ này	Bản vẽ này
-	Chat khác	Chat khác
-	Bản vẽ này có chat: {title}	Bản vẽ này có chat: {title}
 	Dự án	Dự án
 	Không gắn dự án	Không gắn dự án
 	Dự án cho chat mới	Dự án cho chat mới
@@ -5602,6 +5600,13 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc
 	Bản vẽ không mở trên UbotCAD này.	Bản vẽ không mở trên UbotCAD này.
 	Bạn chưa có quyền vẽ trong dự án này.	Bạn chưa có quyền vẽ trong dự án này.
 	Bản vẽ đã duyệt hoặc phát hành; trưởng nhóm CAD phải trả về bản nháp trước.	Bản vẽ đã duyệt hoặc phát hành; trưởng nhóm CAD phải trả về bản nháp trước.
-	Mở	Mở
 	Extract Design Basis	Trích cơ sở thiết kế
 	missing field `{name}`	thiếu trường `{name}`
+	Bản vẽ: {title}	Bản vẽ: {title}
+	Chưa mở bản vẽ nào	Chưa mở bản vẽ nào
+	Bản vẽ khác	Bản vẽ khác
+	Chat này tạo ở phiên bản cũ. Mở chat mới để tiếp tục.	Chat này tạo ở phiên bản cũ. Mở chat mới để tiếp tục.
+	Chat này thuộc bản vẽ «{title}». Mở bản vẽ đó để tiếp tục.	Chat này thuộc bản vẽ «{title}». Mở bản vẽ đó để tiếp tục.
+	Đang chờ lượt trước xong	Đang chờ lượt trước xong
+	Trợ lý đang làm việc ở bản vẽ này	Trợ lý đang làm việc ở bản vẽ này
+	Trợ lý đã trả lời	Trợ lý đã trả lời

@@ -6,11 +6,12 @@ use serde_json::{Value, json};
 use cadcraft_ui_egui::assistant::{AgentChoice, ApprovalDecision, ChatMessage};
 
 use super::super::errors;
-use super::conversation::{Chat, Entry, Queued};
+use super::conversation::{Entry, Queued};
+use super::list::TabRef;
 use super::{Asked, Store};
 
 /// `agent.run`'s params. A pi-core that predates pointing ignores `cadPointing`.
-pub(super) fn run_params(agent_id: &str, text: &str, key: String, pointing: Option<Value>, files: &[String]) -> Value {
+fn run_params(agent_id: &str, text: &str, key: String, pointing: Option<Value>, files: &[String]) -> Value {
     let mut params = json!({"agentId": agent_id, "text": text, "idempotencyKey": key});
     if let Some(pointing) = pointing {
         params["cadPointing"] = pointing;
@@ -23,35 +24,59 @@ pub(super) fn run_params(agent_id: &str, text: &str, key: String, pointing: Opti
 
 impl Store {
     /// Sends `text` with `key` as its idempotency key, what the user pointed at and the ready
-    /// uploads `files` (pi-core file ids); a new chat starts when none is open.
+    /// uploads `files` (pi-core file ids) in the chat of the tab in view; a new chat starts when
+    /// it has none. While a run holds that chat the message waits for the run's end.
     pub fn send(&mut self, text: &str, key: String, pointing: Option<Value>, files: &[String]) {
         if !self.online() || (text.trim().is_empty() && files.is_empty()) {
             return;
         }
+        let slot = self.slot();
+        if self.chats.get(&slot).is_some_and(|chat| self.read_only(slot, chat).is_some()) {
+            return;
+        }
         let attached: Vec<ChatMessage> = files.iter().map(|id| self.attached(id)).collect();
+        let cad_tab = self.view.as_ref().map(TabRef::cad_tab);
+        let selected = self.agents.selected.clone();
+        if !self.chats.contains_key(&slot) {
+            let chat = self.new_chat();
+            self.chats.insert(slot, chat);
+        }
+        let Some(chat) = self.chats.get_mut(&slot) else { return };
+        chat.follow = false;
+        if chat.agent_id.is_none() && selected.is_none() {
+            chat.error = Some(errors::NO_AGENT.to_owned());
+            return;
+        }
+        chat.error = None;
+        let message = Queued { text: text.to_owned(), key, pointing, files: files.to_vec(), attached, cad_tab };
+        if chat.busy() {
+            chat.queued.push(message);
+            return;
+        }
+        self.post(slot, message);
+    }
+
+    /// Posts `message` in the chat of tab `slot`, which no run holds.
+    fn post(&mut self, slot: Option<u64>, message: Queued) {
         let selected = self.agents.selected.clone();
         let project = self.projects.selected.clone();
-        let chat = self.chat.get_or_insert_with(|| {
-            self.next_generation += 1;
-            Chat { generation: self.next_generation, ..Chat::default() }
-        });
+        let Some(chat) = self.chats.get_mut(&slot) else { return };
         let Some(agent_id) = chat.agent_id.clone().or(selected) else {
             chat.error = Some(errors::NO_AGENT.to_owned());
             return;
         };
+        let Queued { text, key, pointing, files, attached, cad_tab } = message;
         chat.flush_streaming();
         if !text.trim().is_empty() {
-            chat.entries.push(Entry::Shown(ChatMessage::User(text.to_owned())));
+            chat.entries.push(Entry::Shown(ChatMessage::User(text.clone())));
         }
         chat.entries.extend(attached.into_iter().map(Entry::Shown));
-        chat.error = None;
-        if chat.first_run {
-            chat.queued.push(Queued { text: text.to_owned(), key, pointing, files: files.to_vec() });
-            return;
-        }
         chat.running = true;
         chat.agent_id = Some(agent_id.clone());
-        let mut params = run_params(&agent_id, text, key, pointing, files);
+        let mut params = run_params(&agent_id, &text, key, pointing, &files);
+        if let Some(cad_tab) = cad_tab {
+            params["cadTab"] = cad_tab;
+        }
         match &chat.id {
             Some(id) => params["sessionId"] = json!(id),
             None => {
@@ -66,9 +91,24 @@ impl Store {
         self.ask(Asked::Run { generation }, "agent.run", params);
     }
 
+    /// The oldest waiting message of the chat with `generation` goes out once no run holds it.
+    pub(super) fn post_next(&mut self, generation: u64) {
+        let Some(slot) = self.slot_of(generation) else { return };
+        let Some(chat) = self.chats.get_mut(&slot) else { return };
+        if chat.busy() || chat.queued.is_empty() {
+            return;
+        }
+        let message = chat.queued.remove(0);
+        self.post(slot, message);
+    }
+
+    /// Stops the run of the chat in view and drops the messages waiting for it.
     pub fn stop(&mut self) {
-        let Some(id) = self.chat.as_ref().filter(|chat| chat.running).and_then(|chat| chat.id.clone()) else { return };
-        if self.online() {
+        let online = self.online();
+        let Some(chat) = self.in_view_mut() else { return };
+        chat.queued.clear();
+        let Some(id) = chat.id.clone().filter(|_| chat.running) else { return };
+        if online {
             self.ask(Asked::Other, "agent.abort", json!({"sessionId": id}));
         }
     }
@@ -77,7 +117,7 @@ impl Store {
         if !self.online() {
             return;
         }
-        if let Some(chat) = &mut self.chat {
+        for chat in self.chats.values_mut() {
             chat.approvals.retain(|approval| approval.id != approval_id);
         }
         let (decision, always) = match decision {
@@ -98,19 +138,19 @@ impl Store {
         }
     }
 
-    /// Whether the open chat can save its drawing as a project version now.
+    /// Whether the chat in view can save its drawing as a project version now.
     pub fn can_save_version(&self) -> bool {
         !self.save_unsupported
             && self.online()
-            && self.chat.as_ref().is_some_and(|chat| chat.id.is_some() && chat.project_id.is_some() && !chat.running && !chat.saving)
+            && self.in_view().is_some_and(|chat| chat.id.is_some() && chat.project_id.is_some() && !chat.running && !chat.saving)
     }
 
-    /// Saves the open chat's drawing as a version in its project; the answer becomes one entry of the chat.
+    /// Saves the drawing of the chat in view as a version in its project; the answer becomes one entry of the chat.
     pub fn save_version(&mut self) {
         if !self.can_save_version() {
             return;
         }
-        let Some(chat) = &mut self.chat else { return };
+        let Some(chat) = self.in_view_mut() else { return };
         let Some(id) = chat.id.clone() else { return };
         chat.saving = true;
         let generation = chat.generation;

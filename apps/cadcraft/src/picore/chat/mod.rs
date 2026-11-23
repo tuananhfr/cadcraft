@@ -17,12 +17,13 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use cadcraft_ui_egui::CadApp;
 use cadcraft_ui_egui::assistant::{
-    AgentChoice, ApprovalDecision, AssistantHost, ChatLink, ChatSummary, Conversation, FileFetch, FormState, ProjectChoice, SearchHit, Upload,
+    AgentChoice, ApprovalDecision, AssistantHost, ChatLink, ChatSummary, Conversation, FileFetch, FormState, ProjectChoice, SearchHit, TabChat,
+    Upload,
 };
 
 use super::drawing_ref::path_hash;
 use client::{FromClient, ToClient};
-use store::Store;
+use store::{Store, TabRef};
 
 struct Link {
     to_client: Sender<ToClient>,
@@ -106,15 +107,20 @@ impl DesktopAssistant {
         }
     }
 
-    /// Each frame, on the UI thread: notes the open tabs and whether another window holds the
-    /// drawing socket, applies what the socket received, then follows the drawing in view to its
-    /// chat. True once after [`AssistantHost::take_over`].
+    /// Each frame, on the UI thread: notes the open tabs (a closed tab's conversation goes) and
+    /// whether another window holds the drawing socket, applies what the socket received, then
+    /// shows the chat of the tab in view. True once after [`AssistantHost::take_over`].
     pub fn update(&self, app: &mut CadApp, device_replaced: bool) -> bool {
         let Ok(mut inner) = self.inner.try_borrow_mut() else { return false };
         let docs = &app.session.docs;
         let same = docs.len() == inner.titles.len() && docs.iter().all(|doc| inner.titles.get(&doc.uid.to_string()) == Some(&doc.title));
         if !same {
-            inner.titles = docs.iter().map(|doc| (doc.uid.to_string(), doc.title.clone())).collect();
+            let open: HashMap<String, String> = docs.iter().map(|doc| (doc.uid.to_string(), doc.title.clone())).collect();
+            let closed: Vec<u64> = inner.titles.keys().filter(|id| !open.contains_key(*id)).filter_map(|id| id.parse().ok()).collect();
+            for uid in closed {
+                inner.store.close_tab(uid);
+            }
+            inner.titles = open;
         }
         inner.store.set_replaced(device_replaced);
         drop(inner);
@@ -123,9 +129,8 @@ impl DesktopAssistant {
         self.inner.try_borrow_mut().is_ok_and(|mut inner| std::mem::take(&mut inner.take_over))
     }
 
-    /// Once per drawing that comes into view: its newest chat opens when the panel is idle and its
-    /// input empty, else the panel offers it. A file saved before it had a key is matched by its
-    /// path and takes its chat's key while the tab is untouched.
+    /// The tab in view picks the conversation the panel shows. A file saved before it had a key
+    /// is matched by its path and takes its chat's key while the tab is untouched.
     fn follow_drawing(&self, app: &mut CadApp) {
         let Ok(mut inner) = self.inner.try_borrow_mut() else { return };
         let inner = &mut *inner;
@@ -133,32 +138,12 @@ impl DesktopAssistant {
             let key = st.drawing().agent.key.clone()?;
             // A saved key names the drawing itself; the path only stands in until then.
             let path_hash = if st.agent_key_saved { None } else { st.path.as_deref().map(path_hash) };
-            Some((st.uid, key, path_hash))
+            Some(TabRef { uid: st.uid, key, path_hash, title: st.title.clone() })
         });
-        inner.store.set_drawing(seen.as_ref().map(|(_, key, path_hash)| (key.clone(), path_hash.clone())));
-        let Some((uid, key, path_hash)) = seen else { return };
-        if !inner.store.take_undecided() {
-            return;
-        }
-        let Some((id, adopt)) = inner.store.chat_for_drawing(&key, path_hash.as_deref()) else {
-            // The loaded list holds one project's chats; pi-core looks in all of them.
-            if inner.store.idle() && cadcraft_ui_egui::assistant::panel::input_empty(app) {
-                inner.store.ask_drawing_chat();
-                Self::flush(inner);
-            }
-            return;
-        };
-        if let Some(adopt) = adopt
-            && app.session.adopt_agent_key(uid, &adopt)
-        {
-            inner.store.adopted(adopt);
-        }
-        if inner.store.idle() && cadcraft_ui_egui::assistant::panel::input_empty(app) {
-            if inner.store.open_id() != Some(id.as_str()) {
-                inner.store.open_chat(Some(&id));
-            }
-        } else {
-            inner.store.offer_drawing_chat(id);
+        inner.store.set_view(seen);
+        if let Some((uid, key)) = inner.store.take_adoption() {
+            // A touched tab keeps its own key; its chat stays matched by the path.
+            app.session.adopt_agent_key(uid, &key);
         }
         Self::flush(inner);
     }
@@ -239,8 +224,8 @@ impl AssistantHost for DesktopAssistant {
         self.with_store((), Store::reload_chats);
     }
 
-    fn drawing_chat(&self) -> Option<ChatSummary> {
-        self.inner.try_borrow().ok().and_then(|inner| inner.store.drawing_chat())
+    fn tab_chats(&self) -> Vec<(u64, TabChat)> {
+        self.inner.try_borrow().map(|inner| inner.store.tab_chats()).unwrap_or_default()
     }
 
     fn current(&self) -> Option<Conversation> {

@@ -129,11 +129,15 @@ pub(super) enum Action {
     Highlight(usize, bool),
 }
 
-/// Every kept turn's card, oldest first.
+/// Every kept turn's card, oldest first; a turn that only marked shows on its own tab only.
 pub(super) fn cards(ui: &mut egui::Ui, app: &CadApp, review: &Review) -> Option<Action> {
+    let in_view = app.session.state().ok().map(|st| st.uid);
     let mut action = None;
     for (index, turn) in app.ai_turns.iter().enumerate() {
         let Some(tab) = app.session.docs.iter().find(|doc| doc.uid == turn.uid) else { continue };
+        if marks_only(turn) && in_view != Some(turn.uid) {
+            continue;
+        }
         if let Some(done) = ui.push_id((turn.uid, &turn.root), |ui| card(ui, app, review, index, turn, &tab.title)).inner {
             action = Some(done);
         }
@@ -142,12 +146,16 @@ pub(super) fn cards(ui: &mut egui::Ui, app: &CadApp, review: &Review) -> Option<
     action
 }
 
+fn marks_only(turn: &AiTurn) -> bool {
+    turn.ledger.summary().is_empty() && !turn.marks.is_empty()
+}
+
 fn card(ui: &mut egui::Ui, app: &CadApp, review: &Review, index: usize, turn: &AiTurn, tab: &str) -> Option<Action> {
     let t = crate::theme::Tokens::get();
     let summary = turn.ledger.summary();
     let ended = turn.status != AiTurnStatus::Open;
     // Marking draws nothing, so such a turn never says the AI is drawing, even while it runs.
-    let marks_only = summary.is_empty() && !turn.marks.is_empty();
+    let marks_only = marks_only(turn);
     let title = match turn.status {
         _ if marks_only => crate::tf!("AI đánh dấu ở {tab}", tab = tab),
         AiTurnStatus::Open => crate::tf!("AI đang vẽ ở {tab}…", tab = tab),

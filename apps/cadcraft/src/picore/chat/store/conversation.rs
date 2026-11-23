@@ -1,12 +1,13 @@
-//! The open chat: its items, the reply being written, tool calls settling and delegate cards.
+//! The conversations: one per drawing tab, with their items, the reply being written, tool calls
+//! settling, delegate cards and the messages waiting for a run to end.
 
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
-use cadcraft_ui_egui::assistant::{Approval, ChatMessage, Conversation, DelegateCard, DelegateStatus, StepStatus};
+use cadcraft_ui_egui::assistant::{Approval, ChatKind, ChatMessage, Conversation, DelegateCard, DelegateStatus, ReadOnly, StepStatus, TabChat};
 
-use super::super::frames;
+use super::super::frames::{self, ChatDrawing};
 use super::Store;
 
 /// Steps kept per delegated task; the oldest go first.
@@ -36,6 +37,10 @@ pub(super) struct Chat {
     pub(super) agent_id: Option<String>,
     /// The CAD project the chat belongs to: only such a chat saves a drawing version.
     pub(super) project_id: Option<String>,
+    /// `None` for a chat opened by id before its row was listed.
+    pub(super) kind: Option<ChatKind>,
+    /// The drawing its row names; a new chat has none until pi-core binds it.
+    pub(super) drawing: Option<ChatDrawing>,
     /// A `drafts.save` is in flight.
     pub(super) saving: bool,
     /// Matches `run.started` of runs begun elsewhere (the web app).
@@ -50,19 +55,51 @@ pub(super) struct Chat {
     pub(super) error: Option<String>,
     /// A new chat's first run is in flight: until it returns the session id, more texts wait.
     pub(super) first_run: bool,
-    /// Messages waiting for the new chat's id.
+    /// The history read after a run's end is in flight: a waiting message goes after it.
+    pub(super) reloading: bool,
+    /// Messages sent while a run was going, oldest first.
     pub(super) queued: Vec<Queued>,
+    /// A run ended while another tab was in view.
+    pub(super) unread: bool,
+    /// The tab's first conversation: it opens the drawing's chat once the chat list is known.
+    pub(super) follow: bool,
 }
 
-/// A message sent before its new chat had an id.
+/// A message waiting for the run before it to end.
 pub(super) struct Queued {
     pub(super) text: String,
     pub(super) key: String,
     pub(super) pointing: Option<Value>,
     pub(super) files: Vec<String>,
+    /// The chat items of `files`.
+    pub(super) attached: Vec<ChatMessage>,
+    /// `agent.run`'s `cadTab`: the tab it was sent from.
+    pub(super) cad_tab: Option<Value>,
+}
+
+impl Queued {
+    /// What the panel shows while it waits: its text, else its files' names.
+    fn shown(&self) -> String {
+        if !self.text.trim().is_empty() {
+            return self.text.clone();
+        }
+        let names: Vec<&str> =
+            self.attached.iter().filter_map(|item| if let ChatMessage::File { name, .. } = item { Some(name.as_str()) } else { None }).collect();
+        names.join(", ")
+    }
 }
 
 impl Chat {
+    /// A run holds the chat: a message sent now waits.
+    pub(super) fn busy(&self) -> bool {
+        self.running || self.first_run || self.reloading
+    }
+
+    /// Nothing was said in it and pi-core has not named it.
+    pub(super) fn untouched(&self) -> bool {
+        self.id.is_none() && self.entries.is_empty() && !self.busy() && self.queued.is_empty()
+    }
+
     pub(super) fn flush_streaming(&mut self) -> bool {
         match self.streaming.take() {
             Some(text) if !text.is_empty() => {
@@ -142,19 +179,35 @@ fn now_ms() -> Option<u64> {
 }
 
 impl Store {
-    /// No chat is running and no new chat's first run is in flight, so the panel may switch chats.
-    pub fn idle(&self) -> bool {
-        self.chat.as_ref().is_none_or(|chat| !chat.running && !chat.first_run)
+    /// The tab in view, as the key of its chat in [`Store::chats`].
+    pub(super) fn slot(&self) -> Option<u64> {
+        self.view.as_ref().map(|tab| tab.uid)
     }
 
-    /// The id of the open chat, once pi-core gave it one.
+    pub(super) fn in_view(&self) -> Option<&Chat> {
+        self.chats.get(&self.slot())
+    }
+
+    pub(super) fn in_view_mut(&mut self) -> Option<&mut Chat> {
+        let slot = self.slot();
+        self.chats.get_mut(&slot)
+    }
+
+    pub(super) fn new_chat(&mut self) -> Chat {
+        self.next_generation += 1;
+        Chat { generation: self.next_generation, kind: Some(ChatKind::Drafter), ..Chat::default() }
+    }
+
+    /// The id of the chat in view, once pi-core gave it one.
+    #[cfg(test)]
     pub fn open_id(&self) -> Option<&str> {
-        self.chat.as_ref().and_then(|chat| chat.id.as_deref())
+        self.in_view().and_then(|chat| chat.id.as_deref())
     }
 
-    /// The open chat, with tab ids resolved through `titles` (tab id -> title).
+    /// The chat of the tab in view, with tab ids resolved through `titles` (tab id -> title).
     pub fn current(&self, titles: &HashMap<String, String>) -> Option<Conversation> {
-        let chat = self.chat.as_ref()?;
+        let slot = self.slot();
+        let chat = self.chats.get(&slot)?;
         let messages = chat
             .entries
             .iter()
@@ -174,13 +227,57 @@ impl Store {
             messages,
             streaming: chat.streaming.clone(),
             running: chat.running,
+            waiting: chat.queued.iter().map(Queued::shown).collect(),
+            read_only: self.read_only(slot, chat),
             approvals: chat.approvals.clone(),
             loading: chat.loading,
             error: chat.error.clone(),
         })
     }
 
+    /// Why `chat`, shown on tab `slot`, takes no message.
+    pub(super) fn read_only(&self, slot: Option<u64>, chat: &Chat) -> Option<ReadOnly> {
+        chat.id.as_ref()?;
+        if chat.kind == Some(ChatKind::Head) {
+            return Some(ReadOnly::OldChat);
+        }
+        let drawing = chat.drawing.as_ref()?;
+        let tab = slot.and_then(|uid| self.tabs.get(&uid));
+        if tab.is_some_and(|tab| tab.shows(drawing)) { None } else { Some(ReadOnly::OtherDrawing(drawing.title.clone())) }
+    }
+
+    /// For the tab strip: every tab whose chat runs or has an answer the user has not seen.
+    pub fn tab_chats(&self) -> Vec<(u64, TabChat)> {
+        let mut tabs: Vec<(u64, TabChat)> = self
+            .chats
+            .iter()
+            .filter_map(|(slot, chat)| {
+                let state = if chat.running || chat.first_run {
+                    TabChat::Running
+                } else if chat.unread {
+                    TabChat::Unread
+                } else {
+                    return None;
+                };
+                Some(((*slot)?, state))
+            })
+            .collect();
+        tabs.sort_by_key(|(uid, _)| *uid);
+        tabs
+    }
+
+    /// Tab `uid` was closed: its conversation goes from memory; pi-core keeps the chat.
+    pub fn close_tab(&mut self, uid: u64) {
+        self.chats.remove(&Some(uid));
+        self.tabs.remove(&uid);
+    }
+
     pub(super) fn chat_of(&mut self, generation: u64) -> Option<&mut Chat> {
-        self.chat.as_mut().filter(|chat| chat.generation == generation)
+        self.chats.values_mut().find(|chat| chat.generation == generation)
+    }
+
+    /// The tab whose chat has `generation`.
+    pub(super) fn slot_of(&self, generation: u64) -> Option<Option<u64>> {
+        self.chats.iter().find(|(_, chat)| chat.generation == generation).map(|(slot, _)| *slot)
     }
 }

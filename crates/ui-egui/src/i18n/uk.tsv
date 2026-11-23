@@ -4793,8 +4793,6 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.	Помічник ШІ чекає, поки ви завершите команду {command}. Завершіть команду або натисніть Esc, щоб помічник креслив далі.
 	Huỷ lệnh của tôi	Скасувати мою команду
 	Bản vẽ này	Це креслення
-	Chat khác	Інші чати
-	Bản vẽ này có chat: {title}	Це креслення має чат: {title}
 	Dự án	Проєкт
 	Không gắn dự án	Без проєкту
 	Dự án cho chat mới	Проєкт для нових чатів
@@ -4807,5 +4805,12 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	Bản vẽ không mở trên UbotCAD này.	Креслення не відкрито в цьому UbotCAD.
 	Bạn chưa có quyền vẽ trong dự án này.	Ви ще не маєте права креслити в цьому проєкті.
 	Bản vẽ đã duyệt hoặc phát hành; trưởng nhóm CAD phải trả về bản nháp trước.	Креслення затверджено або випущено; керівник групи CAD має спершу повернути його в чернетку.
-	Mở	Відкрити
 	Extract Design Basis	Витяг основи проєкту
+	Bản vẽ: {title}	Креслення: {title}
+	Chưa mở bản vẽ nào	Жодного креслення не відкрито
+	Bản vẽ khác	Інші креслення
+	Chat này tạo ở phiên bản cũ. Mở chat mới để tiếp tục.	Цей чат створено в старій версії. Відкрийте новий чат, щоб продовжити.
+	Chat này thuộc bản vẽ «{title}». Mở bản vẽ đó để tiếp tục.	Цей чат належить кресленню «{title}». Відкрийте те креслення, щоб продовжити.
+	Đang chờ lượt trước xong	Чекає, доки завершиться попередня відповідь
+	Trợ lý đang làm việc ở bản vẽ này	Помічник працює з цим кресленням
+	Trợ lý đã trả lời	Помічник відповів

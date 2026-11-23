@@ -26,7 +26,7 @@ impl Store {
         }
     }
 
-    /// Starts uploading `name` for the next message (into the open chat's organisation, else the
+    /// Starts uploading `name` for the next message (into the organisation of the chat in view, else the
     /// selected agent's); returns the key its state is read by.
     pub fn upload(&mut self, name: &str, bytes: &[u8]) -> u64 {
         self.next_upload += 1;
@@ -42,10 +42,10 @@ impl Store {
         self.uploads.insert(key, Upload { name: name.to_owned(), mime: String::new(), size: bytes.len() as u64, status });
         if start {
             let mut params = json!({"name": name, "data": STANDARD.encode(bytes)});
-            if let Some(id) = self.chat.as_ref().and_then(|chat| chat.id.clone()) {
+            if let Some(id) = self.in_view().and_then(|chat| chat.id.clone()) {
                 params["sessionId"] = json!(id);
             }
-            if let Some(agent_id) = self.chat.as_ref().and_then(|chat| chat.agent_id.clone()).or_else(|| self.agents.selected.clone()) {
+            if let Some(agent_id) = self.in_view().and_then(|chat| chat.agent_id.clone()).or_else(|| self.agents.selected.clone()) {
                 params["agentId"] = json!(agent_id);
             }
             self.ask(Asked::Upload(key), "files.upload", params);

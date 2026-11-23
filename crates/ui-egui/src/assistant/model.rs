@@ -33,6 +33,37 @@ pub struct ChatSummary {
     pub this_drawing: bool,
     /// The CAD project the chat belongs to.
     pub project_id: Option<String>,
+    pub kind: ChatKind,
+    /// The title of the drawing the chat belongs to, when it has one.
+    pub drawing_title: Option<String>,
+}
+
+/// Which panel chat a session is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChatKind {
+    /// Bound to one drawing: it takes messages from that drawing's tab.
+    Drafter,
+    /// Made before drafter chats; the panel shows it read only.
+    #[default]
+    Head,
+}
+
+/// How the chat of a drawing tab stands, for the tab strip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabChat {
+    Idle,
+    Running,
+    /// An answer arrived while another tab was in view.
+    Unread,
+}
+
+/// Why the open chat takes no message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReadOnly {
+    /// A [`ChatKind::Head`] chat.
+    OldChat,
+    /// A drafter chat of another drawing, by that drawing's title.
+    OtherDrawing(String),
 }
 
 /// A chat whose messages match a search (`sessions.search`).
@@ -54,8 +85,12 @@ pub struct Conversation {
     pub messages: Vec<ChatMessage>,
     /// The reply being written, until its run ends and it joins `messages`.
     pub streaming: Option<String>,
-    /// A run is going: Stop applies, and a message sent now steers it.
+    /// A run is going: Stop applies, and a message sent now waits for its end.
     pub running: bool,
+    /// Messages sent during a run, posted one by one as the runs before them end.
+    pub waiting: Vec<String>,
+    /// `None` when the user can write in it.
+    pub read_only: Option<ReadOnly>,
     /// Tool calls waiting for the user's decision, oldest first.
     pub approvals: Vec<Approval>,
     /// The chat's history is being loaded.

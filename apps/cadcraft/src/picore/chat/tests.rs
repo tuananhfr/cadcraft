@@ -12,8 +12,8 @@ use tungstenite::protocol::frame::coding::CloseCode;
 use tungstenite::{Error, Message, WebSocket};
 
 use cadcraft_ui_egui::assistant::{
-    Agent, AgentChoice, Approval, ApprovalDecision, AssistantHost, ChatLink, ChatMessage, DelegateCard, DelegateStatus, DelegateTask, FieldKind,
-    FileFetch, FormCard, FormField, FormState, SearchHit, StepStatus, UploadStatus,
+    Agent, AgentChoice, Approval, ApprovalDecision, AssistantHost, ChatKind, ChatLink, ChatMessage, DelegateCard, DelegateStatus, DelegateTask,
+    FieldKind, FileFetch, FormCard, FormField, FormState, SearchHit, StepStatus, UploadStatus,
 };
 
 use super::{DesktopAssistant, client};
@@ -303,23 +303,32 @@ fn send_on_a_new_chat_adopts_the_returned_session_id() {
     assert!([8, 13, 18, 23].iter().all(|&dash| uuid[dash] == b'-') && uuid[14] == b'4', "a v4 UUID: {key}");
     assert!(peer.next_within(&chat, Duration::from_millis(200)).is_none(), "the second message went out before the chat had an id");
     peer.reply(&run, json!({"runId": "r1", "sessionId": "s-new", "steered": false, "replayed": false}));
-    let queued = peer.expect(&chat, "agent.run");
-    assert_eq!(queued["params"]["sessionId"], "s-new");
-    assert_eq!(queued["params"]["text"], "Thêm cột");
-    assert_ne!(queued["params"]["idempotencyKey"].as_str(), Some(key.as_str()));
-    let conversation = chat.current().unwrap();
-    assert_eq!(conversation.id.as_deref(), Some("s-new"));
-    assert!(conversation.running);
-    assert_eq!(conversation.messages, [ChatMessage::User("Vẽ trục".into()), ChatMessage::User("Thêm cột".into())]);
-    peer.reply(&queued, json!({"runId": "r1", "sessionId": "s-new", "steered": true, "replayed": false}));
     // The new chat joins the list.
     let list = peer.expect(&chat, "sessions.list");
     peer.reply(&list, json!({"sessions": [{"sessionId": "s-new", "agentId": "a1", "title": "Trục", "lastActiveAt": "2026-11-12T08:00:00.000Z"}]}));
     wait_for(&chat, "the list", |chat| !chat.chats().is_empty());
     assert_eq!(chat.chats()[0].title, "Trục");
-    chat.send("Đổi màu", None, &[]);
-    let steer = peer.expect(&chat, "agent.run");
-    assert_eq!(steer["params"]["sessionId"], "s-new");
+    let conversation = chat.current().unwrap();
+    assert_eq!(conversation.id.as_deref(), Some("s-new"));
+    assert!(conversation.running);
+    assert_eq!(conversation.messages, [ChatMessage::User("Vẽ trục".into())]);
+    assert_eq!(conversation.waiting, ["Thêm cột"]);
+    assert!(peer.next_within(&chat, Duration::from_millis(200)).is_none(), "the second message waits for the first run's end");
+    peer.event(json!({"type": "run.end", "runId": "r1", "status": "completed", "text": "Đã vẽ trục."}));
+    let history = peer.expect(&chat, "sessions.history");
+    let answered = json!([
+        {"role": "user", "content": "Vẽ trục", "attachments": []},
+        {"role": "assistant", "content": [{"type": "text", "text": "Đã vẽ trục."}]}
+    ]);
+    peer.reply(&history, json!({"sessionKey": "web:u1:s-new", "approvals": [], "messages": answered}));
+    let queued = peer.expect(&chat, "agent.run");
+    assert_eq!(queued["params"]["sessionId"], "s-new");
+    assert_eq!(queued["params"]["text"], "Thêm cột");
+    assert_ne!(queued["params"]["idempotencyKey"].as_str(), Some(key.as_str()));
+    assert_eq!(
+        messages(&chat),
+        [ChatMessage::User("Vẽ trục".into()), ChatMessage::Assistant("Đã vẽ trục.".into()), ChatMessage::User("Thêm cột".into())]
+    );
 }
 
 #[test]
@@ -991,8 +1000,77 @@ fn started(rows: Value, projects: Value) -> super::store::Store {
     store
 }
 
+/// A drafter chat of drawing `key`.
 fn row(id: &str, at: &str, key: &str, path_hash: Option<&str>) -> Value {
-    json!({"sessionId": id, "agentId": "a1", "title": id, "lastActiveAt": at, "cadDrawing": {"key": key, "pathHash": path_hash, "title": "Nhà A.dwg"}})
+    json!({"sessionId": id, "agentId": "a1", "title": id, "lastActiveAt": at, "cadKind": "drafter",
+           "cadDrawing": {"key": key, "pathHash": path_hash, "title": "Nhà A.dwg"}})
+}
+
+/// A chat of drawing `key` made before drafter chats: pi-core sends no `cadKind`.
+fn old_row(id: &str, at: &str, key: &str) -> Value {
+    let mut old = row(id, at, key, None);
+    if let Some(fields) = old.as_object_mut() {
+        fields.remove("cadKind");
+    }
+    old
+}
+
+fn tab_of(uid: u64, key: &str, path_hash: Option<&str>) -> super::store::TabRef {
+    super::store::TabRef { uid, key: key.to_owned(), path_hash: path_hash.map(str::to_owned), title: "Nhà A.dwg".into() }
+}
+
+/// The methods of what the store wants sent, oldest first.
+fn asked(store: &mut super::store::Store) -> Vec<String> {
+    store.take_outbox().iter().map(|frame| serde_json::from_str::<Value>(frame).unwrap()["method"].as_str().unwrap_or_default().to_owned()).collect()
+}
+
+#[test]
+fn sessions_list_rows_read_their_kind() {
+    let rows = super::frames::chat_list(&json!({"sessions": [row("new", "", KEY, None), old_row("old", "", KEY)]}));
+    let kinds: Vec<ChatKind> = rows.iter().map(|row| row.kind).collect();
+    assert_eq!(kinds, [ChatKind::Drafter, ChatKind::Head], "a row without cadKind is an old chat");
+}
+
+#[test]
+fn a_drawing_without_a_chat_shows_an_empty_chat() {
+    let mut store = listed(json!([row("other", "2026-11-21T08:00:00Z", KEY_2, None)]));
+    store.set_view(Some(tab_of(1, KEY, None)));
+    let open = store.current(&std::collections::HashMap::new()).unwrap();
+    assert!(open.id.is_none() && open.messages.is_empty(), "{open:?}");
+    assert!(!asked(&mut store).iter().any(|method| method == "sessions.history"), "no chat is opened");
+}
+
+#[test]
+fn an_old_chat_is_never_opened_as_the_drawings_chat() {
+    let mut store = listed(json!([old_row("old", "2026-11-21T08:00:00Z", KEY)]));
+    store.set_view(Some(tab_of(1, KEY, None)));
+    let frames: Vec<Value> = store.take_outbox().iter().map(|frame| serde_json::from_str::<Value>(frame).unwrap()).collect();
+    assert!(!frames.iter().any(|frame| frame["method"] == "sessions.history"), "{frames:?}");
+    // pi-core looks in every project, and may name the same old chat.
+    let request = frames.iter().find(|frame| frame["method"] == "sessions.drawingChat").unwrap().clone();
+    answer(&mut store, &request, json!({"session": old_row("old", "2026-11-21T08:00:00Z", KEY)}));
+    assert_eq!(store.open_id(), None);
+    assert!(store.current(&std::collections::HashMap::new()).unwrap().messages.is_empty());
+}
+
+#[test]
+fn the_newest_drafter_chat_of_the_drawing_opens() {
+    crate::install_io();
+    let mut app = cadcraft_ui_egui::CadApp::new(cadcraft_engine::Session::new(), cadcraft_ui_egui::Services::default());
+    app.session.new_drawing(true);
+    let key = app.session.doc().unwrap().agent.key.clone().unwrap();
+    let (_listener, chat, mut peer) = online();
+    let rows = json!([
+        row("older", "2026-11-20T08:00:00Z", &key, None),
+        row("newer", "2026-11-21T08:00:00Z", &key, None),
+        old_row("newest-old", "2026-11-22T08:00:00Z", &key)
+    ]);
+    chat.inner.borrow_mut().store = listed(rows);
+    chat.update(&mut app, false);
+    assert_eq!(chat.current().and_then(|open| open.id).as_deref(), Some("newer"));
+    assert!(chat.chats().iter().filter(|row| row.this_drawing).count() == 3);
+    let history = peer.expect(&chat, "sessions.history");
+    assert_eq!(history["params"], json!({"sessionId": "newer"}));
 }
 
 #[test]
@@ -1022,38 +1100,6 @@ fn an_unsaved_key_is_matched_by_path() {
     let store = listed(json!([row("c1", "2026-11-20T08:00:00Z", KEY, Some(PATH_HASH))]));
     assert_eq!(store.chat_for_drawing(KEY_2, Some(PATH_HASH)), Some(("c1".to_owned(), Some(KEY.to_owned()))));
     assert_eq!(store.chat_for_drawing(KEY_2, None), None);
-}
-
-#[test]
-fn a_running_chat_is_not_switched() {
-    let mut store = listed(json!([]));
-    assert!(store.idle());
-    store.send("vẽ", "k1".into(), None, &[]);
-    assert!(!store.idle(), "a new chat's first run is in flight");
-}
-
-#[test]
-fn the_drawing_in_view_opens_its_chat_or_offers_it() {
-    crate::install_io();
-    let mut app = cadcraft_ui_egui::CadApp::new(cadcraft_engine::Session::new(), cadcraft_ui_egui::Services::default());
-    app.session.new_drawing(true);
-    let key = app.session.doc().unwrap().agent.key.clone().unwrap();
-    let (_listener, chat, _peer) = online();
-    chat.inner.borrow_mut().store = listed(json!([row("mine", "2026-11-21T08:00:00Z", &key, None)]));
-    chat.update(&mut app, false);
-    assert_eq!(chat.current().and_then(|open| open.id).as_deref(), Some("mine"));
-    assert!(chat.chats()[0].this_drawing);
-    assert_eq!(chat.drawing_chat(), None, "the drawing's chat is open");
-    // Back on the drawing while a new chat's first run is in flight: the chat is offered, not opened.
-    let first = app.session.active;
-    chat.open_chat(None);
-    chat.send("vẽ", None, &[]);
-    app.session.new_drawing(true);
-    chat.update(&mut app, false);
-    app.session.active = first;
-    chat.update(&mut app, false);
-    assert_eq!(chat.current().and_then(|open| open.id), None);
-    assert_eq!(chat.drawing_chat().map(|offered| offered.id).as_deref(), Some("mine"));
 }
 
 fn two_projects() -> Value {
@@ -1132,6 +1178,13 @@ fn a_running_chat_keeps_its_session_on_the_next_message() {
     let res = json!({"type": "res", "id": first[0]["id"], "ok": true, "payload": {"runId": "r1", "sessionId": "s1"}});
     store.on_frame(super::frames::parse(&res.to_string()));
     store.send("thêm cột", "k2".into(), None, &[]);
+    assert!(sent(&mut store, "agent.run").is_empty(), "it waits for the first run's end");
+    let end = json!({"type": "run.end", "runId": "r1", "status": "completed", "text": "Xong."});
+    store.on_frame(super::frames::Incoming::Event { name: "run.end".into(), payload: end });
+    let history = sent(&mut store, "sessions.history").remove(0);
+    let messages =
+        json!([{"role": "user", "content": "vẽ", "attachments": []}, {"role": "assistant", "content": [{"type": "text", "text": "Xong."}]}]);
+    answer(&mut store, &history, json!({"sessionKey": "web:u1:s1", "approvals": [], "messages": messages}));
     let second = sent(&mut store, "agent.run");
     assert_eq!(second[0]["params"]["sessionId"], "s1");
     assert_eq!(second[0]["params"].get("projectId"), None, "{}", second[0]);
@@ -1239,8 +1292,7 @@ fn pi_core_is_asked_for_the_drawing_chat_only_when_the_list_has_none() {
 /// A store with no chat of drawing `KEY` in its list, and the `sessions.drawingChat` it sent for it.
 fn asked_drawing_chat(path_hash: Option<&str>) -> (super::store::Store, Value) {
     let mut store = started(json!([]), two_projects());
-    store.set_drawing(Some((KEY.to_owned(), path_hash.map(str::to_owned))));
-    store.ask_drawing_chat();
+    store.set_view(Some(tab_of(1, KEY, path_hash)));
     let request = sent(&mut store, "sessions.drawingChat").remove(0);
     (store, request)
 }
@@ -1270,8 +1322,7 @@ fn a_drawing_chat_of_another_project_opens_with_its_project() {
 fn a_drawing_chat_outside_any_project_clears_the_project() {
     let mut store = started(json!([]), two_projects());
     store.select_project(Some("p1"));
-    store.set_drawing(Some((KEY.to_owned(), None)));
-    store.ask_drawing_chat();
+    store.set_view(Some(tab_of(1, KEY, None)));
     let request = sent(&mut store, "sessions.drawingChat").remove(0);
     answer(&mut store, &request, json!({"session": row("loose", "2026-11-21T08:00:00Z", KEY, None)}));
     assert_eq!(store.open_id(), Some("loose"));
@@ -1279,12 +1330,13 @@ fn a_drawing_chat_outside_any_project_clears_the_project() {
 }
 
 #[test]
-fn a_drawing_chat_answered_after_the_tab_changed_is_dropped() {
+fn a_drawing_chat_answered_after_the_tab_changed_opens_in_its_tab() {
     let (mut store, request) = asked_drawing_chat(None);
-    store.set_drawing(Some((KEY_2.to_owned(), None)));
+    store.set_view(Some(tab_of(2, KEY_2, None)));
     answer(&mut store, &request, json!({"session": row("far", "2026-11-21T08:00:00Z", KEY, None)}));
-    assert_eq!(store.open_id(), None);
-    assert!(store.chats().is_empty());
+    assert_eq!(store.open_id(), None, "the tab in view keeps its own chat");
+    store.set_view(Some(tab_of(1, KEY, None)));
+    assert_eq!(store.open_id(), Some("far"));
 }
 
 #[test]
@@ -1292,7 +1344,8 @@ fn no_drawing_chat_or_an_old_server_leaves_the_panel_as_it_was() {
     for reply in [json!({"session": null}), json!({"error": {"code": "not_found", "message": "Unknown method: sessions.drawingChat"}})] {
         let (mut store, request) = asked_drawing_chat(None);
         answer(&mut store, &request, reply.clone());
-        assert!(store.current(&std::collections::HashMap::new()).is_none(), "{reply}");
+        let open = store.current(&std::collections::HashMap::new()).unwrap();
+        assert!(open.id.is_none() && open.messages.is_empty(), "{reply}");
         assert_eq!(store.projects().selected, None, "{reply}");
         assert!(store.chats().is_empty(), "{reply}");
         assert!(store.take_outbox().is_empty(), "{reply}");

@@ -18,6 +18,7 @@ use cadcraft_ui_egui::assistant::{AgentChoice, ChatLink, FileFetch, FormState, P
 use super::frames::{self, ChatRow};
 use conversation::Chat;
 pub use conversation::Entry;
+pub use list::TabRef;
 
 const OFFLINE: &str = "Mất kết nối pi-core.";
 
@@ -51,7 +52,7 @@ enum Asked {
     Deleted(String),
     /// `sessions.search`, with the search's generation: only the latest search's answer is shown.
     Search(u64),
-    /// `sessions.drawingChat` for the drawing in view at this `drawing_generation`.
+    /// `sessions.drawingChat` for the tab whose chat has this generation.
     DrawingChat(u64),
     /// Abort and approve: pi-core's events report what they changed.
     Other,
@@ -74,11 +75,18 @@ pub struct Store {
     next_generation: u64,
     asked: HashMap<String, Asked>,
     outbox: Vec<String>,
-    chats: Vec<ChatRow>,
+    /// The chat list (one project's chats).
+    rows: Vec<ChatRow>,
     agents: AgentChoice,
-    /// `locked` is worked out from the open chat when read.
+    /// `selected` is the project new chats start in; `locked` is worked out from the chat in view when read.
     projects: ProjectChoice,
-    chat: Option<Chat>,
+    /// One conversation per tab, by tab uid; `None` while no drawing is open.
+    chats: HashMap<Option<u64>, Chat>,
+    view: Option<TabRef>,
+    /// The tabs seen, by uid, as last seen.
+    tabs: HashMap<u64, TabRef>,
+    /// The key a tab is to take from the chat its file was matched to: (tab, key).
+    adoption: Option<(u64, String)>,
     files: HashMap<String, FileFetch>,
     file_order: VecDeque<String>,
     file_bytes: usize,
@@ -92,16 +100,8 @@ pub struct Store {
     forms: HashMap<String, FormState>,
     search_generation: u64,
     search_results: Option<Vec<SearchHit>>,
-    /// A `sessions.list` answer has arrived: chats can be matched to the drawing in view.
+    /// A `sessions.list` answer has arrived: tabs can be matched to their drawing's chat.
     listed: bool,
-    /// The drawing key and, while the key is not in the file, the path hash of the tab in view.
-    drawing: Option<(String, Option<String>)>,
-    /// The chat of the drawing in view the panel offers, when it did not open it.
-    drawing_chat: Option<String>,
-    /// The drawing in view was matched to its chat since it came into view.
-    drawing_decided: bool,
-    /// Counts the changes of the drawing in view: an answer about an earlier one is dropped.
-    drawing_generation: u64,
     /// The gateway on this connection predates `drafts.save`.
     save_unsupported: bool,
 }
@@ -117,10 +117,13 @@ impl Store {
             next_generation: 0,
             asked: HashMap::new(),
             outbox: Vec::new(),
-            chats: Vec::new(),
+            rows: Vec::new(),
             agents: AgentChoice::default(),
             projects: ProjectChoice::default(),
-            chat: None,
+            chats: HashMap::new(),
+            view: None,
+            tabs: HashMap::new(),
+            adoption: None,
             files: HashMap::new(),
             file_order: VecDeque::new(),
             file_bytes: 0,
@@ -132,10 +135,6 @@ impl Store {
             search_generation: 0,
             search_results: None,
             listed: false,
-            drawing: None,
-            drawing_chat: None,
-            drawing_decided: false,
-            drawing_generation: 0,
             save_unsupported: false,
         }
     }
@@ -200,9 +199,10 @@ impl Store {
     }
 
     /// A connection is up: what was asked on the last one is lost, so the list, the agents, the
-    /// projects and the open chat are asked again (its history, then attach, which subscribes this connection).
+    /// projects and every tab's chat are asked again (its history, then attach, which subscribes this connection).
     pub fn connected(&mut self) {
         self.connection = Connection::Online;
+        let unanswered: Vec<u64> = self.asked.values().filter_map(|asked| if let Asked::DrawingChat(g) = asked { Some(*g) } else { None }).collect();
         self.asked.clear();
         self.fail_in_flight();
         self.files.retain(|_, fetch| *fetch != FileFetch::Pending);
@@ -210,17 +210,25 @@ impl Store {
         self.ask(Asked::Agents, "agents.cad", json!({}));
         self.ask(Asked::Projects, "projects.cad", json!({}));
         self.save_unsupported = false;
-        let Some(chat) = &mut self.chat else { return };
-        chat.saving = false;
-        if chat.first_run {
-            // Its answer went with the connection; the chat's id is unknown.
-            chat.first_run = false;
-            chat.running = false;
-            chat.queued.clear();
+        let mut reload = Vec::new();
+        for chat in self.chats.values_mut() {
+            chat.saving = false;
+            chat.reloading = false;
+            // Matched again when the new list arrives.
+            chat.follow |= unanswered.contains(&chat.generation);
+            if chat.first_run {
+                // Its answer went with the connection; the chat's id is unknown.
+                chat.first_run = false;
+                chat.running = false;
+                chat.queued.clear();
+            }
+            if let Some(id) = chat.id.clone() {
+                chat.loading = true;
+                reload.push((chat.generation, id));
+            }
         }
-        if let Some(id) = chat.id.clone() {
-            chat.loading = true;
-            let generation = chat.generation;
+        reload.sort();
+        for (generation, id) in reload {
             self.ask(Asked::History { generation, refresh: false }, "sessions.history", json!({"sessionId": id}));
         }
     }

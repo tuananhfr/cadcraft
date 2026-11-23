@@ -25,11 +25,14 @@ impl Store {
         self.forms.get(instance_id).cloned().unwrap_or_default()
     }
 
-    /// The open chat and the position of its card `instance_id`, if it has that card.
+    /// The chat with card `instance_id` and the card's position: the answer may come after its
+    /// tab left the view.
     fn form_card(&mut self, instance_id: &str) -> Option<(&mut Chat, usize)> {
-        let chat = self.chat.as_mut()?;
-        let at = chat.entries.iter().position(|entry| matches!(entry, Entry::Shown(ChatMessage::Form(card)) if card.instance_id == instance_id))?;
-        Some((chat, at))
+        self.chats.values_mut().find_map(|chat| {
+            let at =
+                chat.entries.iter().position(|entry| matches!(entry, Entry::Shown(ChatMessage::Form(card)) if card.instance_id == instance_id))?;
+            Some((chat, at))
+        })
     }
 
     /// Card `instance_id` is answered with `answer` (empty: closed, the answer unknown here).

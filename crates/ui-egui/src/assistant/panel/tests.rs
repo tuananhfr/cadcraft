@@ -15,7 +15,7 @@ use super::*;
 use crate::Services;
 use crate::assistant::model::{
     Agent, Approval, ApprovalDecision, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField, FormState, ProjectChoice,
-    SearchHit, StepStatus, Upload, UploadStatus,
+    ReadOnly, SearchHit, StepStatus, TabChat, Upload, UploadStatus,
 };
 use crate::menus::Entry;
 use crate::picore::{PicoreHost, Status};
@@ -44,6 +44,7 @@ pub(crate) struct Fake {
     searches: RefCell<Vec<String>>,
     hits: RefCell<Option<Vec<SearchHit>>>,
     reloads: Cell<usize>,
+    tab_chats: RefCell<Vec<(u64, TabChat)>>,
 }
 
 impl AssistantHost for Fake {
@@ -56,8 +57,8 @@ impl AssistantHost for Fake {
     fn reload_chats(&self) {
         self.reloads.set(self.reloads.get() + 1);
     }
-    fn drawing_chat(&self) -> Option<ChatSummary> {
-        None
+    fn tab_chats(&self) -> Vec<(u64, TabChat)> {
+        self.tab_chats.borrow().clone()
     }
     fn current(&self) -> Option<Conversation> {
         self.current.borrow().clone()
@@ -410,9 +411,13 @@ fn chat_list_opens_a_chat_and_new_chat_starts_one() {
     let fake = online();
     *fake.chats.borrow_mut() = vec![
         ChatSummary {
-            id: "c1".into(), title: "Lưới trục".into(), updated: "2026-11-12T09:30:00Z".into(), this_drawing: false, project_id: None
+            id: "c1".into(),
+            title: "Lưới trục".into(),
+            updated: "2026-11-12T09:30:00Z".into(),
+            this_drawing: false,
+            ..ChatSummary::default()
         },
-        ChatSummary { id: "c0".into(), title: String::new(), updated: "2026-11-11T08:00:00Z".into(), this_drawing: false, project_id: None },
+        ChatSummary { id: "c0".into(), title: String::new(), updated: "2026-11-11T08:00:00Z".into(), this_drawing: false, ..ChatSummary::default() },
     ];
     let mut h = harness(app_with(&fake), 400.0);
     assert!(h.query_by_label("Lưới trục").is_some(), "the open chat's title");
@@ -1608,8 +1613,20 @@ fn the_viewer_places_the_picture_as_underlay() {
 
 fn two_chats(fake: &Fake) {
     *fake.chats.borrow_mut() = vec![
-        ChatSummary { id: "c1".into(), title: "Nhà phố".into(), updated: "2026-11-20T08:00:00Z".into(), this_drawing: false, project_id: None },
-        ChatSummary { id: "c2".into(), title: "Biệt thự".into(), updated: "2026-11-19T08:00:00Z".into(), this_drawing: false, project_id: None },
+        ChatSummary {
+            id: "c1".into(),
+            title: "Nhà phố".into(),
+            updated: "2026-11-20T08:00:00Z".into(),
+            this_drawing: false,
+            ..ChatSummary::default()
+        },
+        ChatSummary {
+            id: "c2".into(),
+            title: "Biệt thự".into(),
+            updated: "2026-11-19T08:00:00Z".into(),
+            this_drawing: false,
+            ..ChatSummary::default()
+        },
     ];
 }
 
@@ -1707,4 +1724,139 @@ fn the_banner_cancels_the_users_command() {
     h.run_steps(2);
     assert!(!h.state().session.prompting());
     assert!(h.query_by_label("Huỷ lệnh của tôi").is_none(), "the banner goes with the command");
+}
+
+#[test]
+fn the_header_names_the_drawing_in_view() {
+    let fake = online();
+    let mut h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Chưa mở bản vẽ nào").is_some());
+    h.state_mut().session.new_drawing(true);
+    h.run_steps(2);
+    let title = active_title(h.state());
+    assert!(h.query_by_label(&format!("Bản vẽ: {title}")).is_some());
+    assert!(h.query_by_label("Chưa mở bản vẽ nào").is_none());
+}
+
+#[test]
+fn the_list_puts_this_drawings_chats_first_and_shows_each_rows_drawing() {
+    let fake = online();
+    *fake.chats.borrow_mut() = vec![
+        ChatSummary { id: "c1".into(), title: "Nhà phố".into(), drawing_title: Some("Nhà B.dwg".into()), ..ChatSummary::default() },
+        ChatSummary {
+            id: "c2".into(),
+            title: "Biệt thự".into(),
+            this_drawing: true,
+            drawing_title: Some("Nhà A.dwg".into()),
+            ..ChatSummary::default()
+        },
+    ];
+    let mut h = harness(app_with(&fake), 400.0);
+    h.get_by_label("Lịch sử chat").click();
+    h.run_steps(2);
+    let top = |label: &str| h.get_by_label(label).rect().top();
+    let order = [top("Bản vẽ này"), top("Biệt thự"), top("Nhà A.dwg"), top("Bản vẽ khác"), top("Nhà phố"), top("Nhà B.dwg")];
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+}
+
+#[test]
+fn an_old_chat_has_no_input_and_shows_the_notice() {
+    let fake = online();
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.messages = vec![ChatMessage::User("Vẽ trục".into())];
+        chat.read_only = Some(ReadOnly::OldChat);
+    }
+    let h = harness(app_with_drawing(&fake), 400.0);
+    assert!(h.query_by_label("Chat này tạo ở phiên bản cũ. Mở chat mới để tiếp tục.").is_some());
+    assert!(h.query_by_role(Role::MultilineTextInput).is_none());
+    assert!(h.query_by_label("Gửi").is_none());
+    assert!(h.query_by_label("Vẽ trục").is_some(), "its messages still show");
+}
+
+#[test]
+fn a_chat_of_another_drawing_has_no_input_and_names_its_drawing() {
+    let fake = online();
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.read_only = Some(ReadOnly::OtherDrawing("Nhà B.dwg".into()));
+    }
+    let mut app = app_with_drawing(&fake);
+    app.session.new_drawing(true);
+    let shown = active_title(&app);
+    let mut h = harness(app, 400.0);
+    h.run_steps(2);
+    assert!(h.query_by_label("Chat này thuộc bản vẽ «Nhà B.dwg». Mở bản vẽ đó để tiếp tục.").is_some());
+    assert!(h.query_by_role(Role::MultilineTextInput).is_none());
+    assert_eq!(active_title(h.state()), shown, "the panel never switches the tab");
+}
+
+#[test]
+fn the_draft_text_stays_with_its_tab() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    app.session.new_drawing(true);
+    let mut h = harness(app, 400.0);
+    let type_in = |h: &mut Harness<'_, CadApp>, text: &str| {
+        h.get_by_role(Role::MultilineTextInput).focus();
+        h.run_steps(2);
+        h.get_by_role(Role::MultilineTextInput).type_text(text);
+        h.run_steps(1);
+    };
+    type_in(&mut h, "Vẽ trục");
+    h.state_mut().session.active = 0;
+    h.run_steps(2);
+    assert_eq!(h.state().assistant.draft, "");
+    type_in(&mut h, "Vẽ cột");
+    h.state_mut().session.active = 1;
+    h.run_steps(2);
+    assert_eq!(h.state().assistant.draft, "Vẽ trục");
+    h.state_mut().session.active = 0;
+    h.run_steps(2);
+    assert_eq!(h.state().assistant.draft, "Vẽ cột");
+}
+
+#[test]
+fn a_waiting_message_shows_it_waits() {
+    let fake = online();
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.messages = vec![ChatMessage::User("Vẽ trục".into())];
+        chat.running = true;
+        chat.waiting = vec!["Thêm cột".into()];
+    }
+    let h = harness(app_with_drawing(&fake), 400.0);
+    let message = h.get_by_label("Thêm cột").rect();
+    let note = h.get_by_label("Đang chờ lượt trước xong").rect();
+    assert!(note.top() >= message.bottom(), "under the message: {message:?} {note:?}");
+}
+
+#[test]
+fn a_marks_only_card_shows_on_its_own_tab_only() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    let uid = app.session.state().unwrap().uid;
+    app.ai_turn_mut(uid, "s1").marks = two_marks();
+    app.session.new_drawing(true);
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("AI đánh dấu ở Drawing1").is_none());
+    h.state_mut().session.active = 0;
+    h.run_steps(2);
+    assert!(h.query_by_label("AI đánh dấu ở Drawing1").is_some());
+}
+
+#[test]
+fn a_running_chat_and_an_unread_answer_badge_their_tabs() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    app.session.new_drawing(true);
+    let uids: Vec<u64> = app.session.docs.iter().map(|doc| doc.uid).collect();
+    *fake.tab_chats.borrow_mut() = vec![(uids[0], TabChat::Running), (uids[1], TabChat::Unread)];
+    let mut h = Harness::builder().with_size(vec2(1366.0, 60.0)).build_ui_state(|ui, app: &mut CadApp| crate::chrome::file_tabs(app, ui), app);
+    h.run_steps(2);
+    let running = h.get_by_label("Trợ lý đang làm việc ở bản vẽ này").rect();
+    let unread = h.get_by_label("Trợ lý đã trả lời").rect();
+    assert!(h.get_by_label("Drawing1").rect().contains(running.center()), "{running:?}");
+    assert!(h.get_by_label("Drawing2").rect().contains(unread.center()), "{unread:?}");
+    fake.tab_chats.borrow_mut().clear();
+    h.run_steps(2);
+    assert!(h.query_by_label("Trợ lý đang làm việc ở bản vẽ này").is_none());
+    assert!(h.query_by_label("Trợ lý đã trả lời").is_none());
 }
