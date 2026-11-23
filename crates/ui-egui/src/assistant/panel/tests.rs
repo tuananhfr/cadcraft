@@ -2060,3 +2060,55 @@ fn the_switch_reads_and_sets_auto_check() {
     let h = harness(app_with(&head), 400.0);
     assert!(h.query_by_label("Tự kiểm tra sau mỗi lượt vẽ").is_none(), "a chat without checks has no switch");
 }
+
+/// Check `k1`'s two marks on tab `uid`, and its report in the open chat.
+fn check_with_marks(fake: &Rc<Fake>, app: &mut CadApp, uid: u64) {
+    app.ai_checks.insert(uid, crate::AiCheckMarks { check: "k1".into(), marks: two_marks() });
+    let rows = vec![check_row(Verdict::Fail, "Cửa D1 rộng 900")];
+    drafter_chat(fake, vec![ChatMessage::Check(check_report("k1", CheckStatus::Completed, false, rows))]);
+}
+
+#[test]
+fn a_checks_marks_are_listed_under_its_report_and_not_in_the_turn_card() {
+    let (fake, mut app, uid) = app_with_agent_drawing();
+    check_with_marks(&fake, &mut app, uid);
+    let mut h = harness(app, 400.0);
+    let report = h.get_by_label("Kiểm tra độc lập").rect();
+    let turn = h.get_by_label("AI đã vẽ ở Drawing2").rect();
+    let row = h.get_by_label("2. Cửa D3 chạm tủ").rect();
+    assert!(row.top() > report.bottom() && row.bottom() < turn.top(), "under its report: {report:?} {row:?} {turn:?}");
+    assert!(h.query_by_label("Đánh dấu của AI").is_none(), "the turn card lists its own marks only");
+    h.get_by_label("2. Cửa D3 chạm tủ").click();
+    h.run_steps(3);
+    assert_eq!(active_title(h.state()), "Drawing2", "a mark row goes to the check's tab");
+    let (x, y) = view_center(h.state());
+    assert!((x - 50.0).abs() < 1e-6 && (y - 25.0).abs() < 1e-6, "zoomed to the window: {x},{y}");
+}
+
+#[test]
+fn keep_and_discard_leave_them_listed() {
+    for button in ["Giữ", "Bỏ"] {
+        let (fake, mut app, uid) = app_with_agent_drawing();
+        check_with_marks(&fake, &mut app, uid);
+        let mut h = harness(app, 400.0);
+        h.get_by_label(button).click();
+        h.run_steps(3);
+        assert!(h.state().ai_turns.is_empty(), "{button} ends the turn's card");
+        assert_eq!(h.state().ai_checks.get(&uid).map(|held| held.marks.len()), Some(2), "{button}");
+        assert!(h.query_by_label("1. Chỗ hở tường trục B").is_some(), "{button}");
+    }
+}
+
+#[test]
+fn bo_danh_dau_removes_them() {
+    let (fake, mut app, uid) = app_with_agent_drawing();
+    check_with_marks(&fake, &mut app, uid);
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Bỏ đánh dấu").click();
+    h.run_steps(3);
+    assert!(!h.state().ai_checks.contains_key(&uid));
+    assert!(h.query_by_label("1. Chỗ hở tường trục B").is_none());
+    assert!(h.query_by_label("Bỏ đánh dấu").is_none());
+    assert_eq!(h.state().ai_turns.len(), 1, "the turn's card stays");
+    assert!(h.query_by_label("Kiểm tra độc lập").is_some(), "the report stays");
+}

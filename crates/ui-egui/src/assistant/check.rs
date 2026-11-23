@@ -1,11 +1,12 @@
 //! The two cards of a drafter chat that the system writes, not the assistant: the record of a turn
-//! (pi-core's ledger) and the independent check's report.
+//! (pi-core's ledger) and the independent check's report, with the marks that check left on the
+//! drawing ([`CadApp::ai_checks`]).
 
-use egui::{RichText, Stroke};
+use egui::{RichText, Sense, Stroke};
 
 use super::AssistantHost;
 use super::model::{CheckReport, CheckStatus, IndependentCheck, Ledger, LedgerCheckStatus, Verdict};
-use crate::CadApp;
+use crate::{AiCheckMarks, CadApp};
 
 /// What "Sửa các mục không đạt" sends, as an ordinary user message.
 pub const FIX_FAILED: &str = "Sửa các mục KHÔNG ĐẠT trong báo cáo kiểm tra độc lập.";
@@ -14,7 +15,12 @@ const SHOWN_REFUSALS: usize = 5;
 const SHOWN_CHECKS: usize = 5;
 
 /// What the user did on a check card this frame that changes the app.
-pub(super) enum Action {}
+pub(super) enum Action {
+    /// Go to tab `uid` and zoom to mark `index` of its check.
+    Mark { uid: u64, index: usize },
+    /// "Bỏ đánh dấu": the check's marks go from tab `uid`.
+    Unmark(u64),
+}
 
 fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     let t = crate::theme::Tokens::get();
@@ -91,13 +97,14 @@ pub(super) fn ledger_card(ui: &mut egui::Ui, ledger: &Ledger) {
 /// report has "Kiểm tra lại", and "Sửa các mục không đạt" while it is usable and has a failed row.
 pub(super) fn check_card(
     ui: &mut egui::Ui,
-    _app: &CadApp,
+    app: &CadApp,
     host: &dyn AssistantHost,
     report: &CheckReport,
     latest: bool,
     writable: bool,
 ) -> Option<Action> {
     let t = crate::theme::Tokens::get();
+    let mut action = None;
     card(ui, |ui| {
         ui.add(egui::Label::new(RichText::new(crate::tl!("Kiểm tra độc lập")).strong()).wrap());
         match report.status {
@@ -109,6 +116,18 @@ pub(super) fn check_card(
             }
             CheckStatus::Completed => rows(ui, report),
             CheckStatus::Failed | CheckStatus::Cancelled => line(ui, crate::tl!("Kiểm tra độc lập không hoàn tất."), true),
+        }
+        if let Some((uid, held)) = marks_of(app, &report.id) {
+            ui.add_space(4.0);
+            for (i, mark) in held.marks.iter().enumerate() {
+                let row = egui::Label::new(RichText::new(format!("{}. {}", i + 1, mark.label)).small().color(t.warn)).sense(Sense::click()).wrap();
+                if ui.add(row).clicked() {
+                    action = Some(Action::Mark { uid, index: i });
+                }
+            }
+            if ui.button(crate::tl!("Bỏ đánh dấu")).clicked() {
+                action = Some(Action::Unmark(uid));
+            }
         }
         if latest {
             ui.add_space(4.0);
@@ -123,7 +142,17 @@ pub(super) fn check_card(
             });
         }
     });
-    None
+    action
+}
+
+/// The tab holding check `id`'s marks, the tab in view first, with those marks.
+fn marks_of<'a>(app: &'a CadApp, id: &str) -> Option<(u64, &'a AiCheckMarks)> {
+    let in_view = app.session.state().ok().map(|st| st.uid);
+    app.ai_checks
+        .iter()
+        .filter(|(_, held)| held.check == id && !held.marks.is_empty())
+        .map(|(uid, held)| (*uid, held))
+        .min_by_key(|(uid, _)| (Some(*uid) != in_view, *uid))
 }
 
 /// Every row in the order received, none folded away, then the totals.
@@ -161,6 +190,16 @@ fn rows(ui: &mut egui::Ui, report: &CheckReport) {
     line(ui, &total, false);
 }
 
-pub(super) fn apply(_app: &mut CadApp, action: Action) {
-    match action {}
+pub(super) fn apply(app: &mut CadApp, action: Action) {
+    match action {
+        Action::Mark { uid, index } => {
+            if let Err(error) = crate::canvas::ai_marks::view_check_mark(app, uid, index) {
+                app.set_status(error);
+            }
+        }
+        // Only this button takes them away: Keep, Discard and new turns leave them.
+        Action::Unmark(uid) => {
+            app.ai_checks.remove(&uid);
+        }
+    }
 }

@@ -4843,3 +4843,4 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	Tổng: {a} đạt, {b} không đạt, {c} chưa kiểm được.	Усього: пройдено {a}, не пройдено {b}, не перевірено {c}.
 	Kiểm tra lại	Перевірити знову
 	Sửa các mục không đạt	Виправити непройдені пункти
+	Bỏ đánh dấu	Прибрати позначки
