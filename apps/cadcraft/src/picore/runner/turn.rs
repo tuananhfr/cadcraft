@@ -93,8 +93,9 @@ pub fn end_turns(app: &mut CadApp, root: Option<&str>, status: AiTurnStatus) {
     app.ai_turns.retain(|turn| turn.status == AiTurnStatus::Open || !turn.ledger.is_empty() || !turn.marks.is_empty());
 }
 
-/// Each frame: the turns of closed tabs go. The user's own work keeps them.
+/// Each frame: the turns and the check marks of closed tabs go. The user's own work keeps them.
 pub fn drop_closed(app: &mut CadApp) {
     let docs = &app.session.docs;
     app.ai_turns.retain(|turn| docs.iter().any(|doc| doc.uid == turn.uid));
+    app.ai_checks.retain(|uid, _| docs.iter().any(|doc| doc.uid == *uid));
 }

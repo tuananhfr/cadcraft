@@ -133,7 +133,7 @@ fn sends_hello_first() {
     let (mut socket, authorization) = accept(&listener);
     assert_eq!(authorization.as_deref(), Some("Bearer device-token-1"));
     let hello = read_hello(&mut socket);
-    assert_eq!(hello["protocol"], 4);
+    assert_eq!(hello["protocol"], 5);
     assert!(is_window_id(&hello["window"]), "{hello}");
     assert_eq!(hello["app"], env!("CARGO_PKG_VERSION"));
     assert_eq!(hello["name"], "PC-1");
@@ -651,12 +651,47 @@ fn hello_3_falls_back_to_2_then_1() {
 }
 
 #[test]
+fn a_1008_close_of_a_protocol_5_hello_retries_with_4() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), Timing { reply: Duration::from_secs(30), ..fast() });
+    picore.connect(&server, "t", "PC");
+    let (mut socket, _) = accept(&listener);
+    assert_eq!(read_hello(&mut socket)["protocol"], 5);
+    // What a pi-core that predates protocol 5 does with its hello.
+    refuse_protocol(&mut socket);
+    let (mut second, _) = accept(&listener);
+    let hello = read_hello(&mut second);
+    assert_eq!(hello["protocol"], 4);
+    assert!(is_window_id(&hello["window"]), "protocol 4 keeps the window: {hello}");
+    read_state(&mut second);
+    let mut app = app();
+    let ctx = egui::Context::default();
+    picore.drain(&mut app, &ctx);
+    read_state(&mut second);
+    // A protocol 4 reply says nothing of `edited`.
+    let circle = json!({"t": "req", "id": "r1", "session": "s", "tool": "execute", "arguments": {"command": "circle", "params": {"center": [0, 0], "radius": 5}}});
+    second.send(Message::text(circle.to_string())).unwrap();
+    let until = Instant::now() + Duration::from_secs(10);
+    while app.session.state().unwrap().doc.entity_count() == 0 && Instant::now() < until {
+        picore.drain(&mut app, &ctx);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let reply = next_frame(&mut second);
+    assert_eq!((reply["id"].as_str(), reply["ok"].as_bool()), (Some("r1"), Some(true)), "{reply}");
+    assert!(reply.get("edited").is_none(), "{reply}");
+    drop(second);
+    let (mut third, _) = accept(&listener);
+    assert_eq!(read_hello(&mut third)["protocol"], 4, "it stays on protocol 4");
+    picore.disconnect();
+}
+
+#[test]
 fn turn_end_and_a_reconnect_end_the_agents_group() {
     let (listener, server) = listen();
     let mut picore = Picore::with_timing(egui::Context::default(), window_id(), Timing { reply: Duration::from_secs(30), ..fast() });
     picore.connect(&server, "t", "PC");
     let (mut socket, _) = accept(&listener);
-    assert_eq!(read_hello(&mut socket)["protocol"], 4);
+    assert_eq!(read_hello(&mut socket)["protocol"], 5);
     let mut app = app();
     let ctx = egui::Context::default();
     let group = |app: &cadcraft_ui_egui::CadApp| app.session.state().unwrap().ai_group.clone();
@@ -680,7 +715,7 @@ fn turn_end_and_a_reconnect_end_the_agents_group() {
     // The connection drops before this turn's `turn_end` arrives.
     drop(socket);
     let (mut second, _) = accept(&listener);
-    assert_eq!(read_hello(&mut second)["protocol"], 4);
+    assert_eq!(read_hello(&mut second)["protocol"], 5);
     drain_until(&mut picore, &mut app, &|app| group(app).is_none());
     assert_eq!(group(&app), None, "the reconnect closed the group");
     assert_eq!(app.session.state().unwrap().undo.len(), 2, "one step per turn");
@@ -694,7 +729,7 @@ fn disconnect_revoke_and_replaced_end_the_agents_group() {
         let mut picore = Picore::with_timing(egui::Context::default(), window_id(), Timing { reply: Duration::from_secs(30), ..fast() });
         picore.connect(&server, "t", "PC");
         let (mut socket, _) = accept(&listener);
-        assert_eq!(read_hello(&mut socket)["protocol"], 4);
+        assert_eq!(read_hello(&mut socket)["protocol"], 5);
         let mut app = app();
         let ctx = egui::Context::default();
         let group = |app: &cadcraft_ui_egui::CadApp| app.session.state().unwrap().ai_group.clone();
@@ -730,7 +765,7 @@ fn hello_carries_one_window_id_across_reconnects() {
     picore.connect(&server, "t", "PC");
     let (mut socket, _) = accept(&listener);
     let first = read_hello(&mut socket);
-    assert_eq!(first["protocol"], 4);
+    assert_eq!(first["protocol"], 5);
     assert!(is_window_id(&first["window"]), "{first}");
     drop(socket);
     let (mut second, _) = accept(&listener);
@@ -746,6 +781,8 @@ fn hello_carries_one_window_id_across_reconnects() {
 fn a_server_refusing_protocol_4_gets_protocol_3_frames() {
     let (listener, server) = listen();
     let mut picore = Picore::with_timing(egui::Context::default(), window_id(), fast());
+    // Where a server that refused protocol 5 left this app.
+    picore.protocol.store(protocol::PROTOCOL_4, Ordering::Release);
     picore.connect(&server, "t", "PC");
     let (mut socket, _) = accept(&listener);
     assert_eq!(read_hello(&mut socket)["protocol"], 4);
