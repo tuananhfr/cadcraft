@@ -65,4 +65,10 @@ pub trait AssistantHost {
     fn search(&self, query: &str);
     /// The last search's results: `None` until pi-core answers.
     fn search_results(&self) -> Option<Vec<SearchHit>>;
+    /// Sets the open chat's switch "Tự kiểm tra sau mỗi lượt vẽ".
+    fn set_auto_check(&self, on: bool);
+    /// Starts an independent check of the open chat's drawing ("Kiểm tra lại").
+    fn run_check(&self);
+    /// Sends [`super::check::FIX_FAILED`] in the open chat, once per check report with a failed row.
+    fn fix_failed(&self);
 }

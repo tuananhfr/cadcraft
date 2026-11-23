@@ -1,8 +1,9 @@
-//! What the user sends: messages (`agent.run`), Stop, approval answers, the agent new chats use
-//! and saving the drawing as a project version.
+//! What the user sends: messages (`agent.run`), Stop, approval answers, the agent new chats use,
+//! saving the drawing as a project version, and a drafter chat's independent checks.
 
 use serde_json::{Value, json};
 
+use cadcraft_ui_egui::assistant::check::FIX_FAILED;
 use cadcraft_ui_egui::assistant::{AgentChoice, ApprovalDecision, ChatMessage};
 
 use super::super::errors;
@@ -155,5 +156,43 @@ impl Store {
         chat.saving = true;
         let generation = chat.generation;
         self.ask(Asked::Save { generation }, "drafts.save", json!({"sessionId": id}));
+    }
+
+    /// The chat in view's generation and id, while it is a drafter chat with independent checks
+    /// and the link is up.
+    fn checked_chat(&self) -> Option<(u64, String)> {
+        let chat = self.in_view().filter(|chat| self.online() && chat.auto_check.is_some())?;
+        Some((chat.generation, chat.id.clone()?))
+    }
+
+    /// The switch "Tự kiểm tra sau mỗi lượt vẽ" of the chat in view: shown at once, put back when pi-core refuses it.
+    pub fn set_auto_check(&mut self, on: bool) {
+        let Some((generation, id)) = self.checked_chat() else { return };
+        if let Some(chat) = self.in_view_mut() {
+            chat.auto_check = Some(on);
+        }
+        self.ask(Asked::CadCheck { generation, auto: Some(on) }, "sessions.cadCheck", json!({"sessionId": id, "auto": on}));
+    }
+
+    /// "Kiểm tra lại": pi-core checks the drawing of the chat in view, ending a check that runs.
+    pub fn run_check(&mut self) {
+        let Some((generation, id)) = self.checked_chat() else { return };
+        self.ask(Asked::CadCheck { generation, auto: None }, "sessions.cadCheck", json!({"sessionId": id, "run": true}));
+    }
+
+    /// "Sửa các mục không đạt": [`FIX_FAILED`] as the user's message in the chat in view, once per
+    /// report, and only while its latest report is usable and has a failed row.
+    pub fn fix_failed(&mut self, key: String) {
+        let slot = self.slot();
+        let Some(chat) = self.chats.get(&slot) else { return };
+        if !self.online() || self.read_only(slot, chat).is_some() {
+            return;
+        }
+        let Some(report) = chat.latest_check().filter(|report| report.fixable() && !chat.fixed.contains(&report.id)) else { return };
+        let id = report.id.clone();
+        if let Some(chat) = self.chats.get_mut(&slot) {
+            chat.fixed.insert(id);
+        }
+        self.send(FIX_FAILED, key, None, &[]);
     }
 }

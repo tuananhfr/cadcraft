@@ -5,13 +5,17 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
-use cadcraft_ui_egui::assistant::{Approval, ChatKind, ChatMessage, Conversation, DelegateCard, DelegateStatus, ReadOnly, StepStatus, TabChat};
+use cadcraft_ui_egui::assistant::{
+    Approval, ChatKind, ChatMessage, CheckReport, CheckStatus, Conversation, DelegateCard, DelegateStatus, Ledger, ReadOnly, StepStatus, TabChat,
+};
 
 use super::super::frames::{self, ChatDrawing};
 use super::Store;
 
 /// Steps kept per delegated task; the oldest go first.
 const MAX_STEPS: usize = 50;
+/// Checks known from their events per chat; the oldest go first.
+const MAX_LIVE_CHECKS: usize = 16;
 
 /// One item of the open chat.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,6 +31,10 @@ pub enum Entry {
     },
     /// A `delegate` call, kept by id so its tasks' events can update it.
     Delegate(DelegateCard),
+    /// The system's record of a drafter turn, after the turn's answer.
+    Ledger(Ledger),
+    /// An independent check, kept by id so its events can update it.
+    Check(CheckReport),
 }
 
 #[derive(Default)]
@@ -63,6 +71,12 @@ pub(super) struct Chat {
     pub(super) unread: bool,
     /// The tab's first conversation: it opens the drawing's chat once the chat list is known.
     pub(super) follow: bool,
+    /// `cadAutoCheck`: the drafter chat's switch, once pi-core has said it.
+    pub(super) auto_check: Option<bool>,
+    /// Checks as their events reported them, oldest first: newer than a history read before they came.
+    pub(super) live_checks: Vec<CheckReport>,
+    /// Checks whose failed rows the user asked to fix.
+    pub(super) fixed: HashSet<String>,
 }
 
 /// A message waiting for the run before it to end.
@@ -125,6 +139,52 @@ impl Chat {
         }
     }
 
+    /// A check as an event or `sessions.cadCheck` reported it: its card is updated, or added at the end.
+    pub(super) fn on_check(&mut self, report: CheckReport) {
+        let card = self.entries.iter_mut().rev().find_map(|entry| match entry {
+            Entry::Check(card) if card.id == report.id => Some(card),
+            _ => None,
+        });
+        match card {
+            Some(card) => newer(card, &report),
+            None => self.entries.push(Entry::Check(report.clone())),
+        }
+        match self.live_checks.iter_mut().find(|known| known.id == report.id) {
+            Some(known) => newer(known, &report),
+            None => {
+                self.live_checks.push(report);
+                if self.live_checks.len() > MAX_LIVE_CHECKS {
+                    self.live_checks.remove(0);
+                }
+            }
+        }
+    }
+
+    /// After a history read: a check its events reported stays where the history has it running
+    /// or lacks it; one the history has ended is the history's, which knows if it went stale since.
+    pub(super) fn keep_live_checks(&mut self) {
+        for report in std::mem::take(&mut self.live_checks) {
+            let card = self.entries.iter_mut().find_map(|entry| match entry {
+                Entry::Check(card) if card.id == report.id => Some(card),
+                _ => None,
+            });
+            match card {
+                Some(card) if card.status != CheckStatus::Running => continue,
+                Some(card) => *card = report.clone(),
+                None => self.entries.push(Entry::Check(report.clone())),
+            }
+            self.live_checks.push(report);
+        }
+    }
+
+    /// The latest check report the panel shows.
+    pub(super) fn latest_check(&self) -> Option<&CheckReport> {
+        self.entries.iter().rev().find_map(|entry| match entry {
+            Entry::Check(card) if card.status != CheckStatus::Cancelled => Some(card),
+            _ => None,
+        })
+    }
+
     pub(super) fn delegate(&mut self, call_id: &str) -> Option<&mut DelegateCard> {
         self.entries.iter_mut().rev().find_map(|entry| match entry {
             Entry::Delegate(card) if card.call_id == call_id => Some(card),
@@ -173,6 +233,13 @@ impl Chat {
     }
 }
 
+/// `report` replaces `known`, except that a late `started` never undoes an end.
+fn newer(known: &mut CheckReport, report: &CheckReport) {
+    if known.status == CheckStatus::Running || report.status != CheckStatus::Running {
+        *known = report.clone();
+    }
+}
+
 fn now_ms() -> Option<u64> {
     let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?;
     u64::try_from(since.as_millis()).ok()
@@ -211,15 +278,21 @@ impl Store {
         let messages = chat
             .entries
             .iter()
-            .map(|entry| match entry {
-                Entry::Shown(message) => message.clone(),
-                Entry::Tool { name, drawing, ok, detail, .. } => ChatMessage::Tool {
-                    name: name.clone(),
-                    drawing_title: drawing.as_ref().and_then(|id| titles.get(id)).cloned(),
-                    ok: *ok,
-                    detail: detail.clone(),
-                },
-                Entry::Delegate(card) => ChatMessage::Delegate(card.clone()),
+            .filter_map(|entry| {
+                Some(match entry {
+                    Entry::Shown(message) => message.clone(),
+                    Entry::Tool { name, drawing, ok, detail, .. } => ChatMessage::Tool {
+                        name: name.clone(),
+                        drawing_title: drawing.as_ref().and_then(|id| titles.get(id)).cloned(),
+                        ok: *ok,
+                        detail: detail.clone(),
+                    },
+                    Entry::Delegate(card) => ChatMessage::Delegate(card.clone()),
+                    Entry::Ledger(ledger) => ChatMessage::Ledger(ledger.clone()),
+                    // A newer turn or check replaced it: pi-core shows nothing for it either.
+                    Entry::Check(report) if report.status == CheckStatus::Cancelled => return None,
+                    Entry::Check(report) => ChatMessage::Check(CheckReport { fix_sent: chat.fixed.contains(&report.id), ..report.clone() }),
+                })
             })
             .collect();
         Some(Conversation {
@@ -232,6 +305,7 @@ impl Store {
             approvals: chat.approvals.clone(),
             loading: chat.loading,
             error: chat.error.clone(),
+            auto_check: chat.auto_check,
         })
     }
 

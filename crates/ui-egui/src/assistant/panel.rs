@@ -18,7 +18,7 @@ use super::markdown::{self, Block};
 use super::model::{AgentChoice, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch, ProjectChoice, ReadOnly, Upload, UploadStatus};
 use super::pointing::payload::{PointedItem, payload};
 use super::viewer::{self, ViewerAction};
-use super::{AssistantHost, approval, attachments, chat_list, delegate, form, pointing, review, underlay_line};
+use super::{AssistantHost, approval, attachments, chat_list, check, delegate, form, pointing, review, underlay_line};
 use crate::docking::Panel;
 use crate::{CadApp, FileKind};
 
@@ -388,6 +388,8 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         None => input(ui, app, &mut state, host.as_ref(), can_send, running),
     });
     let mut reviewed = None;
+    let mut checked = None;
+    let writable = link == ChatLink::Online && read_only.is_none();
     egui::CentralPanel::default_margins().frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| {
         if state.show_chats {
             egui::ScrollArea::vertical().id_salt("assistant-chats").auto_shrink([false, false]).show(ui, |ui| {
@@ -402,7 +404,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().id_salt("assistant-chat").auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
             ui.set_width(ui.available_width());
             match &current {
-                Some(chat) => conversation(ui, app, &mut state, host.as_ref(), chat),
+                Some(chat) => checked = conversation(ui, app, &mut state, host.as_ref(), chat, writable),
                 None => empty_chat(ui),
             }
             reviewed = review::cards(ui, app, &state.review);
@@ -410,6 +412,9 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     });
     if let Some(action) = reviewed {
         review::apply(app, &mut state, action);
+    }
+    if let Some(action) = checked {
+        check::apply(app, action);
     }
     viewer_window(ui.ctx(), app, &mut state, host.as_ref());
     app.assistant = state;
@@ -485,6 +490,12 @@ fn header(
             }
         }
     });
+    if let Some(on) = current.and_then(|chat| chat.auto_check) {
+        let mut wanted = on;
+        if ui.checkbox(&mut wanted, crate::tl!("Tự kiểm tra sau mỗi lượt vẽ")).changed() {
+            host.set_auto_check(wanted);
+        }
+    }
     let open = current.and_then(|chat| chat.id.as_deref()).and_then(|id| chats.iter().find(|chat| chat.id == id));
     if !state.show_chats
         && let Some(chat) = open
@@ -591,7 +602,15 @@ fn empty_chat(ui: &mut egui::Ui) {
     );
 }
 
-fn conversation(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dyn AssistantHost, chat: &Conversation) {
+/// The open chat's items; what the user did on a check card comes back to be applied.
+fn conversation(
+    ui: &mut egui::Ui,
+    app: &CadApp,
+    state: &mut State,
+    host: &dyn AssistantHost,
+    chat: &Conversation,
+    writable: bool,
+) -> Option<check::Action> {
     let t = crate::theme::Tokens::get();
     if chat.loading {
         ui.add(egui::Label::new(RichText::new(crate::tl!("Đang tải lịch sử chat…")).color(t.text_dim)).wrap());
@@ -599,6 +618,9 @@ fn conversation(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dyn A
         empty_chat(ui);
     }
     let chat_id = chat.id.clone().unwrap_or_default();
+    // Its buttons go under the latest report only.
+    let latest_check = chat.messages.iter().rposition(|message| matches!(message, ChatMessage::Check(_)));
+    let mut action = None;
     for (i, message) in chat.messages.iter().enumerate() {
         ui.push_id(i, |ui| match message {
             ChatMessage::User(text) => user_message(ui, text),
@@ -634,6 +656,12 @@ fn conversation(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dyn A
                     }
                 }
             }
+            ChatMessage::Ledger(ledger) => check::ledger_card(ui, ledger),
+            ChatMessage::Check(report) => {
+                if let Some(done) = check::check_card(ui, app, host, report, latest_check == Some(i), writable) {
+                    action = Some(done);
+                }
+            }
             ChatMessage::Unsupported => web_only(ui, app, chat.id.as_deref()),
         });
         ui.add_space(6.0);
@@ -662,6 +690,7 @@ fn conversation(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dyn A
     if let Some(error) = &chat.error {
         ui.add(egui::Label::new(RichText::new(error).color(t.warn)).wrap());
     }
+    action
 }
 
 fn user_message(ui: &mut egui::Ui, text: &str) {

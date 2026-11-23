@@ -5610,3 +5610,32 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc
 	Đang chờ lượt trước xong	Đang chờ lượt trước xong
 	Trợ lý đang làm việc ở bản vẽ này	Trợ lý đang làm việc ở bản vẽ này
 	Trợ lý đã trả lời	Trợ lý đã trả lời
+	Tự kiểm tra sau mỗi lượt vẽ	Tự kiểm tra sau mỗi lượt vẽ
+	Bản ghi lượt này (do hệ thống lập)	Bản ghi lượt này (do hệ thống lập)
+	Lệnh sửa bản vẽ: không có	Lệnh sửa bản vẽ: không có
+	Lệnh sửa bản vẽ: {a} thành công, {b} bị từ chối	Lệnh sửa bản vẽ: {a} thành công, {b} bị từ chối
+	– … và {n} lệnh khác	– … và {n} lệnh khác
+	Kiểm tra: không có	Kiểm tra: không có
+	đạt	đạt
+	có lỗi	có lỗi
+	KHÔNG KIỂM ĐƯỢC GÌ	KHÔNG KIỂM ĐƯỢC GÌ
+	lệnh kiểm tra lỗi	lệnh kiểm tra lỗi
+	Kiểm tra {i}: {label}, {checked} đối tượng, {scope}	Kiểm tra {i}: {label}, {checked} đối tượng, {scope}
+	Sửa sau lần kiểm cuối: có (chưa kiểm sau lần sửa cuối)	Sửa sau lần kiểm cuối: có (chưa kiểm sau lần sửa cuối)
+	Sửa sau lần kiểm cuối: không	Sửa sau lần kiểm cuối: không
+	đã bắt đầu	đã bắt đầu
+	không chạy vì lượt này không sửa bản vẽ	không chạy vì lượt này không sửa bản vẽ
+	đang tắt cho chat này	đang tắt cho chat này
+	không chạy	không chạy
+	Kiểm tra độc lập: {text}	Kiểm tra độc lập: {text}
+	Kiểm tra độc lập	Kiểm tra độc lập
+	Đang kiểm tra…	Đang kiểm tra…
+	Kiểm tra độc lập không hoàn tất.	Kiểm tra độc lập không hoàn tất.
+	Bản vẽ đã thay đổi sau khi kiểm tra bắt đầu.	Bản vẽ đã thay đổi sau khi kiểm tra bắt đầu.
+	ĐẠT	ĐẠT
+	KHÔNG ĐẠT	KHÔNG ĐẠT
+	CHƯA KIỂM ĐƯỢC	CHƯA KIỂM ĐƯỢC
+	{evidence} (tại {at})	{evidence} (tại {at})
+	Tổng: {a} đạt, {b} không đạt, {c} chưa kiểm được.	Tổng: {a} đạt, {b} không đạt, {c} chưa kiểm được.
+	Kiểm tra lại	Kiểm tra lại
+	Sửa các mục không đạt	Sửa các mục không đạt

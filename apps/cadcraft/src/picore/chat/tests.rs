@@ -12,8 +12,9 @@ use tungstenite::protocol::frame::coding::CloseCode;
 use tungstenite::{Error, Message, WebSocket};
 
 use cadcraft_ui_egui::assistant::{
-    Agent, AgentChoice, Approval, ApprovalDecision, AssistantHost, ChatKind, ChatLink, ChatMessage, DelegateCard, DelegateStatus, DelegateTask,
-    FieldKind, FileFetch, FormCard, FormField, FormState, SearchHit, StepStatus, UploadStatus,
+    Agent, AgentChoice, Approval, ApprovalDecision, AssistantHost, ChatKind, ChatLink, ChatMessage, CheckReport, CheckRow, CheckStatus, DelegateCard,
+    DelegateStatus, DelegateTask, FieldKind, FileFetch, FormCard, FormField, FormState, IndependentCheck, Ledger, LedgerCheck, LedgerCheckStatus,
+    LedgerWrite, SearchHit, StepStatus, UploadStatus, Verdict,
 };
 
 use super::{DesktopAssistant, client};
@@ -1367,4 +1368,244 @@ fn opening_the_history_lists_the_chats_again() {
     peer.reply(&second, json!({"sessions": [summary("c2", "2026-11-22T08:00:00Z"), summary("c1", "2026-11-21T08:00:00Z")]}));
     wait_for(&chat, "the second list", |chat| chat.chats().len() == 2);
     assert_eq!(chat.chats().iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["c2", "c1"]);
+}
+
+/// Two drafter turns: "Vẽ tường", answered at seq 3 after a `cad_apply` call, and "Thêm cửa", answered at seq 5.
+fn two_turns() -> Value {
+    json!([
+        {"role": "user", "seq": 0, "content": "Vẽ tường", "attachments": []},
+        {"role": "assistant", "seq": 1, "content": [{"type": "toolCall", "id": "t1", "name": "cad_apply", "arguments": {}}]},
+        {"role": "toolResult", "toolCallId": "t1", "toolName": "cad_apply", "content": [{"type": "text", "text": "ok"}], "isError": false},
+        {"role": "assistant", "seq": 3, "content": [{"type": "text", "text": "Đã vẽ tường."}]},
+        {"role": "user", "seq": 4, "content": "Thêm cửa", "attachments": []},
+        {"role": "assistant", "seq": 5, "content": [{"type": "text", "text": "Đã thêm cửa."}]}
+    ])
+}
+
+/// The first turn's items, up to its answer.
+fn first_turn() -> Vec<ChatMessage> {
+    vec![
+        ChatMessage::User("Vẽ tường".into()),
+        ChatMessage::Tool { name: "cad_apply".into(), drawing_title: None, ok: Some(true), detail: "ok".into() },
+        ChatMessage::Assistant("Đã vẽ tường.".into()),
+    ]
+}
+
+fn ledger_json() -> Value {
+    json!({"writes": [{"tool": "cad_apply", "ok": true}, {"tool": "cad_execute", "ok": false, "refusal": "DRAWING_CLOSED: this chat's drawing"}],
+           "checks": [{"status": "not_checked", "checked": 0, "scope": "vùng vừa vẽ"}],
+           "wroteAfterLastCheck": true, "independent": "started"})
+}
+
+fn ledger() -> Ledger {
+    Ledger {
+        writes: vec![
+            LedgerWrite { tool: "cad_apply".into(), ok: true, refusal: None },
+            LedgerWrite { tool: "cad_execute".into(), ok: false, refusal: Some("DRAWING_CLOSED: this chat's drawing".into()) },
+        ],
+        checks: vec![LedgerCheck { status: LedgerCheckStatus::NotChecked, checked: 0, scope: "vùng vừa vẽ".into() }],
+        wrote_after_last_check: true,
+        independent: IndependentCheck::Started,
+    }
+}
+
+fn check_row(verdict: &str, requirement: &str) -> Value {
+    json!({"requirement": requirement, "verdict": verdict, "evidence": format!("Bằng chứng: {requirement}")})
+}
+
+fn shown_row(verdict: Verdict, requirement: &str) -> CheckRow {
+    CheckRow { verdict, requirement: requirement.into(), evidence: format!("Bằng chứng: {requirement}"), at: None }
+}
+
+fn report(id: &str, status: CheckStatus, rows: Vec<CheckRow>) -> CheckReport {
+    CheckReport { id: id.into(), status, stale: false, rows, fix_sent: false }
+}
+
+/// Drafter chat `s1` open on its drawing's tab, its history [`two_turns`] with the fields of `extra`.
+fn drafter_open(extra: Value) -> super::store::Store {
+    let mut store = listed(json!([row("s1", "2026-11-23T08:00:00Z", KEY, None)]));
+    store.set_view(Some(tab_of(1, KEY, None)));
+    let history = sent(&mut store, "sessions.history").remove(0);
+    let mut payload = json!({"sessionKey": "web:u1:s1", "approvals": [], "messages": two_turns()});
+    for (key, value) in extra.as_object().into_iter().flatten() {
+        payload[key] = value.clone();
+    }
+    answer(&mut store, &history, payload);
+    let attach = sent(&mut store, "sessions.attach").remove(0);
+    answer(&mut store, &attach, json!({"active": null}));
+    store
+}
+
+fn check_event(store: &mut super::store::Store, payload: Value) {
+    let frame = json!({"type": "event", "event": payload["type"], "payload": payload});
+    store.on_frame(super::frames::parse(&frame.to_string()));
+}
+
+#[test]
+fn history_places_a_ledger_after_its_answer() {
+    let store = drafter_open(json!({"ledgers": [
+        {"runId": "r1", "afterSeq": 3, "ledger": ledger_json()},
+        // A run without an answer has nothing to follow; a malformed ledger is skipped.
+        {"runId": "r0", "afterSeq": null, "ledger": ledger_json()},
+        {"runId": "r2", "afterSeq": 5, "ledger": {"writes": "all", "checks": [], "wroteAfterLastCheck": false, "independent": "none"}}
+    ]}));
+    let mut expected = first_turn();
+    expected.push(ChatMessage::Ledger(ledger()));
+    expected.extend([ChatMessage::User("Thêm cửa".into()), ChatMessage::Assistant("Đã thêm cửa.".into())]);
+    assert_eq!(shown(&store), expected);
+}
+
+#[test]
+fn history_places_a_check_after_its_turn() {
+    let store = drafter_open(json!({
+        "cadAutoCheck": true,
+        "ledgers": [{"runId": "r1", "afterSeq": 3, "ledger": ledger_json()}],
+        "checks": [
+            {"id": "k1", "afterSeq": 3, "status": "completed", "stale": false, "text": "…",
+             "rows": [{"requirement": "Cửa D1 rộng 900", "verdict": "fail", "evidence": "Đo được 800", "at": [1200, 350.5]}]},
+            {"id": "k2", "afterSeq": 5, "status": "failed", "stale": false, "rows": null, "text": "Kiểm tra độc lập không hoàn tất."},
+            // A report with a row that cannot be read is no evidence: it shows as not completed.
+            {"id": "k3", "afterSeq": 5, "status": "completed", "stale": false, "rows": [{"requirement": "", "verdict": "pass", "evidence": "x"}]},
+            {"id": "k4", "afterSeq": 5, "status": "exploded", "stale": false, "rows": null},
+            {"afterSeq": 5, "status": "running", "stale": false, "rows": null}
+        ]
+    }));
+    let mut expected = first_turn();
+    expected.push(ChatMessage::Ledger(ledger()));
+    let at = Some("1200, 350.5".to_owned());
+    let failed_row = CheckRow { verdict: Verdict::Fail, requirement: "Cửa D1 rộng 900".into(), evidence: "Đo được 800".into(), at };
+    expected.push(ChatMessage::Check(report("k1", CheckStatus::Completed, vec![failed_row])));
+    expected.extend([ChatMessage::User("Thêm cửa".into()), ChatMessage::Assistant("Đã thêm cửa.".into())]);
+    expected.push(ChatMessage::Check(report("k2", CheckStatus::Failed, Vec::new())));
+    expected.push(ChatMessage::Check(report("k3", CheckStatus::Failed, Vec::new())));
+    let open = store.current(&std::collections::HashMap::new()).unwrap();
+    assert_eq!(open.messages, expected);
+    assert_eq!(open.auto_check, Some(true));
+}
+
+#[test]
+fn cad_check_started_shows_a_running_card_and_cad_check_ended_fills_it() {
+    let mut store = drafter_open(json!({"cadAutoCheck": true}));
+    check_event(&mut store, json!({"type": "cad.check.started", "sessionId": "s1", "checkId": "k9"}));
+    check_event(&mut store, json!({"type": "cad.check.started", "sessionId": "s-other", "checkId": "k8"}));
+    assert_eq!(shown(&store).last(), Some(&ChatMessage::Check(report("k9", CheckStatus::Running, Vec::new()))));
+    let rows = json!([check_row("pass", "Tường dày 200"), check_row("unchecked", "Chiều cao cửa")]);
+    check_event(
+        &mut store,
+        json!({"type": "cad.check.ended", "sessionId": "s1", "checkId": "k9", "status": "completed", "stale": false, "rows": rows}),
+    );
+    let checks: Vec<ChatMessage> = shown(&store).into_iter().filter(|message| matches!(message, ChatMessage::Check(_))).collect();
+    let filled =
+        report("k9", CheckStatus::Completed, vec![shown_row(Verdict::Pass, "Tường dày 200"), shown_row(Verdict::Unchecked, "Chiều cao cửa")]);
+    assert_eq!(checks, [ChatMessage::Check(filled)], "the same card, filled");
+}
+
+#[test]
+fn every_unchecked_row_is_shown() {
+    let verdicts = ["pass", "unchecked", "fail", "unchecked", "pass", "unchecked", "fail", "unchecked", "pass", "unchecked", "fail", "pass"];
+    let rows: Vec<Value> = verdicts.iter().enumerate().map(|(i, verdict)| check_row(verdict, &format!("Yêu cầu {}", i + 1))).collect();
+    let store = drafter_open(json!({"checks": [{"id": "k1", "afterSeq": 5, "status": "completed", "stale": false, "rows": rows}]}));
+    let Some(ChatMessage::Check(shown_report)) = shown(&store).pop() else { panic!("no report") };
+    assert_eq!(shown_report.rows.len(), 12);
+    assert_eq!(shown_report.rows.iter().filter(|row| row.verdict == Verdict::Unchecked).count(), 5);
+    let order: Vec<String> = shown_report.rows.iter().map(|row| row.requirement.clone()).collect();
+    assert_eq!(order, (1..=12).map(|n| format!("Yêu cầu {n}")).collect::<Vec<_>>(), "in the order received");
+}
+
+#[test]
+fn the_switch_posts_sessions_cad_check_with_auto() {
+    let mut store = drafter_open(json!({"cadAutoCheck": true}));
+    store.set_auto_check(false);
+    let posted = sent(&mut store, "sessions.cadCheck");
+    assert_eq!(posted.len(), 1);
+    assert_eq!(posted[0]["params"], json!({"sessionId": "s1", "auto": false}));
+    assert_eq!(store.current(&std::collections::HashMap::new()).unwrap().auto_check, Some(false), "shown at once");
+    answer(&mut store, &posted[0], json!({"auto": false}));
+    assert_eq!(store.current(&std::collections::HashMap::new()).unwrap().auto_check, Some(false));
+    // "Kiểm tra lại": pi-core names the check it started.
+    store.run_check();
+    let posted = sent(&mut store, "sessions.cadCheck");
+    assert_eq!(posted[0]["params"], json!({"sessionId": "s1", "run": true}));
+    answer(&mut store, &posted[0], json!({"auto": false, "checkId": "k5"}));
+    assert_eq!(shown(&store).last(), Some(&ChatMessage::Check(report("k5", CheckStatus::Running, Vec::new()))));
+    // A chat whose pi-core has no independent checks sends neither.
+    let mut old = drafter_open(json!({}));
+    old.set_auto_check(true);
+    old.run_check();
+    assert!(sent(&mut old, "sessions.cadCheck").is_empty());
+}
+
+#[test]
+fn a_refused_switch_goes_back() {
+    let mut store = drafter_open(json!({"cadAutoCheck": true}));
+    store.set_auto_check(false);
+    let posted = sent(&mut store, "sessions.cadCheck").remove(0);
+    answer(&mut store, &posted, json!({"error": {"code": "not_found", "message": "not found"}}));
+    let open = store.current(&std::collections::HashMap::new()).unwrap();
+    assert_eq!(open.auto_check, Some(true));
+    assert!(open.error.is_some());
+}
+
+#[test]
+fn the_fix_sends_the_fixed_sentence_once() {
+    let rows = json!([check_row("fail", "Cửa D1 rộng 900"), check_row("pass", "Tường dày 200")]);
+    let mut store =
+        drafter_open(json!({"cadAutoCheck": true, "checks": [{"id": "k1", "afterSeq": 5, "status": "completed", "stale": false, "rows": rows}]}));
+    assert!(sent(&mut store, "agent.run").is_empty(), "nothing is sent without a press");
+    store.fix_failed("k-fix".into());
+    let posted = sent(&mut store, "agent.run");
+    assert_eq!(posted.len(), 1);
+    assert_eq!(posted[0]["params"]["text"], cadcraft_ui_egui::assistant::check::FIX_FAILED);
+    assert_eq!(posted[0]["params"]["sessionId"], "s1");
+    assert_eq!(cadcraft_ui_egui::assistant::check::FIX_FAILED, "Sửa các mục KHÔNG ĐẠT trong báo cáo kiểm tra độc lập.");
+    let fixed = shown(&store).into_iter().find_map(|message| if let ChatMessage::Check(report) = message { Some(report) } else { None });
+    assert!(fixed.is_some_and(|report| report.fix_sent && !report.fixable()));
+    store.fix_failed("k-fix-2".into());
+    assert!(sent(&mut store, "agent.run").is_empty(), "once per report");
+}
+
+#[test]
+fn a_report_without_a_failed_row_or_a_stale_one_is_not_fixed() {
+    for (stale, verdict) in [(false, "pass"), (true, "fail")] {
+        let rows = json!([check_row(verdict, "Cửa D1 rộng 900")]);
+        let mut store = drafter_open(json!({"checks": [{"id": "k1", "afterSeq": 5, "status": "completed", "stale": stale, "rows": rows}]}));
+        store.fix_failed("k-fix".into());
+        assert!(sent(&mut store, "agent.run").is_empty(), "stale {stale}, {verdict}");
+    }
+}
+
+#[test]
+fn an_event_for_a_chat_that_is_not_in_view_goes_to_that_chat() {
+    let mut store = listed(json!([row("s1", "2026-11-23T08:00:00Z", KEY, None)]));
+    store.set_view(Some(tab_of(1, KEY, None)));
+    let history = sent(&mut store, "sessions.history").remove(0);
+    answer(&mut store, &history, json!({"sessionKey": "web:u1:s1", "approvals": [], "messages": two_turns(), "cadAutoCheck": true}));
+    store.set_view(Some(tab_of(2, KEY_2, None)));
+    check_event(&mut store, json!({"type": "cad.check.started", "sessionId": "s1", "checkId": "k1"}));
+    assert!(!shown(&store).iter().any(|message| matches!(message, ChatMessage::Check(_))), "tab 2's chat is untouched");
+    store.set_view(Some(tab_of(1, KEY, None)));
+    assert_eq!(shown(&store).last(), Some(&ChatMessage::Check(report("k1", CheckStatus::Running, Vec::new()))));
+}
+
+#[test]
+fn a_check_that_ended_before_the_history_read_keeps_its_report() {
+    let mut store = drafter_open(json!({"cadAutoCheck": true}));
+    check_event(&mut store, json!({"type": "cad.check.started", "sessionId": "s1", "checkId": "k1"}));
+    let rows = json!([check_row("fail", "Cửa D1 rộng 900")]);
+    check_event(
+        &mut store,
+        json!({"type": "cad.check.ended", "sessionId": "s1", "checkId": "k1", "status": "completed", "stale": false, "rows": rows}),
+    );
+    // A run's end reads the history again; one read before the check ended still has it running.
+    store.on_frame(super::frames::parse(
+        &json!({"type": "event", "event": "run.started", "payload": {"type": "run.started", "runId": "r9", "sessionKey": "web:u1:s1"}}).to_string(),
+    ));
+    store.on_frame(super::frames::parse(
+        &json!({"type": "event", "event": "run.end", "payload": {"type": "run.end", "runId": "r9", "status": "completed", "text": ""}}).to_string(),
+    ));
+    let history = sent(&mut store, "sessions.history").remove(0);
+    let running = json!([{"id": "k1", "afterSeq": 5, "status": "running", "stale": false, "rows": null}]);
+    answer(&mut store, &history, json!({"sessionKey": "web:u1:s1", "approvals": [], "messages": two_turns(), "checks": running}));
+    let Some(ChatMessage::Check(kept)) = shown(&store).pop() else { panic!("no report") };
+    assert_eq!(kept.status, CheckStatus::Completed);
 }

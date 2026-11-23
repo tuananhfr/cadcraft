@@ -319,6 +319,18 @@ impl AssistantHost for DesktopAssistant {
     fn search_results(&self) -> Option<Vec<SearchHit>> {
         self.inner.try_borrow().ok().and_then(|inner| inner.store.search_results())
     }
+
+    fn set_auto_check(&self, on: bool) {
+        self.with_store((), |store| store.set_auto_check(on));
+    }
+
+    fn run_check(&self) {
+        self.with_store((), Store::run_check);
+    }
+
+    fn fix_failed(&self) {
+        self.with_store((), |store| store.fix_failed(uuid_v4()));
+    }
 }
 
 #[cfg(test)]

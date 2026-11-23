@@ -54,6 +54,11 @@ enum Asked {
     Search(u64),
     /// `sessions.drawingChat` for the tab whose chat has this generation.
     DrawingChat(u64),
+    /// `sessions.cadCheck` of the chat with this generation; `auto` is the switch it set.
+    CadCheck {
+        generation: u64,
+        auto: Option<bool>,
+    },
     /// Abort and approve: pi-core's events report what they changed.
     Other,
 }

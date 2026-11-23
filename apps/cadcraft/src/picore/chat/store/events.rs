@@ -78,8 +78,10 @@ impl Store {
                 }
                 let history = frames::history(&payload);
                 chat.entries = history.entries;
+                chat.keep_live_checks();
                 chat.approvals = history.approvals;
                 chat.session_key = history.session_key;
+                chat.auto_check = history.auto_check;
                 chat.loading = false;
                 if !refresh && let Some(id) = chat.id.clone() {
                     self.ask(Asked::Attach { generation }, "sessions.attach", json!({"sessionId": id}));
@@ -212,6 +214,22 @@ impl Store {
                     self.open_found_chat(slot, row);
                 }
             }
+            (Asked::CadCheck { generation, .. }, Ok(payload)) => {
+                let Some(chat) = self.chat_of(generation) else { return };
+                if let Some(auto) = payload.get("auto").and_then(Value::as_bool) {
+                    chat.auto_check = Some(auto);
+                }
+                if let Some(check) = payload.get("checkId").and_then(Value::as_str).filter(|id| !id.is_empty()) {
+                    chat.on_check(frames::running_check(check));
+                }
+            }
+            (Asked::CadCheck { generation, auto }, Err(failure)) => {
+                let Some(chat) = self.chat_of(generation) else { return };
+                if let Some(on) = auto {
+                    chat.auto_check = Some(!on);
+                }
+                chat.error = Some(failure.shown());
+            }
             // `not_found`: a gateway that predates the method; the loaded list is all there is.
             (Asked::DrawingChat(_), Err(failure)) if failure.code == "not_found" => {}
             (Asked::List | Asked::Agents | Asked::Other | Asked::Renamed | Asked::Deleted(_) | Asked::DrawingChat(_), Err(failure)) => {
@@ -227,6 +245,10 @@ impl Store {
             if let Some((id, status, error)) = frames::file_progress(payload) {
                 self.progress(&id, &status, error);
             }
+            return;
+        }
+        if let Some(state) = name.strip_prefix("cad.check.") {
+            self.on_check_event(state, payload);
             return;
         }
         let run_id = payload.get("runId").and_then(Value::as_str).unwrap_or_default();
@@ -246,6 +268,24 @@ impl Store {
         let owners: Vec<u64> = self.chats.values().filter(|chat| chat.runs.contains(run_id)).map(|chat| chat.generation).collect();
         for generation in owners {
             self.on_run_event(generation, name, run_id, payload);
+        }
+    }
+
+    /// `cad.check.started` and `cad.check.ended` name their chat, not a run: every tab showing that
+    /// chat takes them, whichever tab is in view.
+    fn on_check_event(&mut self, state: &str, payload: &Value) {
+        let text = |key: &str| payload.get(key).and_then(Value::as_str).filter(|text| !text.is_empty());
+        let (Some(session), Some(check)) = (text("sessionId"), text("checkId")) else { return };
+        let report = match state {
+            "started" => frames::running_check(check),
+            "ended" => match frames::check_report(check, payload) {
+                Some(report) => report,
+                None => return,
+            },
+            _ => return,
+        };
+        for chat in self.chats.values_mut().filter(|chat| chat.id.as_deref() == Some(session)) {
+            chat.on_check(report.clone());
         }
     }
 
