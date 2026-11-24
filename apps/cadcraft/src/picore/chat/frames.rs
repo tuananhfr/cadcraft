@@ -8,7 +8,8 @@ use serde_json::{Map, Value, json};
 
 use cadcraft_ui_egui::assistant::pointing::payload::summary_line;
 use cadcraft_ui_egui::assistant::{
-    Agent, Approval, ChatMessage, ChatSummary, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField, Project, SearchHit,
+    Agent, Approval, ChatKind, ChatMessage, ChatSummary, CheckReport, CheckRow, CheckStatus, DelegateCard, DelegateStatus, DelegateTask, FieldKind,
+    FormCard, FormField, IndependentCheck, Ledger, LedgerCheck, LedgerCheckStatus, LedgerWrite, Project, SearchHit, Verdict,
 };
 
 use super::store::Entry;
@@ -102,6 +103,7 @@ pub struct ChatRow {
     pub summary: ChatSummary,
     pub agent_id: String,
     pub drawing: Option<ChatDrawing>,
+    pub kind: ChatKind,
 }
 
 /// `sessions.list`'s `cadDrawing`: the drawing key, the path hash while the key was not in the file, and the tab title.
@@ -137,9 +139,12 @@ fn chat_row(row: &Value) -> Option<ChatRow> {
             updated: str_at(row, "lastActiveAt").unwrap_or_default().to_owned(),
             this_drawing: false,
             project_id: str_at(row, "projectId").filter(|id| !id.is_empty()).map(str::to_owned),
+            ..ChatSummary::default()
         },
         agent_id: str_at(row, "agentId").unwrap_or_default().to_owned(),
         drawing,
+        // pi-core sends no kind for chats made before drafter chats.
+        kind: if str_at(row, "cadKind") == Some("drafter") { ChatKind::Drafter } else { ChatKind::Head },
     })
 }
 
@@ -240,6 +245,8 @@ pub struct History {
     pub session_key: Option<String>,
     pub entries: Vec<Entry>,
     pub approvals: Vec<Approval>,
+    /// `cadAutoCheck`: a drafter chat's switch; `None` from a pi-core without independent checks.
+    pub auto_check: Option<bool>,
 }
 
 pub fn history(payload: &Value) -> History {
@@ -249,8 +256,14 @@ pub fn history(payload: &Value) -> History {
         .filter(|message| str_at(message, "role") == Some("toolResult"))
         .filter_map(|message| Some((str_at(message, "toolCallId")?, *message)))
         .collect();
+    let mut placed = placed_after(payload).into_iter().peekable();
     let mut entries = Vec::new();
     for message in &messages {
+        if let Some(seq) = message.get("seq").and_then(Value::as_u64) {
+            while let Some((_, entry)) = placed.next_if(|(after, _)| *after < seq) {
+                entries.push(entry);
+            }
+        }
         match str_at(message, "role") {
             Some("user") => user_entries(message, &mut entries),
             Some("assistant") => assistant_entries(message, &results, &mut entries),
@@ -259,10 +272,101 @@ pub fn history(payload: &Value) -> History {
             _ => entries.push(Entry::Shown(ChatMessage::Unsupported)),
         }
     }
+    entries.extend(placed.map(|(_, entry)| entry));
     mark_submitted(&mut entries);
     entries.dedup_by(|a, b| matches!((a, b), (Entry::Shown(ChatMessage::Unsupported), Entry::Shown(ChatMessage::Unsupported))));
     let approvals = items(payload, "approvals").filter(|approval| str_at(approval, "status") == Some("pending")).filter_map(approval).collect();
-    History { session_key: str_at(payload, "sessionKey").map(str::to_owned), entries, approvals }
+    let auto_check = payload.get("cadAutoCheck").and_then(Value::as_bool);
+    History { session_key: str_at(payload, "sessionKey").map(str::to_owned), entries, approvals, auto_check }
+}
+
+/// The ledgers and checks of `sessions.history`, each with the seq of the message it follows,
+/// in that order (a turn's ledger before its check). A ledger whose run has no answer has no place.
+fn placed_after(payload: &Value) -> Vec<(u64, Entry)> {
+    let ledgers = items(payload, "ledgers").filter_map(|item| Some((item.get("afterSeq")?.as_u64()?, Entry::Ledger(ledger(item.get("ledger")?)?))));
+    let checks = items(payload, "checks").filter_map(|item| {
+        let id = str_at(item, "id").filter(|id| !id.is_empty())?;
+        Some((item.get("afterSeq")?.as_u64()?, Entry::Check(check_report(id, item)?)))
+    });
+    let mut placed: Vec<(u64, Entry)> = ledgers.chain(checks).collect();
+    placed.sort_by_key(|(after, _)| *after);
+    placed
+}
+
+/// A run's `TurnLedger`; `None` when any part of it is malformed, as pi-core's `ledgerOf`.
+pub fn ledger(value: &Value) -> Option<Ledger> {
+    let writes = value.get("writes")?.as_array()?.iter().map(ledger_write).collect::<Option<Vec<_>>>()?;
+    let checks = value.get("checks")?.as_array()?.iter().map(ledger_check).collect::<Option<Vec<_>>>()?;
+    let independent = match str_at(value, "independent")? {
+        "started" => IndependentCheck::Started,
+        "skipped" => IndependentCheck::Skipped,
+        "off" => IndependentCheck::Off,
+        "none" => IndependentCheck::NotRun,
+        _ => return None,
+    };
+    Some(Ledger { writes, checks, wrote_after_last_check: value.get("wroteAfterLastCheck")?.as_bool()?, independent })
+}
+
+fn ledger_write(value: &Value) -> Option<LedgerWrite> {
+    let refusal = match value.get("refusal") {
+        None => None,
+        Some(refusal) => Some(refusal.as_str()?.to_owned()),
+    };
+    Some(LedgerWrite { tool: str_at(value, "tool")?.to_owned(), ok: value.get("ok")?.as_bool()?, refusal })
+}
+
+fn ledger_check(value: &Value) -> Option<LedgerCheck> {
+    let status = match str_at(value, "status")? {
+        "passed" => LedgerCheckStatus::Passed,
+        "findings" => LedgerCheckStatus::Findings,
+        "not_checked" => LedgerCheckStatus::NotChecked,
+        "error" => LedgerCheckStatus::Error,
+        _ => return None,
+    };
+    Some(LedgerCheck { status, checked: value.get("checked")?.as_u64()?, scope: str_at(value, "scope")?.to_owned() })
+}
+
+/// A check pi-core has just started.
+pub fn running_check(id: &str) -> CheckReport {
+    CheckReport { id: id.to_owned(), status: CheckStatus::Running, stale: false, rows: Vec::new(), fix_sent: false }
+}
+
+/// Check `id` from a history row or a `cad.check.ended` event (`status`, `stale`, `rows`); `None`
+/// for an unknown status. A completed report with a row that cannot be read shows as failed: a
+/// report with a row left out could read as a pass.
+pub fn check_report(id: &str, value: &Value) -> Option<CheckReport> {
+    let status = match str_at(value, "status")? {
+        "running" => CheckStatus::Running,
+        "completed" => CheckStatus::Completed,
+        "failed" => CheckStatus::Failed,
+        "cancelled" => CheckStatus::Cancelled,
+        _ => return None,
+    };
+    let rows = match status {
+        CheckStatus::Completed => {
+            value.get("rows").and_then(Value::as_array).and_then(|rows| rows.iter().map(check_row).collect::<Option<Vec<_>>>()).unwrap_or_default()
+        }
+        _ => Vec::new(),
+    };
+    let status = if status == CheckStatus::Completed && rows.is_empty() { CheckStatus::Failed } else { status };
+    let stale = value.get("stale").and_then(Value::as_bool).unwrap_or(false);
+    Some(CheckReport { id: id.to_owned(), status, stale, rows, fix_sent: false })
+}
+
+fn check_row(value: &Value) -> Option<CheckRow> {
+    let verdict = match str_at(value, "verdict")? {
+        "pass" => Verdict::Pass,
+        "fail" => Verdict::Fail,
+        "unchecked" => Verdict::Unchecked,
+        _ => return None,
+    };
+    let requirement = str_at(value, "requirement").filter(|text| !text.trim().is_empty())?;
+    let evidence = str_at(value, "evidence").filter(|text| !text.trim().is_empty())?;
+    let at = value.get("at").and_then(Value::as_array).and_then(|at| match at.as_slice() {
+        [Value::Number(x), Value::Number(y)] => Some(format!("{x}, {y}")),
+        _ => None,
+    });
+    Some(CheckRow { verdict, requirement: requirement.to_owned(), evidence: evidence.to_owned(), at })
 }
 
 fn text_parts(content: Option<&Value>) -> Vec<&str> {

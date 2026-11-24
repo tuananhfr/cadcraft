@@ -4793,8 +4793,6 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.	Помічник ШІ чекає, поки ви завершите команду {command}. Завершіть команду або натисніть Esc, щоб помічник креслив далі.
 	Huỷ lệnh của tôi	Скасувати мою команду
 	Bản vẽ này	Це креслення
-	Chat khác	Інші чати
-	Bản vẽ này có chat: {title}	Це креслення має чат: {title}
 	Dự án	Проєкт
 	Không gắn dự án	Без проєкту
 	Dự án cho chat mới	Проєкт для нових чатів
@@ -4807,5 +4805,42 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	Bản vẽ không mở trên UbotCAD này.	Креслення не відкрито в цьому UbotCAD.
 	Bạn chưa có quyền vẽ trong dự án này.	Ви ще не маєте права креслити в цьому проєкті.
 	Bản vẽ đã duyệt hoặc phát hành; trưởng nhóm CAD phải trả về bản nháp trước.	Креслення затверджено або випущено; керівник групи CAD має спершу повернути його в чернетку.
-	Mở	Відкрити
 	Extract Design Basis	Витяг основи проєкту
+	Bản vẽ: {title}	Креслення: {title}
+	Chưa mở bản vẽ nào	Жодного креслення не відкрито
+	Bản vẽ khác	Інші креслення
+	Chat này tạo ở phiên bản cũ. Mở chat mới để tiếp tục.	Цей чат створено в старій версії. Відкрийте новий чат, щоб продовжити.
+	Chat này thuộc bản vẽ «{title}». Mở bản vẽ đó để tiếp tục.	Цей чат належить кресленню «{title}». Відкрийте те креслення, щоб продовжити.
+	Đang chờ lượt trước xong	Чекає, доки завершиться попередня відповідь
+	Trợ lý đang làm việc ở bản vẽ này	Помічник працює з цим кресленням
+	Trợ lý đã trả lời	Помічник відповів
+	Tự kiểm tra sau mỗi lượt vẽ	Перевіряти після кожної відповіді з кресленням
+	Bản ghi lượt này (do hệ thống lập)	Запис цієї відповіді (складено системою)
+	Lệnh sửa bản vẽ: không có	Команди зміни креслення: немає
+	Lệnh sửa bản vẽ: {a} thành công, {b} bị từ chối	Команди зміни креслення: успішних {a}, відхилених {b}
+	– … và {n} lệnh khác	– … і ще команд: {n}
+	Kiểm tra: không có	Перевірки: немає
+	đạt	пройдено
+	có lỗi	є помилки
+	KHÔNG KIỂM ĐƯỢC GÌ	НІЧОГО НЕ ПЕРЕВІРЕНО
+	lệnh kiểm tra lỗi	помилка команди перевірки
+	Kiểm tra {i}: {label}, {checked} đối tượng, {scope}	Перевірка {i}: {label}, об’єктів: {checked}, {scope}
+	Sửa sau lần kiểm cuối: có (chưa kiểm sau lần sửa cuối)	Зміни після останньої перевірки: так (не перевірено після останньої зміни)
+	Sửa sau lần kiểm cuối: không	Зміни після останньої перевірки: ні
+	đã bắt đầu	розпочато
+	không chạy vì lượt này không sửa bản vẽ	не запущено, бо ця відповідь не змінювала креслення
+	đang tắt cho chat này	вимкнено для цього чату
+	không chạy	не запущено
+	Kiểm tra độc lập: {text}	Незалежна перевірка: {text}
+	Kiểm tra độc lập	Незалежна перевірка
+	Đang kiểm tra…	Перевірка…
+	Kiểm tra độc lập không hoàn tất.	Незалежну перевірку не завершено.
+	Bản vẽ đã thay đổi sau khi kiểm tra bắt đầu.	Креслення змінилося після початку перевірки.
+	ĐẠT	ПРОЙДЕНО
+	KHÔNG ĐẠT	НЕ ПРОЙДЕНО
+	CHƯA KIỂM ĐƯỢC	НЕ ПЕРЕВІРЕНО
+	{evidence} (tại {at})	{evidence} (у {at})
+	Tổng: {a} đạt, {b} không đạt, {c} chưa kiểm được.	Усього: пройдено {a}, не пройдено {b}, не перевірено {c}.
+	Kiểm tra lại	Перевірити знову
+	Sửa các mục không đạt	Виправити непройдені пункти
+	Bỏ đánh dấu	Прибрати позначки

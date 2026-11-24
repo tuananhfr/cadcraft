@@ -15,10 +15,10 @@ use serde_json::{Value, json};
 
 use super::attachments::ChipAction;
 use super::markdown::{self, Block};
-use super::model::{AgentChoice, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch, ProjectChoice, Upload, UploadStatus};
+use super::model::{AgentChoice, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch, ProjectChoice, ReadOnly, Upload, UploadStatus};
 use super::pointing::payload::{PointedItem, payload};
 use super::viewer::{self, ViewerAction};
-use super::{AssistantHost, approval, attachments, chat_list, delegate, form, pointing, review, underlay_line};
+use super::{AssistantHost, approval, attachments, chat_list, check, delegate, form, pointing, review, underlay_line};
 use crate::docking::Panel;
 use crate::{CadApp, FileKind};
 
@@ -45,7 +45,12 @@ const PICKER_WIDTH: f32 = 140.0;
 /// What the panel keeps between frames; the conversation itself is the host's.
 #[derive(Default)]
 pub struct State {
+    /// What is typed for the next message, on [`Self::draft_tab`].
     draft: String,
+    /// The tab (`DocState::uid`, `None` with no drawing open) `draft` belongs to; `None` before the first frame.
+    draft_tab: Option<Option<u64>>,
+    /// What was typed on the other tabs.
+    tab_drafts: HashMap<Option<u64>, String>,
     show_chats: bool,
     chat_list: chat_list::ListState,
     notice: Option<(String, f64)>,
@@ -133,11 +138,6 @@ pub fn route(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value,
 /// The panel's input has the keys, so a picture pasted now is for the next message.
 pub fn input_focused(app: &CadApp) -> bool {
     app.assistant.input_focused && enabled(app) && crate::docking::showing(&app.ui.docking.layout, Panel::Assistant)
-}
-
-/// Nothing typed or attached for the next message, so the host may switch the open chat.
-pub fn input_empty(app: &CadApp) -> bool {
-    app.assistant.draft.trim().is_empty() && app.assistant.drafts.is_empty()
 }
 
 /// Adds a picture pasted into the panel's input to the next message.
@@ -258,6 +258,26 @@ fn pick_form_files(app: &CadApp, state: &mut State, host: &dyn AssistantHost, in
     }
 }
 
+/// The typed text stays with the tab it was typed on, as each tab has its own conversation.
+fn keep_draft_with_tab(app: &mut CadApp) {
+    let tab = app.session.state().ok().map(|st| st.uid);
+    let docs = &app.session.docs;
+    let state = &mut app.assistant;
+    match state.draft_tab {
+        Some(seen) if seen == tab => {}
+        Some(seen) => {
+            let typed = std::mem::take(&mut state.draft);
+            if !typed.is_empty() {
+                state.tab_drafts.insert(seen, typed);
+            }
+            state.tab_drafts.retain(|uid, _| uid.is_none_or(|uid| docs.iter().any(|doc| doc.uid == uid)));
+            state.draft = state.tab_drafts.remove(&tab).unwrap_or_default();
+            state.draft_tab = Some(tab);
+        }
+        None => state.draft_tab = Some(tab),
+    }
+}
+
 /// What UNDERLAY placed goes into the next message as one line, for the assistant to draw over.
 fn take_underlay(app: &mut CadApp) {
     let Some(done) = app.session.take_underlay_done() else { return };
@@ -321,6 +341,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         ui.add(egui::Label::new(crate::tl!("Trợ lý AI không có trong bản dựng này.")).wrap());
         return;
     };
+    keep_draft_with_tab(app);
     take_underlay(app);
     let link = host.state();
     let margin = Margin::symmetric(6, 4);
@@ -351,16 +372,24 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     let chats = host.chats();
     let current = host.current();
     let running = current.as_ref().is_some_and(|chat| chat.running);
+    let read_only = current.as_ref().and_then(|chat| chat.read_only.clone());
     let can_send = can_send(link, &agents);
+    let drawing = app.session.state().ok().map(|st| st.title.clone());
     egui::Panel::top("assistant-header").resizable(false).frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| {
-        header(ui, &mut state, host.as_ref(), &agents, &chats, current.as_ref());
+        header(ui, &mut state, host.as_ref(), &agents, &chats, current.as_ref(), drawing.as_deref());
         banners(ui, host.as_ref(), link, &agents);
         waiting_banner(ui, app);
     });
-    egui::Panel::bottom("assistant-input").resizable(false).frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| {
-        input(ui, app, &mut state, host.as_ref(), can_send, running);
+    egui::Panel::bottom("assistant-input").resizable(false).frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| match &read_only {
+        Some(why) => {
+            state.input_focused = false;
+            read_only_notice(ui, why);
+        }
+        None => input(ui, app, &mut state, host.as_ref(), can_send, running),
     });
     let mut reviewed = None;
+    let mut checked = None;
+    let writable = link == ChatLink::Online && read_only.is_none();
     egui::CentralPanel::default_margins().frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| {
         if state.show_chats {
             egui::ScrollArea::vertical().id_salt("assistant-chats").auto_shrink([false, false]).show(ui, |ui| {
@@ -375,7 +404,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().id_salt("assistant-chat").auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
             ui.set_width(ui.available_width());
             match &current {
-                Some(chat) => conversation(ui, app, &mut state, host.as_ref(), chat),
+                Some(chat) => checked = conversation(ui, app, &mut state, host.as_ref(), chat, writable),
                 None => empty_chat(ui),
             }
             reviewed = review::cards(ui, app, &state.review);
@@ -383,6 +412,9 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     });
     if let Some(action) = reviewed {
         review::apply(app, &mut state, action);
+    }
+    if let Some(action) = checked {
+        check::apply(app, action);
     }
     viewer_window(ui.ctx(), app, &mut state, host.as_ref());
     app.assistant = state;
@@ -404,7 +436,13 @@ fn header(
     agents: &AgentChoice,
     chats: &[ChatSummary],
     current: Option<&Conversation>,
+    drawing: Option<&str>,
 ) {
+    let named = match drawing {
+        Some(title) => crate::tf!("Bản vẽ: {title}", title = title),
+        None => crate::tl!("Chưa mở bản vẽ nào").to_owned(),
+    };
+    ui.add(egui::Label::new(RichText::new(named).strong()).truncate());
     ui.horizontal_wrapped(|ui| {
         if ui.selectable_label(state.show_chats, crate::tl!("Lịch sử chat")).clicked() {
             state.show_chats = !state.show_chats;
@@ -452,21 +490,29 @@ fn header(
             }
         }
     });
+    if let Some(on) = current.and_then(|chat| chat.auto_check) {
+        let mut wanted = on;
+        if ui.checkbox(&mut wanted, crate::tl!("Tự kiểm tra sau mỗi lượt vẽ")).changed() {
+            host.set_auto_check(wanted);
+        }
+    }
     let open = current.and_then(|chat| chat.id.as_deref()).and_then(|id| chats.iter().find(|chat| chat.id == id));
     if !state.show_chats
         && let Some(chat) = open
     {
         ui.add(egui::Label::new(RichText::new(chat_list::title(chat)).strong()).truncate());
     }
-    if let Some(chat) = host.drawing_chat() {
-        ui.horizontal_wrapped(|ui| {
-            ui.add(egui::Label::new(crate::tf!("Bản vẽ này có chat: {title}", title = chat_list::title(&chat))).wrap());
-            if ui.button(crate::tl!("Mở")).clicked() {
-                host.open_chat(Some(&chat.id));
-                state.show_chats = false;
-            }
-        });
-    }
+}
+
+/// In place of the input when the open chat takes no message. The panel never switches the tab itself.
+fn read_only_notice(ui: &mut egui::Ui, why: &ReadOnly) {
+    let t = crate::theme::Tokens::get();
+    let text = match why {
+        ReadOnly::OldChat => crate::tl!("Chat này tạo ở phiên bản cũ. Mở chat mới để tiếp tục.").to_owned(),
+        ReadOnly::OtherDrawing(title) => crate::tf!("Chat này thuộc bản vẽ «{title}». Mở bản vẽ đó để tiếp tục.", title = title),
+    };
+    ui.add(egui::Label::new(RichText::new(text).color(t.text_dim)).wrap());
+    ui.painter().hline(ui.max_rect().x_range(), ui.max_rect().top(), Stroke::new(1.0, t.border));
 }
 
 /// The project new chats start in; fixed while the open chat already belongs to one.
@@ -556,14 +602,25 @@ fn empty_chat(ui: &mut egui::Ui) {
     );
 }
 
-fn conversation(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dyn AssistantHost, chat: &Conversation) {
+/// The open chat's items; what the user did on a check card comes back to be applied.
+fn conversation(
+    ui: &mut egui::Ui,
+    app: &CadApp,
+    state: &mut State,
+    host: &dyn AssistantHost,
+    chat: &Conversation,
+    writable: bool,
+) -> Option<check::Action> {
     let t = crate::theme::Tokens::get();
     if chat.loading {
         ui.add(egui::Label::new(RichText::new(crate::tl!("Đang tải lịch sử chat…")).color(t.text_dim)).wrap());
-    } else if chat.messages.is_empty() && chat.streaming.is_none() {
+    } else if chat.messages.is_empty() && chat.streaming.is_none() && chat.waiting.is_empty() {
         empty_chat(ui);
     }
     let chat_id = chat.id.clone().unwrap_or_default();
+    // Its buttons go under the latest report only.
+    let latest_check = chat.messages.iter().rposition(|message| matches!(message, ChatMessage::Check(_)));
+    let mut action = None;
     for (i, message) in chat.messages.iter().enumerate() {
         ui.push_id(i, |ui| match message {
             ChatMessage::User(text) => user_message(ui, text),
@@ -599,6 +656,12 @@ fn conversation(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dyn A
                     }
                 }
             }
+            ChatMessage::Ledger(ledger) => check::ledger_card(ui, ledger),
+            ChatMessage::Check(report) => {
+                if let Some(done) = check::check_card(ui, app, host, report, latest_check == Some(i), writable) {
+                    action = Some(done);
+                }
+            }
             ChatMessage::Unsupported => web_only(ui, app, chat.id.as_deref()),
         });
         ui.add_space(6.0);
@@ -606,6 +669,13 @@ fn conversation(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dyn A
     if let Some(text) = &chat.streaming {
         // Shown as it arrives; parsed fresh, since it changes with every piece.
         markdown::show(ui, &markdown::parse(text));
+        ui.add_space(6.0);
+    }
+    for text in &chat.waiting {
+        user_message(ui, text);
+        ui.with_layout(Layout::top_down(Align::Max), |ui| {
+            ui.add(egui::Label::new(RichText::new(crate::tl!("Đang chờ lượt trước xong")).small().color(t.text_dim)));
+        });
         ui.add_space(6.0);
     }
     for card in &chat.approvals {
@@ -620,6 +690,7 @@ fn conversation(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dyn A
     if let Some(error) = &chat.error {
         ui.add(egui::Label::new(RichText::new(error).color(t.warn)).wrap());
     }
+    action
 }
 
 fn user_message(ui: &mut egui::Ui, text: &str) {

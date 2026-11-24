@@ -14,7 +14,7 @@ fn app() -> CadApp {
     app
 }
 
-use crate::picore::protocol::{PROTOCOL_1, PROTOCOL_2, PROTOCOL_3, PROTOCOL_4, TurnStatus};
+use crate::picore::protocol::{PROTOCOL_1, PROTOCOL_2, PROTOCOL_3, PROTOCOL_4, PROTOCOL_5, TurnStatus};
 use cadcraft_ui_egui::{AiDiscard, AiTurnStatus};
 
 fn request(session: &str, tool: &str, args: Value, drawing: Option<String>) -> Request {
@@ -27,6 +27,8 @@ fn request(session: &str, tool: &str, args: Value, drawing: Option<String>) -> R
         background: false,
         turn: None,
         confirm: Vec::new(),
+        drawing_key: None,
+        check: None,
     }
 }
 
@@ -1241,4 +1243,323 @@ fn open_of_a_same_named_file_with_other_bytes_opens_a_new_tab() {
     assert_eq!(app.session.docs.len(), docs + 1, "a new tab");
     assert_ne!(other.drawing, first.drawing);
     assert_eq!(entities(&app, app.session.active), 2);
+}
+
+/// A protocol-5 request of session `s1` for the tab `drawing`, or none.
+fn req5(tool: &str, args: Value, drawing: Option<u64>) -> Request {
+    request("s1", tool, args, drawing.map(|uid| uid.to_string()))
+}
+
+fn run5(runner: &mut Runner, app: &mut CadApp, request: &Request) -> Answer {
+    runner.run(app, &egui::Context::default(), PROTOCOL_5, request)
+}
+
+fn key_of(app: &CadApp, index: usize) -> String {
+    app.session.docs[index].drawing().agent.key.clone().unwrap()
+}
+
+fn line_args() -> Value {
+    json!({"command": "line", "params": {"points": [[0, 0], [100, 0]]}})
+}
+
+#[test]
+fn a_keyed_request_draws_in_the_keyed_tab_while_the_user_looks_at_the_other_one() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (a, b) = two_tabs(&mut app);
+    let keyed = Request { drawing_key: Some(key_of(&app, 1)), ..req5("execute", line_args(), None) };
+    let answer = run5(&mut runner, &mut app, &keyed);
+    done(&answer.reply);
+    assert_eq!(answer.drawing, Some(b));
+    assert_eq!((entities(&app, 0), entities(&app, 1)), (0, 1), "the keyed tab has the line, the active tab none");
+    assert_eq!(app.session.active, 0, "the user still looks at A");
+    let named_elsewhere = Request { drawing_key: Some(key_of(&app, 1)), ..req5("execute", line_args(), Some(a)) };
+    done(&run5(&mut runner, &mut app, &named_elsewhere).reply);
+    assert_eq!((entities(&app, 0), entities(&app, 1)), (0, 2), "a named tab holding another drawing is passed over");
+}
+
+#[test]
+fn a_keyed_request_with_the_drawing_closed_draws_nowhere() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (_, b) = two_tabs(&mut app);
+    let key = key_of(&app, 1);
+    app.session.execute("document.switch", &json!({"index": 1})).unwrap();
+    app.session.execute("close", &json!({})).unwrap();
+    assert_eq!(app.session.docs.len(), 1);
+    for drawing in [Some(b), None] {
+        let keyed = Request { drawing_key: Some(key.clone()), ..req5("execute", line_args(), drawing) };
+        let answer = run5(&mut runner, &mut app, &keyed);
+        assert_eq!(refused(&answer.reply), (ErrorCode::DrawingClosed, DRAWING_CLOSED_MESSAGE.to_owned()));
+        assert_eq!((answer.drawing, answer.edited), (None, Some(false)));
+    }
+    assert_eq!(entities(&app, 0), 0, "nothing was drawn in the tab left open");
+    assert!(app.ai_turns.is_empty());
+}
+
+#[test]
+fn two_open_copies_of_the_keyed_drawing_are_ambiguous() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    two_tabs(&mut app);
+    let key = key_of(&app, 0);
+    app.session.docs[1].doc = Arc::new(app.session.docs[0].doc.as_ref().clone());
+    let keyed = Request { drawing_key: Some(key), ..req5("execute", line_args(), None) };
+    let answer = run5(&mut runner, &mut app, &keyed);
+    assert_eq!(refused(&answer.reply), (ErrorCode::AmbiguousDrawing, AMBIGUOUS_DRAWING_MESSAGE.to_owned()));
+    assert_eq!((entities(&app, 0), entities(&app, 1)), (0, 0));
+}
+
+#[test]
+fn protocol_4_ignores_drawing_key() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (a, _) = two_tabs(&mut app);
+    let keyed = Request { drawing_key: Some(key_of(&app, 1)), ..request("s1", "execute", line_args(), None) };
+    let answer = runner.run(&mut app, &egui::Context::default(), PROTOCOL_4, &keyed);
+    done(&answer.reply);
+    assert_eq!(answer.drawing, Some(a));
+    assert_eq!((entities(&app, 0), entities(&app, 1)), (1, 0), "the active tab, as before");
+}
+
+#[test]
+fn edited_is_true_after_a_line_and_false_after_an_inspect() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let answer = run5(&mut runner, &mut app, &req5("execute", line_args(), None));
+    done(&answer.reply);
+    assert_eq!(answer.edited, Some(true));
+    for (tool, args) in [("inspect_drawing", json!({})), ("execute", json!({"command": "drawing.profile", "params": {}}))] {
+        let answer = run5(&mut runner, &mut app, &req5(tool, args, None));
+        done(&answer.reply);
+        assert_eq!(answer.edited, Some(false), "{tool}");
+    }
+}
+
+#[test]
+fn a_protocol_4_reply_has_no_edited() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let answer = run4(&mut runner, &mut app, "s1", "s1", line_args());
+    done(&answer.reply);
+    assert_eq!(answer.edited, None);
+    assert_eq!(entities(&app, app.session.active), 1);
+}
+
+/// A protocol-5 request of the check `check` on tab `drawing`.
+fn check_req(check: &str, args: Value, drawing: Option<u64>) -> Request {
+    Request { check: Some(check.to_owned()), ..req5("execute", args, drawing) }
+}
+
+fn mark_at(label: &str) -> Value {
+    mark_args(json!([{"label": label, "at": [0, 0]}]))
+}
+
+fn check_labels(app: &CadApp, uid: u64) -> Option<(String, Vec<String>)> {
+    app.ai_checks.get(&uid).map(|held| (held.check.clone(), held.marks.iter().map(|mark| mark.label.clone()).collect()))
+}
+
+#[test]
+fn a_checks_mark_is_stored_for_its_tab_and_not_in_a_turn() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (_, b) = two_tabs(&mut app);
+    let answer = run5(&mut runner, &mut app, &check_req("c1", mark_at("A"), Some(b)));
+    assert_eq!(serde_json::from_str::<Value>(&done(&answer.reply)).unwrap(), json!({"marked": 1}));
+    assert_eq!(answer.drawing, Some(b));
+    assert_eq!(check_labels(&app, b), Some(("c1".into(), vec!["A".into()])));
+    assert!(app.ai_turns.is_empty(), "no turn holds the check's marks");
+    assert_eq!((app.session.docs[0].ai_group.as_deref(), app.session.docs[1].ai_group.as_deref()), (None, None));
+}
+
+#[test]
+fn a_second_mark_of_the_same_check_is_added() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let uid = app.session.docs[app.session.active].uid;
+    done(&run5(&mut runner, &mut app, &check_req("c1", mark_at("A"), None)).reply);
+    done(&run5(&mut runner, &mut app, &check_req("c1", mark_at("B"), None)).reply);
+    assert_eq!(check_labels(&app, uid), Some(("c1".into(), vec!["A".into(), "B".into()])));
+}
+
+#[test]
+fn a_newer_check_replaces_the_marks() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let uid = app.session.docs[app.session.active].uid;
+    done(&run5(&mut runner, &mut app, &check_req("c1", mark_at("A"), None)).reply);
+    done(&run5(&mut runner, &mut app, &check_req("c2", mark_at("B"), None)).reply);
+    assert_eq!(check_labels(&app, uid), Some(("c2".into(), vec!["B".into()])));
+}
+
+#[test]
+fn keeping_or_discarding_the_drafters_turn_leaves_the_checks_marks() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let uid = app.session.docs[app.session.active].uid;
+    done(&run4(&mut runner, &mut app, "drafter", "root", circle_at(0.0)).reply);
+    done(&run5(&mut runner, &mut app, &check_req("c1", mark_at("A"), None)).reply);
+    let held = check_labels(&app, uid);
+    assert_eq!(held, Some(("c1".into(), vec!["A".into()])));
+    runner.turn_end(&mut app, "root", None);
+    app.ai_turn_keep(0);
+    runner.observe(&mut app);
+    assert_eq!(check_labels(&app, uid), held, "keep");
+    done(&run4(&mut runner, &mut app, "drafter", "root", circle_at(20.0)).reply);
+    assert_eq!(check_labels(&app, uid), held, "the next turn");
+    runner.turn_end(&mut app, "root", None);
+    app.ai_turn_discard(0).unwrap();
+    runner.observe(&mut app);
+    assert_eq!(check_labels(&app, uid), held, "discard");
+    for i in 0..9 {
+        let session = format!("r{i}");
+        done(&run3(&mut runner, &mut app, &session, "execute", circle_at(f64::from(i) * 20.0), None).reply);
+        runner.turn_end(&mut app, &session, None);
+    }
+    assert_eq!(check_labels(&app, uid), held, "the turn limit");
+}
+
+#[test]
+fn closing_the_tab_drops_them() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (a, b) = two_tabs(&mut app);
+    done(&run5(&mut runner, &mut app, &check_req("c1", mark_at("A"), Some(a))).reply);
+    done(&run5(&mut runner, &mut app, &check_req("c1", mark_at("B"), Some(b))).reply);
+    app.session.execute("document.switch", &json!({"index": 1})).unwrap();
+    app.session.execute("close", &json!({})).unwrap();
+    runner.observe(&mut app);
+    assert!(check_labels(&app, b).is_none());
+    assert!(check_labels(&app, a).is_some(), "the open tab keeps its marks");
+}
+
+#[test]
+fn a_check_cannot_draw() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (_, b) = two_tabs(&mut app);
+    let undo = |app: &CadApp| (app.session.docs[0].undo.len(), app.session.docs[1].undo.len());
+    let steps = undo(&app);
+    let cases = [
+        ("execute", line_args(), None),
+        ("execute", line_args(), Some(b)),
+        ("command_line", json!({"text": "circle 0,0 5"}), None),
+        ("script", json!({"text": "circle 0,0 5\n"}), Some(b)),
+    ];
+    for (tool, args, drawing) in cases {
+        let request = Request { check: Some("c1".into()), ..req5(tool, args, drawing) };
+        let answer = run5(&mut runner, &mut app, &request);
+        assert_eq!(refused(&answer.reply), (ErrorCode::BadRequest, "A check only reads the drawing.".to_owned()), "{tool}");
+        assert_eq!(answer.edited, Some(false));
+    }
+    assert_eq!((entities(&app, 0), entities(&app, 1)), (0, 0), "the tabs are unchanged");
+    assert_eq!(undo(&app), steps);
+    assert_eq!((app.session.docs[0].ai_group.as_deref(), app.session.docs[1].ai_group.as_deref()), (None, None), "no undo group opened");
+    assert!(app.ai_turns.is_empty());
+}
+
+#[test]
+fn a_checks_read_opens_no_undo_group() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (_, b) = two_tabs(&mut app);
+    done(&run4(&mut runner, &mut app, "drafter", "root", circle_at(0.0)).reply);
+    let turns = app.ai_turns.iter().map(|turn| (turn.uid, turn.root.clone(), turn.ledger.summary().added.len())).collect::<Vec<_>>();
+    for drawing in [None, Some(b)] {
+        for command in ["drawing.check", "drawing.profile"] {
+            let answer = run5(&mut runner, &mut app, &check_req("c1", json!({"command": command, "params": {}}), drawing));
+            done(&answer.reply);
+            assert_eq!(answer.edited, Some(false));
+        }
+        let answer = run5(&mut runner, &mut app, &Request { check: Some("c1".into()), ..req5("query_entities", json!({}), drawing) });
+        done(&answer.reply);
+    }
+    assert_eq!(app.session.docs[0].ai_group.as_deref(), Some("root"), "the drafter's group stays as it was");
+    assert_eq!(app.session.docs[1].ai_group, None);
+    let after = app.ai_turns.iter().map(|turn| (turn.uid, turn.root.clone(), turn.ledger.summary().added.len())).collect::<Vec<_>>();
+    assert_eq!(after, turns, "no turn recorded the check's reads");
+}
+
+/// Tab B, behind the tab the user looks at, holding what was there before the delegate's turn:
+/// a line the user drew and a wall an earlier AI turn drew. Returns B's uid, the line and the
+/// wall's objects.
+fn drawn_before_the_turn(runner: &mut Runner, app: &mut CadApp) -> (u64, Handle, BTreeSet<Handle>) {
+    let (_, b) = two_tabs(app);
+    app.session.execute("document.switch", &json!({"index": 1})).unwrap();
+    let (_, line) = users_line(app);
+    app.session.execute("document.switch", &json!({"index": 0})).unwrap();
+    let wall = json!({"command": "arch.apply", "params": {"ops": [{"op": "wall", "path": [[0, 1000], [6000, 1000]], "thickness": 200}]}});
+    let earlier = Request { turn: Some("earlier".into()), ..request("earlier", "execute", wall, Some(b.to_string())) };
+    let reply: Value = serde_json::from_str(&done(&runner.run(app, &egui::Context::default(), PROTOCOL_4, &earlier).reply)).unwrap();
+    assert_eq!(reply["ops"][0]["id"], "w1", "{reply}");
+    runner.turn_end(app, "earlier", None);
+    let mut walls = model(app, 1);
+    walls.remove(&line);
+    assert!(!walls.is_empty());
+    (b, line, walls)
+}
+
+/// What a delegate of the chat `parent` sends for tab `b`, as pi-core does after the user
+/// approved (`confirm: ["erase"]`) or before.
+fn delegate_erase(args: Value, b: u64, confirm: &[&str]) -> Request {
+    Request {
+        turn: Some("parent".into()),
+        confirm: confirm.iter().map(|what| (*what).to_owned()).collect(),
+        ..request("delegate", "execute", args, Some(b.to_string()))
+    }
+}
+
+/// The text pi-core gets back: a result's text or a refusal's message.
+fn answer_text(reply: &Reply) -> String {
+    match reply {
+        Reply::Done { result, .. } => texts(result),
+        Reply::Refused { message, .. } => message.clone(),
+    }
+}
+
+#[test]
+fn an_approved_erase_by_a_delegate_on_a_background_tab_erases() {
+    type Args = fn(Handle) -> Value;
+    let cases: [(&str, Args, bool); 4] = [
+        ("erase", |line| json!({"command": "erase", "params": {"handles": [line.hex()]}}), false),
+        ("erase.selection", |_| json!({"command": "erase.selection", "params": {}}), false),
+        ("arch.apply delete", |_| json!({"command": "arch.apply", "params": {"ops": [{"op": "delete", "kind": "wall", "id": "w1"}]}}), true),
+        (
+            "arch.apply raw erase",
+            |line| json!({"command": "arch.apply", "params": {"ops": [{"op": "raw", "command": "erase", "params": {"handles": [line.hex()]}}]}}),
+            false,
+        ),
+    ];
+    // The tab in the background as in the real calls, then the same with the user looking at it.
+    for user_on_b in [false, true] {
+        for (name, args, erases_wall) in cases {
+            let (mut runner, mut app) = (Runner::default(), app());
+            let (b, line, walls) = drawn_before_the_turn(&mut runner, &mut app);
+            app.session.docs[1].selection = vec![line];
+            if user_on_b {
+                app.session.execute("document.switch", &json!({"index": 1})).unwrap();
+            }
+            let gone: BTreeSet<Handle> = if erases_wall { walls.clone() } else { BTreeSet::from([line]) };
+            let case = format!("{name}, user on B: {user_on_b}");
+            let refused = runner.run(&mut app, &egui::Context::default(), PROTOCOL_4, &delegate_erase(args(line), b, &[]));
+            let text = answer_text(&refused.reply);
+            assert!(text.starts_with("ERASE_GUARD:"), "{case} without approval: {text}");
+            assert!(gone.is_subset(&model(&app, 1)), "{case}: nothing erased without approval");
+            let approved = runner.run(&mut app, &egui::Context::default(), PROTOCOL_4, &delegate_erase(args(line), b, &["erase"]));
+            let text = answer_text(&approved.reply);
+            assert!(!text.contains("ERASE_GUARD"), "{case} with approval: {text}");
+            assert!(gone.is_disjoint(&model(&app, 1)), "{case}: the approved erase took the objects away: {text}");
+            assert_eq!(app.session.active, usize::from(user_on_b), "{case}: the tab in view did not change");
+        }
+    }
+}
+
+#[test]
+fn an_approved_delete_in_a_region_erases() {
+    // The real batch named a region; its ids are the region's.
+    let (mut runner, mut app) = (Runner::default(), app());
+    let (_, b) = two_tabs(&mut app);
+    let region = json!({"name": "REGION1", "label": "Chữ 03", "origin": [0, 0], "size": [35000, 30500]});
+    let wall =
+        json!({"command": "arch.apply", "params": {"region": region, "ops": [{"op": "wall", "path": [[0, 1000], [6000, 1000]], "thickness": 200}]}});
+    let earlier = Request { turn: Some("earlier".into()), ..request("earlier", "execute", wall, Some(b.to_string())) };
+    let reply: Value = serde_json::from_str(&done(&runner.run(&mut app, &egui::Context::default(), PROTOCOL_4, &earlier).reply)).unwrap();
+    let id = reply["ops"][0]["id"].as_str().unwrap().to_owned();
+    runner.turn_end(&mut app, "earlier", None);
+    let walls = model(&app, 1);
+    let delete = json!({"command": "arch.apply", "params": {"region": region, "ops": [{"op": "delete", "kind": "wall", "id": id}]}});
+    let refused = runner.run(&mut app, &egui::Context::default(), PROTOCOL_4, &delegate_erase(delete.clone(), b, &[]));
+    let text = answer_text(&refused.reply);
+    assert!(text.starts_with("ERASE_GUARD:"), "{text}");
+    let approved = runner.run(&mut app, &egui::Context::default(), PROTOCOL_4, &delegate_erase(delete, b, &["erase"]));
+    let text = answer_text(&approved.reply);
+    assert!(!text.contains("ERASE_GUARD"), "{text}");
+    assert!(walls.is_disjoint(&model(&app, 1)), "{text}");
 }

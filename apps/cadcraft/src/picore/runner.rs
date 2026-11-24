@@ -3,9 +3,12 @@
 //! by content, and local paths hidden from replies. From protocol 3 each agent turn is one undo
 //! group per tab ([`Runner::turn_end`]), kept as a turn the user keeps or discards
 //! ([`CadApp::ai_turns`]); from protocol 4 the turn is the user's chat's (`req.turn`), so its
-//! delegates share it, and a request may carry the user's approval to erase (`req.confirm`).
+//! delegates share it, and a request may carry the user's approval to erase (`req.confirm`). From
+//! protocol 5 a request may name its drawing by key ([`target`]), and a request of an independent
+//! check (`req.check`) only reads, outside any turn, and its marks are the check's.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use cadcraft_engine::cmd::file::base64_decode;
 use cadcraft_engine::remote::{ERASE, with_confirmed};
@@ -17,8 +20,8 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::backend::AppBackend;
 use super::protocol::{
-    BACKGROUND_PROMPT_MESSAGE, BUSY_MESSAGE, ErrorCode, NO_DRAWING_MESSAGE, PROTOCOL_1, PROTOCOL_2, PROTOCOL_3, PROTOCOL_4, Reply, Request,
-    SavedFile, TurnStatus,
+    AMBIGUOUS_DRAWING_MESSAGE, BACKGROUND_PROMPT_MESSAGE, BUSY_MESSAGE, CHECK_READS_ONLY_MESSAGE, DRAWING_CLOSED_MESSAGE, ErrorCode,
+    NO_DRAWING_MESSAGE, PROTOCOL_1, PROTOCOL_2, PROTOCOL_3, PROTOCOL_4, PROTOCOL_5, Reply, Request, SavedFile, TurnStatus,
 };
 use parked::Parked;
 use reopen::OpenedFiles;
@@ -26,6 +29,7 @@ use reopen::OpenedFiles;
 mod marks;
 mod parked;
 mod reopen;
+mod target;
 mod turn;
 
 /// Largest drawing file, decoded, in either direction.
@@ -166,12 +170,32 @@ pub struct Answer {
     pub drawing: Option<u64>,
     /// A `render` to run off the UI thread: its result, not `reply`, is what pi-core gets.
     pub render: Option<RenderJob>,
+    /// Protocol 5: the request may edit and the tab's drawing is another one after it; `None` below.
+    pub edited: Option<bool>,
 }
 
 impl Answer {
     fn untargeted(reply: Reply) -> Self {
-        Answer { reply, drawing: None, render: None }
+        Answer { reply, drawing: None, render: None, edited: None }
     }
+}
+
+/// The refusal of a request whose tab [`target::resolve`] did not find.
+fn no_target(error: ErrorCode) -> Reply {
+    let message = match error {
+        ErrorCode::DrawingClosed => DRAWING_CLOSED_MESSAGE,
+        ErrorCode::AmbiguousDrawing => AMBIGUOUS_DRAWING_MESSAGE,
+        _ => NO_DRAWING_MESSAGE,
+    };
+    Reply::refused(error, message)
+}
+
+/// Whose marks an `ai.mark` adds to.
+enum MarkOwner<'a> {
+    /// `root`'s turn on the tab.
+    Turn { root: &'a str, from_turn: bool },
+    /// The independent check with this id (protocol 5).
+    Check(&'a str),
 }
 
 /// `list_drawings`: the open tabs in tab order, which one the user is looking at, and each one's drawing key.
@@ -225,13 +249,15 @@ impl Runner {
     pub fn run(&mut self, app: &mut CadApp, ctx: &egui::Context, protocol: u32, request: &Request) -> Answer {
         if protocol < PROTOCOL_2 {
             let (reply, render) = self.run_v1(app, ctx, &request.session, &request.tool, &request.arguments);
-            return Answer { reply, drawing: None, render };
+            return Answer { reply, drawing: None, render, edited: None };
         }
         let answer = self.run_v2(app, ctx, protocol, request);
-        match answer.reply {
+        let mut answer = match answer.reply {
             Reply::Done { .. } => answer,
             Reply::Refused { .. } => Answer::untargeted(answer.reply),
-        }
+        };
+        answer.edited = (protocol >= PROTOCOL_5).then(|| answer.edited.unwrap_or(false));
+        answer
     }
 
     /// `turn_end`: `session`'s undo groups close and its open turns end with `status`; they stay
@@ -255,7 +281,7 @@ impl Runner {
         turn::end_turns(app, None, AiTurnStatus::Completed);
     }
 
-    /// Each frame, before the requests: the turns of closed tabs go. The user's own work on a tab
+    /// Each frame, before the requests: the turns and check marks of closed tabs go. The user's own work on a tab
     /// keeps its turns.
     pub fn observe(&mut self, app: &mut CadApp) {
         turn::drop_closed(app);
@@ -288,7 +314,8 @@ impl Runner {
     /// Protocol 2: a request runs on the tab it names, or on the active tab, without changing the
     /// tab the user sees; only `new_drawing` and `open` switch to the tab they create (protocol 3:
     /// unless `background`). Protocol 3 runs each edit inside its turn's undo group on the tab and
-    /// records it in the turn.
+    /// records it in the turn. Protocol 5: a `drawingKey` picks the tab ([`target::resolve`]), and
+    /// a check's request may not edit.
     fn run_v2(&mut self, app: &mut CadApp, ctx: &egui::Context, protocol: u32, request: &Request) -> Answer {
         let (tool, args) = (request.tool.as_str(), &request.arguments);
         match tool {
@@ -309,25 +336,40 @@ impl Runner {
                 return Answer::untargeted(Reply::refused(ErrorCode::Busy, BUSY_MESSAGE));
             }
             let (reply, created, _) = self.on_active_tab(app, ctx, protocol, tool, args);
-            return Answer { reply: hide_reply_paths(app, reply), drawing: created, render: None };
+            return Answer { reply: hide_reply_paths(app, reply), drawing: created, render: None, edited: None };
         }
-        let target = match &request.drawing {
-            Some(id) => id.parse::<u64>().ok().and_then(|uid| app.session.docs.iter().position(|doc| doc.uid == uid)),
-            None => app.session.state().is_ok().then_some(app.session.active),
+        let key = request.drawing_key.as_deref().filter(|_| protocol >= PROTOCOL_5);
+        let check = request.check.as_deref().filter(|_| protocol >= PROTOCOL_5);
+        // Found here, on the UI thread, in the same step that runs the command: no tab can close
+        // or change its drawing in between.
+        let target = {
+            let tabs: Vec<target::OpenTab<'_>> =
+                app.session.docs.iter().map(|doc| target::OpenTab { uid: doc.uid, key: doc.drawing().agent.key.as_deref() }).collect();
+            target::resolve(&tabs, app.session.state().is_ok().then_some(app.session.active), request.drawing.as_deref(), key)
         };
-        let Some((index, uid)) = target.and_then(|index| app.session.docs.get(index).map(|doc| (index, doc.uid))) else {
-            return Answer::untargeted(Reply::refused(ErrorCode::NoDrawing, NO_DRAWING_MESSAGE));
+        let (index, uid) = match target.map(|index| app.session.docs.get(index).map(|doc| (index, doc.uid))) {
+            Ok(Some(found)) => found,
+            Ok(None) => return Answer::untargeted(no_target(ErrorCode::NoDrawing)),
+            Err(error) => return Answer::untargeted(no_target(error)),
         };
         // The chat the user talks to owns the turn and its undo group.
         let from_turn = request.turn.as_deref().filter(|_| protocol >= PROTOCOL_4);
         let root = from_turn.unwrap_or(&request.session);
         // Marks touch neither the engine nor the user's command, so nothing waits for them.
         if tool == "execute" && args.get("command").and_then(Value::as_str) == Some(marks::COMMAND) {
-            let reply = mark(app, index, root, from_turn.is_some(), args);
-            return Answer { reply, drawing: Some(uid), render: None };
+            let owner = match check {
+                Some(check) => MarkOwner::Check(check),
+                None => MarkOwner::Turn { root, from_turn: from_turn.is_some() },
+            };
+            let reply = mark(app, index, owner, args);
+            return Answer { reply, drawing: Some(uid), render: None, edited: None };
         }
-        let group = (protocol >= PROTOCOL_3 && may_edit(tool, args)).then_some(root);
-        let before = group.and_then(|_| app.session.docs.get(index)).map(|doc| doc.doc.clone());
+        let edits = may_edit(tool, args);
+        if check.is_some() && edits {
+            return Answer::untargeted(bad_request(CHECK_READS_ONLY_MESSAGE));
+        }
+        let group = (protocol >= PROTOCOL_3 && edits).then_some(root);
+        let before = edits.then(|| app.session.docs.get(index).map(|doc| doc.doc.clone())).flatten();
         let now = std::time::Instant::now();
         let approved = approvals(protocol, request);
         let (reply, render) = if index == app.session.active {
@@ -354,7 +396,8 @@ impl Runner {
         if let (Some(root), Some(before)) = (group, &before) {
             turn::record_edit(app, uid, root, before, now);
         }
-        Answer { reply: hide_reply_paths(app, reply), drawing: Some(uid), render }
+        let edited = before.is_some_and(|before| app.session.docs.iter().any(|doc| doc.uid == uid && !Arc::ptr_eq(&before, &doc.doc)));
+        Answer { reply: hide_reply_paths(app, reply), drawing: Some(uid), render, edited: Some(edited) }
     }
 
     /// A command or routine of the user's waits in the active tab; pi-core's own does not count.
@@ -456,8 +499,8 @@ fn on_background_tab(
     if left_waiting { (Reply::Done { result: error_result(BACKGROUND_PROMPT_MESSAGE), file: None }, None) } else { (reply, render) }
 }
 
-/// `execute` of `ai.mark` on tab `index`: the marks join `root`'s turn there.
-fn mark(app: &mut CadApp, index: usize, root: &str, from_turn: bool, args: &Value) -> Reply {
+/// `execute` of `ai.mark` on tab `index`: the marks join `owner`'s there.
+fn mark(app: &mut CadApp, index: usize, owner: MarkOwner<'_>, args: &Value) -> Reply {
     let Some(tab) = app.session.docs.get(index) else { return Reply::refused(ErrorCode::NoDrawing, NO_DRAWING_MESSAGE) };
     let (uid, doc) = (tab.uid, tab.doc.clone());
     let params = args.get("params").unwrap_or(&Value::Null);
@@ -465,7 +508,10 @@ fn mark(app: &mut CadApp, index: usize, root: &str, from_turn: bool, args: &Valu
     match checked {
         Ok(marks) => {
             let marked = marks.len();
-            turn::add_marks(app, uid, root, from_turn, marks, std::time::Instant::now());
+            match owner {
+                MarkOwner::Turn { root, from_turn } => turn::add_marks(app, uid, root, from_turn, marks, std::time::Instant::now()),
+                MarkOwner::Check(check) => marks::add_check_marks(app, uid, check, marks),
+            }
             Reply::Done { result: text_result(&json!({ "marked": marked })), file: None }
         }
         Err(message) => Reply::Done { result: error_result(&message), file: None },
@@ -486,7 +532,7 @@ fn open_in_background(app: &mut CadApp, ctx: &egui::Context, opened: &mut Opened
         app.session.active = home;
         parked.restore(&mut app.session);
     }
-    Answer { reply: hide_reply_paths(app, reply), drawing: created, render: None }
+    Answer { reply: hide_reply_paths(app, reply), drawing: created, render: None, edited: None }
 }
 
 /// `open {name, data}`: a new tab without a path, or the open tab already holding that file made

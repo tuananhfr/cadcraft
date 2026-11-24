@@ -14,8 +14,9 @@ use serde_json::{Value, json};
 use super::*;
 use crate::Services;
 use crate::assistant::model::{
-    Agent, Approval, ApprovalDecision, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard, FormField, FormState, ProjectChoice,
-    SearchHit, StepStatus, Upload, UploadStatus,
+    Agent, Approval, ApprovalDecision, CheckReport, CheckRow, CheckStatus, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard,
+    FormField, FormState, IndependentCheck, Ledger, LedgerCheck, LedgerCheckStatus, LedgerWrite, ProjectChoice, ReadOnly, SearchHit, StepStatus,
+    TabChat, Upload, UploadStatus, Verdict,
 };
 use crate::menus::Entry;
 use crate::picore::{PicoreHost, Status};
@@ -44,6 +45,10 @@ pub(crate) struct Fake {
     searches: RefCell<Vec<String>>,
     hits: RefCell<Option<Vec<SearchHit>>>,
     reloads: Cell<usize>,
+    tab_chats: RefCell<Vec<(u64, TabChat)>>,
+    auto_checks: RefCell<Vec<bool>>,
+    check_runs: Cell<usize>,
+    fixes: Cell<usize>,
 }
 
 impl AssistantHost for Fake {
@@ -56,8 +61,8 @@ impl AssistantHost for Fake {
     fn reload_chats(&self) {
         self.reloads.set(self.reloads.get() + 1);
     }
-    fn drawing_chat(&self) -> Option<ChatSummary> {
-        None
+    fn tab_chats(&self) -> Vec<(u64, TabChat)> {
+        self.tab_chats.borrow().clone()
     }
     fn current(&self) -> Option<Conversation> {
         self.current.borrow().clone()
@@ -126,6 +131,15 @@ impl AssistantHost for Fake {
     }
     fn search_results(&self) -> Option<Vec<SearchHit>> {
         self.hits.borrow().clone()
+    }
+    fn set_auto_check(&self, on: bool) {
+        self.auto_checks.borrow_mut().push(on);
+    }
+    fn run_check(&self) {
+        self.check_runs.set(self.check_runs.get() + 1);
+    }
+    fn fix_failed(&self) {
+        self.fixes.set(self.fixes.get() + 1);
     }
 }
 
@@ -410,9 +424,13 @@ fn chat_list_opens_a_chat_and_new_chat_starts_one() {
     let fake = online();
     *fake.chats.borrow_mut() = vec![
         ChatSummary {
-            id: "c1".into(), title: "Lưới trục".into(), updated: "2026-11-12T09:30:00Z".into(), this_drawing: false, project_id: None
+            id: "c1".into(),
+            title: "Lưới trục".into(),
+            updated: "2026-11-12T09:30:00Z".into(),
+            this_drawing: false,
+            ..ChatSummary::default()
         },
-        ChatSummary { id: "c0".into(), title: String::new(), updated: "2026-11-11T08:00:00Z".into(), this_drawing: false, project_id: None },
+        ChatSummary { id: "c0".into(), title: String::new(), updated: "2026-11-11T08:00:00Z".into(), this_drawing: false, ..ChatSummary::default() },
     ];
     let mut h = harness(app_with(&fake), 400.0);
     assert!(h.query_by_label("Lưới trục").is_some(), "the open chat's title");
@@ -1608,8 +1626,20 @@ fn the_viewer_places_the_picture_as_underlay() {
 
 fn two_chats(fake: &Fake) {
     *fake.chats.borrow_mut() = vec![
-        ChatSummary { id: "c1".into(), title: "Nhà phố".into(), updated: "2026-11-20T08:00:00Z".into(), this_drawing: false, project_id: None },
-        ChatSummary { id: "c2".into(), title: "Biệt thự".into(), updated: "2026-11-19T08:00:00Z".into(), this_drawing: false, project_id: None },
+        ChatSummary {
+            id: "c1".into(),
+            title: "Nhà phố".into(),
+            updated: "2026-11-20T08:00:00Z".into(),
+            this_drawing: false,
+            ..ChatSummary::default()
+        },
+        ChatSummary {
+            id: "c2".into(),
+            title: "Biệt thự".into(),
+            updated: "2026-11-19T08:00:00Z".into(),
+            this_drawing: false,
+            ..ChatSummary::default()
+        },
     ];
 }
 
@@ -1707,4 +1737,378 @@ fn the_banner_cancels_the_users_command() {
     h.run_steps(2);
     assert!(!h.state().session.prompting());
     assert!(h.query_by_label("Huỷ lệnh của tôi").is_none(), "the banner goes with the command");
+}
+
+#[test]
+fn the_header_names_the_drawing_in_view() {
+    let fake = online();
+    let mut h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Chưa mở bản vẽ nào").is_some());
+    h.state_mut().session.new_drawing(true);
+    h.run_steps(2);
+    let title = active_title(h.state());
+    assert!(h.query_by_label(&format!("Bản vẽ: {title}")).is_some());
+    assert!(h.query_by_label("Chưa mở bản vẽ nào").is_none());
+}
+
+#[test]
+fn the_list_puts_this_drawings_chats_first_and_shows_each_rows_drawing() {
+    let fake = online();
+    *fake.chats.borrow_mut() = vec![
+        ChatSummary { id: "c1".into(), title: "Nhà phố".into(), drawing_title: Some("Nhà B.dwg".into()), ..ChatSummary::default() },
+        ChatSummary {
+            id: "c2".into(),
+            title: "Biệt thự".into(),
+            this_drawing: true,
+            drawing_title: Some("Nhà A.dwg".into()),
+            ..ChatSummary::default()
+        },
+    ];
+    let mut h = harness(app_with(&fake), 400.0);
+    h.get_by_label("Lịch sử chat").click();
+    h.run_steps(2);
+    let top = |label: &str| h.get_by_label(label).rect().top();
+    let order = [top("Bản vẽ này"), top("Biệt thự"), top("Nhà A.dwg"), top("Bản vẽ khác"), top("Nhà phố"), top("Nhà B.dwg")];
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+}
+
+#[test]
+fn an_old_chat_has_no_input_and_shows_the_notice() {
+    let fake = online();
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.messages = vec![ChatMessage::User("Vẽ trục".into())];
+        chat.read_only = Some(ReadOnly::OldChat);
+    }
+    let h = harness(app_with_drawing(&fake), 400.0);
+    assert!(h.query_by_label("Chat này tạo ở phiên bản cũ. Mở chat mới để tiếp tục.").is_some());
+    assert!(h.query_by_role(Role::MultilineTextInput).is_none());
+    assert!(h.query_by_label("Gửi").is_none());
+    assert!(h.query_by_label("Vẽ trục").is_some(), "its messages still show");
+}
+
+#[test]
+fn a_chat_of_another_drawing_has_no_input_and_names_its_drawing() {
+    let fake = online();
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.read_only = Some(ReadOnly::OtherDrawing("Nhà B.dwg".into()));
+    }
+    let mut app = app_with_drawing(&fake);
+    app.session.new_drawing(true);
+    let shown = active_title(&app);
+    let mut h = harness(app, 400.0);
+    h.run_steps(2);
+    assert!(h.query_by_label("Chat này thuộc bản vẽ «Nhà B.dwg». Mở bản vẽ đó để tiếp tục.").is_some());
+    assert!(h.query_by_role(Role::MultilineTextInput).is_none());
+    assert_eq!(active_title(h.state()), shown, "the panel never switches the tab");
+}
+
+#[test]
+fn the_draft_text_stays_with_its_tab() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    app.session.new_drawing(true);
+    let mut h = harness(app, 400.0);
+    let type_in = |h: &mut Harness<'_, CadApp>, text: &str| {
+        h.get_by_role(Role::MultilineTextInput).focus();
+        h.run_steps(2);
+        h.get_by_role(Role::MultilineTextInput).type_text(text);
+        h.run_steps(1);
+    };
+    type_in(&mut h, "Vẽ trục");
+    h.state_mut().session.active = 0;
+    h.run_steps(2);
+    assert_eq!(h.state().assistant.draft, "");
+    type_in(&mut h, "Vẽ cột");
+    h.state_mut().session.active = 1;
+    h.run_steps(2);
+    assert_eq!(h.state().assistant.draft, "Vẽ trục");
+    h.state_mut().session.active = 0;
+    h.run_steps(2);
+    assert_eq!(h.state().assistant.draft, "Vẽ cột");
+}
+
+#[test]
+fn a_waiting_message_shows_it_waits() {
+    let fake = online();
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.messages = vec![ChatMessage::User("Vẽ trục".into())];
+        chat.running = true;
+        chat.waiting = vec!["Thêm cột".into()];
+    }
+    let h = harness(app_with_drawing(&fake), 400.0);
+    let message = h.get_by_label("Thêm cột").rect();
+    let note = h.get_by_label("Đang chờ lượt trước xong").rect();
+    assert!(note.top() >= message.bottom(), "under the message: {message:?} {note:?}");
+}
+
+#[test]
+fn a_marks_only_card_shows_on_its_own_tab_only() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    let uid = app.session.state().unwrap().uid;
+    app.ai_turn_mut(uid, "s1").marks = two_marks();
+    app.session.new_drawing(true);
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("AI đánh dấu ở Drawing1").is_none());
+    h.state_mut().session.active = 0;
+    h.run_steps(2);
+    assert!(h.query_by_label("AI đánh dấu ở Drawing1").is_some());
+}
+
+#[test]
+fn a_running_chat_and_an_unread_answer_badge_their_tabs() {
+    let fake = online();
+    let mut app = app_with_drawing(&fake);
+    app.session.new_drawing(true);
+    let uids: Vec<u64> = app.session.docs.iter().map(|doc| doc.uid).collect();
+    *fake.tab_chats.borrow_mut() = vec![(uids[0], TabChat::Running), (uids[1], TabChat::Unread)];
+    let mut h = Harness::builder().with_size(vec2(1366.0, 60.0)).build_ui_state(|ui, app: &mut CadApp| crate::chrome::file_tabs(app, ui), app);
+    h.run_steps(2);
+    let running = h.get_by_label("Trợ lý đang làm việc ở bản vẽ này").rect();
+    let unread = h.get_by_label("Trợ lý đã trả lời").rect();
+    assert!(h.get_by_label("Drawing1").rect().contains(running.center()), "{running:?}");
+    assert!(h.get_by_label("Drawing2").rect().contains(unread.center()), "{unread:?}");
+    fake.tab_chats.borrow_mut().clear();
+    h.run_steps(2);
+    assert!(h.query_by_label("Trợ lý đang làm việc ở bản vẽ này").is_none());
+    assert!(h.query_by_label("Trợ lý đã trả lời").is_none());
+}
+
+fn check_row(verdict: Verdict, requirement: &str) -> CheckRow {
+    CheckRow { verdict, requirement: requirement.into(), evidence: format!("Bằng chứng: {requirement}"), at: None }
+}
+
+fn check_report(id: &str, status: CheckStatus, stale: bool, rows: Vec<CheckRow>) -> CheckReport {
+    CheckReport { id: id.into(), status, stale, rows, fix_sent: false }
+}
+
+/// Drafter chat `c1` holds `messages`; its switch is on.
+fn drafter_chat(fake: &Rc<Fake>, messages: Vec<ChatMessage>) {
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.messages = messages;
+        chat.auto_check = Some(true);
+    }
+}
+
+/// A panel tall enough that a long report is laid out whole.
+fn tall(app: CadApp) -> Harness<'static, CadApp> {
+    let mut h = Harness::builder().with_size(vec2(400.0, 2400.0)).build_ui_state(|ui, app: &mut CadApp| body(app, ui), app);
+    h.run_steps(3);
+    h
+}
+
+fn write(tool: &str, refusal: Option<&str>) -> LedgerWrite {
+    LedgerWrite { tool: tool.into(), ok: refusal.is_none(), refusal: refusal.map(str::to_owned) }
+}
+
+#[test]
+fn the_ledger_card_shows_the_turn_record() {
+    let mut refused: Vec<LedgerWrite> = (1..=6).map(|n| write("cad_apply", Some(&format!("ops[{n}] (raw): bị từ chối")))).collect();
+    refused.insert(0, write("cad_apply", None));
+    let drew = Ledger {
+        writes: refused,
+        checks: vec![
+            LedgerCheck { status: LedgerCheckStatus::NotChecked, checked: 0, scope: "vùng vừa vẽ".into() },
+            LedgerCheck { status: LedgerCheckStatus::Passed, checked: 12, scope: "rules: all; window: whole drawing".into() },
+        ],
+        wrote_after_last_check: true,
+        independent: IndependentCheck::Started,
+    };
+    let talked = Ledger { writes: Vec::new(), checks: Vec::new(), wrote_after_last_check: false, independent: IndependentCheck::Skipped };
+    let cases = [
+        (
+            drew,
+            vec![
+                "Lệnh sửa bản vẽ: 1 thành công, 6 bị từ chối",
+                "– cad_apply: ops[1] (raw): bị từ chối",
+                "– cad_apply: ops[5] (raw): bị từ chối",
+                "– … và 1 lệnh khác",
+                "Kiểm tra 1: KHÔNG KIỂM ĐƯỢC GÌ, 0 đối tượng, vùng vừa vẽ",
+                "Kiểm tra 2: đạt, 12 đối tượng, rules: all; window: whole drawing",
+                "Sửa sau lần kiểm cuối: có (chưa kiểm sau lần sửa cuối)",
+                "Kiểm tra độc lập: đã bắt đầu",
+            ],
+            vec!["– cad_apply: ops[6] (raw): bị từ chối"],
+        ),
+        (
+            talked,
+            vec!["Lệnh sửa bản vẽ: không có", "Kiểm tra: không có", "Kiểm tra độc lập: không chạy vì lượt này không sửa bản vẽ"],
+            vec!["Sửa sau lần kiểm cuối: không", "Sửa sau lần kiểm cuối: có (chưa kiểm sau lần sửa cuối)"],
+        ),
+    ];
+    for (ledger, shown, absent) in cases {
+        let fake = online();
+        drafter_chat(&fake, vec![ChatMessage::Assistant("Đã vẽ.".into()), ChatMessage::Ledger(ledger)]);
+        let h = harness(app_with(&fake), 400.0);
+        assert!(h.query_by_label("Bản ghi lượt này (do hệ thống lập)").is_some());
+        let answer = h.get_by_label("Đã vẽ.").rect();
+        for line in shown {
+            let row = h.query_by_label(line).unwrap_or_else(|| panic!("no line {line}")).rect();
+            assert!(row.top() >= answer.bottom(), "{line} is after the answer");
+        }
+        for line in absent {
+            assert!(h.query_by_label(line).is_none(), "{line}");
+        }
+    }
+}
+
+#[test]
+fn every_unchecked_row_is_drawn() {
+    use Verdict::{Fail, Pass, Unchecked};
+    let verdicts = [Pass, Unchecked, Fail, Unchecked, Pass, Unchecked, Fail, Unchecked, Pass, Unchecked, Fail, Pass];
+    let rows = verdicts.iter().enumerate().map(|(i, verdict)| check_row(*verdict, &format!("Yêu cầu {}", i + 1))).collect();
+    let fake = online();
+    drafter_chat(&fake, vec![ChatMessage::Check(check_report("k1", CheckStatus::Completed, false, rows))]);
+    let h = tall(app_with(&fake));
+    assert!(h.query_by_label("Kiểm tra độc lập").is_some());
+    assert_eq!(h.query_all_by_label("CHƯA KIỂM ĐƯỢC").count(), 5);
+    assert_eq!(h.query_all_by_label("KHÔNG ĐẠT").count(), 3);
+    assert_eq!(h.query_all_by_label("ĐẠT").count(), 4);
+    let mut above = f32::MIN;
+    for n in 1..=12 {
+        let requirement = format!("Yêu cầu {n}");
+        let row = h.query_by_label(&requirement).unwrap_or_else(|| panic!("{requirement} is not shown")).rect();
+        assert!(row.top() > above, "{requirement} keeps its place");
+        above = row.top();
+        assert!(h.query_by_label(&format!("Bằng chứng: {requirement}")).is_some(), "the evidence of {requirement}");
+    }
+    assert!(h.query_by_label("Tổng: 4 đạt, 3 không đạt, 5 chưa kiểm được.").is_some());
+}
+
+#[test]
+fn a_stale_report_is_labelled() {
+    let fake = online();
+    let rows = vec![check_row(Verdict::Fail, "Cửa D1 rộng 900")];
+    drafter_chat(&fake, vec![ChatMessage::Check(check_report("k1", CheckStatus::Completed, true, rows))]);
+    let h = harness(app_with(&fake), 400.0);
+    let stale = h.get_by_label("Bản vẽ đã thay đổi sau khi kiểm tra bắt đầu.").rect();
+    let row = h.get_by_label("Cửa D1 rộng 900").rect();
+    assert!(stale.bottom() <= row.top(), "above the rows: {stale:?} {row:?}");
+    assert!(h.query_by_label("KHÔNG ĐẠT").is_some(), "its rows still show");
+}
+
+#[test]
+fn a_failed_check_shows_no_verdict() {
+    let fake = online();
+    drafter_chat(&fake, vec![ChatMessage::Check(check_report("k1", CheckStatus::Failed, false, Vec::new()))]);
+    let mut h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Kiểm tra độc lập không hoàn tất.").is_some());
+    for verdict in ["ĐẠT", "KHÔNG ĐẠT", "CHƯA KIỂM ĐƯỢC", "Tổng: 0 đạt, 0 không đạt, 0 chưa kiểm được.", "Sửa các mục không đạt"]
+    {
+        assert!(h.query_by_label(verdict).is_none(), "{verdict}");
+    }
+    h.get_by_label("Kiểm tra lại").click();
+    h.run_steps(2);
+    assert_eq!(fake.check_runs.get(), 1);
+}
+
+#[test]
+fn the_fix_button_exists_only_for_a_usable_report_with_a_failed_row() {
+    let failed = || vec![check_row(Verdict::Fail, "Cửa D1 rộng 900"), check_row(Verdict::Pass, "Tường dày 200")];
+    let passed = || vec![check_row(Verdict::Pass, "Tường dày 200"), check_row(Verdict::Unchecked, "Chiều cao cửa")];
+    let sent = CheckReport { fix_sent: true, ..check_report("k1", CheckStatus::Completed, false, failed()) };
+    let cases = [
+        ("usable, failed row", vec![check_report("k1", CheckStatus::Completed, false, failed())], true),
+        ("no failed row", vec![check_report("k1", CheckStatus::Completed, false, passed())], false),
+        ("stale", vec![check_report("k1", CheckStatus::Completed, true, failed())], false),
+        ("failed check", vec![check_report("k1", CheckStatus::Failed, false, Vec::new())], false),
+        ("running", vec![check_report("k1", CheckStatus::Running, false, Vec::new())], false),
+        ("already asked", vec![sent], false),
+        (
+            "an older report",
+            vec![check_report("k1", CheckStatus::Completed, false, failed()), check_report("k2", CheckStatus::Completed, false, passed())],
+            false,
+        ),
+    ];
+    for (case, reports, shown) in cases {
+        let fake = online();
+        drafter_chat(&fake, reports.into_iter().map(ChatMessage::Check).collect());
+        let h = harness(app_with(&fake), 400.0);
+        assert_eq!(h.query_by_label("Sửa các mục không đạt").is_some(), shown, "{case}");
+        assert_eq!(h.query_all_by_label("Kiểm tra lại").count(), 1, "{case}: under the latest report only");
+        if case == "running" {
+            assert!(h.query_by_label("Đang kiểm tra…").is_some());
+            assert!(disabled(&h, "Kiểm tra lại"), "a running check is not started again");
+        }
+    }
+}
+
+#[test]
+fn pressing_it_sends_the_fixed_sentence_once() {
+    let fake = online();
+    let rows = vec![check_row(Verdict::Fail, "Cửa D1 rộng 900")];
+    drafter_chat(&fake, vec![ChatMessage::Check(check_report("k1", CheckStatus::Completed, false, rows))]);
+    let mut h = harness(app_with(&fake), 400.0);
+    assert_eq!(fake.fixes.get(), 0, "nothing is sent without a press");
+    h.get_by_label("Sửa các mục không đạt").click();
+    h.run_steps(5);
+    assert_eq!(fake.fixes.get(), 1);
+    assert!(fake.sent.borrow().is_empty(), "the host sends it, as the user's message");
+    assert_eq!(super::check::FIX_FAILED, "Sửa các mục KHÔNG ĐẠT trong báo cáo kiểm tra độc lập.");
+}
+
+#[test]
+fn the_switch_reads_and_sets_auto_check() {
+    let fake = online();
+    drafter_chat(&fake, Vec::new());
+    let mut h = harness(app_with(&fake), 400.0);
+    h.get_by_label("Tự kiểm tra sau mỗi lượt vẽ").click();
+    h.run_steps(2);
+    assert_eq!(*fake.auto_checks.borrow(), [false]);
+    assert!(fake.sent.borrow().is_empty());
+    let head = online();
+    let h = harness(app_with(&head), 400.0);
+    assert!(h.query_by_label("Tự kiểm tra sau mỗi lượt vẽ").is_none(), "a chat without checks has no switch");
+}
+
+/// Check `k1`'s two marks on tab `uid`, and its report in the open chat.
+fn check_with_marks(fake: &Rc<Fake>, app: &mut CadApp, uid: u64) {
+    app.ai_checks.insert(uid, crate::AiCheckMarks { check: "k1".into(), marks: two_marks() });
+    let rows = vec![check_row(Verdict::Fail, "Cửa D1 rộng 900")];
+    drafter_chat(fake, vec![ChatMessage::Check(check_report("k1", CheckStatus::Completed, false, rows))]);
+}
+
+#[test]
+fn a_checks_marks_are_listed_under_its_report_and_not_in_the_turn_card() {
+    let (fake, mut app, uid) = app_with_agent_drawing();
+    check_with_marks(&fake, &mut app, uid);
+    let mut h = harness(app, 400.0);
+    let report = h.get_by_label("Kiểm tra độc lập").rect();
+    let turn = h.get_by_label("AI đã vẽ ở Drawing2").rect();
+    let row = h.get_by_label("2. Cửa D3 chạm tủ").rect();
+    assert!(row.top() > report.bottom() && row.bottom() < turn.top(), "under its report: {report:?} {row:?} {turn:?}");
+    assert!(h.query_by_label("Đánh dấu của AI").is_none(), "the turn card lists its own marks only");
+    h.get_by_label("2. Cửa D3 chạm tủ").click();
+    h.run_steps(3);
+    assert_eq!(active_title(h.state()), "Drawing2", "a mark row goes to the check's tab");
+    let (x, y) = view_center(h.state());
+    assert!((x - 50.0).abs() < 1e-6 && (y - 25.0).abs() < 1e-6, "zoomed to the window: {x},{y}");
+}
+
+#[test]
+fn keep_and_discard_leave_them_listed() {
+    for button in ["Giữ", "Bỏ"] {
+        let (fake, mut app, uid) = app_with_agent_drawing();
+        check_with_marks(&fake, &mut app, uid);
+        let mut h = harness(app, 400.0);
+        h.get_by_label(button).click();
+        h.run_steps(3);
+        assert!(h.state().ai_turns.is_empty(), "{button} ends the turn's card");
+        assert_eq!(h.state().ai_checks.get(&uid).map(|held| held.marks.len()), Some(2), "{button}");
+        assert!(h.query_by_label("1. Chỗ hở tường trục B").is_some(), "{button}");
+    }
+}
+
+#[test]
+fn bo_danh_dau_removes_them() {
+    let (fake, mut app, uid) = app_with_agent_drawing();
+    check_with_marks(&fake, &mut app, uid);
+    let mut h = harness(app, 400.0);
+    h.get_by_label("Bỏ đánh dấu").click();
+    h.run_steps(3);
+    assert!(!h.state().ai_checks.contains_key(&uid));
+    assert!(h.query_by_label("1. Chỗ hở tường trục B").is_none());
+    assert!(h.query_by_label("Bỏ đánh dấu").is_none());
+    assert_eq!(h.state().ai_turns.len(), 1, "the turn's card stays");
+    assert!(h.query_by_label("Kiểm tra độc lập").is_some(), "the report stays");
 }

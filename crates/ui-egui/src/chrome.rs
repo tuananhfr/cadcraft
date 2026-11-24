@@ -221,10 +221,14 @@ pub fn file_tabs(app: &mut CadApp, ui: &mut egui::Ui) {
         }
         let mut switch_to = None;
         let mut close = None;
-        let titles: Vec<(usize, String, bool, bool)> =
-            app.session.docs.iter().enumerate().map(|(i, d)| (i, d.title.clone(), d.is_dirty(), i == app.session.active)).collect();
-        for (i, title, dirty, active) in titles {
+        let titles: Vec<(usize, u64, String, bool, bool)> =
+            app.session.docs.iter().enumerate().map(|(i, d)| (i, d.uid, d.title.clone(), d.is_dirty(), i == app.session.active)).collect();
+        let chats = app.services.assistant.as_ref().map(|host| host.tab_chats()).unwrap_or_default();
+        for (i, uid, title, dirty, active) in titles {
             let (c, x, resp) = tab(ui, &title, dirty, active && !app.ui.start_tab, true, 170.0, ui.id().with(("tab", i)));
+            if let Some((_, chat)) = chats.iter().find(|(tab, _)| *tab == uid) {
+                chat_dot(ui, resp.rect, *chat, resp.id.with("chat"));
+            }
             crate::shortcut_menus::attach(app, &resp, |app| crate::shortcut_menus::drawing_tab_entries(app, i));
             if c {
                 switch_to = Some(i);
@@ -241,6 +245,22 @@ pub fn file_tabs(app: &mut CadApp, ui: &mut egui::Ui) {
             app.request_close(Some(i));
         }
     });
+}
+
+/// The dot in a drawing tab's corner while the assistant works in that drawing's chat, or has
+/// answered there while another tab was in view.
+fn chat_dot(ui: &mut egui::Ui, tab: Rect, chat: crate::assistant::TabChat, id: egui::Id) {
+    let t = Tokens::get();
+    let (color, tip) = match chat {
+        crate::assistant::TabChat::Running => (t.ai_highlight, crate::tl!("Trợ lý đang làm việc ở bản vẽ này")),
+        crate::assistant::TabChat::Unread => (t.accent, crate::tl!("Trợ lý đã trả lời")),
+        crate::assistant::TabChat::Idle => return,
+    };
+    let at = pos2(tab.left() + 4.0, tab.top() + 5.0);
+    ui.painter().circle_filled(at, 2.5, color);
+    let resp = ui.interact(Rect::from_center_size(at, vec2(8.0, 8.0)), id, Sense::hover());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, tip));
+    resp.on_hover_text(tip);
 }
 
 /// `text` laid out on one line no wider than `max_width`, ending in "…" when it had to be cut;

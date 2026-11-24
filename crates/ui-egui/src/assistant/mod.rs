@@ -5,6 +5,7 @@
 mod approval;
 mod attachments;
 mod chat_list;
+pub mod check;
 mod delegate;
 mod form;
 pub mod host;
@@ -18,6 +19,7 @@ mod viewer;
 
 pub use host::AssistantHost;
 pub use model::{
-    Agent, AgentChoice, Approval, ApprovalDecision, ChatLink, ChatMessage, ChatSummary, Conversation, DelegateCard, DelegateStatus, DelegateTask,
-    FieldKind, FileFetch, FormCard, FormField, FormState, Project, ProjectChoice, SearchHit, StepStatus, Upload, UploadStatus,
+    Agent, AgentChoice, Approval, ApprovalDecision, ChatKind, ChatLink, ChatMessage, ChatSummary, CheckReport, CheckRow, CheckStatus, Conversation,
+    DelegateCard, DelegateStatus, DelegateTask, FieldKind, FileFetch, FormCard, FormField, FormState, IndependentCheck, Ledger, LedgerCheck,
+    LedgerCheckStatus, LedgerWrite, Project, ProjectChoice, ReadOnly, SearchHit, StepStatus, TabChat, Upload, UploadStatus, Verdict,
 };

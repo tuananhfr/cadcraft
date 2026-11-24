@@ -1,4 +1,4 @@
-//! Frames of the pi-core device protocol (`picore: 1` to `picore: 4`): one JSON object per
+//! Frames of the pi-core device protocol (`picore: 1` to `picore: 5`): one JSON object per
 //! WebSocket text frame. Protocol 2 adds the tab in view (`state.view`), a target tab per request
 //! (`req.drawing`), the tab a request ran on (`res.drawing`) and the `list_drawings` tool.
 //! Protocol 3 adds `turn_end` (an agent turn ended) and tabs opened in the background
@@ -6,7 +6,9 @@
 //! (`state.active`), and which drawing is in view and what AI drew in it (`view.drawing`, `view.ai`),
 //! the chat a request's turn belongs to (`req.turn`), what the user approved for a request
 //! (`req.confirm`), how a turn ended (`turn_end.status`), and the user's discard of an AI turn
-//! (`discarded`).
+//! (`discarded`). Protocol 5 names the drawing a request must run in by its key (`req.drawingKey`),
+//! the independent check a request belongs to (`req.check`), and whether a request edited the
+//! drawing (`res.edited`).
 
 use cadcraft_ui_egui::AiDiscard;
 use serde::{Deserialize, Serialize};
@@ -16,7 +18,8 @@ pub const PROTOCOL_1: u32 = 1;
 pub const PROTOCOL_2: u32 = 2;
 pub const PROTOCOL_3: u32 = 3;
 pub const PROTOCOL_4: u32 = 4;
-pub const PROTOCOL_LATEST: u32 = PROTOCOL_4;
+pub const PROTOCOL_5: u32 = 5;
+pub const PROTOCOL_LATEST: u32 = PROTOCOL_5;
 
 /// Exact model-facing texts of the pi-core contract.
 pub const TIMEOUT_MESSAGE: &str = "The command took longer than 60 s; it may or may not have been applied. Inspect the drawing first.";
@@ -25,6 +28,9 @@ pub const BUSY_MESSAGE: &str = "The user is in the middle of a command in UbotCA
 pub const TOO_MANY_MESSAGE: &str = "UbotCAD has too many pi-core requests waiting; try again in a moment.";
 pub const BACKGROUND_PROMPT_MESSAGE: &str =
     "The command stopped at a prompt on a drawing the user is not looking at, so it was cancelled. Send the whole command in one cad_command.";
+pub const DRAWING_CLOSED_MESSAGE: &str = "No open tab of this window holds this chat's drawing.";
+pub const AMBIGUOUS_DRAWING_MESSAGE: &str = "Several open tabs of this window hold this chat's drawing.";
+pub const CHECK_READS_ONLY_MESSAGE: &str = "A check only reads the drawing.";
 
 /// The tab the user is looking at: its `DocState::uid` in decimal and its title; from protocol 4
 /// also its drawing and what AI drew in it.
@@ -71,6 +77,10 @@ pub enum ErrorCode {
     Timeout,
     BadRequest,
     Internal,
+    /// Protocol 5: no open tab holds the request's `drawingKey`.
+    DrawingClosed,
+    /// Protocol 5: several open tabs hold the request's `drawingKey`, none of them the one it names.
+    AmbiguousDrawing,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -135,6 +145,9 @@ enum AppFrame<'a> {
         message: Option<&'a str>,
         #[serde(skip_serializing_if = "Option::is_none")]
         drawing: Option<&'a str>,
+        /// Protocol 5 only.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        edited: Option<bool>,
     },
     /// Protocol 4 only.
     Discarded { session: &'a str, drawing: &'a str, objects: usize, partial: bool },
@@ -157,14 +170,15 @@ pub fn state(protocol: u32, can_edit: bool, active: bool, view: Option<&View>) -
     encode(&AppFrame::State { can_edit, active: None, view: (protocol >= PROTOCOL_2).then_some(view.as_ref()) })
 }
 
-/// `drawing` is the tab the request ran on; only an `ok` reply carries it.
-pub fn res(id: &str, reply: &Reply, drawing: Option<&str>) -> String {
+/// `drawing` is the tab the request ran on; only an `ok` reply carries it. `edited` (protocol 5):
+/// whether the request changed the drawing.
+pub fn res(id: &str, reply: &Reply, drawing: Option<&str>, edited: Option<bool>) -> String {
     encode(&match reply {
         Reply::Done { result, file } => {
-            AppFrame::Res { id, ok: true, result: Some(result), file: file.as_ref(), error: None, message: None, drawing }
+            AppFrame::Res { id, ok: true, result: Some(result), file: file.as_ref(), error: None, message: None, drawing, edited }
         }
         Reply::Refused { error, message } => {
-            AppFrame::Res { id, ok: false, result: None, file: None, error: Some(*error), message: Some(message), drawing: None }
+            AppFrame::Res { id, ok: false, result: None, file: None, error: Some(*error), message: Some(message), drawing: None, edited }
         }
     })
 }
@@ -184,6 +198,8 @@ pub enum TurnStatus {
 
 /// Characters a `req.turn` may have, as a chat session id from pi-core.
 const TURN_CHARS: usize = 128;
+/// Characters a `req.check` may have.
+const CHECK_CHARS: usize = 128;
 
 /// A `req` from pi-core.
 #[derive(Clone, Debug, PartialEq)]
@@ -201,6 +217,10 @@ pub struct Request {
     pub turn: Option<String>,
     /// Protocol 4: actions the user approved for this request, e.g. "erase".
     pub confirm: Vec<String>,
+    /// Protocol 5: the key of the drawing the request must run in.
+    pub drawing_key: Option<String>,
+    /// Protocol 5: the independent check this request belongs to.
+    pub check: Option<String>,
 }
 
 /// What a server frame asks for.
@@ -273,7 +293,18 @@ pub fn parse(text: &str) -> ServerFrame {
                 }
                 Some(_) => return ServerFrame::BadRequest { id, message: "confirm must be a list of strings".into() },
             };
-            ServerFrame::Request(Request { id, session, tool, arguments, drawing, background, turn, confirm })
+            // Parsed whatever the protocol; the runner ignores both below protocol 5.
+            let drawing_key = match frame.get("drawingKey") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(key)) if cadcraft_engine::doc::valid_agent_key(key) => Some(key.clone()),
+                Some(_) => return ServerFrame::BadRequest { id, message: "`drawingKey` must be 32 lowercase hex digits.".into() },
+            };
+            let check = match frame.get("check") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(check)) if (1..=CHECK_CHARS).contains(&check.chars().count()) => Some(check.clone()),
+                Some(_) => return ServerFrame::BadRequest { id, message: "`check` must be a string of 1 to 128 characters.".into() },
+            };
+            ServerFrame::Request(Request { id, session, tool, arguments, drawing, background, turn, confirm, drawing_key, check })
         }
         _ => ServerFrame::Ignored,
     }
@@ -296,13 +327,13 @@ mod tests {
         );
         assert_eq!(value(&state(1, false, false, None)), json!({"t": "state", "canEdit": false}));
         let done = Reply::Done { result: json!({"content": []}), file: None };
-        assert_eq!(value(&res("a", &done, None)), json!({"t": "res", "id": "a", "ok": true, "result": {"content": []}}));
+        assert_eq!(value(&res("a", &done, None, None)), json!({"t": "res", "id": "a", "ok": true, "result": {"content": []}}));
         let saved = Reply::Done { result: json!({"content": []}), file: Some(SavedFile { name: "a.pdf".into(), data: "QQ==".into() }) };
-        assert_eq!(value(&res("b", &saved, None))["file"], json!({"name": "a.pdf", "data": "QQ=="}));
+        assert_eq!(value(&res("b", &saved, None, None))["file"], json!({"name": "a.pdf", "data": "QQ=="}));
         let refused = Reply::refused(ErrorCode::OtherTab, "m");
-        assert_eq!(value(&res("c", &refused, None)), json!({"t": "res", "id": "c", "ok": false, "error": "other_tab", "message": "m"}));
-        assert_eq!(value(&res("d", &Reply::refused(ErrorCode::NoDrawing, ""), None))["error"], "no_drawing");
-        assert_eq!(value(&res("e", &Reply::refused(ErrorCode::BadRequest, ""), None))["error"], "bad_request");
+        assert_eq!(value(&res("c", &refused, None, None)), json!({"t": "res", "id": "c", "ok": false, "error": "other_tab", "message": "m"}));
+        assert_eq!(value(&res("d", &Reply::refused(ErrorCode::NoDrawing, ""), None, None))["error"], "no_drawing");
+        assert_eq!(value(&res("e", &Reply::refused(ErrorCode::BadRequest, ""), None, None))["error"], "bad_request");
     }
 
     fn plain_view(id: &str, title: &str) -> View {
@@ -311,7 +342,7 @@ mod tests {
 
     #[test]
     fn hello_says_the_latest_protocol() {
-        assert_eq!(PROTOCOL_LATEST, 4);
+        assert_eq!(PROTOCOL_LATEST, 5);
         let hello = value(&hello(PROTOCOL_3, "0.10.21", false, "PC", None));
         assert_eq!(hello, json!({"t": "hello", "protocol": 3, "app": "0.10.21", "canEdit": false, "name": "PC"}));
         let view = plain_view("7", "A");
@@ -401,6 +432,41 @@ mod tests {
     }
 
     #[test]
+    fn parses_drawing_key_and_check() {
+        let ServerFrame::Request(request) = parse(&format!(r#"{REQ},"drawingKey":"{KEY}","check":"c-1"}}"#)) else { panic!("not a request") };
+        assert_eq!((request.drawing_key.as_deref(), request.check.as_deref()), (Some(KEY), Some("c-1")));
+        let ServerFrame::Request(request) = parse(&format!(r#"{REQ},"drawingKey":null}}"#)) else { panic!("not a request") };
+        assert_eq!((request.drawing_key, request.check), (None, None));
+        let frame = |check: String| json!({"t": "req", "id": "1", "session": "s", "tool": "t", "check": check}).to_string();
+        assert!(matches!(parse(&frame("ữ".repeat(128))), ServerFrame::Request(r) if r.check.is_some()), "128 characters, not bytes");
+        for check in [String::new(), "a".repeat(129)] {
+            assert!(matches!(parse(&frame(check.clone())), ServerFrame::BadRequest { .. }), "{check}");
+        }
+    }
+
+    #[test]
+    fn a_malformed_drawing_key_is_a_bad_request() {
+        for key in [json!("0123456789ABCDEF0123456789ABCDEF"), json!("0123"), json!(7), json!(""), json!(format!("{KEY}0"))] {
+            let frame = json!({"t": "req", "id": "1", "session": "s", "tool": "t", "drawingKey": key}).to_string();
+            assert_eq!(
+                parse(&frame),
+                ServerFrame::BadRequest { id: "1".into(), message: "`drawingKey` must be 32 lowercase hex digits.".into() },
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn res_5_carries_edited() {
+        let done = Reply::Done { result: json!({"content": []}), file: None };
+        assert_eq!(value(&res("a", &done, Some("7"), Some(true)))["edited"], true);
+        assert_eq!(value(&res("a", &done, Some("7"), Some(false)))["edited"], false);
+        assert!(value(&res("a", &done, Some("7"), None)).get("edited").is_none());
+        assert_eq!(value(&res("b", &Reply::refused(ErrorCode::DrawingClosed, "m"), None, Some(false)))["error"], "drawing_closed");
+        assert_eq!(value(&res("c", &Reply::refused(ErrorCode::AmbiguousDrawing, "m"), None, None))["error"], "ambiguous_drawing");
+    }
+
+    #[test]
     fn req_refuses_a_long_turn() {
         let frame = |turn: String| json!({"t": "req", "id": "1", "session": "s", "tool": "t", "turn": turn}).to_string();
         assert!(matches!(parse(&frame("a".repeat(129))), ServerFrame::BadRequest { .. }));
@@ -445,9 +511,9 @@ mod tests {
     #[test]
     fn res_carries_the_tab_it_ran_on() {
         let done = Reply::Done { result: json!({"content": []}), file: None };
-        assert_eq!(value(&res("a", &done, Some("7"))), json!({"t": "res", "id": "a", "ok": true, "result": {"content": []}, "drawing": "7"}));
+        assert_eq!(value(&res("a", &done, Some("7"), None)), json!({"t": "res", "id": "a", "ok": true, "result": {"content": []}, "drawing": "7"}));
         let refused = Reply::refused(ErrorCode::Busy, "m");
-        assert!(value(&res("b", &refused, Some("7"))).get("drawing").is_none(), "only an ok reply names its tab");
+        assert!(value(&res("b", &refused, Some("7"), None)).get("drawing").is_none(), "only an ok reply names its tab");
     }
 
     #[test]
@@ -476,7 +542,9 @@ mod tests {
                 drawing: None,
                 background: false,
                 turn: None,
-                confirm: Vec::new()
+                confirm: Vec::new(),
+                drawing_key: None,
+                check: None
             })
         );
         assert!(matches!(parse(r#"{"t":"req","id":"1","session":"s","tool":"t"}"#), ServerFrame::Request(r) if r.arguments == json!({})));

@@ -48,11 +48,8 @@ fn rows(chats: &[ChatSummary], query: &str, hits: Option<&[SearchHit]>) -> Vec<(
         chats.iter().filter(|chat| title(chat).to_lowercase().contains(&needle)).map(|chat| (chat.clone(), snippet(&chat.id))).collect();
     for hit in hits.unwrap_or_default() {
         if !rows.iter().any(|(chat, _)| chat.id == hit.id) {
-            let known = chats.iter().find(|chat| chat.id == hit.id);
-            let updated = known.map(|chat| chat.updated.clone()).unwrap_or_default();
-            let this_drawing = known.is_some_and(|chat| chat.this_drawing);
-            let project_id = known.and_then(|chat| chat.project_id.clone());
-            rows.push((ChatSummary { id: hit.id.clone(), title: hit.title.clone(), updated, this_drawing, project_id }, Some(hit.snippet.clone())));
+            let known = chats.iter().find(|chat| chat.id == hit.id).cloned().unwrap_or_default();
+            rows.push((ChatSummary { id: hit.id.clone(), title: hit.title.clone(), ..known }, Some(hit.snippet.clone())));
         }
     }
     rows
@@ -68,7 +65,7 @@ fn headed(mut rows: Vec<(ChatSummary, Option<String>)>) -> Vec<(Option<&'static 
     rows.into_iter()
         .map(|row| {
             let group = row.0.this_drawing;
-            let header = (last != Some(group)).then(|| if group { crate::tl!("Bản vẽ này") } else { crate::tl!("Chat khác") });
+            let header = (last != Some(group)).then(|| if group { crate::tl!("Bản vẽ này") } else { crate::tl!("Bản vẽ khác") });
             last = Some(group);
             (header, row)
         })
@@ -126,6 +123,9 @@ pub(super) fn show(
                     ui.close();
                 }
             });
+            if let Some(drawing) = &chat.drawing_title {
+                ui.add(egui::Label::new(RichText::new(drawing).small().color(t.text_dim)).truncate());
+            }
             if let Some(snippet) = snippet {
                 ui.add(egui::Label::new(RichText::new(snippet).small().color(t.text_dim)).truncate());
             }
@@ -217,19 +217,24 @@ mod tests {
     #[test]
     fn an_unnamed_chat_has_a_stand_in_title() {
         assert_eq!(
-            title(&ChatSummary { id: "1".into(), title: " ".into(), updated: String::new(), this_drawing: false, project_id: None }),
+            title(&ChatSummary { id: "1".into(), title: " ".into(), updated: String::new(), this_drawing: false, ..Default::default() }),
             "Chat chưa đặt tên"
         );
         assert_eq!(
-            title(&ChatSummary { id: "1".into(), title: "Lưới trục".into(), updated: String::new(), this_drawing: false, project_id: None }),
+            title(&ChatSummary { id: "1".into(), title: "Lưới trục".into(), updated: String::new(), this_drawing: false, ..Default::default() }),
             "Lưới trục"
         );
     }
 
     #[test]
     fn title_matches_come_first_then_the_other_hits() {
-        let chat =
-            |id: &str, title: &str| ChatSummary { id: id.into(), title: title.into(), updated: String::new(), this_drawing: false, project_id: None };
+        let chat = |id: &str, title: &str| ChatSummary {
+            id: id.into(),
+            title: title.into(),
+            updated: String::new(),
+            this_drawing: false,
+            ..Default::default()
+        };
         let chats = [chat("c1", "Nhà phố"), chat("c2", "Biệt thự"), chat("c3", "Phố cổ")];
         let hits = [SearchHit { id: "c2".into(), title: "Biệt thự".into(), snippet: "…phố…".into() }];
         let ids: Vec<_> = rows(&chats, " PHỐ ", Some(&hits)).into_iter().map(|(chat, snippet)| (chat.id, snippet)).collect();
@@ -240,11 +245,11 @@ mod tests {
     #[test]
     fn chats_of_the_drawing_come_first_under_their_header() {
         let chat = |id: &str, this_drawing: bool| {
-            (ChatSummary { id: id.into(), title: id.into(), updated: String::new(), this_drawing, project_id: None }, None)
+            (ChatSummary { id: id.into(), title: id.into(), updated: String::new(), this_drawing, ..Default::default() }, None)
         };
         let shown: Vec<_> =
             headed(vec![chat("c1", false), chat("c2", true), chat("c3", false)]).into_iter().map(|(header, (chat, _))| (header, chat.id)).collect();
-        assert_eq!(shown, [(Some("Bản vẽ này"), "c2".to_owned()), (Some("Chat khác"), "c1".to_owned()), (None, "c3".to_owned())]);
+        assert_eq!(shown, [(Some("Bản vẽ này"), "c2".to_owned()), (Some("Bản vẽ khác"), "c1".to_owned()), (None, "c3".to_owned())]);
         assert_eq!(headed(vec![chat("c1", false)])[0].0, None, "no headers without a chat of the drawing");
     }
 }

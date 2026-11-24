@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use super::model::{AgentChoice, ApprovalDecision, ChatLink, ChatSummary, Conversation, FileFetch, FormState, ProjectChoice, SearchHit, Upload};
+use super::model::{
+    AgentChoice, ApprovalDecision, ChatLink, ChatSummary, Conversation, FileFetch, FormState, ProjectChoice, SearchHit, TabChat, Upload,
+};
 
 pub trait AssistantHost {
     /// The chat connection's state.
@@ -15,23 +17,22 @@ pub trait AssistantHost {
     /// Asks for the chat list again (the chat history opened); [`Self::chats`] keeps the last
     /// list until the answer.
     fn reload_chats(&self);
-    /// The chat of the drawing in view that the panel offers instead of opening it (a chat was
-    /// running or the input held text when the drawing came into view).
-    fn drawing_chat(&self) -> Option<ChatSummary>;
-    /// The open chat, if any.
+    /// For the tab strip: each tab (`DocState::uid`) whose chat runs or has an answer the user has not seen.
+    fn tab_chats(&self) -> Vec<(u64, TabChat)>;
+    /// The chat of the tab in view, if any.
     fn current(&self) -> Option<Conversation>;
-    /// Opens chat `id` (its history, then its live run), or a new empty chat with `None`.
+    /// Opens chat `id` (its history, then its live run), or a new empty chat with `None`, on the tab in view.
     fn open_chat(&self, id: Option<&str>);
-    /// Sends `text` in the open chat, starting a new chat when none is open; mid-run it steers the run.
-    /// `pointing` is what the user pointed at on the drawing in view (pi-core's `cadPointing`); `files`
-    /// are the pi-core ids of ready uploads, and with them `text` may be empty.
+    /// Sends `text` in the chat of the tab in view, starting a new chat when it has none; mid-run it
+    /// waits for the run's end. `pointing` is what the user pointed at on the drawing in view
+    /// (pi-core's `cadPointing`); `files` are the pi-core ids of ready uploads, and with them `text` may be empty.
     fn send(&self, text: &str, pointing: Option<Value>, files: &[String]);
     /// Starts uploading file `name` for the next message; returns the key its state is read by.
     fn upload(&self, name: &str, bytes: Arc<[u8]>) -> u64;
     fn upload_state(&self, key: u64) -> Option<Upload>;
     /// Drops upload `key` (its chip was removed or sent).
     fn forget_upload(&self, key: u64);
-    /// Stops the open chat's run.
+    /// Stops the run of the chat in view and drops its waiting messages.
     fn stop(&self);
     /// Answers an approval card of the open chat.
     fn approve(&self, approval_id: &str, decision: ApprovalDecision);
@@ -64,4 +65,10 @@ pub trait AssistantHost {
     fn search(&self, query: &str);
     /// The last search's results: `None` until pi-core answers.
     fn search_results(&self) -> Option<Vec<SearchHit>>;
+    /// Sets the open chat's switch "Tự kiểm tra sau mỗi lượt vẽ".
+    fn set_auto_check(&self, on: bool);
+    /// Starts an independent check of the open chat's drawing ("Kiểm tra lại").
+    fn run_check(&self);
+    /// Sends [`super::check::FIX_FAILED`] in the open chat, once per check report with a failed row.
+    fn fix_failed(&self);
 }

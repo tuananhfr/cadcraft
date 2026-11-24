@@ -1,10 +1,11 @@
 //! `ai.mark`: the places pi-core's `cad_mark` shows the user ([`AiMark`]), checked before they
 //! reach the turn's card and the canvas. It is the app's own command, not the engine's, so the
-//! drawing and its undo history stay as they are.
+//! drawing and its undo history stay as they are. An independent check's marks are its own
+//! ([`CadApp::ai_checks`]), not a turn's.
 
 use cadcraft_engine::doc::{Drawing, Handle};
 use cadcraft_engine::geom::Vec2;
-use cadcraft_ui_egui::{AiMark, AiMarkShape};
+use cadcraft_ui_egui::{AiCheckMarks, AiMark, AiMarkShape, CadApp};
 use serde_json::Value;
 
 pub const COMMAND: &str = "ai.mark";
@@ -59,6 +60,17 @@ fn handles(value: &Value) -> Result<Vec<Handle>, String> {
         .and_then(|list| list.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
         .ok_or_else(|| format!("`handles` must list 1 to {MAX_HANDLES} handles."))?;
     texts.into_iter().map(|text| Handle::parse_hex(text).ok_or_else(|| format!("`{text}` is not a handle."))).collect()
+}
+
+/// `ai.mark` of the check `check` on tab `uid`: the same check adds to its marks there, another
+/// one replaces them.
+pub fn add_check_marks(app: &mut CadApp, uid: u64, check: &str, marks: Vec<AiMark>) {
+    match app.ai_checks.get_mut(&uid) {
+        Some(held) if held.check == check => held.marks.extend(marks),
+        _ => {
+            app.ai_checks.insert(uid, AiCheckMarks { check: check.to_owned(), marks });
+        }
+    }
 }
 
 /// Every marked object must be in the tab's model space, the only space marks are drawn in.

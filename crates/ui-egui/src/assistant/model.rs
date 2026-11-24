@@ -33,6 +33,37 @@ pub struct ChatSummary {
     pub this_drawing: bool,
     /// The CAD project the chat belongs to.
     pub project_id: Option<String>,
+    pub kind: ChatKind,
+    /// The title of the drawing the chat belongs to, when it has one.
+    pub drawing_title: Option<String>,
+}
+
+/// Which panel chat a session is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChatKind {
+    /// Bound to one drawing: it takes messages from that drawing's tab.
+    Drafter,
+    /// Made before drafter chats; the panel shows it read only.
+    #[default]
+    Head,
+}
+
+/// How the chat of a drawing tab stands, for the tab strip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabChat {
+    Idle,
+    Running,
+    /// An answer arrived while another tab was in view.
+    Unread,
+}
+
+/// Why the open chat takes no message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReadOnly {
+    /// A [`ChatKind::Head`] chat.
+    OldChat,
+    /// A drafter chat of another drawing, by that drawing's title.
+    OtherDrawing(String),
 }
 
 /// A chat whose messages match a search (`sessions.search`).
@@ -54,14 +85,20 @@ pub struct Conversation {
     pub messages: Vec<ChatMessage>,
     /// The reply being written, until its run ends and it joins `messages`.
     pub streaming: Option<String>,
-    /// A run is going: Stop applies, and a message sent now steers it.
+    /// A run is going: Stop applies, and a message sent now waits for its end.
     pub running: bool,
+    /// Messages sent during a run, posted one by one as the runs before them end.
+    pub waiting: Vec<String>,
+    /// `None` when the user can write in it.
+    pub read_only: Option<ReadOnly>,
     /// Tool calls waiting for the user's decision, oldest first.
     pub approvals: Vec<Approval>,
     /// The chat's history is being loaded.
     pub loading: bool,
     /// Why the last run or request failed, as pi-core said it.
     pub error: Option<String>,
+    /// The switch "Tự kiểm tra sau mỗi lượt vẽ"; `None` for a chat without independent checks.
+    pub auto_check: Option<bool>,
 }
 
 /// One item of a chat, in order.
@@ -89,8 +126,108 @@ pub enum ChatMessage {
     Form(FormCard),
     /// Tasks the assistant handed to other assistants (`delegate`).
     Delegate(DelegateCard),
+    /// What a drafter turn did to the drawing, as the system recorded it, after the turn's answer.
+    Ledger(Ledger),
+    /// An independent check of the drawing, after the turn it followed.
+    Check(CheckReport),
     /// Something only the web app can show (a plan card, a notice…).
     Unsupported,
+}
+
+/// pi-core's record of one drafter turn (its `TurnLedger`): written by the system, not the assistant.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ledger {
+    pub writes: Vec<LedgerWrite>,
+    pub checks: Vec<LedgerCheck>,
+    /// A write succeeded after the turn's last check, or the turn wrote and never checked.
+    pub wrote_after_last_check: bool,
+    pub independent: IndependentCheck,
+}
+
+/// One command of the turn that changed the drawing, or was refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LedgerWrite {
+    pub tool: String,
+    pub ok: bool,
+    /// The first line of the refusal.
+    pub refusal: Option<String>,
+}
+
+/// One check the turn ran on the drawing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LedgerCheck {
+    pub status: LedgerCheckStatus,
+    /// How many objects it looked at.
+    pub checked: u64,
+    pub scope: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LedgerCheckStatus {
+    Passed,
+    Findings,
+    /// It covered nothing: no evidence of a pass.
+    NotChecked,
+    /// Its answer could not be read.
+    Error,
+}
+
+/// Whether the turn started an independent check.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IndependentCheck {
+    Started,
+    /// The turn changed nothing.
+    Skipped,
+    /// The chat's switch is off.
+    Off,
+    NotRun,
+}
+
+/// One independent check of the drawing (pi-core's `cad_checks` row).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckReport {
+    pub id: String,
+    pub status: CheckStatus,
+    /// The drawing changed after the check began.
+    pub stale: bool,
+    /// One per requirement, in the order pi-core sent them; empty unless completed.
+    pub rows: Vec<CheckRow>,
+    /// "Sửa các mục không đạt" was pressed for this check.
+    pub fix_sent: bool,
+}
+
+impl CheckReport {
+    /// A completed report of the drawing as it is, with a failed row nobody asked to fix yet.
+    pub fn fixable(&self) -> bool {
+        self.status == CheckStatus::Completed && !self.stale && !self.fix_sent && self.rows.iter().any(|row| row.verdict == Verdict::Fail)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckStatus {
+    Running,
+    Completed,
+    /// It ended without a report that could be read.
+    Failed,
+    /// A newer turn or check replaced it.
+    Cancelled,
+}
+
+/// One requirement of a check report.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckRow {
+    pub verdict: Verdict,
+    pub requirement: String,
+    pub evidence: String,
+    /// Where on the drawing, as `x, y`.
+    pub at: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Pass,
+    Fail,
+    Unchecked,
 }
 
 /// Where a delegated task stands.

@@ -363,6 +363,13 @@ pub struct AiTurn {
     pub last_edit: std::time::Instant,
 }
 
+/// The marks of the latest independent check of one tab; they are not part of any turn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AiCheckMarks {
+    pub check: String,
+    pub marks: Vec<AiMark>,
+}
+
 /// Turns kept at once; making one more keeps the oldest.
 pub const MAX_AI_TURNS: usize = 8;
 
@@ -407,6 +414,9 @@ pub struct CadApp {
     pub picore: picore::State,
     /// pi-core agent turns awaiting Keep or Discard, oldest first.
     pub ai_turns: Vec<AiTurn>,
+    /// Per tab (`DocState::uid`), the marks of its latest independent check (device protocol 5).
+    /// Keep, Discard and new turns leave them; closing the tab drops them.
+    pub ai_checks: std::collections::HashMap<u64, AiCheckMarks>,
     /// Discards not yet sent to pi-core; the host empties it each frame.
     pub ai_discards: Vec<AiDiscard>,
     /// The "Trợ lý AI" panel's draft, chat list and other view state ([`assistant::panel`]).
@@ -506,6 +516,7 @@ impl CadApp {
             updates: updates::State::default(),
             picore: picore::State::default(),
             ai_turns: Vec::new(),
+            ai_checks: std::collections::HashMap::new(),
             ai_discards: Vec::new(),
             assistant: assistant::panel::State::default(),
             cmd: cmdline::CmdLine::default(),

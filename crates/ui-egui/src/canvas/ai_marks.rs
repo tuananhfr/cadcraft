@@ -1,6 +1,6 @@
 //! The places pi-core's AI marked for the user ([`crate::AiMark`]), drawn over the tab of their
-//! turn as numbered pins, boxes and outlined objects with their labels, and the view a mark row of
-//! the assistant panel goes to.
+//! turn or independent check as numbered pins, boxes and outlined objects with their labels (a
+//! check's in the warning colour), and the view a mark row of the assistant panel goes to.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
@@ -32,6 +32,10 @@ fn id() -> egui::Id {
     egui::Id::new("cadcraft-ai-marks")
 }
 
+fn check_id() -> egui::Id {
+    egui::Id::new("cadcraft-ai-check-marks")
+}
+
 /// Where `mark` is in `doc`; empty for objects no longer there.
 pub(crate) fn mark_bounds(doc: &Drawing, mark: &AiMark) -> Bounds2 {
     match &mark.shape {
@@ -48,13 +52,44 @@ pub(crate) fn view_mark(app: &mut CadApp, index: usize, mark: usize) -> Result<(
     view_on_tab(app, turn.uid, |doc| mark_bounds(doc, &mark))
 }
 
+/// A mark row of a check card: make tab `uid` the active one and zoom to mark `index` of its check.
+pub(crate) fn view_check_mark(app: &mut CadApp, uid: u64, index: usize) -> Result<(), String> {
+    let Some(mark) = app.ai_checks.get(&uid).and_then(|held| held.marks.get(index)).cloned() else { return Ok(()) };
+    view_on_tab(app, uid, |doc| mark_bounds(doc, &mark))
+}
+
+/// The marks drawn on tab `uid`, numbered as their cards list them: its turns' marks, then its
+/// latest check's.
+pub(crate) fn marks_on(app: &CadApp, uid: u64) -> (Vec<(usize, &AiMark)>, Vec<(usize, &AiMark)>) {
+    let turns =
+        app.ai_turns.iter().filter(|turn| turn.uid == uid).flat_map(|turn| turn.marks.iter().enumerate().map(|(i, mark)| (i + 1, mark))).collect();
+    let check = app.ai_checks.get(&uid).into_iter().flat_map(|held| held.marks.iter().enumerate().map(|(i, mark)| (i + 1, mark))).collect();
+    (turns, check)
+}
+
 pub(crate) fn paint(app: &CadApp, ctx: &egui::Context, painter: &egui::Painter, xf: &Xf, rect: Rect) {
     let Ok(st) = app.session.state() else { return };
     if !in_model(st) {
         return;
     }
-    let marks: Vec<(usize, &AiMark)> =
-        app.ai_turns.iter().filter(|turn| turn.uid == st.uid).flat_map(|turn| turn.marks.iter().enumerate().map(|(i, mark)| (i + 1, mark))).collect();
+    let (turns, check) = marks_on(app, st.uid);
+    let t = Tokens::get();
+    paint_set(ctx, painter, xf, rect, st, &turns, t.ai_highlight, id());
+    paint_set(ctx, painter, xf, rect, st, &check, t.warn, check_id());
+}
+
+/// One set of marks in `color`, its outlines cached under `cache_id`.
+#[expect(clippy::too_many_arguments, reason = "one paint pass's context, as `paint` takes it, plus the set and its look")]
+fn paint_set(
+    ctx: &egui::Context,
+    painter: &egui::Painter,
+    xf: &Xf,
+    rect: Rect,
+    st: &cadcraft_engine::DocState,
+    marks: &[(usize, &AiMark)],
+    color: Color32,
+    cache_id: egui::Id,
+) {
     if marks.is_empty() {
         return;
     }
@@ -69,7 +104,7 @@ pub(crate) fn paint(app: &CadApp, ctx: &egui::Context, painter: &egui::Painter, 
     marked.hash(&mut shown);
     let band = xf.scale.max(1e-300).log2().round() as i64;
     let key = (st.uid, st.revision, shown.finish(), band);
-    let mut cache: Cache = ctx.data_mut(|d| d.get_temp(id())).unwrap_or_default();
+    let mut cache: Cache = ctx.data_mut(|d| d.get_temp(cache_id)).unwrap_or_default();
     if cache.key != key || cache.list.is_none() {
         let opts = cadcraft_render::Options { tolerance: 0.5 / xf.scale.max(1e-12), ..Default::default() };
         // A handle the user deleted since the mark is simply not there.
@@ -77,15 +112,15 @@ pub(crate) fn paint(app: &CadApp, ctx: &egui::Context, painter: &egui::Painter, 
         let list = Arc::new(cadcraft_render::build_entities(&st.doc, entities, &opts));
         let bounds = marked.iter().map(|handles| bounds_of(&st.doc, handles)).collect();
         cache = Cache { key, bounds, list: Some(list) };
-        ctx.data_mut(|d| d.insert_temp(id(), cache.clone()));
+        ctx.data_mut(|d| d.insert_temp(cache_id, cache.clone()));
     }
     let t = Tokens::get();
     if let Some(list) = &cache.list {
         let all: Vec<usize> = (0..list.prims.len()).collect();
-        draw_highlight(painter, xf, list, &all, t.ai_highlight, Look { width: 3.0, dashed: false });
+        draw_highlight(painter, xf, list, &all, color, Look { width: 3.0, dashed: false });
     }
     let mut object_bounds = cache.bounds.iter();
-    for (n, mark) in marks {
+    for &(n, mark) in marks {
         let at = match &mark.shape {
             AiMarkShape::At(p) => xf.to_screen(*p),
             AiMarkShape::Window(a, b) => {
@@ -93,7 +128,7 @@ pub(crate) fn paint(app: &CadApp, ctx: &egui::Context, painter: &egui::Painter, 
                 if !r.expand(LABEL_ROOM).intersects(rect) {
                     continue;
                 }
-                painter.rect_stroke(r, 0.0, Stroke::new(2.0, t.ai_highlight), StrokeKind::Middle);
+                painter.rect_stroke(r, 0.0, Stroke::new(2.0, color), StrokeKind::Middle);
                 r.left_top()
             }
             AiMarkShape::Handles(_) => {
@@ -102,7 +137,7 @@ pub(crate) fn paint(app: &CadApp, ctx: &egui::Context, painter: &egui::Painter, 
             }
         };
         if rect.expand(LABEL_ROOM).contains(at) {
-            badge(painter, at, n, &mark.label, t.ai_highlight, t.canvas);
+            badge(painter, at, n, &mark.label, color, t.canvas);
         }
     }
 }
@@ -143,5 +178,22 @@ mod tests {
         let objects = mark_bounds(&doc, &mark(AiMarkShape::Handles(vec![circle, Handle(0xFFFF)])));
         assert!((objects.center().x - 10.0).abs() < 1e-9 && (objects.center().y - 20.0).abs() < 1e-9, "{objects:?}");
         assert!(mark_bounds(&doc, &mark(AiMarkShape::Handles(vec![Handle(0xFFFF)]))).is_empty());
+    }
+
+    #[test]
+    fn marks_of_another_tab_are_not_painted_here() {
+        let mut app = CadApp::new(Session::empty(), Services::default());
+        app.session.new_drawing(true);
+        let first = app.session.state().unwrap().uid;
+        app.session.new_drawing(true);
+        let second = app.session.state().unwrap().uid;
+        let mark = AiMark { label: "Cửa D1".into(), shape: AiMarkShape::At(Vec2::new(1.0, 2.0)) };
+        app.ai_checks.insert(first, crate::AiCheckMarks { check: "k1".into(), marks: vec![mark.clone(), mark.clone()] });
+        app.ai_turn_mut(first, "s1").marks.push(mark);
+        let (turns, check) = marks_on(&app, second);
+        assert!(turns.is_empty() && check.is_empty(), "tab {second} shows none of tab {first}'s marks");
+        let (turns, check) = marks_on(&app, first);
+        assert_eq!(turns.iter().map(|(n, _)| *n).collect::<Vec<_>>(), [1]);
+        assert_eq!(check.iter().map(|(n, _)| *n).collect::<Vec<_>>(), [1, 2], "the check's marks are numbered on their own");
     }
 }
