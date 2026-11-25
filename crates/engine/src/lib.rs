@@ -771,6 +771,13 @@ pub struct Session {
     pub last_used: LastUsed,
     /// Where `clipboard` came from and the layers, styles and blocks its objects need.
     pub clipboard_source: Option<cmd::clipboard::ClipSource>,
+    /// How spreadsheet cells paste (TABLE, block or text), set by the front end from the user's
+    /// remembered choice (PASTESPEC asks again).
+    pub sheet_paste: cmd::clipboard::rich::PastePrefs,
+    /// What the last spreadsheet paste did.
+    pub sheet_last: Option<cmd::clipboard::rich::PasteReport>,
+    /// The last spreadsheet cells from the system clipboard (text, HTML), made again by PASTESPEC.
+    pub sheet_source: Option<(String, Option<String>)>,
     /// The file picked for XATTACH (its name and contents) while its name is fed to the prompt.
     pub(crate) xref_picked: Option<(String, Vec<u8>)>,
     /// The image file (its name and contents) IMAGEATTACH or UNDERLAY starts with, picked or pasted.
@@ -845,6 +852,9 @@ impl Session {
             last_dim: None,
             last_used: LastUsed::default(),
             clipboard_source: None,
+            sheet_paste: Default::default(),
+            sheet_last: None,
+            sheet_source: None,
             xref_picked: None,
             image_picked: None,
             underlay_done: None,

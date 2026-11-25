@@ -628,6 +628,7 @@ dependencies = [
  "cadcraft-io",
  "cadcraft-mcp",
  "cadcraft-ui-egui",
+ "clipboard-win",
  "ed25519-dalek",
  "eframe",
  "egui",

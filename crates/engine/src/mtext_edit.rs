@@ -159,7 +159,7 @@ impl Formatted {
                                 }
                                 'c' => {
                                     if let Ok(v) = a.trim().parse::<u32>() {
-                                        cur.color = Some(MTextColor::Rgb(v & 0xFF_FFFF));
+                                        cur.color = Some(MTextColor::Rgb(cadcraft_fonts::bgr_swap(v & 0xFF_FFFF)));
                                     }
                                 }
                                 _ => {
@@ -472,7 +472,8 @@ impl Formatted {
         }
         match f.color {
             Some(MTextColor::Aci(v)) => s.push_str(&format!("\\C{v};")),
-            Some(MTextColor::Rgb(v)) => s.push_str(&format!("\\c{v};")),
+            // MTEXT's `\c` is BGR (a Windows COLORREF), as AutoCAD reads it.
+            Some(MTextColor::Rgb(v)) => s.push_str(&format!("\\c{};", cadcraft_fonts::bgr_swap(v))),
             None => {}
         }
         s

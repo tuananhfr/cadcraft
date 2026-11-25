@@ -76,9 +76,29 @@ fn offer_sheet_html(ctx: &egui::Context, raw: &egui::RawInput) {
     if ctx.egui_wants_keyboard_input() || !cadcraft_ui_egui::clipboard::looks_like_sheet(text) {
         return;
     }
-    if let Some(html) = arboard::Clipboard::new().ok().and_then(|mut c| c.get().html().ok()) {
+    if let Some(html) = clipboard_html() {
         cadcraft_ui_egui::clipboard::offer_html(ctx, html);
     }
+}
+
+/// The clipboard's HTML document. On Windows the whole "HTML Format" entry is read: arboard (and
+/// clipboard-win's `get_html`) cut it to the copied fragment, which drops the `<style>` sheet with
+/// Excel's cell classes, so every pasted cell lost its fill, font and borders.
+#[cfg(target_os = "windows")]
+fn clipboard_html() -> Option<String> {
+    let full = (|| {
+        let _open = clipboard_win::Clipboard::new_attempts(10).ok()?;
+        let format = clipboard_win::register_format("HTML Format")?;
+        let mut raw = Vec::new();
+        clipboard_win::raw::get_vec(format.get(), &mut raw).ok()?;
+        cadcraft_engine::cmd::clipboard::rich::cf_html_document(&raw)
+    })();
+    full.or_else(|| arboard::Clipboard::new().ok().and_then(|mut c| c.get().html().ok()))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn clipboard_html() -> Option<String> {
+    arboard::Clipboard::new().ok().and_then(|mut c| c.get().html().ok())
 }
 
 #[cfg(test)]

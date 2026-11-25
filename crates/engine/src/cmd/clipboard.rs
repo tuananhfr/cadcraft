@@ -11,6 +11,7 @@
 //! end can put it on the system clipboard and paste it into another CADCraft window. Cells copied
 //! from a spreadsheet arrive as tab-separated text and become a TABLE ([`load_sheet_text`]).
 
+pub mod rich;
 pub mod sheet;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -194,39 +195,159 @@ pub fn load_system_text(s: &mut Session, text: &str) -> bool {
     true
 }
 
-/// Make cells copied from a spreadsheet (`text`: tab-separated; `html`: the clipboard's HTML when
-/// the front end can read it, for merged cells and column widths) the clipboard: a TABLE in the
-/// current table style, layer and colour, its base point at its top left corner. `false`
-/// (clipboard unchanged) when the text isn't spreadsheet cells or there is no drawing.
+/// Spreadsheet cells on the system clipboard (`text`, and `html` when the front end can read it)
+/// become the clipboard, as the session's [`rich::PastePrefs`] say: a TABLE keeping the cells'
+/// formatting, a block of lines, fills and texts (what any CAD shows the same), or a table of the
+/// text alone in the current table style. Its base point is its top left corner, in the current
+/// layer and colour. `false` (clipboard unchanged) when the text isn't spreadsheet cells or there
+/// is no drawing.
 pub fn load_sheet_text(s: &mut Session, text: &str, html: Option<&str>) -> bool {
     if !sheet::is_sheet(text, html) {
         return false;
     }
-    let grid = sheet::with_layout(sheet::parse_tsv(text), html.and_then(sheet::html_layout));
-    if grid.cells.is_empty() {
+    let rt = rich::from_clipboard(text, html);
+    if rt.rows() == 0 || rt.cols() == 0 {
         return false;
     }
+    s.sheet_source = Some((text.to_string(), html.map(str::to_string)));
+    let prefs = s.sheet_paste.clone();
     let Ok(d) = s.doc() else { return false };
-    let style = super::table::current_style(s);
+    let base_style = super::table::current_style(s);
     let mut common = s.current_common();
     if let Some(rgb) = d.header.get("CECOLOR_RGB").and_then(|v| v.as_i64()) {
         common.color = cadcraft_color::Color::True(cadcraft_color::Rgb::from_u32(rgb as u32));
     }
-    let mut e = Entity::new(Handle(0), EntityKind::Table(sheet::table(&style, &grid, Vec2::ZERO)));
-    e.common = common;
-    let ents = vec![e];
-    let defs = defs_for(d, &ents);
-    let (rows, cols) = (grid.cells.len(), grid.cells.first().map_or(0, Vec::len));
+    let opts = prefs.options(d, &base_style);
+    let mut made = rich::to_table(&rt, &opts, &base_style, Vec2::ZERO);
+    // The drawing the table is measured in: this one, with the new styles.
+    let mut scratch = Drawing::new_metric();
+    scratch.header = d.header.clone();
+    scratch.text_styles = d.text_styles.clone();
+    scratch.text_styles.extend(made.text_styles.iter().cloned());
+    scratch.table_styles = vec![made.table_style.clone()];
+    cadcraft_render::fit_row_heights(&scratch, &mut made.table);
+    let (rows, cols) = (rt.rows(), rt.cols());
+    let mode = prefs.paste_as;
+    let mut e = Entity::new(Handle(0), EntityKind::Table(made.table.clone()));
+    e.common = common.clone();
+    let mut defs = defs_for(d, std::slice::from_ref(&e));
+    let add_style = |defs: &mut Drawing, made: &rich::Made| {
+        for ts in &made.text_styles {
+            if !defs.text_styles.iter().any(|x| x.name.eq_ignore_ascii_case(&ts.name)) {
+                defs.text_styles.push(ts.clone());
+            }
+        }
+        if !defs.table_styles.iter().any(|x| x.name.eq_ignore_ascii_case(&made.table_style.name)) {
+            defs.table_styles.push(made.table_style.clone());
+        }
+    };
+    let ents = match mode {
+        rich::PasteAs::Table | rich::PasteAs::Text => {
+            if opts.keep_format {
+                add_style(&mut defs, &made);
+            }
+            vec![e]
+        }
+        rich::PasteAs::Block => {
+            let parts = rich::primitives(&scratch, &made.table, &common.layer);
+            let name = rich::block_name(&parts);
+            let mut b = Block::new(&name);
+            b.description = format!("{} ({rows}×{cols})", rich::BLOCK_DESCRIPTION);
+            // Handles of their own in the clipboard's definitions (pasting gives new ones): the
+            // block's store keeps one object per handle.
+            for (i, mut p) in parts.into_iter().enumerate() {
+                p.handle = Handle(0x7F00_0000 + i as u64);
+                b.entities.push(p);
+            }
+            for ts in &made.text_styles {
+                if !defs.text_styles.iter().any(|x| x.name.eq_ignore_ascii_case(&ts.name)) {
+                    defs.text_styles.push(ts.clone());
+                }
+            }
+            defs.ensure_layer(&common.layer);
+            defs.blocks.insert(name.clone(), Arc::new(b));
+            let mut ins = Entity::new(
+                Handle(0),
+                EntityKind::Insert(cadcraft_doc::Insert {
+                    block: name,
+                    insert: cadcraft_geom::Vec3::ZERO,
+                    scale: cadcraft_geom::Vec3::new(1.0, 1.0, 1.0),
+                    rotation: 0.0,
+                    attribs: Vec::new(),
+                    cols: 1,
+                    rows: 1,
+                    col_spacing: 0.0,
+                    row_spacing: 0.0,
+                }),
+            );
+            ins.common = common;
+            vec![ins]
+        }
+    };
     set(s, ents, Vec2::ZERO, defs, None);
     if let Some(c) = s.clipboard_source.as_mut() {
         c.drawing_units = true;
     }
-    s.echo(format!("Spreadsheet cells: table of {rows} rows × {cols} columns."));
-    if grid.truncated {
+    let source = rt.source.name();
+    s.echo(match mode {
+        rich::PasteAs::Table if opts.keep_format => {
+            format!("Spreadsheet cells ({source}): table keeping its formatting, {rows} rows × {cols} columns.")
+        }
+        rich::PasteAs::Table | rich::PasteAs::Text => format!("Spreadsheet cells ({source}): table of the text, {rows} rows × {cols} columns."),
+        rich::PasteAs::Block => format!("Spreadsheet cells ({source}): block of lines, fills and texts, {rows} rows × {cols} columns."),
+    });
+    if rt.truncated {
         let (max_rows, max_cols) = (sheet::MAX_ROWS, sheet::MAX_COLS);
         s.echo(format!("Only the first {max_rows} rows and {max_cols} columns are pasted."));
     }
+    if rt.source == rich::Source::Text && html.is_none() && opts.keep_format {
+        s.echo("The clipboard had no formatting (only text): the table uses the current table style.".to_string());
+    }
+    for n in made.notes.iter().take(8) {
+        s.echo(n.clone());
+    }
+    s.sheet_last = Some(rich::PasteReport { source: rt.source.name().into(), rows, cols, notes: made.notes.clone(), mode });
     true
+}
+
+/// Keep spreadsheet cells from the system clipboard for PASTESPEC without making the clipboard
+/// (the front end asks how to paste them first). `false` when they aren't spreadsheet cells.
+pub fn stash_sheet_text(s: &mut Session, text: &str, html: Option<&str>) -> bool {
+    if !sheet::is_sheet(text, html) {
+        return false;
+    }
+    s.sheet_source = Some((text.to_string(), html.map(str::to_string)));
+    true
+}
+
+/// PASTESPEC: how spreadsheet cells paste (`as`, `scale`), remembered as confirmed; the last
+/// spreadsheet cells, if any, become the clipboard again that way for PASTECLIP.
+pub(crate) fn run_pastespec(s: &mut Session, p: &serde_json::Value) -> Result<serde_json::Value> {
+    let id = "pastespec";
+    let mut prefs = s.sheet_paste.clone();
+    if let Some(a) = p.get("as") {
+        prefs.paste_as = serde_json::from_value(a.clone()).map_err(|_| bad(id, "as must be \"table\", \"block\" or \"text\""))?;
+    }
+    if let Some(sc) = p.get("scale") {
+        prefs.scale = serde_json::from_value(sc.clone())
+            .map_err(|_| bad(id, "scale must be {kind: \"tableStyle\"}, {kind: \"textHeight\", height} or {kind: \"paper\", scale}"))?;
+        match prefs.scale {
+            rich::PasteScale::TextHeight { height } if !(height.is_finite() && height > 0.0 && height < 1e9) => {
+                return Err(bad(id, "the text height must be a positive number"));
+            }
+            rich::PasteScale::Paper { scale } if !(scale.is_finite() && scale > 0.0 && scale < 1e9) => {
+                return Err(bad(id, "the drawing scale must be a positive number"));
+            }
+            _ => {}
+        }
+    }
+    prefs.asked = true;
+    s.sheet_paste = prefs.clone();
+    let reloaded = match s.sheet_source.clone() {
+        Some((text, html)) if s.doc().is_ok() => load_sheet_text(s, &text, html.as_deref()),
+        _ => false,
+    };
+    Ok(json!({ "settings": prefs, "reloaded": reloaded }))
 }
 
 /// Upper-case names of the table records and blocks some objects use.

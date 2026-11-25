@@ -368,7 +368,8 @@ fn parse(contents: &str, base: Fmt) -> (Vec<Atom>, Vec<Fmt>) {
                         let (a, n) = arg(&chars, i);
                         i = n;
                         if let Ok(v) = a.trim().parse::<u32>() {
-                            derive(&mut fmts, &mut cur, &|f| f.color = Some(MTextColor::Rgb(v & 0xFF_FFFF)));
+                            // AutoCAD writes `\c` as a Windows COLORREF (0x00BBGGRR): `\c255;` is red.
+                            derive(&mut fmts, &mut cur, &|f| f.color = Some(MTextColor::Rgb(bgr_swap(v))));
                         }
                     }
                     'A' => {
@@ -587,6 +588,12 @@ impl Line {
 }
 
 /// Lay out MTEXT with the stroke font. `attach` 1..=9 (TL, TC, TR, ML, MC, MR, BL, BC, BR).
+/// A 24-bit colour between MTEXT's `\c` order (0x00BBGGRR, a Windows COLORREF) and RGB
+/// (0xRRGGBB); the swap is its own inverse.
+pub fn bgr_swap(v: u32) -> u32 {
+    ((v & 0xFF) << 16) | (v & 0xFF00) | ((v >> 16) & 0xFF)
+}
+
 pub fn layout_mtext(contents: &str, insert: Vec2, height: f64, width: f64, attach: u8, rotation: f64, line_spacing: f64) -> MTextLayout {
     layout_mtext_with(contents, &MTextParams { insert, height, width, attach, rotation, line_spacing, ..MTextParams::new(insert, height) })
 }
@@ -827,8 +834,11 @@ mod tests {
         let l = lay("A{\\C1;B}C", 0.0);
         let cols: Vec<Option<MTextColor>> = l.pieces.iter().map(|p| p.color).collect();
         assert_eq!(cols, vec![None, Some(MTextColor::Aci(1)), None]);
-        let l = lay("\\c16711680;R", 0.0);
+        // `\c` is BGR, as AutoCAD writes it: 255 is red, 16711680 blue.
+        let l = lay("\\c255;R", 0.0);
         assert_eq!(l.pieces.first().map(|p| p.color), Some(Some(MTextColor::Rgb(0xFF0000))));
+        let l = lay("\\c16711680;B", 0.0);
+        assert_eq!(l.pieces.first().map(|p| p.color), Some(Some(MTextColor::Rgb(0x0000FF))));
     }
 
     #[test]

@@ -56,6 +56,10 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{unitScale?: positive number} (converted original WCS coordinates; unitless data requires unitScale; only into another drawing)")
             .enabled(clipboard::can_paste_orig)
             .interactive(|_| Ok(Box::new(PasteM::new(PasteMode::Orig)))),
+        CommandSpec::new("pastespec", "Paste Special...", clipboard::run_pastespec)
+            .menu(&["Edit", "Paste Special..."])
+            .params("{as?: \"table\"|\"block\"|\"text\", scale?: {kind: \"tableStyle\"} | {kind: \"textHeight\", height} | {kind: \"paper\", scale}} (how spreadsheet cells paste, remembered; the last spreadsheet cells are made again for PASTECLIP) → {settings, reloaded}")
+            .noundo(),
         CommandSpec::new("erase.selection", "Clear", run_clear).menu(&["Edit", "Clear"]).key("Delete").enabled(has_selection).params("{}"),
         CommandSpec::new("selectall", "Select All", run_selectall).menu(&["Edit", "Select All"]).key("Cmd+A").alias(&["ai_selall"]).noundo(),
         CommandSpec::new("ai_deselect", "Deselect All", run_deselect).params("{}").noundo(),

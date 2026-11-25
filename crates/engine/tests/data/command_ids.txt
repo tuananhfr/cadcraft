@@ -326,6 +326,7 @@ parameters
 pasteblock
 pasteclip
 pasteorig
+pastespec
 pdfbook
 pdfimport
 pedit

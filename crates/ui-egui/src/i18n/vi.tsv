@@ -5640,3 +5640,29 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc
 	Kiểm tra lại	Kiểm tra lại
 	Sửa các mục không đạt	Sửa các mục không đạt
 	Bỏ đánh dấu	Bỏ đánh dấu
+# Master V2 25/11: paste spreadsheet cells with their formatting (PASTESPEC).
+	Paste Special...	Dán đặc biệt...
+	Paste Spreadsheet Cells	Dán ô bảng tính
+	Cells on the clipboard: {rows} rows.	Ô đang có trong bộ nhớ tạm: {rows} hàng.
+	Paste as	Dán thành
+	Table keeping its formatting (cells stay editable: double-click a cell)	Bảng giữ nguyên định dạng (ô vẫn sửa được: nhấp đúp vào ô)
+	CAD objects: a block of lines, fills and texts (looks the same in AutoCAD and other CAD programs)	Đối tượng CAD: khối gồm đường, mảng tô và chữ (hiển thị giống hệt trong AutoCAD và phần mềm CAD khác)
+	Table of the text only, in the current table style	Bảng chỉ có chữ, theo kiểu bảng hiện hành
+	Main text as high as the current table style's text	Chữ chính cao bằng chữ của kiểu bảng hiện hành
+	Main text height	Chiều cao chữ chính
+	Printed size (as in the spreadsheet) at scale 1:	Kích thước in (như trong bảng tính) theo tỷ lệ 1:
+	Formulas paste as their values. The choice is remembered on this computer; PASTESPEC changes it.	Công thức được dán thành giá trị. Lựa chọn được ghi nhớ trên máy này; lệnh PASTESPEC để đổi.
+echo	Spreadsheet cells ({source}): table keeping its formatting, {rows} rows × {cols} columns.	Ô bảng tính ({source}): bảng giữ định dạng, {rows} hàng × {cols} cột.
+echo	Spreadsheet cells ({source}): table of the text, {rows} rows × {cols} columns.	Ô bảng tính ({source}): bảng chỉ có chữ, {rows} hàng × {cols} cột.
+echo	Spreadsheet cells ({source}): block of lines, fills and texts, {rows} rows × {cols} columns.	Ô bảng tính ({source}): khối gồm đường, mảng tô và chữ, {rows} hàng × {cols} cột.
+echo	The clipboard had no formatting (only text): the table uses the current table style.	Bộ nhớ tạm không có định dạng (chỉ có chữ): bảng dùng kiểu bảng hiện hành.
+echo	{dropped} cells share the closest of {MAX_STYLES} cell styles (the table has more distinct formats).	{dropped} ô dùng chung kiểu gần nhất trong {MAX_STYLES} kiểu ô (bảng có nhiều định dạng khác nhau hơn).
+echo	Font "{f}" is not installed: drawn with {with}.	Phông "{f}" chưa được cài: vẽ bằng {with}.
+echo	Font "{f}" is not installed: drawn with the built-in font.	Phông "{f}" chưa được cài: vẽ bằng phông có sẵn.
+echo	{formulas} formula cells are pasted as their values (the source formulas are not recalculated in CAD).	{formulas} ô công thức được dán thành giá trị (công thức gốc không được tính lại trong CAD).
+echo	{} cells whose text ran over empty cells are merged across them.	{} ô có chữ tràn sang ô trống được gộp qua các ô đó.
+echo	Rotated cell text is pasted horizontal.	Chữ xoay trong ô được dán nằm ngang.
+	as must be "table", "block" or "text"	as phải là "table", "block" hoặc "text"
+	scale must be {kind: "tableStyle"}, {kind: "textHeight", height} or {kind: "paper", scale}	scale phải là {kind: "tableStyle"}, {kind: "textHeight", height} hoặc {kind: "paper", scale}
+	the text height must be a positive number	chiều cao chữ phải là số dương
+	the drawing scale must be a positive number	tỷ lệ bản vẽ phải là số dương

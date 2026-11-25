@@ -332,6 +332,66 @@ fn layout(d: &Drawing, t: &Table) -> TableGeom {
     g
 }
 
+/// The height a cell's text takes when laid out (wrapped at the cell's inner width, inline
+/// formatting applied), with the text style's font.
+fn text_extent(d: &Drawing, tx: &TableText) -> f64 {
+    let ts = crate::text_style(d, &tx.style);
+    let mp = cadcraft_fonts::MTextParams {
+        attach: 1,
+        font: crate::text_font(d, &ts),
+        width: tx.width,
+        width_factor: ts.width_factor,
+        oblique: ts.oblique,
+        ..cadcraft_fonts::MTextParams::new(Vec2::ZERO, tx.height)
+    };
+    let l = cadcraft_fonts::layout_mtext_with(&tx.text, &mp);
+    let h = l.bounds.max.y - l.bounds.min.y;
+    // An empty layout (spaces only) needs one line.
+    if h.is_finite() && h > 0.0 { h.max(tx.height) } else { tx.height }
+}
+
+/// Grow the rows of `t` so every cell's text fits between its top and bottom margins, as
+/// AutoCAD grows a row when its text wraps (rows are never made smaller). A merged cell's extra
+/// height goes to the last row it spans. Whether a row changed.
+///
+/// Without this a cell whose text wraps onto more lines than its row holds drew its text over
+/// the cells below.
+pub fn fit_row_heights(d: &Drawing, t: &mut Table) -> bool {
+    let rows = t.row_heights.len().min(10_000);
+    if rows == 0 || rows.saturating_mul(t.col_widths.len()) > MAX_LAYOUT_CELLS {
+        return false;
+    }
+    let st = table_style_of(d, t);
+    let k = style_scale(&st, t);
+    // Laid out as one part: breaks move parts, not row heights.
+    let whole = Table { breaks: None, ..t.clone() };
+    let g = layout(d, &whole);
+    let mut changed = false;
+    // Single-row cells first, so a merge only adds what its rows still lack.
+    let mut need: Vec<(usize, usize, f64)> = g
+        .texts
+        .iter()
+        .map(|tx| {
+            let span = t.cells.get(tx.row).and_then(|r| r.get(tx.col)).and_then(|c| c.merged).map_or(1, |(rs, _)| rs.max(1) as usize);
+            let margin = st.cell_style(t.cell_style_name(tx.row, tx.col)).margin_v.max(0.0) * k;
+            (tx.row, span.min(rows - tx.row), text_extent(d, tx) + 2.0 * margin)
+        })
+        .collect();
+    need.sort_by_key(|n| n.1);
+    for (r, span, h) in need {
+        let have: f64 = t.row_heights.iter().skip(r).take(span).filter(|h| h.is_finite()).sum();
+        // A thousandth of the height: layout rounding never grows a row that fits.
+        if h.is_finite()
+            && h > have + 1e-3 * h.max(1e-9)
+            && let Some(last) = t.row_heights.get_mut(r + span - 1)
+        {
+            *last += h - have;
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// The height text style `name` fixes its text at, if it fixes one.
 fn fixed_height(d: &Drawing, name: &str) -> Option<f64> {
     d.text_style(name).map(|s| s.height).filter(|h| h.is_finite() && *h > 0.0)

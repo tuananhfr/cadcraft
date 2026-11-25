@@ -110,6 +110,7 @@ pan.left
 pan.right
 pan.up
 parameters
+pastespec
 pdfbook
 pickstyle
 plot

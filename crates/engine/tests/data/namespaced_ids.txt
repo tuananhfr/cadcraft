@@ -326,6 +326,7 @@ parameters	cad.tools.parameters
 pasteblock	cad.edit.pasteblock
 pasteclip	cad.edit.pasteclip
 pasteorig	cad.edit.pasteorig
+pastespec	cad.edit.pastespec
 pdfbook	cad.file.pdfbook
 pdfimport	cad.other.pdfimport
 pedit	cad.modify.pedit

@@ -4844,3 +4844,15 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	Kiểm tra lại	Перевірити знову
 	Sửa các mục không đạt	Виправити непройдені пункти
 	Bỏ đánh dấu	Прибрати позначки
+# Master V2 25/11: paste spreadsheet cells with their formatting (PASTESPEC).
+	Paste Special...	Спеціальна вставка...
+	Paste Spreadsheet Cells	Вставити клітинки таблиці
+	Cells on the clipboard: {rows} rows.	Клітинки в буфері обміну: {rows} рядків.
+	Paste as	Вставити як
+	Table keeping its formatting (cells stay editable: double-click a cell)	Таблиця зі збереженим форматуванням (клітинки можна редагувати: двічі клацніть клітинку)
+	CAD objects: a block of lines, fills and texts (looks the same in AutoCAD and other CAD programs)	Об'єкти CAD: блок ліній, заливок і текстів (виглядає однаково в AutoCAD та інших CAD-програмах)
+	Table of the text only, in the current table style	Таблиця лише з текстом, у поточному стилі таблиці
+	Main text as high as the current table style's text	Основний текст заввишки як текст поточного стилю таблиці
+	Main text height	Висота основного тексту
+	Printed size (as in the spreadsheet) at scale 1:	Друкований розмір (як в електронній таблиці) у масштабі 1:
+	Formulas paste as their values. The choice is remembered on this computer; PASTESPEC changes it.	Формули вставляються як значення. Вибір запам'ятовується на цьому комп'ютері; PASTESPEC змінює його.

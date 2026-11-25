@@ -342,6 +342,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `pasteblock` | `cad.edit.pasteblock` | Edit | model, paper | available | edit |  |
 | `pasteclip` | `cad.edit.pasteclip` | Edit | model, paper | available | edit |  |
 | `pasteorig` | `cad.edit.pasteorig` | Edit | model, paper | available | edit |  |
+| `pastespec` | `cad.edit.pastespec` | Edit | model, paper | available | read |  |
 | `pdfbook` | `cad.file.pdfbook` | File | model, paper | available | file | printpdf, pdfb |
 | `pdfimport` | `cad.other.pdfimport` | Other | model, paper | available | edit |  |
 | `pedit` | `cad.modify.pedit` | Modify | model, paper | available | edit | pe |

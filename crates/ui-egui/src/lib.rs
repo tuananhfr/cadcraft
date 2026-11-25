@@ -41,6 +41,7 @@ pub mod hatchdlg;
 mod mtext_editor;
 pub mod notifications;
 pub mod pdf_import;
+pub mod sheetpaste;
 pub mod spacemouse;
 // The External References palette.
 pub mod image_attach;
@@ -790,6 +791,9 @@ impl CadApp {
         if self.ui.save_to_file_minutes > 0 {
             prefs["saveToFileMinutes"] = json!(self.ui.save_to_file_minutes);
         }
+        if self.session.sheet_paste != cadcraft_engine::cmd::clipboard::rich::PastePrefs::default() {
+            prefs["sheetPaste"] = json!(self.session.sheet_paste);
+        }
         let patterns = linepat::saved_text(self);
         if !patterns.is_empty() {
             prefs["userPatterns"] = json!(patterns);
@@ -802,6 +806,10 @@ impl CadApp {
         let Ok(v) = serde_json::from_str::<Value>(json) else { return };
         if let Some(prefs) = v.get("spacemouse") {
             let _ = self.spacemouse.load_settings(prefs);
+        }
+        if let Some(p) = v.get("sheetPaste").and_then(|p| serde_json::from_value::<cadcraft_engine::cmd::clipboard::rich::PastePrefs>(p.clone()).ok())
+        {
+            self.session.sheet_paste = p;
         }
         if let Some(t) = v.get("theme").and_then(Value::as_str).and_then(theme::ThemePref::parse) {
             self.ui.theme = t;
