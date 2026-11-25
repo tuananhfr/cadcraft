@@ -25,6 +25,7 @@ pub mod cmdline;
 pub mod context_menu;
 pub mod control;
 pub mod customize;
+pub mod datalinkdlg;
 pub mod dialogs;
 pub mod dispatch;
 pub mod dock_clamp;
@@ -60,6 +61,7 @@ pub mod icons;
 pub mod layers;
 pub mod linepat;
 pub mod lisp_panel;
+pub mod lispdlg;
 pub mod managers;
 pub mod menus;
 pub mod opening;
@@ -868,8 +870,8 @@ impl CadApp {
         if image_attach::is_image_name(path) {
             return self.attach_image_path(path);
         }
-        // A LISP file (dropped on the window): loaded as APPLOAD loads it.
-        if is_lisp_file(path) {
+        // A LISP or DCL file (dropped on the window): loaded as APPLOAD loads it.
+        if is_lisp_file(path) || is_dcl_file(path) {
             match cadcraft_engine::lisp::builtins::read_text_file(path) {
                 Some(text) => {
                     // APPLOAD's History: the file can be loaded again with one click.
@@ -974,7 +976,7 @@ impl CadApp {
         if let Some(e) = Self::size_error(name, bytes.len() as u64, is_dwg_name(name) || is_dwg_content(bytes)) {
             return self.open_failed(e);
         }
-        if is_lisp_file(name) {
+        if is_lisp_file(name) || is_dcl_file(name) {
             return self.load_lisp(name, &String::from_utf8_lossy(bytes));
         }
         // Read directly rather than through OPEN {data}: its base64 copy of a large DWG can push
@@ -1342,8 +1344,10 @@ pub fn now_ms() -> f64 {
 
 /// AutoLISP source, picked by Load Application where files have no path (the browser).
 /// The other AutoCAD application files are listed too, so APPLOAD can say why they don't load.
-pub const LISP_FILE: FileKind =
-    FileKind { label: "AutoCAD Apps (LSP, VLX, FAS, DVB, ARX, DLL)", extensions: &["lsp", "vlx", "fas", "dvb", "arx", "crx", "dbx", "dll"] };
+pub const LISP_FILE: FileKind = FileKind {
+    label: "AutoCAD Apps (LSP, DCL, VLX, FAS, DVB, ARX, DLL)",
+    extensions: &["lsp", "dcl", "vlx", "fas", "dvb", "arx", "crx", "dbx", "dll"],
+};
 
 /// A template or drawing whose layouts LAYOUT Template copies in.
 pub const LAYOUT_TEMPLATE_FILE: FileKind = FileKind { label: "Drawing templates (DWT, DWG, DXF)", extensions: &["dwt", "dwg", "dxf"] };
@@ -1360,6 +1364,11 @@ pub const PATTERN_FILE: FileKind = FileKind { label: "Hatch patterns (PAT)", ext
 /// A LISP source file, by its name.
 pub fn is_lisp_file(name: &str) -> bool {
     std::path::Path::new(name).extension().is_some_and(|e| e.eq_ignore_ascii_case("lsp"))
+}
+
+/// A DCL dialog file by name: APPLOAD keeps it for the routines that call `load_dialog`.
+pub fn is_dcl_file(name: &str) -> bool {
+    cadcraft_engine::lisp::dcl::is_dcl_name(name)
 }
 
 /// A DWG or DWG template by name.

@@ -1663,6 +1663,11 @@ impl Session {
             return;
         }
         self.point_mods.clear();
+        // Esc in a routine's DCL dialog presses its Cancel button; the routine carries on.
+        if self.lisp_dialog().is_some() {
+            self.lisp_dialog_cancel();
+            return;
+        }
         // Esc stops a LISP routine waiting for input, and the command it paused in.
         if self.lisp_waiting() {
             if self.running.is_some() {

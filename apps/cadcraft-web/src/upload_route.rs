@@ -65,7 +65,7 @@ pub fn route(purpose: &Purpose, name: &str, bytes: &[u8]) -> Result<(String, Val
     match purpose {
         Purpose::Drawing => Ok(("open".into(), json!({ "name": name, "data": base64_encode(bytes) }))),
         // The picker's filter is only a hint: "All files" must not turn Load Application into OPEN.
-        Purpose::Lisp if !cadcraft_ui_egui::is_lisp_file(name) => {
+        Purpose::Lisp if !cadcraft_ui_egui::is_lisp_file(name) && !cadcraft_ui_egui::is_dcl_file(name) => {
             Err(cadcraft_ui_egui::tf!("APPLOAD: {name} is not an AutoLISP (.lsp) file", name = name).to_string())
         }
         Purpose::Lisp => Ok(("appload".into(), json!({ "name": name }))),

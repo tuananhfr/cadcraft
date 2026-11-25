@@ -1,17 +1,18 @@
 //! Table breaking (`table.break`) and data links (DATALINK, DATALINKUPDATE: cells filled from a
-//! CSV file).
+//! CSV file, or from an Excel workbook keeping its formatting — Master V2 §C2).
 
-use cadcraft_doc::{BreakDirection, DataLink, EntityKind, Handle, Table, TableBreak, TableCell};
+use cadcraft_doc::{BreakDirection, CellStyle, DataLink, EntityKind, Handle, Table, TableBreak, TableCell};
+use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
 use super::cells::cell_of;
 use super::{MAX_COLS, MAX_ROWS, anchors, edit, set_anchors, usize_param};
+use crate::cmd::clipboard::{rich, xlsx};
 use crate::cmd::machines::SelectRun;
 use crate::cmd::{CommandSpec, bad, bool_or, str_param};
 use crate::{Accept, Input, Interactive, Prompt, Result, Session, Step};
 
-/// Largest linked file read (bytes).
-#[cfg(not(target_arch = "wasm32"))]
+/// Largest linked text file read (bytes).
 const MAX_LINK_BYTES: u64 = 8 << 20;
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -22,9 +23,11 @@ pub fn specs() -> Vec<CommandSpec> {
                  spacing?, resetPositions?: bool} → {parts}",
             )
             .interactive(|_| Ok(Box::new(BreakM::default()))),
-        CommandSpec::new("datalink", "Data Link...", run_datalink)
-            .menu(&["Insert", "Data Link..."])
-            .params("{handle, path (.csv, .txt/.tsv tab-separated), startRow? (default: below the title), remove?: bool} → {rows, cols}"),
+        CommandSpec::new("datalink", "Data Link...", run_datalink).menu(&["Insert", "Data Link..."]).params(
+            "{handle, path (.xlsx/.xlsm Excel workbook, .csv, .txt/.tsv tab-separated), sheet? (Excel; default: the first visible), \
+                 range? (Excel, A1:F20; default: the cells in use), keepFormat? (Excel; default true: fills, fonts, borders, merges, \
+                 widths and heights), startRow? (default: below the title), remove?: bool} → {rows, cols, sheet?, range?, notes}",
+        ),
         CommandSpec::new("datalinkupdate", "Update Data Links", run_update)
             .params("{handles?} (default: every linked table) → {updated}")
             .interactive(|_| Ok(Box::new(SelectRun::new("datalinkupdate", "DATALINKUPDATE")))),
@@ -233,24 +236,45 @@ fn link_file(id: &str, path: &str, host: Option<&str>, chosen: bool) -> Result<s
     crate::doc_path::resolve(path, host.map(std::path::Path::new)).map_err(|r| bad(id, format!("{path}: not opened, {r}")))
 }
 
-/// Read a linked file through the host (natively the file system; not on the web).
-fn read_link(id: &str, file: &std::path::Path) -> Result<String> {
+/// The bytes of a linked file through the host (natively the file system; not on the web).
+fn read_bytes(id: &str, file: &std::path::Path, max: u64) -> Result<Vec<u8>> {
     let path = file.display();
     #[cfg(not(target_arch = "wasm32"))]
     {
         let meta = std::fs::metadata(file).map_err(|e| bad(id, format!("{path}: {e}")))?;
-        if meta.len() > MAX_LINK_BYTES {
-            return Err(bad(id, format!("{path}: larger than {} MB", MAX_LINK_BYTES >> 20)));
+        if meta.len() > max {
+            return Err(bad(id, format!("{path}: larger than {} MB", max >> 20)));
         }
-        let bytes = std::fs::read(file).map_err(|e| bad(id, format!("{path}: {e}")))?;
-        let text = String::from_utf8_lossy(&bytes);
-        Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned())
+        std::fs::read(file).map_err(|e| bad(id, format!("{path}: {e}")))
     }
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = path;
+        let _ = (path, max);
         Err(bad(id, "data links can't read files in the browser"))
     }
+}
+
+/// A linked text file (UTF-8, its byte order mark dropped).
+fn read_link(id: &str, file: &std::path::Path) -> Result<String> {
+    let bytes = read_bytes(id, file, MAX_LINK_BYTES)?;
+    let text = String::from_utf8_lossy(&bytes);
+    Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned())
+}
+
+/// What a link's file gives: rows of text, or an Excel sheet's cells with their formatting.
+enum Linked {
+    Text(Vec<Vec<String>>),
+    Excel(Box<xlsx::Opened>),
+}
+
+fn load(id: &str, link: &DataLink, file: &std::path::Path) -> Result<Linked> {
+    if xlsx::is_workbook(&link.path) {
+        let bytes = read_bytes(id, file, xlsx::MAX_FILE as u64)?;
+        let o = xlsx::read(&bytes, link.sheet.as_deref(), link.range.as_deref()).map_err(|m| bad(id, format!("{}: {m}", file.display())))?;
+        return Ok(Linked::Excel(Box::new(o)));
+    }
+    let text = read_link(id, file)?;
+    Ok(Linked::Text(parse_csv(&text, separator(&link.path, &text))))
 }
 
 /// Put `data` into `t` from row `start`: the table gets exactly the rows and columns needed.
@@ -280,7 +304,11 @@ fn fill(t: &mut Table, start: usize, data: &[Vec<String>]) {
         }
     }
     set_anchors(t, &a);
-    // A title merged across the table stays across.
+    merge_title(t, start, cols);
+}
+
+/// A title merged across the table stays across.
+fn merge_title(t: &mut Table, start: usize, cols: usize) {
     if t.title
         && start > 0
         && let Some(cell) = t.cells.first_mut().and_then(|r| r.first_mut())
@@ -289,8 +317,67 @@ fn fill(t: &mut Table, start: usize, data: &[Vec<String>]) {
     }
 }
 
-/// Re-read the linked file of table `h`; `chosen` says its path was just given by the user.
-fn update(s: &mut Session, h: Handle, chosen: bool) -> Result<(usize, usize)> {
+/// Put the formatted cells of `src` (made by [`rich::to_table`]) into `t` from row `start`: their
+/// texts, cell styles (of table style `style`), merges, row heights, and the columns' widths.
+fn fill_rich(t: &mut Table, start: usize, src: &Table, style: &str) {
+    let cols = src.col_widths.len().clamp(1, MAX_COLS);
+    let start = start.min(t.cells.len());
+    let rows = (start + src.cells.len().max(1)).min(MAX_ROWS);
+    let row_h = t.row_heights.last().copied().unwrap_or(t.text_height * 5.0 / 3.0);
+    let mut a: Vec<_> = anchors(t).into_iter().filter(|(r, ..)| *r < start).collect();
+    t.row_heights.resize(rows, row_h);
+    for (i, h) in src.row_heights.iter().enumerate() {
+        if let Some(x) = t.row_heights.get_mut(start + i) {
+            *x = *h;
+        }
+    }
+    t.col_widths = src.col_widths.iter().take(cols).copied().collect();
+    t.cells.resize_with(rows, Vec::new);
+    t.row_styles.truncate(rows);
+    for row in &mut t.cells {
+        row.resize_with(cols, TableCell::default);
+    }
+    for (i, row) in t.cells.iter_mut().enumerate().skip(start) {
+        let from = src.cells.get(i - start);
+        for (c, cell) in row.iter_mut().enumerate() {
+            *cell = from.and_then(|r| r.get(c)).cloned().map(|x| TableCell { merged: None, ..x }).unwrap_or_default();
+        }
+    }
+    a.extend(anchors(src).into_iter().map(|(r, c, rs, cs)| (r + start, c, rs, cs)));
+    set_anchors(t, &a);
+    t.style = style.to_string();
+    merge_title(t, start, cols);
+}
+
+/// The table style of a formatted link: the table's own style (title, header, data) with the
+/// workbook's cell formats as `XL…` cell styles, named after its content so equal formatting is
+/// shared.
+fn linked_style(base: &cadcraft_doc::TableStyle, made: &rich::Made) -> cadcraft_doc::TableStyle {
+    let mut st = base.clone();
+    st.cell_styles.retain(|c| !c.name.starts_with("XL"));
+    for cs in made.table_style.cell_styles.iter().filter(|c| c.name.starts_with("XL")) {
+        st.set_cell_style(cs.clone());
+    }
+    st.name = String::new();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    std::hash::Hash::hash(&format!("{st:?}"), &mut h);
+    st.name = format!("Excel {:06X}", std::hash::Hasher::finish(&h) & 0xFF_FFFF);
+    st
+}
+
+/// What re-reading a link did.
+#[derive(Default)]
+struct Updated {
+    rows: usize,
+    cols: usize,
+    sheet: Option<String>,
+    range: Option<String>,
+    notes: Vec<String>,
+}
+
+/// Re-read the linked file of table `h`; `chosen` says its path was just given by the user. When
+/// the file can't be read the table keeps the cells it has.
+fn update(s: &mut Session, h: Handle, chosen: bool) -> Result<Updated> {
     let id = "datalinkupdate";
     let link = match s.doc()?.entity(h).map(|e| &e.kind) {
         Some(EntityKind::Table(t)) => t.data_link.clone().ok_or_else(|| bad(id, "the table has no data link"))?,
@@ -298,15 +385,74 @@ fn update(s: &mut Session, h: Handle, chosen: bool) -> Result<(usize, usize)> {
     };
     let host = s.state()?.path.clone();
     let file = link_file(id, &link.path, host.as_deref(), chosen)?;
-    let text = read_link(id, &file)?;
-    let data = parse_csv(&text, separator(&link.path, &text));
-    let mut size = (0, 0);
-    edit(s, &json!({ "handle": h.hex() }), id, |t| {
-        fill(t, link.start_row, &data);
-        size = (t.cells.len(), t.col_widths.len());
-        Ok(())
-    })?;
-    Ok(size)
+    let mut out = Updated::default();
+    let handle = json!({ "handle": h.hex() });
+    match load(id, &link, &file)? {
+        Linked::Text(data) => {
+            edit(s, &handle, id, |t| {
+                fill(t, link.start_row, &data);
+                Ok(())
+            })?;
+        }
+        Linked::Excel(o) if link.plain => {
+            let data: Vec<Vec<String>> = o.table.cells.iter().map(|r| r.iter().map(|c| c.display.clone()).collect()).collect();
+            edit(s, &handle, id, |t| {
+                fill(t, link.start_row, &data);
+                Ok(())
+            })?;
+            (out.sheet, out.range, out.notes) = (Some(o.sheet), Some(o.range), o.notes);
+        }
+        Linked::Excel(o) => {
+            let base = {
+                let d = s.doc()?;
+                match d.entity(h).map(|e| &e.kind) {
+                    Some(EntityKind::Table(t)) => cadcraft_render::table_style_of(d, t),
+                    _ => return Err(bad(id, "object is not a table")),
+                }
+            };
+            let data = base.cell_style(CellStyle::DATA);
+            let height = if data.text_height > 0.0 { data.text_height } else { base.text_height };
+            let opts = rich::Options { scale: rich::Scale::TextHeight(height), keep_format: true, ..rich::Options::default() };
+            let made = rich::to_table(&o.table, &opts, &base, Vec2::ZERO);
+            let style = linked_style(&base, &made);
+            {
+                let d = s.doc_mut()?;
+                for ts in &made.text_styles {
+                    if d.text_style(&ts.name).is_none() {
+                        d.text_styles.push(ts.clone());
+                    }
+                }
+                if !d.table_styles.iter().any(|x| x.name.eq_ignore_ascii_case(&style.name)) {
+                    d.table_styles.push(style.clone());
+                }
+            }
+            edit(s, &handle, id, |t| {
+                fill_rich(t, link.start_row, &made.table, &style.name);
+                Ok(())
+            })?;
+            // Rows grow to fit their wrapped text.
+            let fitted = {
+                let d = s.doc()?;
+                match d.entity(h).map(|e| &e.kind) {
+                    Some(EntityKind::Table(t)) => {
+                        let mut t = t.clone();
+                        cadcraft_render::fit_row_heights(d, &mut t).then_some(t)
+                    }
+                    _ => None,
+                }
+            };
+            if let Some(t) = fitted {
+                s.doc_mut()?.modify_entity(h, |e| e.kind = EntityKind::Table(t))?;
+            }
+            out.notes = o.notes;
+            out.notes.extend(made.notes);
+            (out.sheet, out.range) = (Some(o.sheet), Some(o.range));
+        }
+    }
+    if let Some(EntityKind::Table(t)) = s.doc()?.entity(h).map(|e| &e.kind) {
+        (out.rows, out.cols) = (t.cells.len(), t.col_widths.len());
+    }
+    Ok(out)
 }
 
 fn run_datalink(s: &mut Session, p: &Value) -> Result<Value> {
@@ -318,16 +464,31 @@ fn run_datalink(s: &mut Session, p: &Value) -> Result<Value> {
         })?;
         return Ok(json!({ "removed": true }));
     }
-    let path = str_param(p, "path").map(str::trim).filter(|x| !x.is_empty()).ok_or_else(|| bad(id, "`path` of a CSV file is required"))?.to_string();
+    let path = str_param(p, "path")
+        .map(str::trim)
+        .filter(|x| !x.is_empty())
+        .ok_or_else(|| bad(id, "`path` of an Excel, CSV or text file is required"))?
+        .to_string();
+    let text = |k: &str| str_param(p, k).map(str::trim).filter(|x| !x.is_empty()).map(str::to_owned);
+    let (sheet, range) = (text("sheet"), text("range"));
+    if let Some(r) = &range
+        && xlsx::range_ref(r).is_none()
+    {
+        return Err(bad(id, format!("\"{r}\" is not a cell range like A1:F20")));
+    }
+    let plain = !bool_or(p, "keepFormat", true);
     let start = usize_param(p, "startRow");
     let r = edit(s, p, id, |t| {
         let start_row = start.unwrap_or(usize::from(t.title)).min(t.cells.len());
-        t.data_link = Some(DataLink { path: path.clone(), start_row });
+        t.data_link = Some(DataLink { path: path.clone(), start_row, sheet: sheet.clone(), range: range.clone(), plain });
         Ok(())
     })?;
     let h = r.get("handle").and_then(Value::as_str).and_then(Handle::parse_hex).ok_or_else(|| bad(id, "no table"))?;
-    let (rows, cols) = update(s, h, true)?;
-    Ok(json!({ "handle": h.hex(), "rows": rows, "cols": cols }))
+    let u = update(s, h, true)?;
+    for n in &u.notes {
+        s.echo(n.clone());
+    }
+    Ok(json!({ "handle": h.hex(), "rows": u.rows, "cols": u.cols, "sheet": u.sheet, "range": u.range, "notes": u.notes }))
 }
 
 fn run_update(s: &mut Session, p: &Value) -> Result<Value> {
@@ -352,18 +513,26 @@ fn run_update(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let mut updated = 0;
     let mut errors = Vec::new();
+    let mut notes = Vec::new();
     for h in hs {
         match update(s, h, false) {
-            Ok(_) => updated += 1,
+            Ok(u) => {
+                updated += 1;
+                notes.extend(u.notes);
+            }
             Err(e) => errors.push(e.to_string()),
         }
     }
     let mut msg = format!("{updated} data link(s) updated.");
-    for e in &errors {
+    for e in errors.iter().chain(&notes) {
         msg.push('\n');
         msg.push_str(e);
     }
-    Ok(json!({ "updated": updated, "errors": errors, "message": msg }))
+    if !errors.is_empty() {
+        msg.push('\n');
+        msg.push_str("Tables whose file can't be read keep the cells they have.");
+    }
+    Ok(json!({ "updated": updated, "errors": errors, "notes": notes, "message": msg }))
 }
 
 #[cfg(test)]

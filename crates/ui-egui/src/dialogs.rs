@@ -14,6 +14,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     crate::mtext_editor::show_text(app, ctx);
     crate::quick::quick_properties(app, ctx);
     crate::linepat::show(app, ctx);
+    crate::lispdlg::show(app, ctx);
     let Some(d) = app.ui.dialog.clone() else { return };
     let mut open = true;
     match d.as_str() {
@@ -35,6 +36,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         "aliasedit" => crate::aliasdlg::dialog(app, ctx, &mut open),
         crate::appload::DIALOG => crate::appload::dialog(app, ctx, &mut open),
         crate::sheetpaste::DIALOG => crate::sheetpaste::dialog(app, ctx, &mut open),
+        crate::datalinkdlg::DIALOG => crate::datalinkdlg::dialog(app, ctx, &mut open),
         "about" => about(app, ctx, &mut open),
         "notifications" => crate::notifications::dialog(app, ctx, &mut open),
         "preview" => crate::exchange::dialog(app, ctx, &mut open),

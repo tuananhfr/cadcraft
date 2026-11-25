@@ -7,6 +7,7 @@
 
 pub mod audit;
 pub mod builtins;
+pub mod dcl;
 mod drawing;
 pub mod eval;
 pub mod input;
@@ -67,6 +68,10 @@ pub struct Env {
     /// The command history's length after LISP last printed a line: when something else wrote since
     /// (a prompt, a command's echo), a leading newline only ends that line.
     pub printed_at: Option<usize>,
+    /// DCL files loaded (`load_dialog`) and the dialogs open.
+    pub dcl: dcl::DclState,
+    /// Application names `regapp` registered (upper case).
+    pub regapps: std::collections::HashSet<String>,
 }
 
 impl Default for Env {
@@ -83,6 +88,8 @@ impl Default for Env {
             order: None,
             tblnext: HashMap::new(),
             printed_at: None,
+            dcl: dcl::DclState::default(),
+            regapps: std::collections::HashSet::new(),
         };
         builtins::install(&mut e);
         e
@@ -427,6 +434,20 @@ impl Session {
                     self.lisp.run = Some(run);
                     return;
                 }
+                Outcome::Wait(Need::Dialog) => {
+                    // Programmatic runs have nobody to answer a dialog: it is cancelled.
+                    if run.blocking {
+                        if let Some(env) = self.lisp.envs.get_mut(&run.uid) {
+                            env.dcl.open.pop();
+                        }
+                        run.machine.resume(Value::Int(0));
+                        self.lisp.run = Some(run);
+                        continue;
+                    }
+                    run.waiting = Some(Need::Dialog);
+                    self.lisp.run = Some(run);
+                    return;
+                }
             }
         }
     }
@@ -459,6 +480,8 @@ impl Session {
         let mut env = self.lisp.envs.remove(&run.uid).unwrap_or_default();
         self.lisp_flush(&mut env, true);
         env.audit_source = None;
+        // Dialogs a routine left open close with it.
+        env.dcl.close_all();
         if (result.is_err() || run.handler)
             && let Some(backup) = run.load_backup
         {

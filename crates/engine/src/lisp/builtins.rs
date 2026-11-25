@@ -582,6 +582,45 @@ fn vl_string_search(a: &[Value]) -> R {
     let tail: String = chars.iter().skip(start).collect();
     Ok(tail.find(&*pat).map(|b| Value::Int((start + tail[..b].chars().count()) as i32)).unwrap_or_default())
 }
+/// `(vl-string-position code str [start [from-end]])`: where character `code` is, or nil.
+/// `(regapp name)`: the name when it is newly registered, nil when it already was or isn't a
+/// valid name (letters, digits, `$ - _`, up to 255 characters).
+fn regapp(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
+    arity(&a, 1, 1)?;
+    let name = string(&a[0])?.to_string();
+    let valid = !name.is_empty() && name.chars().count() <= 255 && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '$' | '-' | '_'));
+    let key = name.to_uppercase();
+    let fresh = valid && key != "ACAD" && ctx.env.regapps.insert(key);
+    Ok(Flow::Value(if fresh { Value::str(&name) } else { Value::Nil }))
+}
+
+/// `(grdraw from to color [highlight])`: AutoCAD draws a temporary vector that the next redraw
+/// clears; UbotCAD draws nothing (the routine carries on), as after an immediate redraw.
+fn grdraw(a: &[Value]) -> R {
+    arity(a, 3, 4)?;
+    Ok(Value::Nil)
+}
+
+fn vl_string_position(a: &[Value]) -> R {
+    arity(a, 2, 4)?;
+    let code = int(&a[0])?;
+    let s = string(&a[1])?;
+    let start = match a.get(2) {
+        Some(v) if !v.is_nil() => int(v)?.max(0) as usize,
+        _ => 0,
+    };
+    let from_end = a.get(3).is_some_and(|v| !v.is_nil());
+    let chars: Vec<char> = s.chars().collect();
+    let hit = |c: &char| u32::try_from(code).is_ok_and(|code| *c as u32 == code);
+    let at = if from_end {
+        // From the end: the last match at or before `start` counted from the end.
+        let last = chars.len().checked_sub(1 + start);
+        last.and_then(|last| chars[..=last].iter().rposition(hit))
+    } else {
+        chars.iter().skip(start).position(hit).map(|i| i + start)
+    };
+    Ok(at.map(|i| Value::Int(i32::try_from(i).unwrap_or(i32::MAX))).unwrap_or_default())
+}
 fn vl_string_subst(a: &[Value]) -> R {
     arity(a, 3, 4)?;
     let (new, pat, s) = (string(&a[0])?, string(&a[1])?, string(&a[2])?);
@@ -1125,6 +1164,34 @@ fn vl_sort(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
     Ok(Flow::Value(Value::list(items)))
 }
 
+/// `(vl-sort-i list less)`: the indices of `list` in sorted order. Equal items come last one
+/// first, as AutoCAD orders them (`(vl-sort-i '(3 2 1 3) '<)` is `(2 1 3 0)`).
+fn vl_sort_i(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
+    arity(&a, 2, 2)?;
+    let f = callable(ctx, &a[1])?;
+    let items = list_arg(&a[0])?;
+    let mut pairs: Vec<Value> =
+        items.into_iter().enumerate().rev().map(|(i, v)| Value::list(vec![Value::Int(i32::try_from(i).unwrap_or(i32::MAX)), v])).collect();
+    let item = |p: &Value| p.iter().nth(1).unwrap_or_default();
+    let mut err = None;
+    merge_sort(&mut pairs, &mut |x, y| {
+        if err.is_some() {
+            return false;
+        }
+        match ctx.call_sync(&f, vec![item(x), item(y)]) {
+            Ok(v) => !v.is_nil(),
+            Err(e) => {
+                err = Some(e);
+                false
+            }
+        }
+    });
+    if let Some(e) = err {
+        return Err(e);
+    }
+    Ok(Flow::Value(Value::list(pairs.iter().map(|p| p.iter().next().unwrap_or_default()).collect::<Vec<_>>())))
+}
+
 /// A stable sort with a fallible-free comparison (`less`).
 fn merge_sort(v: &mut Vec<Value>, less: &mut dyn FnMut(&Value, &Value) -> bool) {
     if v.len() <= 1 {
@@ -1400,6 +1467,7 @@ static BUILTINS: &[Builtin] = &[
     pure!("VL-SYMBOLP", vl_symbolp),
     pure!("VL-STRING-SEARCH", vl_string_search),
     pure!("VL-STRING-SUBST", vl_string_subst),
+    pure!("VL-STRING-POSITION", vl_string_position),
     pure!("VL-STRING-TRIM", vl_string_trim),
     pure!("VL-STRING-LEFT-TRIM", vl_string_left_trim),
     pure!("VL-STRING-RIGHT-TRIM", vl_string_right_trim),
@@ -1437,6 +1505,31 @@ static BUILTINS: &[Builtin] = &[
     ctx!("BOUNDP", boundp),
     ctx!("VL-SYMBOL-VALUE", vl_symbol_value),
     ctx!("VL-SORT", vl_sort),
+    ctx!("VL-SORT-I", vl_sort_i),
+    ctx!("REGAPP", regapp),
+    pure!("GRDRAW", grdraw),
+    ctx!("LOAD_DIALOG", super::dcl::load_dialog),
+    ctx!("UNLOAD_DIALOG", super::dcl::unload_dialog),
+    ctx!("NEW_DIALOG", super::dcl::new_dialog),
+    ctx!("START_DIALOG", super::dcl::start_dialog),
+    ctx!("DONE_DIALOG", super::dcl::done_dialog),
+    ctx!("TERM_DIALOG", super::dcl::term_dialog),
+    ctx!("ACTION_TILE", super::dcl::action_tile),
+    ctx!("SET_TILE", super::dcl::set_tile),
+    ctx!("GET_TILE", super::dcl::get_tile),
+    ctx!("GET_ATTR", super::dcl::get_attr),
+    ctx!("MODE_TILE", super::dcl::mode_tile),
+    ctx!("CLIENT_DATA_TILE", super::dcl::client_data_tile),
+    ctx!("START_LIST", super::dcl::start_list),
+    ctx!("ADD_LIST", super::dcl::add_list),
+    ctx!("END_LIST", super::dcl::end_list),
+    ctx!("START_IMAGE", super::dcl::start_image),
+    ctx!("FILL_IMAGE", super::dcl::fill_image),
+    ctx!("VECTOR_IMAGE", super::dcl::vector_image),
+    ctx!("SLIDE_IMAGE", super::dcl::slide_image),
+    ctx!("END_IMAGE", super::dcl::end_image),
+    ctx!("DIMX_TILE", super::dcl::dimx_tile),
+    ctx!("DIMY_TILE", super::dcl::dimy_tile),
     ctx!("VL-REMOVE-IF", vl_remove_if),
     ctx!("VL-REMOVE-IF-NOT", vl_remove_if_not),
     ctx!("VL-MEMBER-IF", vl_member_if),

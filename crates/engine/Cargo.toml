@@ -26,10 +26,11 @@ sha2 = { workspace = true }
 rstar = { version = "0.12", default-features = false }
 # NFC for room names the drafting standard's rules match (MIT OR Apache-2.0; already in the lock for ui-egui).
 unicode-normalization = "0.1.26"
+# Excel .xlsx data links: the ZIP parts inflate and the XML reads (both already in the lock).
+miniz_oxide = "0.8"
+quick-xml = { workspace = true }
 
 [dev-dependencies]
 # Real DXF files for the external reference tests (io is a lower layer).
 cadcraft-io = { workspace = true }
 tiny-skia = { workspace = true }
-# Inflates published PDF content streams to check their colours and pen widths.
-miniz_oxide = "0.8"

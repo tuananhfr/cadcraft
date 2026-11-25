@@ -85,7 +85,7 @@ pub fn browse(app: &mut CadApp) -> bool {
 /// Load the file at `path` as APPLOAD does (the review prompt for unreviewed source).
 fn load(app: &mut CadApp, path: &str) {
     let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
-    if crate::is_lisp_file(path) {
+    if crate::is_lisp_file(path) || crate::is_dcl_file(path) {
         app.open_path(path);
     } else if matches!(ext.as_str(), "vlx" | "fas") {
         app.open_failed(crate::tf!(
@@ -288,8 +288,8 @@ fn library_sections(ui: &mut egui::Ui, library: &dyn LispLibrary, t: &Tokens) {
                 for file in &files {
                     ui.push_id(file, |ui| {
                         ui.horizontal(|ui| {
-                            // DCL files are read by the routines that use them, not loaded alone.
-                            let lisp = crate::is_lisp_file(file);
+                            // A DCL file is kept for the routines that call load_dialog.
+                            let lisp = crate::is_lisp_file(file) || crate::is_dcl_file(file);
                             if ui.add_enabled(lisp, egui::Button::new(crate::tl!("Load")).small()).clicked() {
                                 library.load_from_folder(file);
                             }

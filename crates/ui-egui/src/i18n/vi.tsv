@@ -5246,7 +5246,7 @@ echo	Drawing extents include very distant objects. Review outliers; all visible 
 	UbotCAD does not run .NET plug-ins for AutoCAD (DLL). Tell the UbotCAD team which of their commands you use.	UbotCAD không chạy được plug-in .NET của AutoCAD (DLL). Hãy báo nhóm UbotCAD những lệnh anh/chị dùng trong đó.
 	UbotCAD does not run VBA projects (DVB). The LPC macros TUB and TKTHEP are built in: load TUB.lsp or TKTHEP.lsp with APPLOAD, or use VBARUN.	UbotCAD không chạy dự án VBA (DVB). Macro LPC TUB và TKTHEP đã có sẵn: nạp TUB.lsp hoặc TKTHEP.lsp bằng APPLOAD, hoặc dùng VBARUN.
 	UbotCAD does not run ObjectARX applications for AutoCAD (ARX, CRX, DBX).	UbotCAD không chạy được ứng dụng ObjectARX của AutoCAD (ARX, CRX, DBX).
-	AutoCAD Apps (LSP, VLX, FAS, DVB, ARX, DLL)	Ứng dụng AutoCAD (LSP, VLX, FAS, DVB, ARX, DLL)
+	AutoCAD Apps (LSP, DCL, VLX, FAS, DVB, ARX, DLL)	Ứng dụng AutoCAD (LSP, DCL, VLX, FAS, DVB, ARX, DLL)
 	APPLOAD: {name} is compiled AutoLISP (VLX/FAS), which UbotCAD cannot read; load its .lsp source instead	APPLOAD: {name} là AutoLISP đã biên dịch (VLX/FAS), UbotCAD không đọc được; hãy nạp tệp nguồn .lsp của nó
 	APPLOAD: {name} is a VBA project, which UbotCAD does not run. The LPC macros TUB and TKTHEP are built in: load TUB.lsp or TKTHEP.lsp, or use VBARUN	APPLOAD: {name} là dự án VBA, UbotCAD không chạy. Macro LPC TUB và TKTHEP đã có sẵn: nạp TUB.lsp hoặc TKTHEP.lsp, hoặc dùng VBARUN
 	APPLOAD: {name} is an AutoCAD plug-in (ObjectARX or .NET), which UbotCAD cannot run	APPLOAD: {name} là plug-in của AutoCAD (ObjectARX hoặc .NET), UbotCAD không chạy được
@@ -5666,3 +5666,99 @@ echo	Rotated cell text is pasted horizontal.	Chữ xoay trong ô được dán n
 	scale must be {kind: "tableStyle"}, {kind: "textHeight", height} or {kind: "paper", scale}	scale phải là {kind: "tableStyle"}, {kind: "textHeight", height} hoặc {kind: "paper", scale}
 	the text height must be a positive number	chiều cao chữ phải là số dương
 	the drawing scale must be a positive number	tỷ lệ bản vẽ phải là số dương
+# Master V2 25/11: Excel .xlsx data links (DATALINK keeps the sheet's formatting).
+	the workbook is larger than {n} MB	sổ Excel lớn hơn {n} MB
+	the workbook is encrypted: save it in Excel without a password	sổ Excel đang được đặt mật khẩu: hãy lưu lại trong Excel không có mật khẩu
+	`path` of an Excel, CSV or text file is required	cần `path` của tệp Excel, CSV hoặc văn bản
+	"{r}" is not a cell range like A1:F20	"{r}" không phải vùng ô dạng A1:F20
+echo	{f}: an Excel 97-2003 (.xls) or password-protected workbook: save it in Excel as .xlsx without a password	{f}: sổ Excel 97-2003 (.xls) hoặc có mật khẩu: hãy lưu lại trong Excel thành .xlsx không mật khẩu
+echo	{f}: not an Excel .xlsx workbook	{f}: không phải sổ Excel .xlsx
+echo	{f}: the workbook is damaged (its ZIP directory can't be read)	{f}: sổ Excel bị hỏng (không đọc được thư mục ZIP)
+echo	{f}: ZIP64 workbooks (larger than 4 GB or with 65 535 parts) are not read	{f}: không đọc sổ Excel ZIP64 (lớn hơn 4 GB hoặc có 65 535 phần)
+echo	{f}: the workbook has more than {n} parts	{f}: sổ Excel có hơn {n} phần
+echo	{f}: {part}: larger than {n} MB uncompressed	{f}: {part}: lớn hơn {n} MB khi giải nén
+echo	{f}: the workbook is encrypted: save it in Excel without a password	{f}: sổ Excel đang được đặt mật khẩu: hãy lưu lại trong Excel không có mật khẩu
+echo	{f}: {part}: damaged or too large	{f}: {part}: bị hỏng hoặc quá lớn
+echo	{f}: {part}: compression method {m} is not read	{f}: {part}: không đọc được kiểu nén {m}
+echo	{f}: {part}: damaged XML ({e})	{f}: {part}: XML bị hỏng ({e})
+echo	{f}: {part}: more than {n} elements	{f}: {part}: có hơn {n} phần tử
+echo	{f}: the workbook is larger than {n} MB	{f}: sổ Excel lớn hơn {n} MB
+echo	{f}: not an Excel workbook (no xl/workbook.xml)	{f}: không phải sổ Excel (không có xl/workbook.xml)
+echo	{f}: not an Excel workbook	{f}: không phải sổ Excel
+echo	{f}: "{r}" is not a cell range like A1:F20	{f}: "{r}" không phải vùng ô dạng A1:F20
+echo	{f}: the workbook has no sheet "{w}" (sheets: {list})	{f}: sổ Excel không có trang tính "{w}" (các trang tính: {list})
+echo	{f}: the workbook has no sheets	{f}: sổ Excel không có trang tính nào
+echo	{f}: sheet "{s}" can't be found in the workbook	{f}: không tìm thấy trang tính "{s}" trong sổ Excel
+echo	{f}: sheet "{s}" is missing from the workbook	{f}: sổ Excel thiếu trang tính "{s}"
+echo	{f}: sheet "{s}" is a chart or macro sheet, not cells	{f}: trang tính "{s}" là biểu đồ hoặc macro, không phải ô
+echo	{f}: sheet "{s}" is empty	{f}: trang tính "{s}" trống
+echo	{f}: the range of sheet "{s}" has no visible cells	{f}: vùng ô của trang tính "{s}" không có ô nào đang hiện
+echo	{n} formula cells have no value saved in the workbook (open and save it in Excel to calculate them).	{n} ô công thức chưa có giá trị lưu trong sổ Excel (mở và lưu lại trong Excel để tính).
+echo	{n} hidden rows or columns are left out.	{n} hàng hoặc cột đang ẩn được bỏ qua.
+echo	Dashed and dotted cell borders are drawn solid.	Viền ô nét đứt và chấm được vẽ nét liền.
+echo	Only the first {rows} rows and {cols} columns are read.	Chỉ đọc {rows} hàng và {cols} cột đầu tiên.
+echo	Tables whose file can't be read keep the cells they have.	Bảng có tệp không đọc được vẫn giữ nguyên các ô hiện có.
+# (the same messages without the file name, as the engine formats them)
+	an Excel 97-2003 (.xls) or password-protected workbook: save it in Excel as .xlsx without a password	sổ Excel 97-2003 (.xls) hoặc có mật khẩu: hãy lưu lại trong Excel thành .xlsx không mật khẩu
+	not an Excel .xlsx workbook	không phải sổ Excel .xlsx
+	the workbook is damaged (its ZIP directory can't be read)	sổ Excel bị hỏng (không đọc được thư mục ZIP)
+	ZIP64 workbooks (larger than 4 GB or with 65 535 parts) are not read	không đọc sổ Excel ZIP64 (lớn hơn 4 GB hoặc có 65 535 phần)
+	the workbook has more than {n} parts	sổ Excel có hơn {n} phần
+	{part}: larger than {n} MB uncompressed	{part}: lớn hơn {n} MB khi giải nén
+	{part}: damaged or too large	{part}: bị hỏng hoặc quá lớn
+	{part}: compression method {m} is not read	{part}: không đọc được kiểu nén {m}
+	{part}: damaged XML ({e})	{part}: XML bị hỏng ({e})
+	{part}: more than {n} elements	{part}: có hơn {n} phần tử
+	not an Excel workbook (no xl/workbook.xml)	không phải sổ Excel (không có xl/workbook.xml)
+	not an Excel workbook	không phải sổ Excel
+	the workbook has no sheet "{w}" (sheets: {list})	sổ Excel không có trang tính "{w}" (các trang tính: {list})
+	the workbook has no sheets	sổ Excel không có trang tính nào
+	sheet "{s}" can't be found in the workbook	không tìm thấy trang tính "{s}" trong sổ Excel
+	sheet "{s}" is missing from the workbook	sổ Excel thiếu trang tính "{s}"
+	sheet "{s}" is a chart or macro sheet, not cells	trang tính "{s}" là biểu đồ hoặc macro, không phải ô
+	sheet "{s}" is empty	trang tính "{s}" trống
+	the range of sheet "{s}" has no visible cells	vùng ô của trang tính "{s}" không có ô nào đang hiện
+	{part}: empty	{part}: trống
+# Master V2 25/11: the Data Link dialog (Excel or CSV).
+	Data Link	Liên kết dữ liệu
+	The selected table shows the file's cells.	Bảng đang chọn sẽ hiện các ô của tệp.
+	No table is selected: a new table is made at the centre of the view.	Chưa chọn bảng: một bảng mới được tạo ở giữa khung nhìn.
+	Data links read files on this computer: use the UbotCAD desktop app.	Liên kết dữ liệu đọc tệp trên máy tính: hãy dùng UbotCAD bản cài đặt.
+	Excel (.xlsx) or CSV file	Tệp Excel (.xlsx) hoặc CSV
+	Worksheet	Trang tính
+	(the first visible worksheet)	(trang tính hiện đầu tiên)
+	{name} (hidden)	{name} (đang ẩn)
+	Cells	Vùng ô
+	A1:F20 — empty: the cells in use	A1:F20 — để trống: các ô có dữ liệu
+	Keep Excel's formatting (fills, fonts, borders, merged cells, column widths, row heights)	Giữ định dạng Excel (màu nền, phông chữ, viền, ô gộp, độ rộng cột, chiều cao hàng)
+	Formula cells show the values Excel saved. DATALINKUPDATE reads the file again; when it can't be found the table keeps its cells.	Ô công thức hiện giá trị Excel đã lưu. DATALINKUPDATE đọc lại tệp; nếu không tìm thấy tệp, bảng giữ nguyên các ô.
+	Link	Liên kết
+	Remove Link	Bỏ liên kết
+	Data link: {rows} rows × {cols} columns from {file}.	Liên kết dữ liệu: {rows} hàng × {cols} cột từ {file}.
+	Excel workbooks and CSV (XLSX, XLSM, CSV, TXT)	Sổ Excel và CSV (XLSX, XLSM, CSV, TXT)
+# Master V2 25/11: DCL dialogs of LISP routines.
+	line {line}: a string is not closed	dòng {line}: chuỗi chưa được đóng
+	line {line}: unexpected "{c}"	dòng {line}: ký tự "{c}" không hợp lệ
+	line {line}: "{c}" expected, found {}	dòng {line}: cần "{c}", nhưng gặp {}
+	line {line}: a name expected, found {}	dòng {line}: cần một tên, nhưng gặp {}
+	line {}: tiles nested more than {MAX_DEPTH} deep	dòng {}: các ô lồng nhau sâu hơn {MAX_DEPTH} cấp
+	more than {MAX_TILES} tiles and attributes	nhiều hơn {MAX_TILES} ô và thuộc tính
+	line {}: the closing brace is missing	dòng {}: thiếu dấu ngoặc nhọn đóng
+	line {line}: a value expected, found {}	dòng {line}: cần một giá trị, nhưng gặp {}
+	line {}: "=" or ";" expected after {name}, found {}	dòng {}: cần "=" hoặc ";" sau {name}, nhưng gặp {}
+	line {}: unexpected {}	dòng {}: {} không hợp lệ ở đây
+	larger than {} MB	lớn hơn {} MB
+	line {}: a definition expected, found {}	dòng {}: cần một định nghĩa, nhưng gặp {}
+	"{name}" is a {} tile, not a dialog	"{name}" là ô kiểu {}, không phải hộp thoại
+	the dialog's tiles nest too deep (a prototype may use itself)	các ô của hộp thoại lồng nhau quá sâu (có thể một mẫu tự dùng lại chính nó)
+	no dialog "{name}" in the DCL file	tệp DCL không có hộp thoại "{name}"
+	unknown tile "{}"	không có loại ô "{}"
+	unknown tile "{name}"	không có loại ô "{name}"
+	no dialog is open (new_dialog first)	chưa mở hộp thoại nào (gọi new_dialog trước)
+	more than {MAX_OPEN} dialogs open	đang mở hơn {MAX_OPEN} hộp thoại
+	a dialog can't be started inside another dialog's action	không thể mở hộp thoại trong thao tác của một hộp thoại khác
+	a dialog list holds at most 100000 items	danh sách trong hộp thoại có tối đa 100000 mục
+	start_image first	cần gọi start_image trước
+	a dialog action ran too long	thao tác của hộp thoại chạy quá lâu
+	a dialog action can't ask for input; close the dialog first (done_dialog)	thao tác của hộp thoại không được hỏi nhập; hãy đóng hộp thoại trước (done_dialog)
+	{name}: {} dialogs kept for load_dialog.	{name}: đã giữ {} hộp thoại cho load_dialog.

@@ -667,3 +667,26 @@ fn a_panic_inside_a_routine_ends_it_with_an_error() {
     assert!(s.log.iter().any(|l| l.contains("internal error")), "{:?}", s.log);
     assert_eq!(ok(&mut s, "(+ 1 2)"), "3");
 }
+
+/// Master V2 WP3: functions the LPC library (0LPC.VLX) calls that were missing.
+#[test]
+fn lpc_library_list_and_string_functions() {
+    let mut s = session();
+    s.new_drawing(true);
+    // AutoCAD's documented results: equal items come last one first.
+    assert_eq!(ok(&mut s, "(vl-sort-i '(3 2 1 3) '<)"), "(2 1 3 0)");
+    assert_eq!(ok(&mut s, "(vl-sort-i '(3 2 1 3) '>)"), "(3 0 1 2)");
+    assert_eq!(ok(&mut s, "(vl-sort-i '(\"a\" \"d\" \"f\" \"c\") '>)"), "(2 1 3 0)");
+    assert_eq!(ok(&mut s, "(vl-sort-i nil '<)"), "nil");
+    assert_eq!(ok(&mut s, "(vl-sort-i '((1 . \"b\") (2 . \"a\")) '(lambda (x y) (< (cdr x) (cdr y))))"), "(1 0)");
+    assert_eq!(ok(&mut s, "(vl-string-position (ascii \"z\") \"azbdc\")"), "1");
+    assert_eq!(ok(&mut s, "(vl-string-position 122 \"azbdczq\" 2)"), "5");
+    assert_eq!(ok(&mut s, r#"(vl-string-position 92 "c:\\a\\b" nil T)"#), "4");
+    assert_eq!(ok(&mut s, "(vl-string-position 120 \"abc\")"), "nil");
+    assert_eq!(ok(&mut s, "(vl-string-position 7842 \"BẢNG\")"), "1");
+    assert_eq!(ok(&mut s, "(regapp \"LPC_THEP\")"), "\"LPC_THEP\"");
+    assert_eq!(ok(&mut s, "(regapp \"lpc_thep\")"), "nil", "registered already");
+    assert_eq!(ok(&mut s, "(regapp \"ACAD\")"), "nil");
+    assert_eq!(ok(&mut s, "(regapp \"a b\")"), "nil");
+    assert_eq!(ok(&mut s, "(grdraw '(0 0) '(1 1) 1)"), "nil");
+}

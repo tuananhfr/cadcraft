@@ -686,6 +686,11 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
             app.ui.dialog = Some(crate::sheetpaste::DIALOG.into());
             Ok(Value::Null)
         }
+        // Typed or from the Insert menu: the Data Link dialog (Excel or CSV). JSON calls keep the JSON form.
+        "datalink" if params.is_null() => {
+            app.ui.dialog = Some(crate::datalinkdlg::DIALOG.into());
+            Ok(Value::Null)
+        }
         // Typed or from the Tools menu: the Command Aliases dialog. JSON calls keep the JSON form.
         "aliasedit" if params.is_null() => {
             crate::aliasdlg::open(app);

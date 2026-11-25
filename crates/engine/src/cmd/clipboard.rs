@@ -13,6 +13,7 @@
 
 pub mod rich;
 pub mod sheet;
+pub mod xlsx;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;

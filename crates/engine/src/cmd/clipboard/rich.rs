@@ -1284,7 +1284,7 @@ fn mtext_escape(text: &str) -> String {
 
 /// The cell's content as MTEXT: its runs with the inline codes for what differs from the cell's
 /// style (font, bold, italic, underline, strike-through, colour, size).
-fn cell_mtext(cell: &RichCell, st: &RichStyle, keep_format: bool, k: f64, base_h: f64) -> String {
+fn cell_mtext(cell: &RichCell, st: &RichStyle, keep_format: bool, k: f64) -> String {
     let font = |fam: &str, b: bool, i: bool| format!("\\f{}|b{}|i{}|c0|p0;", fam.replace([';', '|', '\\'], ""), u8::from(b), u8::from(i));
     let family = st.font_family.clone().unwrap_or_else(|| "Calibri".into());
     if !keep_format {
@@ -1308,10 +1308,11 @@ fn cell_mtext(cell: &RichCell, st: &RichStyle, keep_format: bool, k: f64, base_h
         if let Some(c) = r.color.filter(|c| Some(*c) != st.color) {
             codes.push_str(&format!("\\c{};", cadcraft_fonts::bgr_swap(c.to_u32())));
         }
+        // `\H…x` scales the cell's own text height (its cell style's), not the table's.
         if let Some(pt) = r.font_pt.filter(|p| (*p - st.font_pt()).abs() > 0.05) {
-            let h = pt * CAP * k;
-            if h.is_finite() && h > 0.0 && base_h > 0.0 {
-                codes.push_str(&format!("\\H{:.4}x;", h / base_h));
+            let ratio = pt / st.font_pt();
+            if ratio.is_finite() && ratio > 0.0 && k > 0.0 {
+                codes.push_str(&format!("\\H{ratio:.4}x;"));
             }
         }
         if under {
@@ -1629,7 +1630,7 @@ pub fn to_table(rt: &RichTable, opts: &Options, base: &TableStyle, at: Vec2) -> 
                     let Some(cell) = rt.cell(r, c) else { return TableCell::default() };
                     let st = rt.style(cell.style);
                     TableCell {
-                        text: cell_mtext(cell, &st, opts.keep_format, k, base_h),
+                        text: cell_mtext(cell, &st, opts.keep_format, k),
                         merged: span.get(&(r, c)).copied().filter(|s| *s != (1, 1)),
                         style: if opts.keep_format { style } else { String::new() },
                         formula: None,

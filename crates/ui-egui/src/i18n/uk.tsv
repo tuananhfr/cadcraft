@@ -4521,7 +4521,7 @@ echo	A save to UbotCAD Cloud is still in progress; try again when it finishes.	�
 	UbotCAD does not run .NET plug-ins for AutoCAD (DLL). Tell the UbotCAD team which of their commands you use.	UbotCAD не запускає плагіни .NET для AutoCAD (DLL). Повідомте команді UbotCAD, які їхні команди ви використовуєте.
 	UbotCAD does not run VBA projects (DVB). The LPC macros TUB and TKTHEP are built in: load TUB.lsp or TKTHEP.lsp with APPLOAD, or use VBARUN.	UbotCAD не запускає проєкти VBA (DVB). Макроси LPC TUB і TKTHEP вбудовані: завантажте TUB.lsp або TKTHEP.lsp через APPLOAD або скористайтеся VBARUN.
 	UbotCAD does not run ObjectARX applications for AutoCAD (ARX, CRX, DBX).	UbotCAD не запускає застосунки ObjectARX для AutoCAD (ARX, CRX, DBX).
-	AutoCAD Apps (LSP, VLX, FAS, DVB, ARX, DLL)	Застосунки AutoCAD (LSP, VLX, FAS, DVB, ARX, DLL)
+	AutoCAD Apps (LSP, DCL, VLX, FAS, DVB, ARX, DLL)	Застосунки AutoCAD (LSP, DCL, VLX, FAS, DVB, ARX, DLL)
 	APPLOAD: {name} is compiled AutoLISP (VLX/FAS), which UbotCAD cannot read; load its .lsp source instead	APPLOAD: {name} — скомпільований AutoLISP (VLX/FAS), UbotCAD не може його прочитати; завантажте вихідний .lsp
 	APPLOAD: {name} is a VBA project, which UbotCAD does not run. The LPC macros TUB and TKTHEP are built in: load TUB.lsp or TKTHEP.lsp, or use VBARUN	APPLOAD: {name} — проєкт VBA, UbotCAD його не запускає. Макроси LPC TUB і TKTHEP вбудовані: завантажте TUB.lsp або TKTHEP.lsp або скористайтеся VBARUN
 	APPLOAD: {name} is an AutoCAD plug-in (ObjectARX or .NET), which UbotCAD cannot run	APPLOAD: {name} — плагін AutoCAD (ObjectARX або .NET), UbotCAD не може його запустити
@@ -4856,3 +4856,46 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	Main text height	Висота основного тексту
 	Printed size (as in the spreadsheet) at scale 1:	Друкований розмір (як в електронній таблиці) у масштабі 1:
 	Formulas paste as their values. The choice is remembered on this computer; PASTESPEC changes it.	Формули вставляються як значення. Вибір запам'ятовується на цьому комп'ютері; PASTESPEC змінює його.
+# Master V2 25/11: the Data Link dialog (Excel or CSV).
+	Data Link	Зв'язок даних
+	The selected table shows the file's cells.	Вибрана таблиця показує клітинки файлу.
+	No table is selected: a new table is made at the centre of the view.	Таблицю не вибрано: нову таблицю буде створено в центрі виду.
+	Data links read files on this computer: use the UbotCAD desktop app.	Зв'язки даних читають файли на цьому комп'ютері: використовуйте настільну програму UbotCAD.
+	Excel (.xlsx) or CSV file	Файл Excel (.xlsx) або CSV
+	Worksheet	Аркуш
+	(the first visible worksheet)	(перший видимий аркуш)
+	{name} (hidden)	{name} (прихований)
+	Cells	Клітинки
+	A1:F20 — empty: the cells in use	A1:F20 — порожньо: використані клітинки
+	Keep Excel's formatting (fills, fonts, borders, merged cells, column widths, row heights)	Зберегти форматування Excel (заливки, шрифти, межі, об'єднані клітинки, ширина стовпців, висота рядків)
+	Formula cells show the values Excel saved. DATALINKUPDATE reads the file again; when it can't be found the table keeps its cells.	Клітинки з формулами показують значення, збережені Excel. DATALINKUPDATE читає файл знову; якщо його не знайдено, таблиця зберігає свої клітинки.
+	Link	Зв'язати
+	Remove Link	Видалити зв'язок
+	Data link: {rows} rows × {cols} columns from {file}.	Зв'язок даних: {rows} рядків × {cols} стовпців з {file}.
+	Excel workbooks and CSV (XLSX, XLSM, CSV, TXT)	Книги Excel і CSV (XLSX, XLSM, CSV, TXT)
+# Master V2 25/11: DCL dialogs of LISP routines.
+	line {line}: a string is not closed	рядок {line}: рядок не закрито
+	line {line}: unexpected "{c}"	рядок {line}: неочікуваний "{c}"
+	line {line}: "{c}" expected, found {}	рядок {line}: очікувалося "{c}", знайдено {}
+	line {line}: a name expected, found {}	рядок {line}: очікувалося ім'я, знайдено {}
+	line {}: tiles nested more than {MAX_DEPTH} deep	рядок {}: елементи вкладено глибше ніж {MAX_DEPTH} рівнів
+	more than {MAX_TILES} tiles and attributes	понад {MAX_TILES} елементів і атрибутів
+	line {}: the closing brace is missing	рядок {}: бракує закривальної фігурної дужки
+	line {line}: a value expected, found {}	рядок {line}: очікувалося значення, знайдено {}
+	line {}: "=" or ";" expected after {name}, found {}	рядок {}: після {name} очікувалося "=" або ";", знайдено {}
+	line {}: unexpected {}	рядок {}: неочікуване {}
+	larger than {} MB	більше ніж {} МБ
+	line {}: a definition expected, found {}	рядок {}: очікувалося визначення, знайдено {}
+	"{name}" is a {} tile, not a dialog	"{name}" — це елемент {}, а не діалог
+	the dialog's tiles nest too deep (a prototype may use itself)	елементи діалогу вкладено надто глибоко (прототип може використовувати сам себе)
+	no dialog "{name}" in the DCL file	у файлі DCL немає діалогу "{name}"
+	unknown tile "{}"	невідомий елемент "{}"
+	unknown tile "{name}"	невідомий елемент "{name}"
+	no dialog is open (new_dialog first)	жоден діалог не відкрито (спершу new_dialog)
+	more than {MAX_OPEN} dialogs open	відкрито понад {MAX_OPEN} діалогів
+	a dialog can't be started inside another dialog's action	діалог не можна запустити всередині дії іншого діалогу
+	a dialog list holds at most 100000 items	список діалогу містить не більше 100000 елементів
+	start_image first	спершу start_image
+	a dialog action ran too long	дія діалогу виконувалася надто довго
+	a dialog action can't ask for input; close the dialog first (done_dialog)	дія діалогу не може запитувати введення; спершу закрийте діалог (done_dialog)
+	{name}: {} dialogs kept for load_dialog.	{name}: збережено діалогів для load_dialog: {}.

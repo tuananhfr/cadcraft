@@ -144,6 +144,8 @@ pub enum Need {
     Pause,
     /// The step budget ran out: let the interface draw a frame, then carry on.
     Yield,
+    /// `start_dialog`: the interface shows the DCL dialog ([`super::dcl`]) until it closes.
+    Dialog,
 }
 
 /// How a run ended.
