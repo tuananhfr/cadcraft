@@ -1,0 +1,5 @@
+(setvar "SECURELOAD" 0)
+(load "C:/path/to/docs/master-v2/oracle/tb10.lsp")
+(tb10 "C:/path/to/output" "table")
+_.QUIT
+Y

@@ -1,0 +1,2 @@
+product_build,task,sample_count,median_ms,p95_ms,correctness,memory,limitations
+UbotCAD ubotcad/master-v2-table-lisp (debug+opt test profile),"xlsx::read of the first visible sheet (unzip, styles, shared strings, cells, merges)",14,9,56,"14/14 read; notes reported where due (hidden rows/cols 4 files, formula cells without saved values 1 file, dashed borders 2 files)",not measured,"private LPC workbooks (6×6 to 543×21 cells, largest 374×32 with 55 styles); one run while another build used the CPU; p95 = max of 14; Windows 10, 16 GB RAM"

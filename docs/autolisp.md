@@ -11,6 +11,9 @@ CADCraft runs AutoLISP routines (`.lsp` files). What is here and what is not yet
   click. `APPLOAD path` typed with its path, scripts and JSON calls load without the dialog.
   Dropping a `.lsp` file on the window does the same; the LISP panel's Load Application… opens
   the file picker.
+- **DCL files** (`.dcl`) given to APPLOAD, dropped on the window or picked from the web LISP
+  folder are kept for `load_dialog` (they are data, not code: no approval asked). On the desktop
+  `load_dialog` also finds a `.dcl` next to the loaded `.lsp` files and in the support folder.
 - **`(load "name")`** loads a file by path, with `.lsp` added when the name has none. A file
   APPLOAD loaded is found again by its name, also on the web where there is no file system.
 - **`(defun c:NAME …)`** defines a command: type `NAME` at the command line. Built-in commands
@@ -128,6 +131,21 @@ reached", malformed source is a reader error, and every built-in checks its argu
 - **Input:** `initget getpoint getcorner getdist getangle getorient getreal getint getstring
   getkword entsel nentsel`
 - **Units:** `rtos angtos distof angtof`
+- **DCL dialogs:** `load_dialog unload_dialog new_dialog start_dialog done_dialog term_dialog
+  action_tile set_tile get_tile get_attr mode_tile client_data_tile start_list add_list end_list
+  start_image fill_image vector_image slide_image end_image dimx_tile dimy_tile`. The tiles of
+  AutoCAD's `base.dcl` are built in (`ok_only`, `ok_cancel`, `ok_cancel_help`,
+  `ok_cancel_help_errtile`, `errtile`, `spacer_1`, …); `@include` and comments are read. While a
+  routine waits in `start_dialog` the dialog is drawn in the window (rows, columns, boxes, buttons,
+  edit boxes, popup and list boxes, toggles, radio buttons, image tiles with `fill_image` and
+  `vector_image`, sliders); each tile's action runs with `$key $value $reason $data`, OK and
+  Cancel close the dialog when they have no action, Esc presses Cancel, and `start_dialog` returns
+  the `done_dialog` status. Not yet: a dialog started inside another dialog's action, slides in
+  image tiles (the slide's name is shown), DCL `action = "…"` attributes (use `action_tile`).
+  Programmatic runs (`lisp {code}`) can't show a dialog: `start_dialog` returns 0 there.
+- **Also:** `vl-sort-i vl-string-position regapp` (names registered for the session) and `grdraw`
+  (accepted; the temporary vector is not drawn). Not yet: `namedobjdict dictsearch` (no named
+  object dictionary in the model)
 - **No-ops:** `vl-load-com gc redraw`; `ver`
 
 Entity lists use the DXF group codes of CADCraft's DXF files: what `entget` returns is what a

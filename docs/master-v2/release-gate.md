@@ -1,0 +1,51 @@
+# Release gate — Master V2, spreadsheet link + LISP (25/11)
+
+Scope of this round: WP1 (Office/Excel paste), WP2 (Excel data link), WP3 (LISP: DCL dialogs,
+missing functions, compiled LISP decision). XCLIP (WP4), WP5–WP7 are outside this request and
+stay NOT_CHECKED.
+
+Branch `ubotcad/master-v2-table-lisp` (gitlab lpcteam/ubotcad) from 0.10.34 (229d553a).
+
+## Gates
+
+| Gate | Evidence | Status |
+|---|---|---|
+| G1 Paste keeps the sheet's formatting (TB-01, TB-03, TB-06) | `clipboard_rich_v2.rs`, `rich/tests.rs`, fixture `excel365_tb01.html` | PASS |
+| G2 AutoCAD opens what UbotCAD saved (TB-10) | `oracle/tb10.lsp` in AutoCAD 2025 accoreconsole: 1 ACAD_TABLE → 13 objects after EXPLODE, colours and fonts kept | PASS |
+| G3 Other clipboard producers (TB-02: Excel web, Sheets, ERPCons Office) | no fixtures recorded yet | NOT_CHECKED |
+| G4 Excel link: sheet, range, formatting, values (TB-07) | `xlsx/tests.rs`, `datalink_xlsx.rs`, `link01.xlsx` | PASS |
+| G5 Link survives save/reopen; missing file keeps cells (TB-09, TB-14) | `excel_link_saves_and_reopens`, `excel_link_update_sheet_range_and_text_only` | PASS |
+| G6 Hostile workbook (TB-13): encrypted, ZIP64, bombs, `.xls` | `refuses_what_it_cannot_read` | PASS |
+| G7 Real LPC workbooks | ignored test `xlsx_corpus` on 14 private workbooks: 14/14 read | PASS (private corpus, not in the repo) |
+| G8 DCL dialogs run (LS-02) | `lisp::dcl::tests` (7), `lispdlg::tests` (2) | PASS |
+| G9 LPC dialogs (LS-04, DCL part) | 13 DCL files / 29 dialogs of 0LPC.VLX parse and draw | PASS (visual check vs AutoCAD pending) |
+| G10 Compiled LPC library (LS-03, LS-04) | ADR-004 | BLOCKED: LPC ownership confirmation or `.lsp` sources |
+| G11 Regression (RG-06 subset): engine, doc, io, ui-egui suites, clippy native + wasm | engine/doc/io 2899 passed, 4 failed; ui-egui 1136 passed, 9 failed; every failure fails the same way on 229d553a (D-07, D-09); clippy native + wasm clean | PARTIAL (no new failure) |
+
+## Open blockers
+
+1. **0LPC.VLX** (G10): LPC to confirm ownership and choose ADR-004 option 1 (sources) or 2 (VM).
+2. **TB-02 fixtures**: copy the LPC sheet from Excel on the web, Google Sheets and ERPCons Office
+   and record the clipboard HTML (sanitised) as fixtures.
+3. **D-07, D-09**: 13 tests that already fail on 0.10.34 (UI density, focus, recent files, UBPLOT worker, font panel, DWG byte comparison, architecture golden pictures drawn with this machine's fonts) to be triaged; not from this work.
+
+## Signoffs
+
+- QA: _pending_
+- CAD lead: _pending_
+- LPC owner (0LPC): _pending_
+
+## Rollback
+
+The TABLE's new link fields (`sheet`, `range`, `plain`) are optional (`serde(default)`), so files
+saved by this build open in 0.10.34 with their cells as saved. **Hazard:** 0.10.34 reads every
+link as CSV text, so running DATALINKUPDATE there on a table linked to an `.xlsx` replaces its
+cells with unreadable text (one undo step brings them back). After a rollback, don't update
+Excel-linked tables until this build is back. Not rehearsed yet on a release build.
+
+## User-facing limitations
+
+- Formulas: pasted cells and linked workbooks show the values Excel saved, not the formulas.
+- Data links read files on the desktop only; `.xls` is not read.
+- LISP: compiled `.fas`/`.vlx` don't run; a dialog can't be opened from inside another dialog's
+  button action; slides in dialog images are not drawn.

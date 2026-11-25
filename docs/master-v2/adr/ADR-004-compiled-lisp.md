@@ -1,0 +1,41 @@
+# ADR-004: Compiled LISP (FAS/VLX) and 0LPC.VLX
+
+Status: proposed — needs a decision and sign-off (2026-11-25) · Scope: Master V2 WP3 (LS-03, LS-04)
+
+## Context
+
+LPC's main library is `0LPC.VLX` (644 072 bytes, sha256 `0d64b5c8…79d6e7`): a Visual LISP
+application holding 28 compiled `.fas` modules (168 `c:` commands) and 13 `.dcl` files. UbotCAD
+refuses compiled LISP with `LISP_UNSUPPORTED_COMPILED` and asks for the `.lsp` source.
+
+The Master forbids unauthorised decoding ("không giải mã trái phép") and says a bridge result is
+not a native PASS.
+
+What was measured (structure only, for the inventory): the VLX container lists its modules; the
+DCL parts are plain text; the FAS modules are Visual LISP bytecode (FAS4) whose function and
+symbol tables name the AutoLISP functions they call. 111 distinct AutoLISP functions are called;
+all but `namedobjdict`, `dictsearch` and FAS-internal helpers (`ads-cmd`, `kwote`,
+`vl-acad-defun`, a reactor callback) now exist in UbotCAD.
+
+## Options
+
+1. **LPC provides the `.lsp` sources** of the library (it is LPC's own code). They then run
+   natively with the DCL runtime (ADR-003); each command is checked against AutoCAD output (LS-04).
+   No decoding of any kind is needed.
+2. **A FAS/VLX loader and bytecode VM** in UbotCAD, executing the compiled modules as AutoCAD
+   does. Legitimate only for files whose owner authorises it, behind APPLOAD's trust prompt;
+   significant work (opcode set, constant tables, encryption layer) and a compatibility risk
+   with each Visual LISP version.
+3. **Bridge**: run the routine in a licensed AutoCAD/accoreconsole and import the result. Not a
+   native PASS; useful only as an oracle.
+
+## Recommendation
+
+Option 1 now; option 2 only with LPC's written confirmation that it owns `0LPC.VLX` and wants it
+run without sources, recorded in this ADR before any work starts. Until then LS-03/LS-04 stay
+**BLOCKED** (not FAIL, not PASS).
+
+## Sign-off
+
+- LPC owner of 0LPC (ownership + choice of option): _pending_
+- CAD lead: _pending_

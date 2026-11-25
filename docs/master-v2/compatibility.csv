@@ -1,0 +1,20 @@
+feature,api_or_file_version,platform,native_or_bridge,expected,actual,status,limitations
+Paste Excel 365 cells (text/html),CF_HTML / text/html,Windows desktop,native,"TABLE with fills, fonts, borders, merges, widths, heights","as expected (excel365_tb01.html fixture; AutoCAD 2025 reads the saved DXF)",PASS,dashed/dotted borders drawn solid; formulas not on the clipboard
+Paste Excel web / Google Sheets / ERPCons Office,text/html,browser + desktop,native,same as Excel 365,same reader; no recorded fixture yet,NOT_CHECKED,needs fixtures from each producer (TB-02)
+Paste TSV fallback,text/plain,all,native,text grid + notice of lost formatting,as expected,PASS,
+DATALINK .xlsx/.xlsm/.xltx/.xltm,OOXML (Excel 2007+),Windows desktop,native,"sheet + range, formatting, number formats, dates, merges, hidden rows/cols skipped",as expected (link01.xlsx; 14 private LPC workbooks read),PASS,"no .xls; ≤2000×200 cells; formulas show saved values"
+DATALINK .xlsx,OOXML,browser,native,—,dialog says to use the desktop app,NOT_APPLICABLE,no file paths in the browser
+DATALINK .csv/.tsv/.txt,text,desktop,native,rows of text,unchanged from 0.10.34,PASS,
+DATALINKUPDATE missing/damaged file,—,desktop,native,table keeps its cells + error,as expected,PASS,
+Link saved and reopened,DXF/DWG xdata + JSON,desktop,native,"path, sheet, range, formatting choice kept",as expected (excel_link_saves_and_reopens),PASS,AutoCAD does not see CADCraft's link (xdata)
+load_dialog / new_dialog / start_dialog / done_dialog / term_dialog,AutoLISP DCL,desktop + browser,native,AutoCAD behaviour,as expected,PASS,start_dialog inside an action refused
+action_tile / set_tile / get_tile / get_attr / mode_tile / client_data_tile,AutoLISP DCL,desktop + browser,native,AutoCAD behaviour,as expected,PASS,
+start_list / add_list / end_list (ops 1 2 3),AutoLISP DCL,desktop + browser,native,AutoCAD behaviour,as expected,PASS,
+start_image / fill_image / vector_image / end_image / dimx_tile / dimy_tile,AutoLISP DCL,desktop + browser,native,AutoCAD behaviour,drawn in the image tile,PASS,pixel size 7×15 per character (AutoCAD depends on the font)
+slide_image,AutoLISP DCL,desktop + browser,native,slide drawn,slide name shown,PARTIAL,.sld not read
+DCL action attribute,DCL,all,native,action runs,not run (by design: DCL files never execute code),PARTIAL,use action_tile
+base.dcl prototypes,DCL,all,native,ok_only ok_cancel ok_cancel_help ok_cancel_help_errtile errtile spacer_* …,built in,PASS,
+0LPC DCL files (13 files / 29 dialogs),DCL,desktop,native,parse + draw,all parse and draw,PASS,visual comparison with AutoCAD pending
+vl-sort-i / vl-string-position / regapp / grdraw,AutoLISP,all,native,AutoCAD results,as expected,PASS,grdraw draws nothing
+namedobjdict / dictsearch,AutoLISP,all,native,dictionary access,missing,NOT_CHECKED,no named object dictionary in the model
+0LPC.VLX (28 FAS modules),VLX / FAS4,all,native,168 commands run,refused LISP_UNSUPPORTED_COMPILED,BLOCKED,ADR-004

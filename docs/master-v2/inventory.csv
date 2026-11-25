@@ -1,0 +1,18 @@
+feature_id,repo_path,symbol,commit,owner,license,status,evidence
+WP1-PASTE-HTML,crates/engine/src/cmd/clipboard/rich.rs,rich::parse / RichTable,7f832795,UbotCAD core,own code,PASS,TB-01 TB-06 TB-10 (test-results.json)
+WP1-PASTESPEC-A,crates/engine/src/cmd/clipboard.rs,paste_rich (TABLE + cell styles),7f832795,UbotCAD core,own code,PASS,TB-01 TB-03
+WP1-PASTESPEC-B,crates/engine/src/cmd/clipboard/rich.rs,primitives (SOLID/LINE/MTEXT),7f832795,UbotCAD core,own code,PASS,TB-03 TB-10
+WP1-PASTESPEC-UI,crates/ui-egui/src/sheetpaste.rs,dialog,7f832795,UbotCAD UI,own code,PARTIAL,choice A/B works; manual check in Excel web/Sheets pending (TB-02)
+WP1-ROWFIT,crates/render/src/table.rs,fit_row_heights,7f832795,UbotCAD render,own code,PASS,wrapped text no longer overlaps (TB-01)
+WP2-XLSX-READER,crates/engine/src/cmd/clipboard/xlsx.rs,xlsx::read / sheet_names / format_number,75ff60d3,UbotCAD core,own code (deps miniz_oxide MIT/Zlib/Apache-2.0; quick-xml MIT),PASS,xlsx::tests (7) + corpus 14/14
+WP2-DATALINK,crates/engine/src/cmd/table/breaks.rs,run_datalink / run_update,75ff60d3,UbotCAD core,own code,PASS,tests/datalink_xlsx.rs (3)
+WP2-DATALINK-UI,crates/ui-egui/src/datalinkdlg.rs,dialog,75ff60d3,UbotCAD UI,own code,PASS,datalinkdlg::tests (2)
+WP2-DATALINK-WEB,crates/ui-egui/src/datalinkdlg.rs,dialog (wasm),75ff60d3,UbotCAD UI,own code,NOT_APPLICABLE,browser has no file paths; dialog says to use the desktop app
+WP3-DCL-PARSER,crates/engine/src/lisp/dcl.rs,parse / DclFile::dialog,75ff60d3,UbotCAD LISP,own code,PASS,dcl::tests + 0LPC 13 files 29 dialogs
+WP3-DCL-RUNTIME,crates/engine/src/lisp/dcl.rs,load_dialog … dimy_tile / Session::lisp_dialog_event,75ff60d3,UbotCAD LISP,own code,PASS,dcl::tests (7)
+WP3-DCL-UI,crates/ui-egui/src/lispdlg.rs,show,75ff60d3,UbotCAD UI,own code,PARTIAL,renders 29 LPC dialogs; visual review against AutoCAD pending
+WP3-DCL-APPLOAD,crates/engine/src/cmd/lisp.rs,appload .dcl,75ff60d3,UbotCAD LISP,own code,PASS,appload_keeps_a_dcl_file_for_load_dialog
+WP3-LISP-FUNCS,crates/engine/src/lisp/builtins.rs,vl-sort-i vl-string-position regapp grdraw,75ff60d3,UbotCAD LISP,own code,PASS,lpc_library_list_and_string_functions
+WP3-NAMEDOBJDICT,crates/engine/src/lisp,namedobjdict / dictsearch,—,UbotCAD LISP,—,NOT_CHECKED,not implemented (no named object dictionary in the model); used by 1 LPC module
+WP3-FAS-VLX,crates/engine/src/lisp/mod.rs,compiled_refusal,229d553a,UbotCAD LISP,—,BLOCKED,ADR-004: needs LPC ownership confirmation or .lsp sources
+WP4-XCLIP,—,—,—,—,—,NOT_CHECKED,outside this request (spreadsheet link + LISP)
