@@ -48,7 +48,7 @@ fn setup() -> Session {
             write: |drawing, _| Ok(cadcraft_io::write_dxf(drawing).into_bytes()),
             plot: Some(|drawing, space, options| cadcraft_io::plotter::plot(drawing, space, options).map_err(|error| error.to_string())),
         });
-        set_entity_codec(EntityCodec { groups: cadcraft_io::entity_groups, entity: cadcraft_io::entity_from_groups });
+        set_entity_codec(EntityCodec { groups: cadcraft_io::entity_groups, entity: cadcraft_io::entity_from_groups, records: cadcraft_io::entity_records, attrib: cadcraft_io::attrib_from_groups });
         cadcraft_engine::cmd::ubplot::set_clock(|| 42);
     });
     Session::new()

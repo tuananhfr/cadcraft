@@ -229,7 +229,7 @@ fn run_case(dir: &Path) -> Result<(), String> {
 
 #[test]
 fn autolisp_corpus() {
-    set_entity_codec(EntityCodec { groups: cadcraft_io::entity_groups, entity: cadcraft_io::entity_from_groups });
+    set_entity_codec(EntityCodec { groups: cadcraft_io::entity_groups, entity: cadcraft_io::entity_from_groups, records: cadcraft_io::entity_records, attrib: cadcraft_io::attrib_from_groups });
     let Some(dir) = cases_dir() else {
         eprintln!("CADCRAFT_LISP_CORPUS is not set: the AutoLISP corpus is skipped");
         return;

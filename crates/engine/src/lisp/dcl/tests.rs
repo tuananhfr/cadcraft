@@ -5,7 +5,7 @@ use crate::cmd::file::{EntityCodec, set_entity_codec};
 use crate::lisp::value::to_text;
 
 fn session() -> Session {
-    set_entity_codec(EntityCodec { groups: cadcraft_io::entity_groups, entity: cadcraft_io::entity_from_groups });
+    set_entity_codec(EntityCodec { groups: cadcraft_io::entity_groups, entity: cadcraft_io::entity_from_groups, records: cadcraft_io::entity_records, attrib: cadcraft_io::attrib_from_groups });
     Session::new()
 }
 

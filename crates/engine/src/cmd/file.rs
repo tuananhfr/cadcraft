@@ -99,6 +99,11 @@ pub struct EntityCodec {
     pub groups: fn(&Drawing, &cadcraft_doc::Entity) -> (String, Vec<cadcraft_dxf::Tag>),
     /// An entity from a type name and groups.
     pub entity: fn(&str, &[cadcraft_dxf::Tag]) -> Option<(cadcraft_doc::Common, cadcraft_doc::EntityKind)>,
+    /// The entity's record and the ones after it (a block reference's ATTRIBs and SEQEND), each
+    /// as its type name and groups.
+    pub records: fn(&Drawing, &cadcraft_doc::Entity) -> Vec<(String, Vec<cadcraft_dxf::Tag>)>,
+    /// An attribute from its ATTRIB groups, on a block reference on the given layer.
+    pub attrib: fn(&[cadcraft_dxf::Tag], &str) -> cadcraft_doc::Attrib,
 }
 
 static CODEC: OnceLock<EntityCodec> = OnceLock::new();

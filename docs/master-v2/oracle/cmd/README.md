@@ -12,6 +12,7 @@ Each `X.scr` is run by `run.ps1 X` in accoreconsole; `X.out` is what AutoCAD pri
 | `d` | -STYLE (SHX and TrueType, new and existing, `?`), -DIMSTYLE (Save, Restore, STatus, unknown name) |
 | `e` | COLOR (number, Truecolor, BYLAYER, name, Enter, invalid) |
 | `f` | LEADER (None, text lines, Block with attributes, Copy, Format) |
+| `k` | AutoLISP walk of a block reference: `entnext` through ATTRIB, ATTRIB, SEQEND, LINE; `entmod` of an ATTRIB (`tests/lisp_attribs.rs`) |
 | `h`, `j` | LEADER Copy of a TEXT (becomes MTEXT); CHANGE with a missing layer, linetype or bad value |
 
 ```powershell

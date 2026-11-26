@@ -1281,27 +1281,9 @@ fn parse_entities(recs: &[(String, Vec<Tag>)], d: &mut Drawing, rx: &mut Rx, ski
                     let ins_layer = kindent.as_ref().map(|(c, _)| c.layer.clone()).unwrap_or_default();
                     while let Some((k2, t2)) = recs.get(i) {
                         if k2 == "ATTRIB" {
-                            let tt = T(t2);
-                            // A multiline attribute has its text as embedded MTEXT after its own groups.
-                            let (own, embedded) = split_embedded(t2);
-                            let multiline = multiline_attrib(embedded, &common(&tt));
-                            let own = T(own);
-                            let mut text = text_from(&own, true);
-                            if let Some(m) = &multiline {
-                                text.value.clone_from(&m.read_as);
-                            }
+                            let own = T(split_embedded(t2).0);
                             rx.pending_attribs.push((own.s(5).map(|h| h.trim().to_ascii_uppercase()), xdict_of(own.0), own.s(2).unwrap_or_default()));
-                            attribs.push(Attrib {
-                                tag: own.s(2).unwrap_or_default(),
-                                text,
-                                invisible: own.i(70).unwrap_or(0) & 1 != 0,
-                                constant: false,
-                                prompt: String::new(),
-                                props: attrib_props(&tt, &ins_layer),
-                                multiline,
-                                modes: attrib_modes(own.0),
-                                field: None,
-                            });
+                            attribs.push(attrib_record(t2, &ins_layer));
                             i += 1;
                         } else {
                             if k2 == "SEQEND" {
@@ -2664,6 +2646,37 @@ fn helix(tags: &[Tag]) -> Helix {
         constrain: HelixConstrain::from_dxf(t.i(280).unwrap_or(2)),
     }
     .sanitized()
+}
+
+/// An attribute from the groups of its ATTRIB record (after its `0` group), on a block reference
+/// on layer `insert_layer`.
+fn attrib_record(tags: &[Tag], insert_layer: &str) -> Attrib {
+    let tt = T(tags);
+    // A multiline attribute has its text as embedded MTEXT after its own groups.
+    let (own, embedded) = split_embedded(tags);
+    let multiline = multiline_attrib(embedded, &common(&tt));
+    let own = T(own);
+    let mut text = text_from(&own, true);
+    if let Some(m) = &multiline {
+        text.value.clone_from(&m.read_as);
+    }
+    Attrib {
+        tag: own.s(2).unwrap_or_default(),
+        text,
+        invisible: own.i(70).unwrap_or(0) & 1 != 0,
+        constant: false,
+        prompt: String::new(),
+        props: attrib_props(&tt, insert_layer),
+        multiline,
+        modes: attrib_modes(own.0),
+        field: None,
+    }
+}
+
+/// An attribute of a block reference on layer `insert_layer` from the groups of its ATTRIB
+/// record, as the reader makes it. AutoLISP's `entmod` of an attribute is built on it.
+pub fn attrib_from_groups(tags: &[Tag], insert_layer: &str) -> Attrib {
+    attrib_record(tags, insert_layer)
 }
 
 /// An entity from the groups of a DXF record of type `kind` (without its `0` group), as the

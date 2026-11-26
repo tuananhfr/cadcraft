@@ -48,6 +48,8 @@ fn reviewed_unicode_named_lisp_run_navigation_undo_and_dwg_reopen_are_one_workfl
     cadcraft_engine::cmd::file::set_entity_codec(cadcraft_engine::cmd::file::EntityCodec {
         groups: cadcraft_io::entity_groups,
         entity: cadcraft_io::entity_from_groups,
+        records: cadcraft_io::entity_records,
+        attrib: cadcraft_io::attrib_from_groups,
     });
     let mut s = Session::empty();
     s.new_drawing(true);

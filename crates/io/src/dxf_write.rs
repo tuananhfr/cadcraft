@@ -2940,3 +2940,31 @@ pub fn entity_groups(d: &Drawing, e: &Entity) -> (String, Vec<Tag>) {
     let kind = tags.next().filter(|t| t.code == 0).map(|t| t.value.as_str()).unwrap_or_default();
     (kind, tags.take_while(|t| t.code != 0).filter(|t| t.code != 330).collect())
 }
+
+/// The entity and the records that follow it in a DXF file (a block reference's ATTRIBs and
+/// SEQEND, a polyline's VERTEXes and SEQEND), each as its type and groups without `0` and the
+/// owner (`330`). AutoLISP's `entnext` walks through them.
+pub fn entity_records(d: &Drawing, e: &Entity) -> Vec<(String, Vec<Tag>)> {
+    let mut w = W {
+        t: Vec::new(),
+        next: d.handseed.max(0x100).saturating_add(0x1000),
+        pstyles: HashMap::new(),
+        layers: HashMap::new(),
+        reactors: HashMap::new(),
+        xdicts: HashMap::new(),
+    };
+    let cx = Ctx { target: Version::R2018, ..Ctx::default() };
+    let paper = d.space_of(e.handle).is_some_and(|s| !matches!(s, cadcraft_doc::Space::Model));
+    entity(&mut w, d, e, "0", paper, &cx);
+    let mut out: Vec<(String, Vec<Tag>)> = Vec::new();
+    for t in w.t {
+        if t.code == 0 {
+            out.push((t.value.as_str(), Vec::new()));
+        } else if t.code != 330
+            && let Some((_, tags)) = out.last_mut()
+        {
+            tags.push(t);
+        }
+    }
+    out
+}

@@ -295,25 +295,111 @@ pub fn entget(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
     arity(&a, 1, 2)?;
     let h = ename(&a[0])?;
     let Ok(d) = ctx.s.doc() else { return Ok(Flow::Value(Value::Nil)) };
-    let Some(e) = d.entity(h) else { return Ok(Flow::Value(Value::Nil)) };
-    let (kind, mut tags) = (codec()?.groups)(d, e);
-    convert_angles(&kind, &mut tags, f64::to_radians);
-    let layout = match space_of(d, h) {
+    let layout_of = |p: Handle| match space_of(d, p) {
         Some(Space::Paper(name)) => name,
         _ => "Model".into(),
     };
-    let mut items = vec![Value::cons(Value::Int(-1), Value::Ename(h)), Value::cons(Value::Int(0), Value::str(&kind))];
+    if let Some((parent, at)) = sub_of(h) {
+        let Some(e) = d.entity(parent) else { return Ok(Flow::Value(Value::Nil)) };
+        let mut recs = (codec()?.records)(d, e);
+        let n = attrib_count(d, parent);
+        let idx = match at {
+            Some(i) if i < n => 1 + i,
+            None if n > 0 => 1 + n,
+            _ => return Ok(Flow::Value(Value::Nil)),
+        };
+        let Some((kind, mut tags)) = (idx < recs.len()).then(|| recs.swap_remove(idx)) else { return Ok(Flow::Value(Value::Nil)) };
+        convert_angles(&kind, &mut tags, f64::to_radians);
+        let mut list = entity_list(h, &kind, &tags, &layout_of(parent), Some(parent));
+        if at.is_none() {
+            // A SEQEND names the object it ends.
+            list.push(Value::cons(Value::Int(-2), Value::Ename(parent)));
+        }
+        return Ok(Flow::Value(Value::list(list)));
+    }
+    let Some(e) = d.entity(h) else { return Ok(Flow::Value(Value::Nil)) };
+    let (kind, mut tags) = (codec()?.groups)(d, e);
+    convert_angles(&kind, &mut tags, f64::to_radians);
+    Ok(Flow::Value(Value::list(entity_list(h, &kind, &tags, &layout_of(h), None))))
+}
+
+/// An entity list: the name, the type, the owner of a sub-entity, then the groups with the
+/// layout name after the AcDbEntity marker, as AutoCAD lists them.
+fn entity_list(h: Handle, kind: &str, tags: &[Tag], layout: &str, owner: Option<Handle>) -> Vec<Value> {
+    let mut items = vec![Value::cons(Value::Int(-1), Value::Ename(h)), Value::cons(Value::Int(0), Value::str(kind))];
+    if let Some(o) = owner {
+        items.push(Value::cons(Value::Int(330), Value::Ename(o)));
+    }
     let mut placed_layout = false;
-    for v in groups_to_list(&tags) {
-        // The layout name follows the AcDbEntity marker, as AutoCAD lists it.
+    for v in groups_to_list(tags) {
         let after_marker = !placed_layout && v.car().as_number() == Some(100.0) && matches!(v.cdr(), Value::Str(ref s) if &**s == "AcDbEntity");
         items.push(v);
         if after_marker {
-            items.push(Value::cons(Value::Int(410), Value::str(&layout)));
+            items.push(Value::cons(Value::Int(410), Value::str(layout)));
             placed_layout = true;
         }
     }
-    Ok(Flow::Value(Value::list(items)))
+    items
+}
+
+// ---------------- sub-entities: a block reference's attributes and its SEQEND ----------------
+
+/// A block reference's attributes and its SEQEND have no handles of their own here; their entity
+/// names carry the top bit, the reference's handle and the place (attribute 1, 2, … or SEQEND).
+const SUB: u64 = 1 << 63;
+const SEQEND_AT: u64 = 0xFFFF;
+
+fn sub_name(parent: Handle, at: u64) -> Handle {
+    Handle(SUB | (parent.0 << 16) | at)
+}
+
+/// The reference and the attribute index (`None`: its SEQEND) a sub-entity name stands for.
+fn sub_of(h: Handle) -> Option<(Handle, Option<usize>)> {
+    if h.0 & SUB == 0 {
+        return None;
+    }
+    let at = h.0 & 0xFFFF;
+    let index = match at {
+        0 => return None,
+        SEQEND_AT => None,
+        i => Some(i as usize - 1),
+    };
+    Some((Handle((h.0 & !SUB) >> 16), index))
+}
+
+/// How many attributes a block reference has (0 for anything else).
+fn attrib_count(d: &cadcraft_doc::Drawing, h: Handle) -> usize {
+    match d.entity(h).map(|e| &e.kind) {
+        Some(cadcraft_doc::EntityKind::Insert(i)) if h.0 < 1 << 47 => i.attribs.len().min(SEQEND_AT as usize - 1),
+        _ => 0,
+    }
+}
+
+/// `entmod` of an attribute: its groups replace the attribute in its block reference.
+fn entmod_attrib(ctx: &mut Ctx<'_>, list: &Value, parent: Handle, index: usize) -> Result<Flow, LispError> {
+    let (kind, mut tags) = list_to_groups(list)?;
+    if !kind.eq_ignore_ascii_case("ATTRIB") {
+        return Ok(Flow::Value(Value::Nil));
+    }
+    convert_angles(&kind, &mut tags, f64::to_degrees);
+    let Ok(d) = ctx.s.doc() else { return Ok(Flow::Value(Value::Nil)) };
+    let Some(layer) = d.entity(parent).map(|e| e.common.layer.clone()) else { return Ok(Flow::Value(Value::Nil)) };
+    let new = (codec()?.attrib)(&tags, &layer);
+    let d = ctx.s.doc_mut().map_err(|e| LispError::new(e.to_string()))?;
+    let mut done = false;
+    let _ = d.modify_entity(parent, |e| {
+        if let cadcraft_doc::EntityKind::Insert(ins) = &mut e.kind
+            && let Some(a) = ins.attribs.get_mut(index)
+        {
+            let field = if a.text.value == new.text.value { a.field.take() } else { None };
+            *a = cadcraft_doc::Attrib { constant: a.constant, prompt: std::mem::take(&mut a.prompt), field, ..new };
+            done = true;
+        }
+    });
+    if done {
+        ctx.s.touch();
+    }
+    Ok(Flow::Value(if done { list.clone() } else { Value::Nil }))
 }
 
 /// The entity a list describes, as the reader makes it; a missing layer (8) is the current one.
@@ -371,6 +457,12 @@ pub fn entmod(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
     let Some(Value::Ename(h)) = list.iter().find(|v| v.car().as_number() == Some(-1.0)).map(|v| v.cdr()) else {
         return Err(LispError::bad_arg("lentityp", &Value::Nil));
     };
+    if let Some((parent, at)) = sub_of(h) {
+        return match at {
+            Some(i) => entmod_attrib(ctx, list, parent, i),
+            None => Ok(Flow::Value(Value::Nil)),
+        };
+    }
     let Some(old) = ctx.s.doc().ok().and_then(|d| d.entity(h)).cloned() else { return Ok(Flow::Value(Value::Nil)) };
     let (kind_name, common, kind) = match entity_from_list(ctx, list) {
         Ok(x) => x,
@@ -399,7 +491,11 @@ pub fn entupd(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
     arity(&a, 1, 1)?;
     let h = ename(&a[0])?;
     ctx.s.touch();
-    Ok(Flow::Value(if ctx.s.doc().is_ok_and(|d| d.entity(h).is_some()) { Value::Ename(h) } else { Value::Nil }))
+    let exists = |d: &cadcraft_doc::Drawing| match sub_of(h) {
+        Some((parent, _)) => attrib_count(d, parent) > 0,
+        None => d.entity(h).is_some(),
+    };
+    Ok(Flow::Value(if ctx.s.doc().is_ok_and(exists) { Value::Ename(h) } else { Value::Nil }))
 }
 
 /// `(entdel ename)`: delete an entity, or bring back one this routine's drawing deleted.
@@ -458,8 +554,18 @@ pub fn entnext(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
         None | Some(Value::Nil) => order.first().copied(),
         Some(v) => {
             let h = ename(v)?;
-            let i = order.partition_point(|x| *x <= h);
-            order.get(i).copied()
+            let after = |h: Handle| order.get(order.partition_point(|x| *x <= h)).copied();
+            let Ok(d) = ctx.s.doc() else { return Ok(Flow::Value(Value::Nil)) };
+            // A block reference with attributes is followed by them and its SEQEND.
+            match sub_of(h) {
+                Some((parent, Some(i))) => {
+                    let n = attrib_count(d, parent);
+                    (i < n).then(|| sub_name(parent, if i + 1 < n { i as u64 + 2 } else { SEQEND_AT }))
+                }
+                Some((parent, None)) => after(parent),
+                None if attrib_count(d, h) > 0 => Some(sub_name(h, 1)),
+                None => after(h),
+            }
         }
     };
     Ok(Flow::Value(next.map(Value::Ename).unwrap_or_default()))
