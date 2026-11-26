@@ -598,22 +598,12 @@ fn dcl_source(s: &Session, name: &str) -> Option<String> {
             return Some(t);
         }
     }
-    let mut dirs: Vec<std::path::PathBuf> = vec![std::path::PathBuf::new()];
-    dirs.extend(s.lisp_support_dir().map(std::path::Path::to_path_buf));
-    for f in super::loaded_files(s) {
-        if let Some(d) = std::path::Path::new(&f).parent().filter(|d| d.is_absolute()) {
-            dirs.push(d.to_path_buf());
-        }
+    if crate::remote::remote_input() {
+        return None;
     }
-    for d in &dirs {
-        for n in &names {
-            let p = if d.as_os_str().is_empty() { std::path::PathBuf::from(n) } else { d.join(n) };
-            if let Some(t) = super::builtins::read_text_file(&p.to_string_lossy()) {
-                return Some(t);
-            }
-        }
-    }
-    None
+    // As given, then next to the routines loaded (a library keeps its .dcl beside its .lsp), the
+    // support folder and the drawing's folder.
+    s.lisp_find(&names).and_then(|p| super::builtins::read_text_file(&p.to_string_lossy()))
 }
 
 /// `(load_dialog file)`: a positive id, or a negative number when the file can't be read.

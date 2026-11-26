@@ -126,6 +126,10 @@ pub struct LispState {
     /// Files loaded by APPLOAD, by name, for `(load name)` where there is no file system.
     files: HashMap<String, String>,
     loaded_files: HashMap<String, audit::Source>,
+    /// Folders of the LISP files loaded from disk, newest first. `load`, `load_dialog` and
+    /// `findfile` look there for a bare file name, as AutoCAD looks in its support path: a
+    /// library's loader, its other `.lsp` files and its `.dcl` files sit in one folder.
+    load_dirs: Vec<std::path::PathBuf>,
     /// Where startup files are read from (see `startup.rs`).
     support_dir: Option<std::path::PathBuf>,
     /// Drawings that had their startup files.
@@ -194,6 +198,8 @@ struct Run {
 const SLICE: u64 = 400_000;
 /// Steps a blocking run (a programmatic call) may take before it is stopped.
 const BLOCKING_CAP: u64 = 500_000_000;
+/// Folders of loaded files that `load`, `load_dialog` and `findfile` look in.
+const MAX_LOAD_DIRS: usize = 32;
 
 struct LoadBackup {
     key: String,
@@ -740,6 +746,8 @@ impl Session {
             return Err(crate::EngineError::Other("a LISP routine is already running".into()));
         }
         let uid = self.state()?.uid;
+        // Before it runs: a loader `load`s its other files while it is being loaded.
+        self.lisp_remember_dir(name);
         let key = file_key(name);
         let backup = LoadBackup {
             source: self.lisp.files.insert(key.clone(), text.to_string()),
@@ -771,6 +779,33 @@ impl Session {
             Some(Err(_)) => {}
         }
         Ok(r)
+    }
+
+    /// Remember the folder of a file loaded from disk (`name` an absolute path) for
+    /// [`Self::lisp_find`].
+    pub(crate) fn lisp_remember_dir(&mut self, name: &str) {
+        let Some(dir) = std::path::Path::new(name).parent().filter(|d| d.is_absolute()) else { return };
+        let dirs = &mut self.lisp.load_dirs;
+        dirs.retain(|d| d != dir);
+        dirs.insert(0, dir.to_path_buf());
+        dirs.truncate(MAX_LOAD_DIRS);
+    }
+
+    /// The first of `names` that exists: as given (a path, or relative to the working folder),
+    /// then for a bare name in the folders of the files loaded (newest first), the support folder
+    /// and the active drawing's folder.
+    pub(crate) fn lisp_find(&self, names: &[String]) -> Option<std::path::PathBuf> {
+        if let Some(p) = names.iter().map(std::path::PathBuf::from).find(|p| p.is_file()) {
+            return Some(p);
+        }
+        let mut dirs: Vec<&std::path::Path> = self.lisp.load_dirs.iter().map(std::path::PathBuf::as_path).collect();
+        dirs.extend(self.lisp_support_dir());
+        dirs.extend(self.state().ok().and_then(|st| st.path.as_deref()).and_then(|p| std::path::Path::new(p).parent()).filter(|d| d.is_absolute()));
+        names
+            .iter()
+            .filter(|n| std::path::Path::new(n.as_str()).is_relative())
+            .flat_map(|n| dirs.iter().map(move |d| d.join(n)))
+            .find(|p| p.is_file())
     }
 
     fn lisp_loaded(&mut self, name: &str) {

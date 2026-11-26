@@ -1007,13 +1007,18 @@ fn write_line(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
     Ok(Flow::Value(Value::Str(s)))
 }
 
-fn findfile(a: &[Value]) -> R {
-    arity(a, 1, 1)?;
+/// `(findfile name)`: the path as given when it exists; a bare name is also looked for next to the
+/// LISP files loaded, in the support folder and in the drawing's folder (AutoCAD's search path).
+fn findfile(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
+    arity(&a, 1, 1)?;
     if crate::remote::remote_input() {
         return Err(LispError::new(crate::remote::REFUSAL));
     }
-    let p = string(&a[0])?;
-    Ok(if file_exists(&p) { Value::Str(p) } else { Value::Nil })
+    let p = string(&a[0])?.to_string();
+    if file_exists(&p) {
+        return Ok(Flow::Value(Value::Str(p.into())));
+    }
+    Ok(Flow::Value(ctx.s.lisp_find(&[p]).map_or(Value::Nil, |found| Value::Str(found.to_string_lossy().into()))))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1307,7 +1312,9 @@ fn load(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
                 return Err(LispError::new(msg));
             }
             super::trust::check_source(&name, &t).map_err(|error| LispError::new(error.to_string()))?;
-            Ok(Flow::Forms(read::read_all(&t)?, super::audit::Source::loaded(&name, &t)))
+            let forms = read::read_all(&t)?;
+            ctx.s.lisp_remember_dir(&name);
+            Ok(Flow::Forms(forms, super::audit::Source::loaded(&name, &t)))
         }
         None => match a.get(1) {
             Some(v) => Ok(Flow::Value(v.clone())),
@@ -1481,7 +1488,7 @@ static BUILTINS: &[Builtin] = &[
     pure!("DISTANCE", distance),
     pure!("ANGLE", angle),
     pure!("INTERS", inters),
-    pure!("FINDFILE", findfile),
+    ctx!("FINDFILE", findfile),
     pure!("VL-CATCH-ALL-ERROR-P", vl_catch_all_error_p),
     pure!("VL-CATCH-ALL-ERROR-MESSAGE", vl_catch_all_error_message),
     pure!("VL-LOAD-COM", noop),

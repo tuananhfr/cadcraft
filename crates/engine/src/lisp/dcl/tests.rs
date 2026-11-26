@@ -232,6 +232,36 @@ fn appload_keeps_a_dcl_file_for_load_dialog() {
     assert_eq!(eval(&mut s, "(new_dialog \"drop\" (load_dialog \"drop\"))"), "T");
 }
 
+/// A library on disk, the way LPC ships one: a loader `.lsp` that `load`s its other files by bare
+/// name, and a `.dcl` beside them that `load_dialog` names without a folder. Loading the loader
+/// from its folder (APPLOAD with a path) is enough: the rest are found next to it (25/11: the
+/// release build only kept the loaded file's name, so `load_dialog "x.dcl"` returned -1).
+#[test]
+fn a_library_finds_its_dcl_and_lsp_files_beside_the_loaded_file() {
+    let dir = std::env::temp_dir().join(format!("ubotcad-dcl-lib-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let loader = "(load \"phu\") (defun c:THEPLIB () (princ))";
+    let helper = "(defun lib-dialog () (new_dialog \"thep\" (load_dialog \"thep.dcl\")))";
+    std::fs::write(dir.join("Loader.lsp"), loader).unwrap();
+    std::fs::write(dir.join("phu.lsp"), helper).unwrap();
+    std::fs::write(dir.join("thep.dcl"), STEEL).unwrap();
+    for text in [loader, helper] {
+        assert!(crate::lisp::trust::approve(&crate::lisp::trust::source_sha(text)));
+    }
+    let mut s = session();
+    // Not found before anything was loaded from that folder.
+    assert_eq!(eval(&mut s, "(load_dialog \"thep.dcl\")"), "-1");
+    let path = dir.join("Loader.lsp").to_string_lossy().into_owned();
+    let r = s.execute("appload", &serde_json::json!({ "path": path })).unwrap();
+    assert!(r.get("error").is_none(), "{r}");
+    assert_eq!(eval(&mut s, "(lib-dialog)"), "T");
+    let found = eval(&mut s, "(findfile \"thep.dcl\")");
+    assert!(found.ends_with("thep.dcl\"") && found.len() > "\"thep.dcl\"".len(), "{found}");
+    assert_eq!(eval(&mut s, "(findfile \"khong-co.dcl\")"), "nil");
+    s.lisp_dialog_cancel();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn eval(s: &mut Session, code: &str) -> String {
     match s.lisp_eval(code, false, true, Vec::new()).unwrap().unwrap() {
         Ok(v) => to_text(&v, true),

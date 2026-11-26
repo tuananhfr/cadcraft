@@ -16,6 +16,10 @@ CADCraft runs AutoLISP routines (`.lsp` files). What is here and what is not yet
   `load_dialog` also finds a `.dcl` next to the loaded `.lsp` files and in the support folder.
 - **`(load "name")`** loads a file by path, with `.lsp` added when the name has none. A file
   APPLOAD loaded is found again by its name, also on the web where there is no file system.
+- **Search folders** (desktop): a bare name given to `load`, `load_dialog` or `findfile` is
+  looked for as given, then in the folders of the LISP files loaded (newest first, from the
+  moment a file starts loading, so a loader finds its sibling files), the support folder and the
+  active drawing's folder. A library folder works without being added anywhere.
 - **`(defun c:NAME …)`** defines a command: type `NAME` at the command line. Built-in commands
   keep their names.
 - **VBA** does not run. `VBARUN` / `-VBARUN` (what `(command "_-vbarun" "macro")` wrappers call)
