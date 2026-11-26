@@ -1,0 +1,10 @@
+(princ (vlisp-compile 'st "C:/project/erpcons-workspace/fas-oracle/t2.lsp" "C:/project/erpcons-workspace/fas-oracle/t2-st.fas"))
+(princ (vlisp-compile 'lsm "C:/project/erpcons-workspace/fas-oracle/t2.lsp" "C:/project/erpcons-workspace/fas-oracle/t2-lsm.fas"))
+(princ (vlisp-compile 'lsa "C:/project/erpcons-workspace/fas-oracle/t2.lsp" "C:/project/erpcons-workspace/fas-oracle/t2-lsa.fas"))
+(load "C:/project/erpcons-workspace/fas-oracle/t2.lsp")
+(princ "\nSRC=") (prin1 (t2-all))
+(setq t2-all nil)
+(load "C:/project/erpcons-workspace/fas-oracle/t2-st.fas")
+(princ "\nFAS=") (prin1 (t2-all))
+_.QUIT
+Y

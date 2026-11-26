@@ -657,20 +657,25 @@ fn stopping_a_routine_or_handling_its_error_keeps_its_edits() {
 #[test]
 fn compiled_lisp_is_refused_honestly() {
     let mut session = setup();
-    let fas = "\r\n FAS4-FILE ; Do not change it!\r\n1\r\n$\u{1}\u{2}";
-    let expected =
-        |name: &str| format!("LISP_UNSUPPORTED_COMPILED: {name} is compiled AutoLISP (FAS/VLX), which CADCraft does not run; load its .lsp source");
-    for (name, text) in [("0LPC.VLX", "VRTLIB-1 ..."), ("tool.fas", "(princ)"), ("renamed.lsp", fas)] {
+    // FAS4/FAS5 and VLX load (tests/lisp_fas.rs); what is not one of them is refused, not read as
+    // source text.
+    let expected = |name: &str| {
+        format!("LISP_UNSUPPORTED_COMPILED: {name} is compiled AutoLISP in a format CADCraft does not run (FAS4, FAS5 and VLX load); load its .lsp source")
+    };
+    let fas2 = "\r\n FAS2-FILE ; Do not change it!\r\n1\r\n$\u{1}\u{2}";
+    for (name, text) in [("tool.fas", "(princ)"), ("protected.des", "(princ)"), ("renamed.lsp", fas2), ("lossy.vlx", "VRTLIB-1 \u{fffd}")] {
         let error = session.execute("appload", &json!({"name": name, "text": text})).unwrap_err().to_string();
         assert!(error.contains(&expected(name)), "{name}: {error}");
         assert!(cadcraft_engine::lisp::loaded_files(&session).is_empty());
     }
-    // `(load)` of a compiled file: the same answer, as a LISP error.
+    // `(load)` of a damaged compiled file: a LISP error, nothing defined.
     let sandbox = Sandbox::new("compiled-load");
     let path = sandbox.root.join("lib.fas");
-    std::fs::write(&path, fas).unwrap();
+    std::fs::write(&path, "\r\n FAS4-FILE ; Do not change it!\r\n1\r\n$\u{1}\u{2}").unwrap();
+    let text = cadcraft_engine::lisp::source_text("lib.fas", &std::fs::read(&path).unwrap());
+    cadcraft_engine::lisp::trust::approve(&cadcraft_engine::lisp::trust::source_sha(&text));
     let result = eval(&mut session, &format!("(load {})", quoted(&path)));
-    assert!(result["error"].as_str().unwrap().starts_with("LISP_UNSUPPORTED_COMPILED: "), "{result}");
+    assert!(result["error"].as_str().unwrap().contains("damaged FAS file"), "{result}");
 }
 
 #[test]

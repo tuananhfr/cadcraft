@@ -599,6 +599,7 @@ fn deeply_nested_lists_drop_without_overflowing_the_stack() {
             params: Vec::new(),
             locals: Vec::new(),
             body: Value::list(vec![f]),
+            compiled: None,
         }));
     }
     drop(f);

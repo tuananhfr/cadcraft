@@ -17,4 +17,4 @@ base.dcl prototypes,DCL,all,native,ok_only ok_cancel ok_cancel_help ok_cancel_he
 0LPC DCL files (13 files / 29 dialogs),DCL,desktop,native,parse + draw,all parse and draw,PASS,visual comparison with AutoCAD pending
 vl-sort-i / vl-string-position / regapp / grdraw,AutoLISP,all,native,AutoCAD results,as expected,PASS,grdraw draws nothing
 namedobjdict / dictsearch,AutoLISP,all,native,dictionary access,missing,NOT_CHECKED,no named object dictionary in the model
-0LPC.VLX (28 FAS modules),VLX / FAS4,all,native,168 commands run,refused LISP_UNSUPPORTED_COMPILED,BLOCKED,ADR-004
+0LPC.VLX (28 FAS modules),VLX / FAS4,all,native,168 commands run,loads; 167 commands start; CHANGE/LEADER/-DIMSTYLE/-STYLE/COLOR/-PLOT typed forms missing,PARTIAL,ADR-004

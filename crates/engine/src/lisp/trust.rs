@@ -24,7 +24,11 @@ fn normalized(sha: &str) -> Option<String> {
     (sha.len() == 64 && sha.bytes().all(|c| c.is_ascii_hexdigit())).then(|| sha.to_ascii_lowercase())
 }
 
+/// The SHA-256 of a LISP file: of its text, or of a compiled file's bytes (as `sha256sum` gives).
 pub fn source_sha(text: &str) -> String {
+    if let Some(bytes) = super::fas::uncarry(text).filter(|b| super::fas::is_compiled("", b)) {
+        return crate::hash::sha256_hex(&bytes);
+    }
     crate::hash::sha256_hex(text.as_bytes())
 }
 

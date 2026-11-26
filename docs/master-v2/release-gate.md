@@ -19,13 +19,13 @@ Branch `ubotcad/master-v2-table-lisp` (gitlab lpcteam/ubotcad) from 0.10.34 (229
 | G7 Real LPC workbooks | ignored test `xlsx_corpus` on 14 private workbooks: 14/14 read | PASS (private corpus, not in the repo) |
 | G8 DCL dialogs run (LS-02) | `lisp::dcl::tests` (7), `lispdlg::tests` (2) | PASS |
 | G9 LPC dialogs (LS-04, DCL part) | 13 DCL files / 29 dialogs of 0LPC.VLX parse and draw | PASS (visual check vs AutoCAD pending) |
-| G10 Compiled LPC library (LS-03, LS-04) | ADR-004 | BLOCKED: LPC ownership confirmation or `.lsp` sources |
+| G10 Compiled LPC library (LS-03, LS-04) | ADR-004 option 2: `lisp/fas.rs`; `tests/lisp_fas.rs` (FAS from AutoCAD 2025 `vlisp-compile` in three modes give what the source gives in AutoCAD); 0LPC.VLX loads (28 FAS, 13 DCL), its 167 commands start (ignored tests `lpc_library_loads`, `lpc_commands_start` on the private file) | PARTIAL: LS-03 PASS; LS-04 (each command vs AutoCAD) pending; commands the library drives that UbotCAD lacks as typed commands: CHANGE, LEADER, -DIMSTYLE, -STYLE, COLOR, -PLOT |
 | G12 XCLIP (WP4): rectangle, polygon, polyline, inverted, ON/OFF, delete, clip depth, XCLIPFRAME; DXF/DWG both ways | `engine/tests/xclip.rs` (10); `oracle/xclip.lsp` in AutoCAD 2025 accoreconsole: AutoCAD opens and AUDITs what UbotCAD saved, XCLIP lists the same boundaries; UbotCAD reads AutoCAD's clips | PASS |
 | G11 Regression (RG-06 subset): engine, doc, io, ui-egui suites, clippy native + wasm | engine/doc/io 2899 passed, 4 failed; ui-egui 1136 passed, 9 failed; every failure fails the same way on 229d553a (D-07, D-09); clippy native + wasm clean | PARTIAL (no new failure) |
 
 ## Open blockers
 
-1. **0LPC.VLX** (G10): LPC to confirm ownership and choose ADR-004 option 1 (sources) or 2 (VM).
+1. **0LPC.VLX** (G10): runs since 26/11 (ADR-004 option 2); left: the typed forms of CHANGE, LEADER, -DIMSTYLE, -STYLE, COLOR and -PLOT the library drives, then each command checked against AutoCAD (LS-04).
 2. **TB-02 fixtures**: copy the LPC sheet from Excel on the web, Google Sheets and ERPCons Office
    and record the clipboard HTML (sanitised) as fixtures.
 3. **D-07, D-09**: 13 tests that already fail on 0.10.34 (UI density, focus, recent files, UBPLOT worker, font panel, DWG byte comparison, architecture golden pictures drawn with this machine's fonts) to be triaged; not from this work.
@@ -48,5 +48,5 @@ Excel-linked tables until this build is back. Not rehearsed yet on a release bui
 
 - Formulas: pasted cells and linked workbooks show the values Excel saved, not the formulas.
 - Data links read files on the desktop only; `.xls` is not read.
-- LISP: compiled `.fas`/`.vlx` don't run; a dialog can't be opened from inside another dialog's
+- LISP: compiled FAS4/FAS5 and VLX run; older FAS formats and `.des` don't; a dialog can't be opened from inside another dialog's
   button action; slides in dialog images are not drawn.

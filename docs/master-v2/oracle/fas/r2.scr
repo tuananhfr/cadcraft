@@ -1,0 +1,13 @@
+(setvar "SECURELOAD" 0)
+(load "C:/project/erpcons-workspace/fas-oracle/t2.lsp")
+(setq src (t2-all))
+(setq t2-all nil t2-cond nil)
+(load "C:/project/erpcons-workspace/fas-oracle/t2-st.fas")
+(setq fst (t2-all))
+(load "C:/project/erpcons-workspace/fas-oracle/t2-lsm.fas")
+(setq fsm (t2-all))
+(load "C:/project/erpcons-workspace/fas-oracle/t2-lsa.fas")
+(setq fsa (t2-all))
+(progn (princ "\nSRC=") (prin1 src) (princ "\nEQ=") (prin1 (list (equal src fst) (equal src fsm) (equal src fsa))) (princ))
+_.QUIT
+Y

@@ -1,0 +1,6 @@
+(setvar "SECURELOAD" 0)
+(vlisp-compile 'st "C:/project/erpcons-workspace/fas-oracle/t3.lsp" "C:/project/erpcons-workspace/fas-oracle/t3.fas")
+(load "C:/project/erpcons-workspace/fas-oracle/t3.fas")
+(progn (setq r (t3)) (princ "\nR=") (prin1 (car r)) (princ (strlen (car r))) (princ))
+_.QUIT
+Y

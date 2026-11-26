@@ -41,3 +41,15 @@ run without sources, recorded in this ADR before any work starts. Until then LS-
   requested the work, in the UbotCAD session: LPC owns `0LPC.VLX` and asks UbotCAD to run it without
   sources (option 2). Loading still goes through APPLOAD's trust prompt.
 - CAD lead: _pending_
+
+## Outcome (26/11)
+
+- `crates/engine/src/lisp/fas.rs`: VLX container, FAS4/FAS5 streams and their key, the loader
+  that fills both constant tables, and the byte-code machine, run as a frame of the evaluator
+  (input waits, `*error*`, `vl-catch-all-apply`, dynamic bindings restored on errors).
+- Each instruction was checked against what AutoCAD 2025's `vlisp-compile` makes of known source
+  (`oracle/fas/`: modes 'st, 'lsm, 'lsa): `tests/lisp_fas.rs` gets AutoCAD's values. Instructions
+  never seen in that output or in 0LPC are refused with their code, not guessed.
+- 0LPC.VLX: the 28 modules load and print their banners, the 13 DCL files are kept, the 167 `c:`
+  commands run up to their first prompt. Commands the library types that UbotCAD lacks in their
+  typed form: CHANGE (27 uses), LEADER (9), -DIMSTYLE (8), -STYLE (4), COLOR (1), -PLOT.

@@ -989,8 +989,12 @@ pub fn load_source(s: &Session, name: &str) -> Option<String> {
     if let Some(t) = s.lisp_file(name) {
         return Some(t);
     }
-    let candidates =
-        if std::path::Path::new(name).extension().is_none() { vec![format!("{name}.lsp"), name.to_string()] } else { vec![name.to_string()] };
+    // Without an extension AutoCAD tries .vlx, .fas, then .lsp.
+    let candidates = if std::path::Path::new(name).extension().is_none() {
+        vec![format!("{name}.vlx"), format!("{name}.fas"), format!("{name}.lsp"), name.to_string()]
+    } else {
+        vec![name.to_string()]
+    };
     // As given, then in the folders of the files loaded, the support folder, the drawing's folder.
-    s.lisp_find(&candidates).and_then(|p| super::builtins::read_text_file(&p.to_string_lossy()))
+    s.lisp_find(&candidates).and_then(|p| super::builtins::read_source_file(&p.to_string_lossy()))
 }

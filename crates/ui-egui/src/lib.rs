@@ -872,7 +872,7 @@ impl CadApp {
         }
         // A LISP or DCL file (dropped on the window): loaded as APPLOAD loads it.
         if is_lisp_file(path) || is_dcl_file(path) {
-            match cadcraft_engine::lisp::builtins::read_text_file(path) {
+            match cadcraft_engine::lisp::builtins::read_source_file(path) {
                 Some(text) => {
                     // APPLOAD's History: the file can be loaded again with one click.
                     let recent = &mut self.ui.recent_lisp;
@@ -977,7 +977,7 @@ impl CadApp {
             return self.open_failed(e);
         }
         if is_lisp_file(name) || is_dcl_file(name) {
-            return self.load_lisp(name, &String::from_utf8_lossy(bytes));
+            return self.load_lisp(name, &cadcraft_engine::lisp::source_text(name, bytes));
         }
         // Read directly rather than through OPEN {data}: its base64 copy of a large DWG can push
         // the web build past wasm32's 4 GB.
@@ -1361,9 +1361,9 @@ pub const LINETYPE_FILE: FileKind = FileKind { label: "Linetype definitions (LIN
 /// A hatch pattern file, loaded by the Hatch dialog.
 pub const PATTERN_FILE: FileKind = FileKind { label: "Hatch patterns (PAT)", extensions: &["pat"] };
 
-/// A LISP source file, by its name.
+/// A LISP file APPLOAD loads, by its name: source (`.lsp`) or compiled (`.vlx`, `.fas`).
 pub fn is_lisp_file(name: &str) -> bool {
-    std::path::Path::new(name).extension().is_some_and(|e| e.eq_ignore_ascii_case("lsp"))
+    std::path::Path::new(name).extension().and_then(|e| e.to_str()).is_some_and(|e| ["lsp", "vlx", "fas"].iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
 /// A DCL dialog file by name: APPLOAD keeps it for the routines that call `load_dialog`.

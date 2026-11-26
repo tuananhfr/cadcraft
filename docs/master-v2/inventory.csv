@@ -14,5 +14,5 @@ WP3-DCL-UI,crates/ui-egui/src/lispdlg.rs,show,75ff60d3,UbotCAD UI,own code,PARTI
 WP3-DCL-APPLOAD,crates/engine/src/cmd/lisp.rs,appload .dcl,75ff60d3,UbotCAD LISP,own code,PASS,appload_keeps_a_dcl_file_for_load_dialog
 WP3-LISP-FUNCS,crates/engine/src/lisp/builtins.rs,vl-sort-i vl-string-position regapp grdraw,75ff60d3,UbotCAD LISP,own code,PASS,lpc_library_list_and_string_functions
 WP3-NAMEDOBJDICT,crates/engine/src/lisp,namedobjdict / dictsearch,—,UbotCAD LISP,—,NOT_CHECKED,not implemented (no named object dictionary in the model); used by 1 LPC module
-WP3-FAS-VLX,crates/engine/src/lisp/mod.rs,compiled_refusal,229d553a,UbotCAD LISP,—,BLOCKED,ADR-004: needs LPC ownership confirmation or .lsp sources
+WP3-FAS-VLX,crates/engine/src/lisp/fas.rs,fas::load / fas::Run,—,UbotCAD LISP,own code (ADR-004 option 2),PARTIAL,lisp_fas.rs: AutoCAD 2025 st/lsm/lsa FAS give the source's values; 0LPC.VLX loads (28 FAS + 13 DCL) and 167 commands start; per-command check vs AutoCAD (LS-04) pending
 WP4-XCLIP,crates/engine/src/cmd/blocks/xclip.rs,XCLIP / XClip / dxf_xclip,—,UbotCAD core,own code,PASS,xclip.rs tests (10) + AutoCAD 2025 oracle both ways (oracle/xclip.lsp)

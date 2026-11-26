@@ -87,11 +87,6 @@ fn load(app: &mut CadApp, path: &str) {
     let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
     if crate::is_lisp_file(path) || crate::is_dcl_file(path) {
         app.open_path(path);
-    } else if matches!(ext.as_str(), "vlx" | "fas") {
-        app.open_failed(crate::tf!(
-            "APPLOAD: {name} is compiled AutoLISP (VLX/FAS), which UbotCAD cannot read; load its .lsp source instead",
-            name = path
-        ));
     } else if ext == "dvb" {
         app.open_failed(crate::tf!(
             "APPLOAD: {name} is a VBA project, which UbotCAD does not run. The LPC macros TUB and TKTHEP are built in: load TUB.lsp or TKTHEP.lsp, or use VBARUN",

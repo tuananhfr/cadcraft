@@ -56,8 +56,11 @@ had done as rolled back. Stopping it (Esc, `exit`) keeps what it did, and a rout
 `*error*` cleans up after itself, as in AutoCAD.
 
 A reading error says where: `malformed list on input (line 12, column 1)` points at the `(` of
-the form that is never closed. Compiled AutoLISP (`.fas`, `.vlx`, `.des`) is refused with
-`LISP_UNSUPPORTED_COMPILED`: load the routine's `.lsp` source. A routine that waits for input (`getpoint`, `pause`) lets the window work meanwhile;
+the form that is never closed. Compiled AutoLISP loads like source:
+`.fas` files (FAS4 from AutoCAD 2000–2020, FAS5 from 2021) and `.vlx` applications, whose DCL
+dialogs are kept for `load_dialog`; `(load "name")` tries `.vlx`, `.fas`, then `.lsp`, as AutoCAD
+does. They go through the same review prompt (the file's SHA-256). Older FAS formats and `.des`
+are refused with `LISP_UNSUPPORTED_COMPILED`. A routine that waits for input (`getpoint`, `pause`) lets the window work meanwhile;
 Esc stops it with "Function cancelled", which `*error*` receives. A long loop runs a slice per
 frame, so the window stays live and Esc stops it too.
 

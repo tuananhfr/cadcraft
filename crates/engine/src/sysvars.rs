@@ -74,6 +74,19 @@ pub fn get(s: &Session, name: &str) -> Option<Value> {
     let n = name.trim().to_ascii_uppercase();
     let st = &s.settings;
     let v = match n.as_str() {
+        // AutoCAD's text form: BYLAYER, BYBLOCK, an index or RGB:r,g,b.
+        "CECOLOR" => {
+            let h = &s.doc().ok()?.header;
+            json!(match (h.i64("CECOLOR", 256), h.vars.contains_key("CECOLOR_RGB")) {
+                (_, true) => {
+                    let cadcraft_color::Rgb(r, g, b) = cadcraft_color::Rgb::from_u32(h.i64("CECOLOR_RGB", 0) as u32);
+                    format!("RGB:{r},{g},{b}")
+                }
+                (0, false) => "BYBLOCK".to_string(),
+                (i @ 1..=255, false) => i.to_string(),
+                _ => "BYLAYER".to_string(),
+            })
+        }
         "OSMODE" => json!(st.osmode),
         "OSNAPHATCH" => json!(i32::from(st.osnaphatch)),
         // AutoCAD's values: positive on, negative off (4 = every annotative object).
@@ -252,6 +265,25 @@ pub fn set(s: &mut Session, name: &str, v: &Value) -> Result<()> {
     let bad = || EngineError::BadParams { cmd: "setvar".into(), msg: format!("invalid value for {n}") };
     let st = &mut s.settings;
     match n.as_str() {
+        "CECOLOR" => {
+            let text = v.as_str().map(|t| t.trim().to_ascii_lowercase());
+            let c = match text.as_deref().map(|t| t.strip_prefix("rgb:").unwrap_or(t)) {
+                Some(t) => cadcraft_color::Color::parse(t),
+                None => as_i(v).and_then(|i| i16::try_from(i).ok()).filter(|i| (0..=256).contains(i)).map(cadcraft_color::Color::from_aci),
+            }
+            .ok_or_else(bad)?;
+            let h = &mut s.doc_mut()?.header;
+            match c {
+                cadcraft_color::Color::True(rgb) => {
+                    h.set_i64("CECOLOR", i64::from(cadcraft_color::nearest_aci(rgb)));
+                    h.set_i64("CECOLOR_RGB", i64::from(rgb.to_u32()));
+                }
+                other => {
+                    h.set_i64("CECOLOR", i64::from(other.to_aci()));
+                    h.vars.remove("CECOLOR_RGB");
+                }
+            }
+        }
         "OSMODE" => st.osmode = v.as_u64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())).ok_or_else(bad)? as u32 & 0x7fff,
         "OSNAPHATCH" => st.osnaphatch = as_bool(v).ok_or_else(bad)?,
         "ANNOAUTOSCALE" => st.annoautoscale = as_i(v).filter(|i| (-4..=4).contains(i)).ok_or_else(bad)? > 0,

@@ -156,7 +156,7 @@ fn one_plus(a: &[Value]) -> R {
     arity(a, 1, 1)?;
     arith(&[a[0].clone(), Value::Int(1)], '+')
 }
-fn one_minus(a: &[Value]) -> R {
+pub(crate) fn one_minus(a: &[Value]) -> R {
     arity(a, 1, 1)?;
     arith(&[a[0].clone(), Value::Int(1)], '-')
 }
@@ -316,7 +316,7 @@ fn num_ne(a: &[Value]) -> R {
 fn lt(a: &[Value]) -> R {
     chain(a, |o| o.is_lt())
 }
-fn gt(a: &[Value]) -> R {
+pub(crate) fn gt(a: &[Value]) -> R {
     chain(a, |o| o.is_gt())
 }
 fn le(a: &[Value]) -> R {
@@ -1037,6 +1037,23 @@ pub fn read_text_file(path: &str) -> Option<String> {
 pub fn read_text_file(_path: &str) -> Option<String> {
     None
 }
+
+/// A LISP file to load: its text, or a compiled file's bytes ([`super::source_text`]).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn read_source_file(path: &str) -> Option<String> {
+    if crate::remote::remote_input() {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    if bytes.len() > 64 * 1024 * 1024 {
+        return None;
+    }
+    Some(super::source_text(path, &bytes))
+}
+#[cfg(target_arch = "wasm32")]
+pub fn read_source_file(_path: &str) -> Option<String> {
+    None
+}
 #[cfg(not(target_arch = "wasm32"))]
 fn can_write(path: &str) -> Result<bool, String> {
     super::sandbox::check_write(path).map(|_| true)
@@ -1100,7 +1117,7 @@ fn callable(ctx: &Ctx<'_>, f: &Value) -> Result<Value, LispError> {
                     params.push(s);
                 }
             }
-            Ok(Value::Func(Arc::new(super::value::Func { source: ctx.env.audit_source.clone(), name: None, params, locals, body: def.cdr() })))
+            Ok(Value::Func(Arc::new(super::value::Func { source: ctx.env.audit_source.clone(), name: None, params, locals, body: def.cdr(), compiled: None })))
         }
         other => Err(LispError::new(format!("bad function: {}", to_text(other, true)))),
     }
@@ -1312,7 +1329,10 @@ fn load(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
                 return Err(LispError::new(msg));
             }
             super::trust::check_source(&name, &t).map_err(|error| LispError::new(error.to_string()))?;
-            let forms = read::read_all(&t)?;
+            let forms = match super::compiled_forms(ctx.s, &name, &t) {
+                Some(forms) => forms.map_err(LispError::new)?,
+                None => read::read_all(&t)?,
+            };
             ctx.s.lisp_remember_dir(&name);
             Ok(Flow::Forms(forms, super::audit::Source::loaded(&name, &t)))
         }

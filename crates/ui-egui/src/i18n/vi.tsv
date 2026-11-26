@@ -5783,3 +5783,14 @@ echo	Tables whose file can't be read keep the cells they have.	Bảng có tệp 
 	Outside mode - Objects outside boundary will be hidden.	Chế độ bên ngoài - đối tượng bên ngoài đường biên sẽ bị ẩn.
 	No clipping boundary found.	Không tìm thấy đường biên cắt xén.
 	Select a polyline with area.	Hãy chọn đa tuyến có diện tích.
+# Compiled AutoLISP (FAS/VLX).
+	{name}: damaged VLX ({what})	{name}: tệp VLX bị hỏng ({what})
+	{name}: damaged FAS file ({what})	{name}: tệp FAS bị hỏng ({what})
+	{name}: can't read the FAS loader ({what})	{name}: không đọc được phần nạp của FAS ({what})
+	{name}: only FAS4 and FAS5 compiled files can be loaded	{name}: chỉ nạp được tệp biên dịch FAS4 và FAS5
+	{name}: compiled file larger than 64 MB	{name}: tệp biên dịch lớn hơn 64 MB
+echo	{name}: {} dialog files kept for load_dialog.	{name}: đã giữ {} tệp hộp thoại cho load_dialog.
+echo	{name}: resource {res} not loaded.	{name}: chưa nạp tài nguyên {res}.
+	LISP_UNSUPPORTED_COMPILED: {name} is compiled AutoLISP in a format CADCraft does not run (FAS4, FAS5 and VLX load); load its .lsp source	LISP_UNSUPPORTED_COMPILED: {name} là AutoLISP biên dịch ở định dạng CADCraft không chạy được (nạp được FAS4, FAS5 và VLX); hãy nạp tệp nguồn .lsp
+	{}: compiled code at {} can't run ({what})	{}: mã biên dịch tại {} không chạy được ({what})
+	{}: Visual LISP internal function {other} is not supported	{}: chưa hỗ trợ hàm nội bộ Visual LISP {other}

@@ -8,7 +8,7 @@ stop), with WP0 evidence in the formats of section J.
 |---|---|---|
 | WP1 | Paste Excel/Office cells keeping fills, fonts, borders, merges, sizes (PASTESPEC A: TABLE, B: primitives) | PASS (TB-01/03/06/10); TB-02 producers other than Excel 365 NOT_CHECKED |
 | WP2 | DATALINK to `.xlsx`/`.xlsm` (sheet, range, formatting or text only), Data Link dialog, update and reopen | PASS desktop; web NOT_APPLICABLE |
-| WP3 | DCL dialogs (22 functions, `base.dcl` tiles, dialog drawn in the window), `vl-sort-i`, `vl-string-position`, `regapp`, `grdraw`, APPLOAD keeps `.dcl` | PASS; compiled `0LPC.VLX` BLOCKED (ADR-004) |
+| WP3 | DCL dialogs (22 functions, `base.dcl` tiles, dialog drawn in the window), `vl-sort-i`, `vl-string-position`, `regapp`, `grdraw`, APPLOAD keeps `.dcl` | PASS; compiled `0LPC.VLX` loads and runs (ADR-004 option 2), per-command check PARTIAL |
 | WP4 | XCLIP: clip block references and xrefs (rectangle, polygon, polyline, inverted), ON/OFF, delete, clip depth, generate polyline, XCLIPFRAME; read and written in DXF/DWG the way AutoCAD stores it | PASS (G12) |
 | WP5–WP7 | performance, AI, release | outside this request: NOT_CHECKED |
 
@@ -54,5 +54,5 @@ Without the corpus variables those tests print BLOCKED (or return) instead of pa
   Ô công thức hiện giá trị Excel đã lưu. Chỉ chạy ở bản cài đặt (bản web không đọc được đường dẫn).
 - **LISP có hộp thoại:** nạp tệp `.lsp` cùng tệp `.dcl` của nó (APPLOAD nhận cả `.dcl`, hoặc để
   `.dcl` cùng thư mục với `.lsp`). Hộp thoại hiện trong cửa sổ; Esc = Cancel.
-- **0LPC.VLX** (bản biên dịch) chưa chạy được: cần LPC xác nhận quyền sở hữu và gửi mã nguồn
-  `.lsp` (khuyến nghị), xem ADR-004.
+- **0LPC.VLX** (bản biên dịch): APPLOAD nạp thẳng tệp `.vlx`/`.fas` (FAS4, FAS5), các hộp thoại
+  DCL bên trong được giữ sẵn cho `load_dialog`; vẫn qua hộp hỏi tin cậy như tệp `.lsp`. Xem ADR-004.

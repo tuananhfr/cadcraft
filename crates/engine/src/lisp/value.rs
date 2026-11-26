@@ -166,6 +166,15 @@ pub struct Func {
     pub locals: Vec<Sym>,
     /// The body forms, as a list.
     pub body: Value,
+    /// Byte code of a compiled (FAS) function, which runs instead of `body`.
+    pub compiled: Option<super::fas::Compiled>,
+}
+
+impl Func {
+    /// A function from a FAS file.
+    pub fn compiled(name: Option<Sym>, code: super::fas::Compiled) -> Func {
+        Func { source: None, name, params: Vec::new(), locals: Vec::new(), body: Value::Nil, compiled: Some(code) }
+    }
 }
 
 /// A built-in function. `special` forms get their arguments unevaluated.

@@ -96,6 +96,8 @@ pub enum Frame {
         f: Value,
         args: Vec<Value>,
     },
+    /// A compiled (FAS) function running; the value returned to it is a call's result.
+    Fas(Box<super::fas::Run>),
 }
 
 /// Special forms: their arguments are not evaluated first.
@@ -238,6 +240,7 @@ impl Machine {
                 Frame::Unbind { saved } => restore(ctx.env, saved),
                 Frame::Source { previous } => ctx.env.audit_source = previous,
                 Frame::Foreach { var, saved, .. } => restore(ctx.env, vec![(var, saved)]),
+                Frame::Fas(mut run) => restore(ctx.env, run.take_binds()),
                 Frame::Catch if !e.quit => {
                     self.state = State::Ret(super::builtins::catch_all_error(&e.msg));
                     return None;
@@ -390,6 +393,27 @@ impl Machine {
             }
             Frame::Catch => self.state = State::Ret(v),
             Frame::Resume { f, args } => self.state = State::Call(f, args),
+            Frame::Fas(mut run) => {
+                run.resume(v);
+                match run.step(ctx) {
+                    Ok(super::fas::Step::Call(f, args)) => {
+                        self.stack.push(Frame::Fas(run));
+                        self.state = State::Call(f, args);
+                    }
+                    Ok(super::fas::Step::Yield) => {
+                        self.stack.push(Frame::Fas(run));
+                        self.state = State::Ret(Value::Nil);
+                    }
+                    Ok(super::fas::Step::Return(v)) => {
+                        restore(ctx.env, run.take_binds());
+                        self.state = State::Ret(v);
+                    }
+                    Err(e) => {
+                        restore(ctx.env, run.take_binds());
+                        return Err(e);
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -547,6 +571,12 @@ impl Machine {
                 BuiltinKind::Special(_) => return Err(LispError::new(format!("bad function: {}", b.name))),
             },
             Value::Func(func) => {
+                if let Some(code) = &func.compiled {
+                    let run = super::fas::enter(code, args)?;
+                    self.stack.push(Frame::Fas(Box::new(run)));
+                    self.state = State::Ret(Value::Nil);
+                    return Ok(());
+                }
                 if args.len() < func.params.len() {
                     return Err(LispError::new("too few arguments"));
                 }
@@ -649,7 +679,7 @@ fn make_func(name: Option<Sym>, def: Value, source: Option<super::audit::Source>
             params.push(s);
         }
     }
-    Ok(Value::Func(std::sync::Arc::new(Func { source, name, params, locals, body: def.cdr() })))
+    Ok(Value::Func(std::sync::Arc::new(Func { source, name, params, locals, body: def.cdr(), compiled: None })))
 }
 
 impl Ctx<'_> {

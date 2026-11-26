@@ -10,6 +10,7 @@ pub mod builtins;
 pub mod dcl;
 mod drawing;
 pub mod eval;
+pub mod fas;
 pub mod input;
 pub mod read;
 #[cfg(not(target_arch = "wasm32"))]
@@ -741,10 +742,13 @@ impl Session {
         if let Some(msg) = compiled_refusal(name, text) {
             return Err(crate::EngineError::Other(msg));
         }
-        let forms = read::read_all(text).map_err(|e| crate::EngineError::Other(format!("; error: {}", e.msg)))?;
         if self.lisp.active {
             return Err(crate::EngineError::Other("a LISP routine is already running".into()));
         }
+        let forms = match compiled_forms(self, name, text) {
+            Some(forms) => forms.map_err(|e| crate::EngineError::Other(format!("; error: {e}")))?,
+            None => read::read_all(text).map_err(|e| crate::EngineError::Other(format!("; error: {}", e.msg)))?,
+        };
         let uid = self.state()?.uid;
         // Before it runs: a loader `load`s its other files while it is being loaded.
         self.lisp_remember_dir(name);
@@ -819,17 +823,42 @@ impl Session {
     }
 }
 
-/// Compiled AutoLISP (Visual LISP `.fas`, `.vlx` applications, `.des` protected source) is a
-/// format CADCraft does not run: say so instead of reading the bytes as text. By extension, or by
-/// the header when a compiled file comes under another name.
+/// Compiled AutoLISP CADCraft can't run: `.des` protected source and older FAS formats, or a
+/// `.fas`/`.vlx` whose bytes were read as text (not through [`source_text`]). FAS4/FAS5 files
+/// and VLX applications load ([`fas`]).
 pub(crate) fn compiled_refusal(name: &str, text: &str) -> Option<String> {
     let ext = std::path::Path::new(&name.replace('\\', "/")).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
     let head: String = text.chars().take(64).collect();
-    let compiled = matches!(ext.as_deref(), Some("fas" | "vlx" | "des"))
-        || head.contains("FAS4-FILE")
-        || head.contains("FAS-FILE")
-        || head.trim_start().starts_with("VRTLIB-");
-    compiled.then(|| format!("LISP_UNSUPPORTED_COMPILED: {name} is compiled AutoLISP (FAS/VLX), which CADCraft does not run; load its .lsp source"))
+    let runnable =
+        (head.contains("FAS4-FILE") || head.contains("FAS5-FILE") || head.trim_start().starts_with("VRTLIB-")) && fas::uncarry(text).is_some();
+    let compiled = matches!(ext.as_deref(), Some("fas" | "vlx" | "des")) || head.contains("-FILE ; Do not change it!") || head.trim_start().starts_with("VRTLIB-");
+    (compiled && !runnable).then(|| {
+        format!("LISP_UNSUPPORTED_COMPILED: {name} is compiled AutoLISP in a format CADCraft does not run (FAS4, FAS5 and VLX load); load its .lsp source")
+    })
+}
+
+/// A LISP file's contents as the loaders take them: its text, or a compiled file's bytes carried
+/// one char per byte ([`fas::carry`]).
+pub fn source_text(name: &str, bytes: &[u8]) -> String {
+    if fas::is_compiled(name, bytes) { fas::carry(bytes) } else { String::from_utf8_lossy(bytes).into_owned() }
+}
+
+/// A compiled file's forms: a call to the main part of each FAS file it holds. Its dialogs are
+/// kept for `load_dialog`. `None` for LISP source.
+pub(crate) fn compiled_forms(s: &mut Session, name: &str, text: &str) -> Option<std::result::Result<Vec<Value>, String>> {
+    let bytes = fas::uncarry(text).filter(|b| fas::is_compiled(name, b))?;
+    Some(fas::load(name, &bytes).and_then(|program| {
+        for (dcl, src) in &program.dcl {
+            s.lisp_keep_dcl_file(dcl, src).map_err(|e| e.to_string())?;
+        }
+        if !program.dcl.is_empty() {
+            s.echo(format!("{name}: {} dialog files kept for load_dialog.", program.dcl.len()));
+        }
+        for res in &program.skipped {
+            s.echo(format!("{name}: resource {res} not loaded."));
+        }
+        Ok(program.mains.into_iter().map(|f| Value::list(vec![f])).collect())
+    }))
 }
 
 fn file_key(name: &str) -> String {
