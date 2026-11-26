@@ -1,0 +1,72 @@
+﻿menu utilities loaded.
+Command:
+Command:
+Command:
+Command: (command "_.-block" "bk" "0,0" (entmakex (list (cons 0 "CIRCLE") (list 10 0. 0. 0.) (cons 40 1.))) "")
+_.-block Current settings: Object conversion=Delete
+Enter block name or [?]: bk Specify insertion base point or [Annotative/mOde]: 0,0
+Select objects:   1 found
+Select objects:
+Command: nil
+Command: (command "_.-block" "bka" "0,0" (entmakex (list (cons 0 "ATTDEF") (list 10 0. 0. 0.) (cons 40 1.) (cons 1 "d") (cons 3 "Tag?") (cons 2 "T1") (cons 70 0))) (entmakex (list (cons 0 "ATTDEF") (list 10 0. -2. 0.) (cons 40 1.) (cons 1 "d2") (cons 3 "Tag2?") (cons 2 "T2") (cons 70 0))) "")
+_.-block Current settings: Object conversion=Delete
+Enter block name or [?]: bka Specify insertion base point or [Annotative/mOde]: 0,0
+Select objects:   1 found
+Select objects:   1 found, 2 total
+Select objects:
+Command: nil
+Command: leader
+Specify leader start point:  0,0
+Specify next point:  10,10
+Specify next point or [Annotation/Format/Undo] <Annotation>: 20,10
+Specify next point or [Annotation/Format/Undo] <Annotation>:
+Enter first line of annotation text or <options>:
+Enter an annotation option [Tolerance/Copy/Block/None/Mtext] <Mtext>: n
+Command: (print (entget (entlast)))
+((-1 . <Entity name: 249e870d5b0>) (0 . "LEADER") (330 . <Entity name: 249e87051f0>) (5 . "25B") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbLeader") (3 . "Standard") (71 . 1) (72 . 0) (73 . 3) (74 . 1) (75 . 0) (40 . 0.0) (41 . 0.0) (76 . 3) (10 0.0 0.0 0.0) (10 10.0 10.0 0.0) (10 20.0 10.0 0.0) (340 . <Entity name: 0>) (211 1.0 0.0 0.0) (210 0.0 0.0 1.0) (212 0.0 0.0 0.0) (213 0.0 0.0 0.0)) ((-1 . <Entity name: 249e870d5b0>) (0 . "LEADER") (330 . <Entity name: 249e87051f0>) (5 . "25B") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbLeader") (3 . "Standard") (71 . 1) (72 . 0) (73 . 3) (74 . 1) (75 . 0) (40 . 0.0) (41 . 0.0) (76 . 3) (10 0.0 0.0 0.0) (10 10.0 10.0 0.0) (10 20.0 10.0 0.0) (340 . <Entity name: 0>) (211 1.0 0.0 0.0) (210 0.0 0.0 1.0) (212 0.0 0.0 0.0) (213 0.0 0.0 0.0))
+Command: leader
+Specify leader start point:  0,0
+Specify next point:  10,10
+Specify next point or [Annotation/Format/Undo] <Annotation>:
+Enter first line of annotation text or <options>: line1
+Enter next line of annotation text: line2
+Enter next line of annotation text:
+Command: (print (cdr (assoc 0 (entget (entlast)))))
+"MTEXT" "MTEXT"
+Command: (print (entget (entlast)))
+((-1 . <Entity name: 249e870d5d0>) (0 . "MTEXT") (5 . "25D") (102 . "{ACAD_REACTORS") (330 . <Entity name: 249e870d5c0>) (102 . "}") (330 . <Entity name: 249e87051f0>) (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbMText") (10 10.09 10.0 0.0) (40 . 0.18) (41 . 0.0) (46 . 0.0) (71 . 4) (72 . 1) (1 . "\\A1;line1\\Pline2") (7 . "Standard") (210 0.0 0.0 1.0) (11 1.0 0.0 0.0) (42 . 0.501937) (43 . 0.48442) (50 . 0.0) (73 . 1) (44 . 1.0)) ((-1 . <Entity name: 249e870d5d0>) (0 . "MTEXT") (5 . "25D") (102 . "{ACAD_REACTORS") (330 . <Entity name: 249e870d5c0>) (102 . "}") (330 . <Entity name: 249e87051f0>) (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbMText") (10 10.09 10.0 0.0) (40 . 0.18) (41 . 0.0) (46 . 0.0) (71 . 4) (72 . 1) (1 . "\\A1;line1\\Pline2") (7 . "Standard") (210 0.0 0.0 1.0) (11 1.0 0.0 0.0) (42 . 0.501937) (43 . 0.48442) (50 . 0.0) (73 . 1) (44 . 1.0))
+Command: leader
+Specify leader start point:  0,0
+Specify next point:  10,10
+Specify next point or [Annotation/Format/Undo] <Annotation>: 20,10
+Specify next point or [Annotation/Format/Undo] <Annotation>:
+Enter first line of annotation text or <options>:
+Enter an annotation option [Tolerance/Copy/Block/None/Mtext] <Mtext>: b
+Enter block name or [?]: bka
+Units: Inches   Conversion:    1.0000
+Specify insertion point or [Basepoint/Scale/X/Y/Z/Rotate]: 30,30
+Enter X scale factor, specify opposite corner, or [Corner/XYZ] <1>: 1
+Enter Y scale factor <use X scale factor>: 1
+Specify rotation angle <0>: 0
+Enter attribute values
+Tag? <d>: v1
+Tag2? <d2>:
+Command: (print (entget (entlast)))
+((-1 . <Entity name: 249e870d600>) (0 . "INSERT") (5 . "260") (102 . "{ACAD_REACTORS") (330 . <Entity name: 249e870d5f0>) (102 . "}") (330 . <Entity name: 249e87051f0>) (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbBlockReference") (66 . 1) (2 . "bka") (10 30.0 30.0 0.0) (41 . 1.0) (42 . 1.0) (43 . 1.0) (50 . 0.0) (70 . 0) (71 . 0) (44 . 0.0) (45 . 0.0) (210 0.0 0.0 1.0)) ((-1 . <Entity name: 249e870d600>) (0 . "INSERT") (5 . "260") (102 . "{ACAD_REACTORS") (330 . <Entity name: 249e870d5f0>) (102 . "}") (330 . <Entity name: 249e87051f0>) (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbBlockReference") (66 . 1) (2 . "bka") (10 30.0 30.0 0.0) (41 . 1.0) (42 . 1.0) (43 . 1.0) (50 . 0.0) (70 . 0) (71 . 0) (44 . 0.0) (45 . 0.0) (210 0.0 0.0 1.0))
+Command: (print (entget (entnext (entlast))))
+((-1 . <Entity name: 249e870d620>) (0 . "ATTRIB") (330 . <Entity name: 249e870d600>) (5 . "262") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbText") (10 30.0 30.0 0.0) (40 . 1.0) (1 . "v1") (50 . 0.0) (41 . 1.0) (51 . 0.0) (7 . "Standard") (71 . 0) (72 . 0) (11 0.0 0.0 0.0) (210 0.0 0.0 1.0) (100 . "AcDbAttribute") (280 . 0) (2 . "T1") (70 . 0) (73 . 0) (74 . 0) (280 . 0)) ((-1 . <Entity name: 249e870d620>) (0 . "ATTRIB") (330 . <Entity name: 249e870d600>) (5 . "262") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbText") (10 30.0 30.0 0.0) (40 . 1.0) (1 . "v1") (50 . 0.0) (41 . 1.0) (51 . 0.0) (7 . "Standard") (71 . 0) (72 . 0) (11 0.0 0.0 0.0) (210 0.0 0.0 1.0) (100 . "AcDbAttribute") (280 . 0) (2 . "T1") (70 . 0) (73 . 0) (74 . 0) (280 . 0))
+Command: leader
+Specify leader start point:  0,0
+Specify next point:  10,10
+Specify next point or [Annotation/Format/Undo] <Annotation>: 20,10
+Specify next point or [Annotation/Format/Undo] <Annotation>:
+Enter first line of annotation text or <options>:
+Enter an annotation option [Tolerance/Copy/Block/None/Mtext] <Mtext>: c
+Select an object to copy: l
+Please select an mtext, text, block reference, or tolerance object.
+Select an object to copy: (print (entget (entlast)))
+((-1 . <Entity name: 249e870d640>) (0 . "LEADER") (330 . <Entity name: 249e87051f0>) (5 . "264") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbLeader") (3 . "Standard") (71 . 1) (72 . 0) (73 . 3) (74 . 1) (75 . 0) (40 . 0.0) (41 . 0.0) (76 . 3) (10 0.0 0.0 0.0) (10 10.0 10.0 0.0) (10 20.0 10.0 0.0) (340 . <Entity name: 0>) (211 1.0 0.0 0.0) (210 0.0 0.0 1.0) (212 0.0 0.0 0.0) (213 0.0 0.0 0.0)) ((-1 . <Entity name: 249e870d640>) (0 . "LEADER") (330 . <Entity name: 249e87051f0>) (5 . "264") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbLeader") (3 . "Standard") (71 . 1) (72 . 0) (73 . 3) (74 . 1) (75 . 0) (40 . 0.0) (41 . 0.0) (76 . 3) (10 0.0 0.0 0.0) (10 10.0 10.0 0.0) (10 20.0 10.0 0.0) (340 . <Entity name: 0>) (211 1.0 0.0 0.0) (210 0.0 0.0 1.0) (212 0.0 0.0 0.0) (213 0.0 0.0 0.0))
+leader
+*Invalid selection*
+Expects a point or Last
+

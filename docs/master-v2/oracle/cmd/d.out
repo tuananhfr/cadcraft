@@ -1,0 +1,179 @@
+﻿menu utilities loaded.
+Command:
+Command:
+Command:
+Command: -style
+Enter name of text style or [?] <Standard>: abc
+New style.
+Specify font name or font filename (for SHX) <txt>:
+Specify height of text or [Annotative] <0.0000>: 500
+Specify width factor <1.0000>:
+Specify obliquing angle <0>:
+Display text backwards? [Yes/No] <No>:
+Display text upside-down? [Yes/No] <No>:
+Vertical? [Yes/No] <No>:
+"abc" is now the current text style.
+Command: (print (tblsearch "style" "abc"))
+((0 . "STYLE") (2 . "abc") (70 . 0) (40 . 500.0) (41 . 1.0) (50 . 0.0) (71 . 0) (42 . 500.0) (3 . "txt.shx") (4 . "")) ((0 . "STYLE") (2 . "abc") (70 . 0) (40 . 500.0) (41 . 1.0) (50 . 0.0) (71 . 0) (42 . 500.0) (3 . "txt.shx") (4 . ""))
+Command: (print (getvar "textstyle"))
+"abc" "abc"
+Command: -style
+Enter name of text style or [?] <abc>: def
+New style.
+Specify font name or font filename (for SHX) <txt>: arial.ttf
+Specify height of text or [Annotative] <0.0000>: 0
+Specify width factor <1.0000>:
+Specify obliquing angle <0>:
+Display text backwards? [Yes/No] <No>:
+Display text upside-down? [Yes/No] <No>:
+"def" is now the current text style.
+Command: (print (tblsearch "style" "def"))
+((0 . "STYLE") (2 . "def") (70 . 0) (40 . 0.0) (41 . 1.0) (50 . 0.0) (71 . 0) (42 . 500.0) (3 . "arial.ttf") (4 . "")) ((0 . "STYLE") (2 . "def") (70 . 0) (40 . 0.0) (41 . 1.0) (50 . 0.0) (71 . 0) (42 . 500.0) (3 . "arial.ttf") (4 . ""))
+Command: -style
+Enter name of text style or [?] <def>: abc
+Existing style.
+Specify font name or font filename (for SHX) <txt.shx>: txt.shx
+Specify height of text or [Annotative] <500.0000>:
+Specify width factor <1.0000>:
+Specify obliquing angle <0>:
+Display text backwards? [Yes/No] <No>:
+Display text upside-down? [Yes/No] <No>:
+Vertical? [Yes/No] <No>:
+"abc" is now the current text style.
+Command: -style
+Enter name of text style or [?] <abc>: ?
+Enter text style(s) to list <*>:
+Text styles:
+Style name: "abc"         Font files: txt.shx
+   Height: 500.0000  Width factor: 1.0000  Obliquing angle: 0
+   Generation: Normal
+Style name: "Annotative"  Font typeface: Arial
+   Height: 0.0000  Width factor: 1.0000  Obliquing angle: 0
+   Generation: Normal
+Style name: "def"         Font typeface: Arial
+   Height: 0.0000  Width factor: 1.0000  Obliquing angle: 0
+   Generation: Normal
+Style name: "Standard"    Font typeface: Arial
+   Height: 0.0000  Width factor: 1.0000  Obliquing angle: 0
+   Generation: Normal
+Current text style: "abc"
+Command: -dimstyle
+Current dimension style: Standard   Annotative: No
+Enter a dimension style option
+[ANnotative/Save/Restore/STatus/Variables/Apply/?] <Restore>: s
+Enter name for new dimension style or [?]: dimabc
+Command: -dimstyle
+Current dimension style: dimabc   Annotative: No
+Enter a dimension style option
+[ANnotative/Save/Restore/STatus/Variables/Apply/?] <Restore>:
+Enter a dimension style name, [?] or <select dimension>: standard
+Current dimension style: Standard   Annotative: No
+Command: (print (getvar "dimstyle"))
+"Standard" "Standard"
+Command: -dimstyle
+Current dimension style: Standard   Annotative: No
+Enter a dimension style option
+[ANnotative/Save/Restore/STatus/Variables/Apply/?] <Restore>:
+Enter a dimension style name, [?] or <select dimension>: dimabc
+Current dimension style: dimabc   Annotative: No
+Command: (print (getvar "dimstyle"))
+"dimabc" "dimabc"
+Command: -dimstyle
+Current dimension style: dimabc   Annotative: No
+Enter a dimension style option
+[ANnotative/Save/Restore/STatus/Variables/Apply/?] <Restore>: st
+DIMASO      Off                  Create dimension objects
+DIMSTYLE    dimabc               Current dimension style (read-only)
+DIMADEC     0                    Angular decimal places
+DIMALT      Off                  Alternate units selected
+DIMALTD     2                    Alternate unit decimal places
+DIMALTF     25.4000              Alternate unit scale factor
+DIMALTMZF   100.0000             Alternate sub-zero factor for metric dimensions
+DIMALTMZS                        Alternate sub-zero suffix for metric dimensions
+DIMALTRND   0.0000               Alternate units rounding value
+DIMALTTD    2                    Alternate tolerance decimal places
+DIMALTTZ    0                    Alternate tolerance zero suppression
+DIMALTU     2                    Alternate units
+DIMALTZ     0                    Alternate unit zero suppression
+DIMAPOST                         Prefix and suffix for alternate text
+DIMARCSYM   0                    Arc length symbol
+DIMASZ      0.1800               Arrow size
+DIMATFIT    3                    Arrow and text fit
+DIMAUNIT    0                    Angular unit format
+DIMAZIN     0                    Angular zero supression
+DIMBLK      ClosedFilled         Arrow block name
+DIMBLK1     ClosedFilled         First arrow block name
+DIMBLK2     ClosedFilled         Second arrow block name
+DIMCEN      0.0900               Center mark size
+DIMCLRD     BYBLOCK              Dimension line and leader color
+DIMCLRE     BYBLOCK              Extension line color
+DIMCLRT     BYBLOCK              Dimension text color
+DIMDEC      4                    Decimal places
+DIMDLE      0.0000               Dimension line extension
+DIMDLI      0.3800               Dimension line spacing
+DIMDSEP     .                    Decimal separator
+DIMEXE      0.1800               Extension above dimension line
+DIMEXO      0.0625               Extension line origin offset
+DIMFRAC     0                    Fraction format
+DIMFXL      1.0000               Fixed Extension Line
+DIMFXLON    Off                  Enable Fixed Extension Line
+DIMGAP      0.0900               Gap from dimension line to text
+DIMJOGANG   45                   Radius dimension jog angle
+DIMJUST     0                    Justification of text on dimension line
+DIMLDRBLK   ClosedFilled         Leader block name
+DIMLFAC     1.0000               Linear unit scale factor
+DIMLIM      Off                  Generate dimension limits
+DIMLTEX1    BYBLOCK              Linetype extension line 1
+DIMLTEX2    BYBLOCK              Linetype extension line 2
+DIMLTYPE    BYBLOCK              Dimension linetype
+DIMLUNIT    2                    Linear unit format
+DIMLWD      -2                   Dimension line and leader lineweight
+DIMLWE      -2                   Extension line lineweight
+DIMMZF      100.0000             Sub-zero factor for metric dimensions
+DIMMZS                           Sub-zero suffix for metric dimensions
+DIMPOST                          Prefix and suffix for dimension text
+DIMRND      0.0000               Rounding value
+DIMSAH      Off                  Separate arrow blocks
+DIMSCALE    1.0000               Overall scale factor
+DIMSD1      Off                  Suppress the first dimension line
+DIMSD2      Off                  Suppress the second dimension line
+DIMSE1      Off                  Suppress the first extension line
+DIMSE2      Off                  Suppress the second extension line
+DIMSOXD     Off                  Suppress outside dimension lines
+DIMTAD      0                    Place text above the dimension line
+DIMTDEC     4                    Tolerance decimal places
+DIMTFAC     1.0000               Tolerance text height scaling factor
+DIMTFILL    0                    Text background enabled
+DIMTFILLCLR BYBLOCK              Text background color
+DIMTIH      On                   Text inside extensions is horizontal
+DIMTIX      Off                  Place text inside extensions
+DIMTM       0.0000               Minus tolerance
+DIMTMOVE    0                    Text movement
+DIMTOFL     Off                  Force line inside extension lines
+DIMTOH      On                   Text outside horizontal
+DIMTOL      Off                  Tolerance dimensioning
+DIMTOLJ     1                    Tolerance vertical justification
+DIMTP       0.0000               Plus tolerance
+DIMTSZ      0.0000               Tick size
+DIMTVP      0.0000               Text vertical position
+DIMTXSTY    Standard             Text style
+DIMTXT      0.1800               Text height
+DIMTXTDIRECTIONOff                  Dimension text direction
+DIMTZIN     0                    Tolerance zero suppression
+DIMUPT      Off                  User positioned text
+DIMZIN      0                    Zero suppression
+Command: -dimstyle
+Current dimension style: dimabc   Annotative: No
+Enter a dimension style option
+[ANnotative/Save/Restore/STatus/Variables/Apply/?] <Restore>:
+Enter a dimension style name, [?] or <select dimension>: nosuch
+Unknown dimension style.
+Current dimension style: dimabc   Annotative: No
+Command:
+-DIMSTYLE
+Current dimension style: dimabc   Annotative: No
+Enter a dimension style option
+[ANnotative/Save/Restore/STatus/Variables/Apply/?] <Restore>: _color
+Invalid option keyword.
+Enter a dimension style option
+

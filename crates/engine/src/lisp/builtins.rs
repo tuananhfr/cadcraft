@@ -1591,6 +1591,7 @@ static BUILTINS: &[Builtin] = &[
     ctx!("SETVAR", drawing::setvar),
     ctx!("ENTGET", drawing::entget),
     ctx!("ENTMAKE", drawing::entmake),
+    ctx!("ENTMAKEX", drawing::entmakex),
     ctx!("ENTMOD", drawing::entmod),
     ctx!("ENTDEL", drawing::entdel),
     ctx!("ENTLAST", drawing::entlast),

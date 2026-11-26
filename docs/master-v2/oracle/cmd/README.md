@@ -1,0 +1,22 @@
+# Command-line oracle (CHANGE, -STYLE, -DIMSTYLE, COLOR, LEADER)
+
+What AutoCAD 2025 asks and does for the command-line forms that AutoLISP routines drive with
+`(command …)` (0LPC.VLX sends CHANGE 27 times, LEADER 9, -DIMSTYLE 8, -STYLE 4, COLOR 1).
+Each `X.scr` is run by `run.ps1 X` in accoreconsole; `X.out` is what AutoCAD printed.
+`crates/engine/tests/typed_commands.rs` expects the same results from UbotCAD.
+
+| Script | Covers |
+|---|---|
+| `a` | CHANGE Properties: every property, the resulting entity list |
+| `c` | CHANGE with a change point: line ends, text prompts, circle radius |
+| `d` | -STYLE (SHX and TrueType, new and existing, `?`), -DIMSTYLE (Save, Restore, STatus, unknown name) |
+| `e` | COLOR (number, Truecolor, BYLAYER, name, Enter, invalid) |
+| `f` | LEADER (None, text lines, Block with attributes, Copy, Format) |
+| `h`, `j` | LEADER Copy of a TEXT (becomes MTEXT); CHANGE with a missing layer, linetype or bad value |
+
+```powershell
+powershell -ExecutionPolicy Bypass -File run.ps1 a
+```
+
+`run.ps1` expects the scripts in `C:\project\erpcons-workspace\cmd-oracle`; change `$dir`.
+Run accoreconsole from PowerShell: piped through Git Bash it never ends.

@@ -3,6 +3,7 @@
 mod justify;
 mod matchprop;
 mod rename;
+mod typed;
 
 pub use justify::{JUSTIFY_CODES, justify_code};
 pub use matchprop::MatchProps;
@@ -24,7 +25,18 @@ pub fn specs() -> Vec<CommandSpec> {
             .alias(&["ma", "painter"])
             .params("{source, targets?: [hex] (default: selection), properties?: [name] | {name: bool} (default: all; names: color, layer, linetype, ltscale, lineweight, transparency, thickness, plotStyle, dimension, text, hatch, polyline, viewport, table, multileader)} → {changed}")
             .interactive(|_| Ok(Box::new(matchprop::MatchPropM::new()))),
-        CommandSpec::new("color", "Color...", run_color).menu(&["Format", "Color..."]).alias(&["col", "colour"]).params("{color: \"ByLayer\" | \"red\" | 1..255 | \"r,g,b\"}"),
+        CommandSpec::new("color", "Color...", run_color)
+            .menu(&["Format", "Color..."])
+            .alias(&["col", "colour", "-color"])
+            .params("{color: \"ByLayer\" | \"red\" | 1..255 | \"r,g,b\"}")
+            .interactive(|_| Ok(Box::new(typed::ColorM::default()))),
+        CommandSpec::new("change", "Change", typed::run_change)
+            .alias(&["-ch"])
+            .params("{handles?, <properties as properties.set>} (typed: change point or Properties)")
+            .interactive(|_| Ok(Box::new(typed::ChangeM::new(false)))),
+        CommandSpec::new("chprop", "Change Properties", typed::run_change)
+            .params("{handles?, <properties as properties.set>}")
+            .interactive(|_| Ok(Box::new(typed::ChangeM::new(true)))),
         CommandSpec::new("linetype", "Linetype...", run_linetype).menu(&["Format", "Linetype..."]).alias(&["lt", "ltype"]).params("{current?: name, load?: name | \"*\" (with a file: comma-separated names, wildcards), file?: path to a .lin file | text?: its contents, reload?: bool}"),
         CommandSpec::new("hatch.patterns", "Hatch Patterns", super::hatch::run_patterns)
             .params("{file?: path to a .pat file | text?: its contents, clear?: bool, remove?: name} → {standard, user, added, warnings} (HATCH also takes patternFile | patternText)")
@@ -39,6 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Format", "Text Style..."])
             .alias(&["st"])
             .params("{name, copyFrom? (a new style starts as a copy of this one), font?, bigFont?, height?, widthFactor?, oblique? (degrees), backwards?, upsideDown?, vertical?, annotative?, current?} → styles"),
+        CommandSpec::new("-style", "Text Style", run_style).params("same as `style` (typed: AutoCAD's -STYLE prompts)").interactive(|_| Ok(Box::new(typed::DashStyleM::default()))),
         CommandSpec::new("style.list", "List Text Styles", run_style_list).params("{} → text styles").noundo(),
         CommandSpec::new("style.rename", "Rename Text Style", run_style_rename).params("{from, to}"),
         CommandSpec::new("style.delete", "Delete Text Style", run_style_delete).params("{name} (not Standard, the current style or one in use)"),
@@ -47,6 +60,9 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Format", "Dimension Style..."])
             .alias(&["d", "dst", "ddim"])
             .params("{name, current?, <style fields or DIM* variables, e.g. arrowSize / DIMASZ, DIMTSZ, DIMBLK, DIMTAD, DIMLUNIT…>} → styles"),
+        CommandSpec::new("-dimstyle", "Dimension Style", run_dimstyle)
+            .params("same as `dimstyle` (typed: Save, Restore, STatus, Variables, Apply, ?)")
+            .interactive(|_| Ok(Box::new(typed::DashDimstyleM::default()))),
         CommandSpec::new("dimstyle.dimension", "Dimension Style...", run_dimstyle).menu(&["Dimension", "Dimension Style..."]).params("same as `dimstyle`"),
         CommandSpec::new("dimstyle.list", "List Dimension Styles", run_dimstyle_list).params("{name?} → styles (with all variables for `name`)").noundo(),
         CommandSpec::new("dimstyle.rename", "Rename Dimension Style", run_dimstyle_rename).params("{from, to}"),

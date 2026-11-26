@@ -1,8 +1,10 @@
 -attedit
 -block
+-dimstyle
 -group
 -linetype
 -plottermanager
+-style
 -vports
 -xref
 3dorbit
@@ -78,6 +80,8 @@ calibrate
 centerline
 centermark
 chamfer
+change
+chprop
 chspace
 circle
 circle.2p
@@ -467,6 +471,7 @@ wblock
 wipeout
 xattach
 xbind
+xclip
 xline
 xopen
 xref

@@ -1,0 +1,33 @@
+(command "_.-layer" "_n" "ketcau-1" "_c" "3" "ketcau-1" "")
+(command "_.line" "0,0" "10,0" "")
+(command "_.circle" "20,0" "5")
+(command "_.text" "30,0" "2.5" "0" "hello")
+change
+all
+
+p
+c
+1
+e
+3
+la
+ketcau-1
+lt
+continuous
+s
+2
+lw
+0.35
+t
+1.5
+tr
+40
+
+(print (entget (entnext)))
+change
+all
+
+x
+
+_.QUIT
+Y

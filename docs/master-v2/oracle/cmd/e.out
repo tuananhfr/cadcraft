@@ -1,0 +1,29 @@
+﻿menu utilities loaded.
+Command:
+Command:
+Command:
+Command: _color
+Enter default object color [Truecolor/COlorbook] <BYLAYER>: 2
+Command: (print (getvar "cecolor"))
+"2" "2"
+Command: color
+Enter default object color [Truecolor/COlorbook] <2 (yellow)>: t
+Red,Green,Blue: 10,20,30
+Command: (print (getvar "cecolor"))
+"RGB:10,20,30" "RGB:10,20,30"
+Command: color
+Enter default object color [Truecolor/COlorbook] <10,20,30>: bylayer
+Command: (print (getvar "cecolor"))
+"BYLAYER" "BYLAYER"
+Command: color
+Enter default object color [Truecolor/COlorbook] <BYLAYER>: red
+Command: (print (getvar "cecolor"))
+"1" "1"
+Command: color
+Enter default object color [Truecolor/COlorbook] <1 (red)>:
+Command: (print (getvar "cecolor"))
+"1" "1"
+Command: color
+Enter default object color [Truecolor/COlorbook] <1 (red)>: 300
+Invalid color number.
+

@@ -1,0 +1,15 @@
+(command "_.line" "0,0" "10,0" "")
+(command "_.text" "50,50" "2.5" "0" "note")
+(setq nt (entlast))
+(command "_leader" "0,0" "10,10" "20,10" "" "" "_C" nt)
+(print (entget (entlast)))
+(command "change" "l" "" "p" "la" "nosuch")
+(print (getvar "cmdnames"))
+(command "lt" "nosuchlt")
+(print (getvar "cmdnames"))
+(command "")
+(print (getvar "cmdnames"))
+(command "")
+(print (getvar "cmdnames"))
+_.QUIT
+Y

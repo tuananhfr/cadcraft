@@ -1,8 +1,10 @@
 -attedit	cad.modify.-attedit
 -block	cad.other.-block
+-dimstyle	cad.other.-dimstyle
 -group	cad.other.-group
 -linetype	cad.other.-linetype
 -plottermanager	cad.other.-plottermanager
+-style	cad.other.-style
 -vports	cad.other.-vports
 -xref	cad.other.-xref
 3dorbit	cad.other.3dorbit
@@ -78,6 +80,8 @@ calibrate	cad.other.calibrate
 centerline	cad.draw.centerline
 centermark	cad.draw.centermark
 chamfer	cad.modify.chamfer
+change	cad.other.change
+chprop	cad.other.chprop
 chspace	cad.modify.chspace
 circle	cad.draw.circle
 circle.2p	cad.draw.circle.2p
@@ -467,6 +471,7 @@ wblock	cad.other.wblock
 wipeout	cad.draw.wipeout
 xattach	cad.insert.xattach
 xbind	cad.modify.xbind
+xclip	cad.modify.xclip
 xline	cad.draw.xline
 xopen	cad.tools.xopen
 xref	cad.window.xref

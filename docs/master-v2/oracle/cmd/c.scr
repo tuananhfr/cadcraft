@@ -1,0 +1,40 @@
+(command "_.line" "0,0" "10,0" "")
+(command "_.line" "0,5" "10,5" "")
+(command "_.circle" "20,0" "5")
+(command "_.text" "30,0" "2.5" "0" "hello")
+change
+all
+
+12,3
+
+
+
+
+world
+
+(foreach e (list (entnext) (entnext (entnext)) (entnext (entnext (entnext))) (entlast)) (print (entget e)))
+change
+l
+
+
+40,10
+
+3
+45
+hi
+(print (entget (entlast)))
+(command "_.circle" "60,0" "5")
+change
+l
+
+60,8
+
+(print (cdr (assoc 40 (entget (entlast)))))
+change
+l
+
+60,8
+3
+(print (cdr (assoc 40 (entget (entlast)))))
+_.QUIT
+Y

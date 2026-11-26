@@ -336,25 +336,32 @@ fn gate(ctx: &Ctx<'_>) -> Result<(), LispError> {
     ctx.s.check_edit().map_err(|e| LispError::new(e.to_string()))
 }
 
-pub fn entmake(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
-    arity(&a, 0, 1)?;
+/// Add the object an entity list describes; its handle, or `None` when the list doesn't make one.
+fn make_entity(ctx: &mut Ctx<'_>, a: &[Value]) -> Result<Option<cadcraft_doc::Handle>, LispError> {
+    arity(a, 0, 1)?;
     gate(ctx)?;
-    let Some(list) = a.first().filter(|v| !v.is_nil()) else { return Ok(Flow::Value(Value::Nil)) };
-    let (_, common, kind) = match entity_from_list(ctx, list) {
-        Ok(x) => x,
-        Err(_) => return Ok(Flow::Value(Value::Nil)),
-    };
+    let Some(list) = a.first().filter(|v| !v.is_nil()) else { return Ok(None) };
+    let Ok((_, common, kind)) = entity_from_list(ctx, list) else { return Ok(None) };
     let space = ctx.s.space();
-    let Ok(d) = ctx.s.doc_mut() else { return Ok(Flow::Value(Value::Nil)) };
+    let Ok(d) = ctx.s.doc_mut() else { return Ok(None) };
     // A layer entmake names that doesn't exist yet is created.
     d.ensure_layer(&common.layer);
-    match d.add(&space, common, kind) {
-        Ok(_) => {
-            ctx.s.touch();
-            Ok(Flow::Value(list.clone()))
-        }
-        Err(_) => Ok(Flow::Value(Value::Nil)),
+    let h = d.add(&space, common, kind).ok();
+    if h.is_some() {
+        ctx.s.touch();
     }
+    Ok(h)
+}
+
+/// `(entmake list)`: the list, or nil.
+pub fn entmake(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
+    let made = make_entity(ctx, &a)?.is_some();
+    Ok(Flow::Value(if made { a[0].clone() } else { Value::Nil }))
+}
+
+/// `(entmakex list)`: as `entmake`, returning the new object's name.
+pub fn entmakex(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
+    Ok(Flow::Value(make_entity(ctx, &a)?.map_or(Value::Nil, Value::Ename)))
 }
 
 pub fn entmod(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {

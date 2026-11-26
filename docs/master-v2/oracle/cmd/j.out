@@ -1,0 +1,19 @@
+﻿menu utilities loaded.
+Command:
+Command:
+Command:
+Command: (command "_.line" "0,0" "10,0" "")
+_.line
+Specify first point: 0,0
+Specify next point or [Undo]: 10,0
+Specify next point or [Undo]:
+Command: nil
+Command: (command "change" "l" "" "p" "c" "abc")
+change
+Select objects: l 1 found
+Select objects: Specify change point or [Properties]: p
+Enter property to change [Color/Elev/LAyer/LType/ltScale/LWeight/Thickness/TRansparency/Material/Annotative]: c
+New color [Truecolor/COlorbook] <BYLAYER>: abc
+A color number or standard color name is required.
+; error: Function cancelled
+

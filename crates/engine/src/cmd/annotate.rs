@@ -73,7 +73,10 @@ pub fn specs() -> Vec<CommandSpec> {
             .alias(&["mld"])
             .params("{points: [[arrow], ..., [landing]] ([location] with leaderType none), text?, leaderType?: straight|spline|none, block?: name, blockAttach?: center|insertion}")
             .interactive(|s| Ok(Box::new(MLeaderM::new(s)))),
-        CommandSpec::new("leader", "Leader", run_leader).alias(&["lead"]).params("{points: [[x,y]...], text?}"),
+        CommandSpec::new("leader", "Leader", run_leader)
+            .alias(&["lead"])
+            .params("{points: [[x,y]...], text?}")
+            .interactive(|_| Ok(Box::new(leader::LeaderM::new()))),
         CommandSpec::new("dimstyle.update", "Update", run_update)
             .menu(&["Dimension", "Update"])
             .params("{handles?}")
@@ -423,6 +426,10 @@ fn run_baseline(s: &mut Session, p: &Value) -> Result<Value> {
 /// QDIM: its modes and prompts.
 #[path = "annotate_qdim.rs"]
 mod qdim;
+
+/// LEADER at the command line.
+#[path = "annotate_leader.rs"]
+mod leader;
 
 /// A multileader from arrowhead to landing; `landing` false leaves out the landing line (dogleg).
 fn mleader_kind(s: &Session, pts: &[Vec2], text: &str, landing: bool) -> Option<EntityKind> {

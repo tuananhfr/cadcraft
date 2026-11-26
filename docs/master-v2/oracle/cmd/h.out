@@ -1,0 +1,40 @@
+﻿menu utilities loaded.
+Command:
+Command:
+Command:
+Command: (command "_.line" "0,0" "10,0" "")
+_.line
+Specify first point: 0,0
+Specify next point or [Undo]: 10,0
+Specify next point or [Undo]:
+Command: nil
+Command: (command "_.text" "50,50" "2.5" "0" "note")
+_.text
+Current text style:  "Standard"  Text height:  0.2000  Annotative:  No  Justify:  Left
+Specify start point of text or [Justify/Style]: 50,50
+Specify height <0.2000>: 2.5
+Specify rotation angle of text <0>: 0
+Enter text: note
+Command: nil
+Command: (setq nt (entlast))
+<Entity name: 225eca03500>
+Command: (command "_leader" "0,0" "10,10" "20,10" "" "" "_C" nt)
+_leader
+Specify leader start point:  0,0
+Specify next point:  10,10
+Specify next point or [Annotation/Format/Undo] <Annotation>: 20,10
+Specify next point or [Annotation/Format/Undo] <Annotation>:
+Enter first line of annotation text or <options>: Enter an annotation option [Tolerance/Copy/Block/None/Mtext] <Mtext>: _C
+Select an object to copy:
+Command: nil
+Command: (print (entget (entlast)))
+((-1 . <Entity name: 225eca03520>) (0 . "MTEXT") (5 . "252") (102 . "{ACAD_REACTORS") (330 . <Entity name: 225eca03510>) (102 . "}") (330 . <Entity name: 225eca011f0>) (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbMText") (10 20.09 10.0 0.0) (40 . 2.5) (41 . 0.0) (46 . 0.0) (71 . 4) (72 . 5) (1 . "note") (7 . "Standard") (210 0.0 0.0 1.0) (11 1.0 0.0 0.0) (42 . 6.42224) (43 . 2.54093) (50 . 0.0) (73 . 1) (44 . 1.0)) ((-1 . <Entity name: 225eca03520>) (0 . "MTEXT") (5 . "252") (102 . "{ACAD_REACTORS") (330 . <Entity name: 225eca03510>) (102 . "}") (330 . <Entity name: 225eca011f0>) (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbMText") (10 20.09 10.0 0.0) (40 . 2.5) (41 . 0.0) (46 . 0.0) (71 . 4) (72 . 5) (1 . "note") (7 . "Standard") (210 0.0 0.0 1.0) (11 1.0 0.0 0.0) (42 . 6.42224) (43 . 2.54093) (50 . 0.0) (73 . 1) (44 . 1.0))
+Command: (command "change" "l" "" "p" "la" "nosuch")
+change
+Select objects: l 1 found
+Select objects: Specify change point or [Properties]: p
+Enter property to change [Color/Elev/LAyer/LType/ltScale/LWeight/Thickness/TRansparency/Material/Annotative]: la
+Enter new layer name <0>: nosuch
+Cannot find layer "nosuch".
+; error: Function cancelled
+

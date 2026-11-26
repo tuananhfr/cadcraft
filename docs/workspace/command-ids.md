@@ -16,9 +16,11 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | --- | --- | --- | --- | --- | --- | --- |
 | `-attedit` | `cad.modify.-attedit` | Modify | model, paper | available | edit | -ate, atte |
 | `-block` | `cad.other.-block` | Other | model, paper | available | edit | -b |
+| `-dimstyle` | `cad.other.-dimstyle` | Other | model, paper | available | edit |  |
 | `-group` | `cad.other.-group` | Other | model, paper | available | edit | -g |
 | `-linetype` | `cad.other.-linetype` | Other | model, paper | available | edit |  |
 | `-plottermanager` | `cad.other.-plottermanager` | Other | model, paper | available | read |  |
+| `-style` | `cad.other.-style` | Other | model, paper | available | edit |  |
 | `-vports` | `cad.other.-vports` | Other | model, paper | available | edit |  |
 | `-xref` | `cad.other.-xref` | Other | model, paper | available | file | -xr |
 | `3dorbit` | `cad.other.3dorbit` | Other | model, paper | available | read | 3do, orbit |
@@ -94,6 +96,8 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `centerline` | `cad.draw.centerline` | Draw | model, paper | available | edit |  |
 | `centermark` | `cad.draw.centermark` | Draw | model, paper | available | edit |  |
 | `chamfer` | `cad.modify.chamfer` | Modify | model, paper | available | edit | cha |
+| `change` | `cad.other.change` | Other | model, paper | available | edit | -ch |
+| `chprop` | `cad.other.chprop` | Other | model, paper | available | edit |  |
 | `chspace` | `cad.modify.chspace` | Modify | model, paper | available | edit |  |
 | `circle` | `cad.draw.circle` | Draw | model, paper | available | edit | c |
 | `circle.2p` | `cad.draw.circle.2p` | Draw | model, paper | available | edit |  |
@@ -103,7 +107,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `circle.ttt` | `cad.draw.circle.ttt` | Draw | model, paper | available | edit |  |
 | `close` | `cad.file.close` | File | model, paper | available | file |  |
 | `closeall` | `cad.file.closeall` | File | model, paper | available | file |  |
-| `color` | `cad.format.color` | Format | model, paper | available | edit | col, colour |
+| `color` | `cad.format.color` | Format | model, paper | available | edit | col, colour, -color |
 | `compare` | `cad.tools.compare` | Tools | model, paper | available | file |  |
 | `compare.next` | `cad.other.compare.next` | Other | model, paper | available | read |  |
 | `compare.previous` | `cad.other.compare.previous` | Other | model, paper | available | read |  |
@@ -483,6 +487,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `wipeout` | `cad.draw.wipeout` | Draw | model, paper | available | edit |  |
 | `xattach` | `cad.insert.xattach` | Insert | model, paper | available | file | xa |
 | `xbind` | `cad.modify.xbind` | Modify | model, paper | available | edit | -xbind, xb, -xb |
+| `xclip` | `cad.modify.xclip` | Modify | model, paper | available | edit |  |
 | `xline` | `cad.draw.xline` | Draw | model, paper | available | edit | xl |
 | `xopen` | `cad.tools.xopen` | Tools | model, paper | available | file |  |
 | `xref` | `cad.window.xref` | Window | model, paper | available | file | xr, externalreferences |

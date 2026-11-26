@@ -1,0 +1,64 @@
+-style
+abc
+
+500
+
+
+
+
+
+(print (tblsearch "style" "abc"))
+(print (getvar "textstyle"))
+-style
+def
+arial.ttf
+0
+
+
+
+
+(print (tblsearch "style" "def"))
+-style
+abc
+txt.shx
+
+
+
+
+
+
+-style
+?
+
+-dimstyle
+s
+dimabc
+-dimstyle
+
+standard
+(print (getvar "dimstyle"))
+-dimstyle
+
+dimabc
+(print (getvar "dimstyle"))
+-dimstyle
+st
+-dimstyle
+
+nosuch
+
+_color
+2
+(print (getvar "cecolor"))
+color
+t
+10,20,30
+(print (getvar "cecolor"))
+color
+bylayer
+(print (getvar "cecolor"))
+color
+red
+(print (getvar "cecolor"))
+_.QUIT
+Y

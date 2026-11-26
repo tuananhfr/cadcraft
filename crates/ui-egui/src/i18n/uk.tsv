@@ -4902,3 +4902,5 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 # XCLIP.
 	Clip Block Reference	Обрізати вставку блока
 	Xref	Зовнішнє посилання
+	Change	Змінити
+	Change Properties	Змінити властивості

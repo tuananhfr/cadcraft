@@ -1,0 +1,62 @@
+﻿menu utilities loaded.
+Command:
+Command:
+Command:
+Command: (command "_.-layer" "_n" "ketcau-1" "_c" "3" "ketcau-1" "")
+_.-layer
+Current layer:  "0"
+Enter an option [?/Make/Set/New/Rename/ON/OFF/Color/Ltype/LWeight/TRansparency/MATerial/Plot/Freeze/Thaw/LOck/Unlock/stAte/Description/rEconcile/Xref]: _n
+Enter name list for new layer(s): ketcau-1 Enter an option [?/Make/Set/New/Rename/ON/OFF/Color/Ltype/LWeight/TRansparency/MATerial/Plot/Freeze/Thaw/LOck/Unlock/stAte/Description/rEconcile/Xref]: _c
+New color [Truecolor/COlorbook] : 3
+Enter name list of layer(s) for color 3 (green) <0>: ketcau-1 Enter an option [?/Make/Set/New/Rename/ON/OFF/Color/Ltype/LWeight/TRansparency/MATerial/Plot/Freeze/Thaw/LOck/Unlock/stAte/Description/rEconcile/Xref]:
+Command: nil
+Command: (command "_.line" "0,0" "10,0" "")
+_.line
+Specify first point: 0,0
+Specify next point or [Undo]: 10,0
+Specify next point or [Undo]:
+Command: nil
+Command: (command "_.circle" "20,0" "5")
+_.circle
+Specify center point for circle or [3P/2P/Ttr (tan tan radius)]: 20,0
+Specify radius of circle or [Diameter]: 5
+Command: nil
+Command: (command "_.text" "30,0" "2.5" "0" "hello")
+_.text
+Current text style:  "Standard"  Text height:  0.2000  Annotative:  No  Justify:  Left
+Specify start point of text or [Justify/Style]: 30,0
+Specify height <0.2000>: 2.5
+Specify rotation angle of text <0>: 0
+Enter text: hello
+Command: nil
+Command: change
+Select objects: all
+3 found
+Select objects:
+Specify change point or [Properties]: p
+Enter property to change [Color/Elev/LAyer/LType/ltScale/LWeight/Thickness/TRansparency/Material/Annotative]: c
+New color [Truecolor/COlorbook] <BYLAYER>: 1
+Enter property to change [Color/Elev/LAyer/LType/ltScale/LWeight/Thickness/TRansparency/Material/Annotative]: e
+Specify new elevation <0.0000>: 3
+Enter property to change [Color/Elev/LAyer/LType/ltScale/LWeight/Thickness/TRansparency/Material/Annotative]: la
+Enter new layer name <0>: ketcau-1
+Enter property to change [Color/Elev/LAyer/LType/ltScale/LWeight/Thickness/TRansparency/Material/Annotative]: lt
+Enter new linetype name <ByLayer>: continuous
+Enter property to change [Color/Elev/LAyer/LType/ltScale/LWeight/Thickness/TRansparency/Material/Annotative]: s
+Specify new linetype scale <1.0000>: 2
+Enter property to change [Color/Elev/LAyer/LType/ltScale/LWeight/Thickness/TRansparency/Material/Annotative]: lw
+Enter new lineweight <ByLayer>: 0.35
+Enter property to change [Color/Elev/LAyer/LType/ltScale/LWeight/Thickness/TRansparency/Material/Annotative]: t
+Specify new thickness <0.0000>: 1.5
+Enter property to change [Color/Elev/LAyer/LType/ltScale/LWeight/Thickness/TRansparency/Material/Annotative]: tr
+Specify transparency value <ByLayer>: 40
+Enter property to change [Color/Elev/LAyer/LType/ltScale/LWeight/Thickness/TRansparency/Material/Annotative]:
+Command: (print (entget (entnext)))
+((-1 . <Entity name: 1e0cc12c500>) (0 . "LINE") (330 . <Entity name: 1e0cc12d1f0>) (5 . "250") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "ketcau-1") (62 . 1) (6 . "Continuous") (440 . 33554585) (48 . 2.0) (370 . 35) (100 . "AcDbLine") (39 . 1.5) (10 0.0 0.0 3.0) (11 10.0 0.0 3.0) (210 0.0 0.0 1.0)) ((-1 . <Entity name: 1e0cc12c500>) (0 . "LINE") (330 . <Entity name: 1e0cc12d1f0>) (5 . "250") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "ketcau-1") (62 . 1) (6 . "Continuous") (440 . 33554585) (48 . 2.0) (370 . 35) (100 . "AcDbLine") (39 . 1.5) (10 0.0 0.0 3.0) (11 10.0 0.0 3.0) (210 0.0 0.0 1.0))
+Command: change
+Select objects: all
+3 found
+Select objects:
+Specify change point or [Properties]: x
+Point or option keyword required.
+

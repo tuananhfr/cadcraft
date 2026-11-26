@@ -1,0 +1,76 @@
+﻿menu utilities loaded.
+Command:
+Command:
+Command:
+Command: (command "_.line" "0,0" "10,0" "")
+_.line
+Specify first point: 0,0
+Specify next point or [Undo]: 10,0
+Specify next point or [Undo]:
+Command: nil
+Command: (command "_.line" "0,5" "10,5" "")
+_.line
+Specify first point: 0,5
+Specify next point or [Undo]: 10,5
+Specify next point or [Undo]:
+Command: nil
+Command: (command "_.circle" "20,0" "5")
+_.circle
+Specify center point for circle or [3P/2P/Ttr (tan tan radius)]: 20,0
+Specify radius of circle or [Diameter]: 5
+Command: nil
+Command: (command "_.text" "30,0" "2.5" "0" "hello")
+_.text
+Current text style:  "Standard"  Text height:  0.2000  Annotative:  No  Justify:  Left
+Specify start point of text or [Justify/Style]: 30,0
+Specify height <0.2000>: 2.5
+Specify rotation angle of text <0>: 0
+Enter text: hello
+Command: nil
+Command: change
+Select objects: all
+4 found
+Select objects:
+Specify change point or [Properties]: 12,3
+Change point ignored
+Specify new text insertion point <no change>:
+Enter new text style <Standard>:
+Specify new height <2.5000>:
+Specify new rotation angle <0>:
+Enter new text <hello>: world
+Change point ignored
+Specify new circle radius <no change>:
+Command: (foreach e (list (entnext) (entnext (entnext)) (entnext (entnext (entnext))) (entlast)) (print (entget e)))
+((-1 . <Entity name: 166db2f54f0>) (0 . "LINE") (330 . <Entity name: 166db2f01f0>) (5 . "24F") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbLine") (10 0.0 0.0 0.0) (11 12.0 3.0 0.0) (210 0.0 0.0 1.0))
+((-1 . <Entity name: 166db2f5500>) (0 . "LINE") (330 . <Entity name: 166db2f01f0>) (5 . "250") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbLine") (10 0.0 5.0 0.0) (11 12.0 3.0 0.0) (210 0.0 0.0 1.0))
+((-1 . <Entity name: 166db2f5510>) (0 . "CIRCLE") (330 . <Entity name: 166db2f01f0>) (5 . "251") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbCircle") (10 20.0 0.0 0.0) (40 . 5.0) (210 0.0 0.0 1.0))
+((-1 . <Entity name: 166db2f5520>) (0 . "TEXT") (330 . <Entity name: 166db2f01f0>) (5 . "252") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbText") (10 30.0 0.0 0.0) (40 . 2.5) (1 . "world") (50 . 0.0) (41 . 1.0) (51 . 0.0) (7 . "Standard") (71 . 0) (72 . 0) (11 0.0 0.0 0.0) (210 0.0 0.0 1.0) (100 . "AcDbText") (73 . 0)) ((-1 . <Entity name: 166db2f5520>) (0 . "TEXT") (330 . <Entity name: 166db2f01f0>) (5 . "252") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbText") (10 30.0 0.0 0.0) (40 . 2.5) (1 . "world") (50 . 0.0) (41 . 1.0) (51 . 0.0) (7 . "Standard") (71 . 0) (72 . 0) (11 0.0 0.0 0.0) (210 0.0 0.0 1.0) (100 . "AcDbText") (73 . 0))
+Command: change
+Select objects: l
+1 found
+Select objects:
+Specify change point or [Properties]:
+Specify new text insertion point <no change>: 40,10
+Enter new text style <Standard>:
+Specify new height <2.5000>: 3
+Specify new rotation angle <0>: 45
+Enter new text <world>: hi
+Command: (print (entget (entlast)))
+((-1 . <Entity name: 166db2f5520>) (0 . "TEXT") (330 . <Entity name: 166db2f01f0>) (5 . "252") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbText") (10 40.0 10.0 0.0) (40 . 3.0) (1 . "hi") (50 . 0.785398) (41 . 1.0) (51 . 0.0) (7 . "Standard") (71 . 0) (72 . 0) (11 0.0 0.0 0.0) (210 0.0 0.0 1.0) (100 . "AcDbText") (73 . 0)) ((-1 . <Entity name: 166db2f5520>) (0 . "TEXT") (330 . <Entity name: 166db2f01f0>) (5 . "252") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbText") (10 40.0 10.0 0.0) (40 . 3.0) (1 . "hi") (50 . 0.785398) (41 . 1.0) (51 . 0.0) (7 . "Standard") (71 . 0) (72 . 0) (11 0.0 0.0 0.0) (210 0.0 0.0 1.0) (100 . "AcDbText") (73 . 0))
+Command: (command "_.circle" "60,0" "5")
+_.circle
+Specify center point for circle or [3P/2P/Ttr (tan tan radius)]: 60,0
+Specify radius of circle or [Diameter] <5.0000>: 5
+Command: nil
+Command: change
+Select objects: l
+1 found
+Select objects:
+Specify change point or [Properties]: 60,8
+Command:
+CHANGE
+Select objects: (print (cdr (assoc 40 (entget (entlast)))))
+8.0 8.0
+Specify opposite corner: change
+Invalid window specification.
+

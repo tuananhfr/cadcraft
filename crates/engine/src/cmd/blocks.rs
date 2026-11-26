@@ -607,6 +607,11 @@ enum InsStage {
     Attribs,
 }
 
+/// The command-line INSERT, for commands that hand over to it (LEADER's Block option).
+pub(crate) fn insert_machine() -> Box<dyn Interactive> {
+    Box::new(InsertM::default())
+}
+
 #[derive(Default)]
 struct InsertM {
     stage: InsStage,

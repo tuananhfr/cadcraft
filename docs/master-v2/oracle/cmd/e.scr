@@ -1,0 +1,21 @@
+_color
+2
+(print (getvar "cecolor"))
+color
+t
+10,20,30
+(print (getvar "cecolor"))
+color
+bylayer
+(print (getvar "cecolor"))
+color
+red
+(print (getvar "cecolor"))
+color
+
+(print (getvar "cecolor"))
+color
+300
+
+_.QUIT
+Y

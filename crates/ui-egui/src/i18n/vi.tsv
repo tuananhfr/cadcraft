@@ -5794,3 +5794,75 @@ echo	{name}: resource {res} not loaded.	{name}: chưa nạp tài nguyên {res}.
 	LISP_UNSUPPORTED_COMPILED: {name} is compiled AutoLISP in a format CADCraft does not run (FAS4, FAS5 and VLX load); load its .lsp source	LISP_UNSUPPORTED_COMPILED: {name} là AutoLISP biên dịch ở định dạng CADCraft không chạy được (nạp được FAS4, FAS5 và VLX); hãy nạp tệp nguồn .lsp
 	{}: compiled code at {} can't run ({what})	{}: mã biên dịch tại {} không chạy được ({what})
 	{}: Visual LISP internal function {other} is not supported	{}: chưa hỗ trợ hàm nội bộ Visual LISP {other}
+# CHANGE, CHPROP, -STYLE, -DIMSTYLE, COLOR, LEADER at the command line.
+	Change	Thay đổi
+	Change Properties	Thay đổi thuộc tính
+	Specify change point	Chỉ định điểm thay đổi
+	Enter property to change	Nhập thuộc tính cần thay đổi
+	New color	Màu mới
+	Specify new elevation	Chỉ định cao độ mới
+	Enter new linetype name	Nhập tên kiểu đường mới
+	Specify new linetype scale	Chỉ định tỉ lệ kiểu đường mới
+	Enter new lineweight	Nhập độ dày nét mới
+	Specify new thickness	Chỉ định độ dày mới
+	Specify transparency value	Chỉ định giá trị độ trong suốt
+	Enter new material name	Nhập tên vật liệu mới
+	Make annotative?	Đặt là chú thích (annotative)?
+	Red,Green,Blue	Đỏ,Lục,Lam
+	Specify new text insertion point	Chỉ định điểm chèn chữ mới
+	Enter new text style	Nhập kiểu chữ mới
+	Specify new height	Chỉ định chiều cao mới
+	Specify new rotation angle	Chỉ định góc xoay mới
+	Specify new circle radius	Chỉ định bán kính đường tròn mới
+	Specify new block insertion point	Chỉ định điểm chèn khối mới
+	Specify new block rotation angle	Chỉ định góc xoay khối mới
+	Enter default object color	Nhập màu mặc định cho đối tượng
+	Enter name of text style	Nhập tên kiểu chữ
+	Enter text style(s) to list	Nhập (các) kiểu chữ cần liệt kê
+	Specify font name or font filename (for SHX)	Chỉ định tên phông hoặc tên tệp phông (với SHX)
+	Specify height of text	Chỉ định chiều cao chữ
+	Match text orientation to layout?	Khớp hướng chữ theo bố cục?
+	Specify paper text height	Chỉ định chiều cao chữ trên giấy
+	Specify width factor	Chỉ định hệ số độ rộng
+	Specify obliquing angle	Chỉ định góc nghiêng
+	Display text backwards?	Hiển thị chữ ngược trái-phải?
+	Display text upside-down?	Hiển thị chữ lộn ngược?
+	Vertical?	Chữ dọc?
+	Enter a dimension style option	Nhập tuỳ chọn kiểu kích thước
+	Enter a dimension style name	Nhập tên kiểu kích thước
+	Enter name for new dimension style	Nhập tên cho kiểu kích thước mới
+	That name is already in use, redefine it?	Tên này đã được dùng, định nghĩa lại?
+	Enter dimension style(s) to list	Nhập (các) kiểu kích thước cần liệt kê
+	Specify leader start point	Chỉ định điểm đầu đường dẫn
+	Enter leader format option	Nhập tuỳ chọn định dạng đường dẫn
+	Enter first line of annotation text	Nhập dòng đầu của chữ chú thích
+	Enter next line of annotation text	Nhập dòng tiếp theo của chữ chú thích
+	Enter an annotation option	Nhập tuỳ chọn chú thích
+	Select an object to copy	Chọn đối tượng cần sao chép
+	Change point ignored	Bỏ qua điểm thay đổi
+	A color number or standard color name is required.	Cần số màu hoặc tên màu chuẩn.
+	Linetype "{t}" not found.  Use LINETYPE command to load it.	Không tìm thấy kiểu đường "{t}". Dùng lệnh LINETYPE để nạp.
+	Invalid lineweight.	Độ dày nét không hợp lệ.
+	Value must be ByLayer, ByBlock or between 0 and 90.	Giá trị phải là ByLayer, ByBlock hoặc từ 0 đến 90.
+	Color books are not available.	Không có sổ màu (color book).
+	Requires three integers from 0 to 255 separated by commas.	Cần ba số nguyên từ 0 đến 255, cách nhau bằng dấu phẩy.
+	Invalid color number.	Số màu không hợp lệ.
+	"{name}" is now the current text style.	"{name}" giờ là kiểu chữ hiện hành.
+	Text styles:	Các kiểu chữ:
+	Style name: "{name}"  {font}	Tên kiểu: "{name}"  {font}
+	   Height: {height}  Width factor: {width}  Obliquing angle: {angle}	   Chiều cao: {height}  Hệ số rộng: {width}  Góc nghiêng: {angle}
+	   Generation: {list}	   Kiểu hiển thị: {list}
+	Current text style: "{current}"	Kiểu chữ hiện hành: "{current}"
+	Invalid text style name.	Tên kiểu chữ không hợp lệ.
+	Existing style.	Kiểu đã có.
+	New style.	Kiểu mới.
+	Requires a distance of 0 or more.	Cần khoảng cách từ 0 trở lên.
+	Value must be between 0.01 and 100.	Giá trị phải từ 0.01 đến 100.
+	Value must be between -85 and 85.	Giá trị phải từ -85 đến 85.
+	Current dimension style: {name}   Annotative: {anno}	Kiểu kích thước hiện hành: {name}   Chú thích: {anno}
+	Unknown dimension style.	Không có kiểu kích thước này.
+	Named dimension styles:	Các kiểu kích thước:
+	Annotative dimension styles are made in the Dimension Style Manager.	Kiểu kích thước chú thích (annotative) được tạo trong Trình quản lý kiểu kích thước.
+	Object is not a dimension.	Đối tượng không phải kích thước.
+	Add the tolerance with TOLERANCE at the end of the leader.	Thêm dung sai bằng lệnh TOLERANCE ở cuối đường dẫn.
+	Please select an mtext, text, block reference, or tolerance object.	Hãy chọn chữ nhiều dòng, chữ, tham chiếu khối hoặc dung sai.
