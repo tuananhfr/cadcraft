@@ -22,6 +22,8 @@ struct W {
     /// Persistent reactors of boundary objects: each source object of an associative hatch →
     /// the hatches (groups `{ACAD_REACTORS 330 …}`), from [`hatch_reactors`].
     reactors: HashMap<Handle, Vec<String>>,
+    /// Clipped block references → their extension dictionary (XCLIP).
+    xdicts: HashMap<Handle, String>,
 }
 
 impl W {
@@ -120,6 +122,9 @@ struct Ctx {
     ltypes: HashMap<String, String>,
     /// Associative dimension → its DIMASSOC object.
     assoc: HashMap<Handle, AssocObj>,
+    /// Clipped block references: (reference, handles of its clip objects, clip, block-to-world
+    /// transform, contents' box in block coordinates).
+    xclips: Vec<(Handle, crate::dxf_xclip::Planned, XClip, Mat3, Bounds2)>,
     /// Table → (anonymous `*T` block name, BLOCK_RECORD handle).
     tables: HashMap<Handle, (String, String)>,
     /// Table style name → TABLESTYLE handle (the first is the fallback).
@@ -204,7 +209,7 @@ fn annotative_xdata(w: &mut W) {
 
 /// Override (`ACAD` DSTYLE) and associativity (`CADCRAFT` ASSOC) xdata of a dimension.
 fn dim_xdata(w: &mut W, dm: &Dimension, cx: &Ctx) {
-    let mut ov = W { t: Vec::new(), next: 0, pstyles: HashMap::new(), layers: HashMap::new(), reactors: HashMap::new() };
+    let mut ov = W { t: Vec::new(), next: 0, pstyles: HashMap::new(), layers: HashMap::new(), reactors: HashMap::new(), xdicts: HashMap::new() };
     let mut sah = false;
     for (k, v) in &dm.overrides {
         let Some(field) = DimStyle::field_name(k) else { continue };
@@ -414,6 +419,8 @@ fn common_x(w: &mut W, e: &Entity, owner: &str, paper: bool, subclass: &str, ass
     }
     if let Some(a) = assoc {
         w.group("ACAD_XDICTIONARY", 360, &[&a.xdict]);
+    } else if let Some(x) = w.xdicts.get(&e.handle).cloned() {
+        w.group("ACAD_XDICTIONARY", 360, &[&x]);
     }
     w.s(330, owner);
     w.s(100, "AcDbEntity");
@@ -1763,6 +1770,7 @@ fn tags_for(d: &Drawing, version: Version, target: Version) -> Vec<Tag> {
         pstyles: HashMap::new(),
         layers: HashMap::new(),
         reactors: hatch_reactors(d),
+        xdicts: HashMap::new(),
     };
     // Pre-allocate handles for block records.
     let mut paper_layouts: Vec<&Layout> = d.layouts.iter().collect();
@@ -1918,6 +1926,26 @@ fn tags_for(d: &Drawing, version: Version, target: Version) -> Vec<Tag> {
             }
         }
     }
+    // XCLIP boundaries of block references anywhere in the drawing.
+    for e in &every {
+        if let EntityKind::Insert(ins) = &e.kind
+            && let Some(c) = &ins.clip
+        {
+            let blk = d.block(&ins.block);
+            let base = blk.map(|b| b.base.xy()).unwrap_or_default();
+            let contents = blk
+                .map(|b| {
+                    b.entities
+                        .iter()
+                        .filter(|be| !matches!(be.kind, EntityKind::AttDef(_)))
+                        .fold(Bounds2::EMPTY, |acc, be| acc.union(&cadcraft_doc::entity_bounds(d, be, 1)))
+                })
+                .unwrap_or(Bounds2::EMPTY);
+            let planned = crate::dxf_xclip::Planned { xdict: w.h(), filters: w.h(), filter: w.h(), roundtrip: c.inverted.then(|| (w.h(), w.h())) };
+            w.xdicts.insert(e.handle, planned.xdict.clone());
+            cx.xclips.push((e.handle, planned, c.clone(), ins.transform(base), contents));
+        }
+    }
     let default_table_style = [TableStyle::default()];
     let table_styles: &[TableStyle] = if d.table_styles.is_empty() { &default_table_style } else { &d.table_styles };
     cx.table_styles = table_styles.iter().map(|s| (s.name.clone(), w.h())).collect();
@@ -2015,6 +2043,9 @@ fn tags_for(d: &Drawing, version: Version, target: Version) -> Vec<Tag> {
     }
     if !cx.assoc.is_empty() {
         classes.push(("DIMASSOC", "AcDbDimAssoc", 0, false));
+    }
+    if !cx.xclips.is_empty() {
+        classes.push(("SPATIAL_FILTER", "AcDbSpatialFilter", 0, false));
     }
     if cx.native_mleader() && every.iter().any(|e| matches!(e.kind, EntityKind::MLeader(_))) {
         classes.push(("MULTILEADER", "AcDbMLeader", 1025, true));
@@ -2259,7 +2290,7 @@ fn tags_for(d: &Drawing, version: Version, target: Version) -> Vec<Tag> {
         w.i(70, 0);
         let v = serde_json::to_value(s).unwrap_or_default();
         let defaults = serde_json::to_value(DimStyle::default()).unwrap_or_default();
-        let mut newer = W { t: Vec::new(), next: 0, pstyles: HashMap::new(), layers: HashMap::new(), reactors: HashMap::new() };
+        let mut newer = W { t: Vec::new(), next: 0, pstyles: HashMap::new(), layers: HashMap::new(), reactors: HashMap::new(), xdicts: HashMap::new() };
         for (field, code, kind) in dxf_ext::DIM_CODES {
             let Some(enc) = v.get(*field).and_then(|x| cx.encode(*kind, x)) else { continue };
             // DIMPOST is written even when empty: a reader that defaults a missing one to "<>"
@@ -2573,6 +2604,9 @@ fn tags_for(d: &Drawing, version: Version, target: Version) -> Vec<Tag> {
             }
             w.i(75, 0);
         }
+    }
+    for (insert, planned, clip, to_world, contents) in &cx.xclips {
+        crate::dxf_xclip::write(&mut w.t, planned, &crate::dxf_xclip::ClipOut { insert: *insert, clip, to_world: *to_world, contents: *contents });
     }
     w.s(0, "DICTIONARY");
     w.s(5, layout_dict.clone());
@@ -2897,6 +2931,7 @@ pub fn entity_groups(d: &Drawing, e: &Entity) -> (String, Vec<Tag>) {
         pstyles: HashMap::new(),
         layers: HashMap::new(),
         reactors: HashMap::new(),
+        xdicts: HashMap::new(),
     };
     let cx = Ctx { target: Version::R2018, ..Ctx::default() };
     let paper = d.space_of(e.handle).is_some_and(|s| !matches!(s, cadcraft_doc::Space::Model));

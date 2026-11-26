@@ -15,4 +15,4 @@ WP3-DCL-APPLOAD,crates/engine/src/cmd/lisp.rs,appload .dcl,75ff60d3,UbotCAD LISP
 WP3-LISP-FUNCS,crates/engine/src/lisp/builtins.rs,vl-sort-i vl-string-position regapp grdraw,75ff60d3,UbotCAD LISP,own code,PASS,lpc_library_list_and_string_functions
 WP3-NAMEDOBJDICT,crates/engine/src/lisp,namedobjdict / dictsearch,—,UbotCAD LISP,—,NOT_CHECKED,not implemented (no named object dictionary in the model); used by 1 LPC module
 WP3-FAS-VLX,crates/engine/src/lisp/mod.rs,compiled_refusal,229d553a,UbotCAD LISP,—,BLOCKED,ADR-004: needs LPC ownership confirmation or .lsp sources
-WP4-XCLIP,—,—,—,—,—,NOT_CHECKED,outside this request (spreadsheet link + LISP)
+WP4-XCLIP,crates/engine/src/cmd/blocks/xclip.rs,XCLIP / XClip / dxf_xclip,—,UbotCAD core,own code,PASS,xclip.rs tests (10) + AutoCAD 2025 oracle both ways (oracle/xclip.lsp)

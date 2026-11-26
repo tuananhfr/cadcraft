@@ -143,6 +143,16 @@ fn bounds_in<'a>(d: &'a Drawing, e: &Entity, depth: usize, blocks: &mut HashMap<
                             .rotate(ins.rotation);
                     b = b.union(&Bounds2::from_points(b.corners().map(|c| c + off)));
                 }
+                // XCLIP: only what lies inside the boundary shows (an inverted clip can hide any part).
+                if let Some(outline) = ins.clip_outline(blk.base.xy())
+                    && ins.clip.as_ref().is_some_and(|c| !c.inverted)
+                    && !b.is_empty()
+                {
+                    let o = Bounds2::from_points(outline);
+                    let lo = b.min.max(o.min);
+                    let hi = b.max.min(o.max);
+                    b = if lo.x <= hi.x && lo.y <= hi.y { Bounds2 { min: lo, max: hi } } else { Bounds2::EMPTY };
+                }
             }
             for a in &ins.attribs {
                 // An empty value draws nothing, as an empty TEXT doesn't.

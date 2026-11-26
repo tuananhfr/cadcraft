@@ -164,7 +164,7 @@ fn frame_drawing(ambiguous: bool) -> Drawing {
         .add(
             &Space::Model,
             Common::default(),
-            EntityKind::Insert(Insert {
+            EntityKind::Insert(Insert { clip: None,
                 block: "FRAME-A3".into(),
                 insert: Vec3::ZERO,
                 scale: Vec3::new(1.0, 1.0, 1.0),

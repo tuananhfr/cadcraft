@@ -735,7 +735,6 @@ fn build_parallel(b: &mut Builder, d: &Drawing, store: &cadcraft_doc::EntityStor
 }
 
 /// Append `src` to `dst`: its primitives index into `dst`'s vertex and triangle arrays.
-#[cfg(not(target_arch = "wasm32"))]
 fn append(dst: &mut DisplayList, src: DisplayList) {
     let (verts, tris, prims) = (dst.verts.len() as u32, dst.tris.len() as u32, dst.prims.len() as u32);
     // Pens are parallel to the primitives, with missing entries meaning "use object".
@@ -1794,7 +1793,135 @@ fn near_enough(near: Option<Bounds2>, ctx: &Ctx, be: &Entity) -> bool {
     world.is_empty() || world.intersects(&near)
 }
 
+/// A block reference, clipped to its XCLIP boundary when it has one turned on. XCLIPFRAME
+/// shows the boundary: 0 not at all, 1 on screen and in plots, 2 (the default) on screen only.
 fn insert(b: &mut Builder, ctx: &Ctx, e: &Entity, ins: &cadcraft_doc::Insert, rgb: Ink) {
+    let base = ctx.d.block(&ins.block).map(|blk| blk.base.xy());
+    let outline = base.and_then(|base| ins.clip_outline(base)).map(|o| o.into_iter().map(|p| ctx.xf.apply(p)).collect::<Vec<_>>());
+    let Some(outline) = outline.filter(|_| ctx.depth < cadcraft_doc::MAX_BLOCK_DEPTH) else {
+        return insert_contents(b, ctx, e, ins, rgb);
+    };
+    let inverted = ins.clip.as_ref().is_some_and(|c| c.inverted);
+    let mut sub = Builder {
+        list: DisplayList { expanded: b.list.expanded, ..DisplayList::default() },
+        opts: b.opts,
+        plotting: b.plotting,
+        styles: b.styles,
+        named: b.named,
+        shared_budget: b.shared_budget,
+        transparency: b.transparency,
+    };
+    insert_contents(&mut sub, ctx, e, ins, rgb);
+    if sub.plotting && sub.list.prim_layers.len() < sub.list.prims.len() {
+        // What the reference drew itself (attributes) is on its layer, as `entity` records it.
+        let layer = entity_layer(ctx, e);
+        let from = sub.list.prim_layers.len();
+        sub.list.prim_layers.resize(sub.list.prims.len(), layer);
+        if ctx.top == VIEWPORT_CONTENT {
+            for p in sub.list.prims.iter_mut().skip(from) {
+                p.handle = Handle(u64::from(layer));
+            }
+        }
+    }
+    let region = if inverted {
+        // Everything but the inside: the contents' box (with room) with the boundary as a hole.
+        let all = sub.list.bounds.union(&Bounds2::from_points(outline.iter().copied()));
+        let pad = all.width().max(all.height()) * 0.1 + 1e-9;
+        let outer = all.expand(pad);
+        clip::PolyClip::from_rings(&[outer.corners().to_vec(), outline.clone()])
+    } else {
+        clip::PolyClip::new(&outline)
+    };
+    let expanded = sub.list.expanded;
+    match region {
+        Some(region) => append_poly_clipped(&mut b.list, &sub.list, &region),
+        // A degenerate boundary hides everything (AutoCAD keeps nothing outside a zero-area clip),
+        // unless the clip is inverted.
+        None if inverted => {
+            sub.list.expanded = 0;
+            append(&mut b.list, sub.list);
+        }
+        None => {}
+    }
+    b.list.expanded = expanded;
+    let frame = ctx.d.header.i64("XCLIPFRAME", 2);
+    if frame == 1 || (frame == 2 && !b.plotting) {
+        let mut ring = outline;
+        if let Some(first) = ring.first().copied() {
+            ring.push(first);
+        }
+        let identity = Ctx { xf: Mat3::IDENTITY, ..ctx.clone() };
+        b.polyline(&identity, rgb, 0.0, &ring);
+    }
+}
+
+/// Append `src` to `dst` clipped to `c`, keeping what runs parallel to the primitives (layers,
+/// pens) and the plotted text of glyphs that come through whole.
+fn append_poly_clipped(dst: &mut DisplayList, src: &DisplayList, c: &clip::PolyClip) {
+    if !src.pens.is_empty() {
+        dst.pens.resize(dst.prims.len(), Pen::default());
+    }
+    let layered = !src.prim_layers.is_empty();
+    if layered {
+        dst.prim_layers.resize(dst.prims.len(), NO_LAYER);
+    }
+    let mut whole: Vec<Option<u32>> = vec![None; src.prims.len()];
+    for (i, p) in src.prims.iter().enumerate() {
+        let pts = src.points(p);
+        let before = dst.prims.len();
+        match p.kind {
+            Kind::Polyline => {
+                for piece in c.clip_polyline(pts) {
+                    push_raw(dst, p, Kind::Polyline, &piece);
+                }
+            }
+            Kind::Tris | Kind::Mask => {
+                let t = c.clip_triangles(pts);
+                if t.len() == pts.len()
+                    && t == pts
+                    && let Ok(k) = u32::try_from(before)
+                    && let Some(w) = whole.get_mut(i)
+                {
+                    *w = Some(k);
+                }
+                push_raw(dst, p, p.kind, &t);
+            }
+            Kind::Point => {
+                if let Some(q) = pts.first()
+                    && c.contains(*q)
+                {
+                    push_raw(dst, p, Kind::Point, &[*q]);
+                }
+            }
+            Kind::Infinite { ray } => {
+                if let (Some(base), Some(dir)) = (pts.first(), pts.get(1)) {
+                    for piece in c.clip_infinite(*base, *dir, ray) {
+                        push_raw(dst, p, Kind::Polyline, &piece);
+                    }
+                }
+            }
+        }
+        for _ in before..dst.prims.len() {
+            if !src.pens.is_empty() {
+                dst.pens.push(src.pens.get(i).copied().unwrap_or_default());
+            }
+            if layered {
+                dst.prim_layers.push(src.prim_layers.get(i).copied().unwrap_or(NO_LAYER));
+            }
+        }
+    }
+    for t in &src.texts {
+        let prim = match whole.get(t.prim as usize).copied().flatten() {
+            Some(k) => k,
+            None if t.prim < PlotText::CLIPPED => PlotText::CLIPPED,
+            None => t.prim,
+        };
+        dst.texts.push(PlotText { prim, ..t.clone() });
+    }
+    dst.hit_fills.extend(src.hit_fills.iter().cloned());
+}
+
+fn insert_contents(b: &mut Builder, ctx: &Ctx, e: &Entity, ins: &cadcraft_doc::Insert, rgb: Ink) {
     if ctx.depth >= cadcraft_doc::MAX_BLOCK_DEPTH {
         return;
     }

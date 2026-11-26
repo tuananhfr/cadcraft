@@ -20,6 +20,7 @@ use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, St
 
 mod attedit;
 mod burst;
+mod xclip;
 mod dyngrip;
 mod extract;
 pub(crate) mod refedit;
@@ -82,6 +83,7 @@ pub fn specs() -> Vec<CommandSpec> {
         attribs::attdisp_spec(),
         attribs::attsync_spec(),
         burst::burst_spec(),
+        xclip::xclip_spec(),
         extract::dataextraction_spec(),
         extract::eattext_spec(),
     ]
@@ -201,7 +203,7 @@ pub(crate) fn insert(s: &mut Session, name: &str, at: Vec2, scale: f64, rotation
 /// The block reference INSERT places: X/Y scale factors, and an optional base point (in block
 /// coordinates) that lands on `at` instead of the block's own base point.
 fn insert_entity(blk: &Block, at: Vec2, scale: Vec2, rotation: f64, base: Option<Vec2>) -> Insert {
-    let mut ins = Insert {
+    let mut ins = Insert { clip: None,
         block: blk.name.clone(),
         insert: v3(at),
         scale: Vec3::new(scale.x, scale.y, scale.x),

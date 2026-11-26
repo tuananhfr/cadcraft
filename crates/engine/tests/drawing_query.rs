@@ -56,7 +56,7 @@ fn mtext(value: &str) -> EntityKind {
 }
 
 fn insert(block: &str) -> EntityKind {
-    EntityKind::Insert(Insert {
+    EntityKind::Insert(Insert { clip: None,
         block: block.into(),
         insert: Vec3::new(0.0, 0.0, 0.0),
         scale: Vec3::new(1.0, 1.0, 1.0),

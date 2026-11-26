@@ -1,6 +1,6 @@
 # ADR-004: Compiled LISP (FAS/VLX) and 0LPC.VLX
 
-Status: proposed — needs a decision and sign-off (2026-11-25) · Scope: Master V2 WP3 (LS-03, LS-04)
+Status: accepted 2026-11-26 — option 2 (FAS/VLX loader and VM) · Scope: Master V2 WP3 (LS-03, LS-04)
 
 ## Context
 
@@ -37,5 +37,7 @@ run without sources, recorded in this ADR before any work starts. Until then LS-
 
 ## Sign-off
 
-- LPC owner of 0LPC (ownership + choice of option): _pending_
+- LPC owner of 0LPC (ownership + choice of option): confirmed 2026-11-26 by the LPC user who
+  requested the work, in the UbotCAD session: LPC owns `0LPC.VLX` and asks UbotCAD to run it without
+  sources (option 2). Loading still goes through APPLOAD's trust prompt.
 - CAD lead: _pending_

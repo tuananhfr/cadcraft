@@ -69,7 +69,7 @@ pub fn bubble(s: &mut Session, layer: &str, label: &str, at: [f64; 2]) -> Handle
         let circle = EntityKind::Circle(Circle { center: Vec3::new(0.0, 0.0, 0.0), radius: BUBBLE_RADIUS });
         define(s, BUBBLE, vec![circle, EntityKind::AttDef(attrib("SO", text("?", [0.0, 0.0], true)))]);
     }
-    let insert = Insert {
+    let insert = Insert { clip: None,
         block: BUBBLE.into(),
         insert: Vec3::new(at[0], at[1], 0.0),
         scale: Vec3::new(1.0, 1.0, 1.0),

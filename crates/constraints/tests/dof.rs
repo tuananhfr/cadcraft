@@ -292,7 +292,7 @@ fn block_reference_moves_rigidly() {
     d.blocks.insert("BAR".into(), Arc::new(b));
     let ins = put(
         &mut d,
-        EntityKind::Insert(Insert {
+        EntityKind::Insert(Insert { clip: None,
             block: "BAR".into(),
             insert: v(1.0, 1.0),
             scale: v(1.0, 1.0),
@@ -333,7 +333,7 @@ fn hostile_new_geometry_never_panics() {
     let one = put(&mut d, EntityKind::Spline(GSpline::from_control(vec![Vec2::new(1.0, 1.0); 3], 2)));
     let missing = put(
         &mut d,
-        EntityKind::Insert(Insert {
+        EntityKind::Insert(Insert { clip: None,
             block: "NOPE".into(),
             insert: v(0.0, 0.0),
             scale: v(0.0, f64::INFINITY),

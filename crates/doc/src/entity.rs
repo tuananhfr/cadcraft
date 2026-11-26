@@ -522,6 +522,67 @@ pub struct Insert {
     pub col_spacing: f64,
     #[serde(default)]
     pub row_spacing: f64,
+    /// XCLIP boundary: only the part of the block inside it (outside when inverted) is shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<XClip>,
+}
+/// The clipping boundary XCLIP puts on a block reference (AutoCAD's SPATIAL_FILTER).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct XClip {
+    /// The closed boundary in the block definition's coordinates (a rectangular one has its four
+    /// corners), so it moves, turns and scales with the reference.
+    pub boundary: Vec<Vec2>,
+    /// Drawn as a rectangle from two corners (AutoCAD writes a rectangular boundary that way).
+    #[serde(default)]
+    pub rectangular: bool,
+    /// Clipping applied (XCLIP ON/OFF); an unused boundary is kept.
+    #[serde(default = "clip_on")]
+    pub enabled: bool,
+    /// Hide what is inside the boundary instead of what is outside.
+    #[serde(default)]
+    pub inverted: bool,
+    /// Front and back clipping planes (XCLIP Clipdepth), as distances along the block's Z axis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub front: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back: Option<f64>,
+}
+fn clip_on() -> bool {
+    true
+}
+/// Most vertices an XCLIP boundary keeps (denser outlines from files are thinned).
+pub const MAX_XCLIP_POINTS: usize = 4096;
+impl XClip {
+    /// A boundary from points in block coordinates: `None` without three distinct points and
+    /// some area. Denser outlines are thinned to [`MAX_XCLIP_POINTS`].
+    pub fn new(boundary: Vec<Vec2>) -> Option<XClip> {
+        let stride = boundary.len().div_ceil(MAX_XCLIP_POINTS).max(1);
+        let mut pts: Vec<Vec2> = Vec::new();
+        for p in boundary.into_iter().step_by(stride) {
+            if p.is_finite() && !pts.last().is_some_and(|l| l.near(p, 1e-12)) {
+                pts.push(p);
+            }
+        }
+        while pts.len() > 1 && pts.first().zip(pts.last()).is_some_and(|(a, b)| a.near(*b, 1e-12)) {
+            pts.pop();
+        }
+        (pts.len() >= 3 && cadcraft_geom::shoelace(&pts).abs() > 1e-18).then_some(XClip {
+            boundary: pts,
+            rectangular: false,
+            enabled: true,
+            inverted: false,
+            front: None,
+            back: None,
+        })
+    }
+    /// A rectangular boundary from two opposite corners in block coordinates.
+    pub fn rectangle(a: Vec2, b: Vec2) -> Option<XClip> {
+        let (lo, hi) = (Vec2::new(a.x.min(b.x), a.y.min(b.y)), Vec2::new(a.x.max(b.x), a.y.max(b.y)));
+        let mut c = XClip::new(vec![lo, Vec2::new(hi.x, lo.y), hi, Vec2::new(lo.x, hi.y)])?;
+        c.rectangular = true;
+        Some(c)
+    }
 }
 fn unit_scale() -> Vec3 {
     Vec3::new(1.0, 1.0, 1.0)
@@ -536,6 +597,13 @@ impl Insert {
             .then_before(Mat3::rotate(self.rotation))
             .then_before(Mat3::scale(self.scale.x, self.scale.y))
             .then_before(Mat3::translate(-base))
+    }
+    /// The clipping boundary in world coordinates (the first copy of an array), when one is set
+    /// and turned on.
+    pub fn clip_outline(&self, base: Vec2) -> Option<Vec<Vec2>> {
+        let c = self.clip.as_ref().filter(|c| c.enabled)?;
+        let m = self.transform(base);
+        Some(c.boundary.iter().map(|p| m.apply(*p)).collect())
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

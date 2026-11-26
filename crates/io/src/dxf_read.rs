@@ -410,7 +410,7 @@ fn entity(kind: &str, tags: &[Tag]) -> Option<(Common, EntityKind)> {
                 rotation = -rotation;
                 col_spacing = -col_spacing;
             }
-            EntityKind::Insert(Insert {
+            EntityKind::Insert(Insert { clip: None,
                 block: t.s(2).unwrap_or_default(),
                 insert: p,
                 scale,
@@ -1001,6 +1001,8 @@ struct Rx {
     /// Extension dictionaries (upper-case handle) of texts and block attributes → what holds
     /// them, for the FIELDs they keep.
     field_hosts: HashMap<String, FieldHost>,
+    /// XCLIP boundaries by the extension dictionary (upper-case handle) of their block reference.
+    xclips: HashMap<String, XClip>,
     /// ATTRIB handles (upper case) → (block reference, tag), for fields showing an attribute.
     attrib_owners: HashMap<String, (Handle, String)>,
     /// The attributes of the block reference being read: (handle, extension dictionary, tag).
@@ -1175,6 +1177,9 @@ fn entity_extras(kind: &str, tags: &[Tag], h: Handle, k: &mut EntityKind, rx: &m
         }
         ("INSERT", EntityKind::Insert(ins)) => {
             rx.inserted.insert(ins.block.to_ascii_uppercase());
+            if let Some(c) = xdict_of(tags).and_then(|xd| rx.xclips.get(&xd)) {
+                ins.clip = Some(c.clone());
+            }
         }
         ("MULTILEADER" | "MLEADER", EntityKind::MLeader(m)) => {
             let pending = crate::dxf_mleader::resolve(tags, m, &rx.styles, &rx.brs);
@@ -1796,7 +1801,7 @@ pub fn read_tags(tags: Vec<Tag>) -> Result<Drawing> {
     d.layouts.clear();
     // A file without $INSUNITS declares no units (#1209); only new drawings take the template's.
     d.header.set_i64("INSUNITS", 0);
-    let mut rx = Rx { pstyles: plot_style_names(&secs), ..Rx::default() };
+    let mut rx = Rx { pstyles: plot_style_names(&secs), xclips: crate::dxf_xclip::read(&secs), ..Rx::default() };
     if let Some(v) = wipeout_frame(&secs) {
         d.header.set_i64("WIPEOUTFRAME", v);
     }

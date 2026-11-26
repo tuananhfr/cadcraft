@@ -31,7 +31,7 @@ fn dxf(d: &Drawing) -> Vec<u8> {
 }
 
 fn insert(block: &str) -> EntityKind {
-    EntityKind::Insert(Insert {
+    EntityKind::Insert(Insert { clip: None,
         block: block.into(),
         insert: Vec3::ZERO,
         scale: Vec3::new(1.0, 1.0, 1.0),

@@ -5762,3 +5762,24 @@ echo	Tables whose file can't be read keep the cells they have.	Bảng có tệp 
 	a dialog action ran too long	thao tác của hộp thoại chạy quá lâu
 	a dialog action can't ask for input; close the dialog first (done_dialog)	thao tác của hộp thoại không được hỏi nhập; hãy đóng hộp thoại trước (done_dialog)
 	{name}: {} dialogs kept for load_dialog.	{name}: đã giữ {} hộp thoại cho load_dialog.
+# XCLIP.
+	Clip Block Reference	Cắt xén tham chiếu khối
+	Xref	Tham chiếu ngoài
+	Enter clipping option	Nhập tuỳ chọn cắt xén
+	Delete old boundary(s)?	Xoá đường biên cũ?
+	Specify clipping boundary or select invert option	Chỉ định đường biên cắt xén hoặc chọn tuỳ chọn đảo ngược
+	Select polyline	Chọn đa tuyến
+	Specify front clip point	Chỉ định điểm cắt phía trước
+	Specify back clip point	Chỉ định điểm cắt phía sau
+	Specify distance from boundary	Chỉ định khoảng cách từ đường biên
+	pass `front`, `back` or `remove`	hãy truyền `front`, `back` hoặc `remove`
+	the clipping boundary must be a polyline with area	đường biên cắt xén phải là đa tuyến có diện tích
+	pass `corners`, `points` or `object`	hãy truyền `corners`, `points` hoặc `object`
+	the clipping boundary has no area	đường biên cắt xén không có diện tích
+	mode must be new, on, off, delete, polyline or clipdepth	mode phải là new, on, off, delete, polyline hoặc clipdepth
+	No block references selected.	Chưa chọn tham chiếu khối nào.
+	At least three points are needed.	Cần ít nhất ba điểm.
+	Inside mode - Objects inside boundary will be hidden.	Chế độ bên trong - đối tượng bên trong đường biên sẽ bị ẩn.
+	Outside mode - Objects outside boundary will be hidden.	Chế độ bên ngoài - đối tượng bên ngoài đường biên sẽ bị ẩn.
+	No clipping boundary found.	Không tìm thấy đường biên cắt xén.
+	Select a polyline with area.	Hãy chọn đa tuyến có diện tích.

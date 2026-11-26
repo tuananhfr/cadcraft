@@ -45,7 +45,7 @@ fn drawing(xrefs: &[(&str, &str)]) -> Drawing {
         let h = d.new_handle();
         d.model.push(Entity::new(
             h,
-            EntityKind::Insert(Insert {
+            EntityKind::Insert(Insert { clip: None,
                 block: name.to_string(),
                 insert: Vec3::ZERO,
                 scale: Vec3::new(1.0, 1.0, 1.0),

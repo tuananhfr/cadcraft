@@ -250,6 +250,8 @@ fn clean_polygon(pts: Vec<Vec2>) -> Option<Vec<Vec2>> {
 #[derive(Clone, Debug)]
 pub struct PolyClip {
     poly: Vec<Vec2>,
+    /// Every outline's edges.
+    edges: Vec<(Vec2, Vec2)>,
     bounds: Bounds2,
     /// Edge indices whose y range meets each band.
     bands: Vec<Vec<u32>>,
@@ -261,20 +263,35 @@ pub struct PolyClip {
 impl PolyClip {
     /// A clip region for `poly` (see [`clean_polygon`]); `None` for a degenerate outline.
     pub fn new(poly: &[Vec2]) -> Option<PolyClip> {
-        let poly = clean_polygon(poly.to_vec())?;
-        let bounds = Bounds2::from_points(poly.iter().copied());
+        PolyClip::from_rings(&[poly.to_vec()])
+    }
+    /// A clip region bounded by several outlines, even-odd (an outline inside another is a hole);
+    /// the first one is [`PolyClip::polygon`]. `None` when the first is degenerate.
+    pub fn from_rings(rings: &[Vec<Vec2>]) -> Option<PolyClip> {
+        let mut rings = rings.iter().cloned().map(clean_polygon);
+        let poly = rings.next()??;
+        let mut all: Vec<Vec<Vec2>> = vec![poly.clone()];
+        all.extend(rings.flatten());
+        let mut bounds = Bounds2::EMPTY;
+        let mut edges: Vec<(Vec2, Vec2)> = Vec::new();
+        for r in &all {
+            let n = r.len();
+            for i in 0..n {
+                let (Some(a), Some(b)) = (r.get(i), r.get((i + 1) % n)) else { continue };
+                bounds.add(*a);
+                edges.push((*a, *b));
+            }
+        }
         let band_h = bounds.height() / BANDS as f64;
         let mut bands: Vec<Vec<u32>> = vec![Vec::new(); BANDS];
-        let n = poly.len();
-        let mut clip = PolyClip { poly: Vec::new(), bounds, bands: Vec::new(), band_h, tris: Vec::new() };
-        for i in 0..n {
-            let (Some(a), Some(b)) = (poly.get(i), poly.get((i + 1) % n)) else { continue };
+        let mut clip = PolyClip { poly: Vec::new(), edges: Vec::new(), bounds, bands: Vec::new(), band_h, tris: Vec::new() };
+        for (i, (a, b)) in edges.iter().enumerate() {
             let (lo, hi) = (clip.band(a.y.min(b.y)), clip.band(a.y.max(b.y)));
             for band in bands.iter_mut().take(hi + 1).skip(lo) {
                 band.push(i as u32);
             }
         }
-        let tris = crate::fill::triangulate_evenodd(std::slice::from_ref(&poly));
+        let tris = crate::fill::triangulate_evenodd(&all);
         clip.tris = tris
             .as_chunks::<3>()
             .0
@@ -283,6 +300,7 @@ impl PolyClip {
             .filter(|(_, b)| b.width() > 0.0 && b.height() > 0.0)
             .collect();
         clip.poly = poly;
+        clip.edges = edges;
         clip.bands = bands;
         Some(clip)
     }
@@ -299,7 +317,7 @@ impl PolyClip {
     }
     fn edge(&self, i: u32) -> Option<(Vec2, Vec2)> {
         let i = i as usize;
-        Some((*self.poly.get(i)?, *self.poly.get((i + 1) % self.poly.len().max(1))?))
+        self.edges.get(i).copied()
     }
     /// Even-odd point-in-polygon test.
     pub fn contains(&self, p: Vec2) -> bool {

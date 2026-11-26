@@ -4899,3 +4899,6 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	a dialog action ran too long	дія діалогу виконувалася надто довго
 	a dialog action can't ask for input; close the dialog first (done_dialog)	дія діалогу не може запитувати введення; спершу закрийте діалог (done_dialog)
 	{name}: {} dialogs kept for load_dialog.	{name}: збережено діалогів для load_dialog: {}.
+# XCLIP.
+	Clip Block Reference	Обрізати вставку блока
+	Xref	Зовнішнє посилання

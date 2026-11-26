@@ -159,7 +159,7 @@ fn swing(x: f64, y: f64, radius: f64) -> EntityKind {
 }
 
 fn insert_at(block: &str, x: f64, y: f64) -> EntityKind {
-    EntityKind::Insert(Insert {
+    EntityKind::Insert(Insert { clip: None,
         block: block.into(),
         insert: Vec3::new(x, y, 0.0),
         scale: Vec3::new(1.0, 1.0, 1.0),

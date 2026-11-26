@@ -396,7 +396,16 @@ fn gather_in(
         sink.object(&e.kind, None);
         // A block reference snaps to the objects inside it, placed by its transform.
         if let EntityKind::Insert(ins) = &e.kind {
+            let before = sink.cands.len();
             block_leaves(d, ins, &Mat3::IDENTITY, 0, &mut budget, frozen, &mut |k, m| sink.object(k, Some(m)));
+            // XCLIP: only what shows can be snapped to.
+            if let Some(outline) = d.block(&ins.block).and_then(|b| ins.clip_outline(b.base.xy()))
+                && let Some(region) = cadcraft_render::clip::PolyClip::new(&outline)
+            {
+                let inverted = ins.clip.as_ref().is_some_and(|c| c.inverted);
+                let kept: Vec<(u32, Vec2)> = sink.cands.drain(before..).filter(|(_, p)| region.contains(*p) != inverted).collect();
+                sink.cands.extend(kept);
+            }
         }
         if let EntityKind::Dimension(dm) = &e.kind {
             sink.dimension(d, dm, &mut budget, frozen);
@@ -632,7 +641,7 @@ impl Sink<'_> {
         match dm.block.as_ref().and_then(|n| d.block(n)) {
             Some(blk) => {
                 // The block holds world geometry: a reference at its own base point places it as is.
-                let ins = Insert {
+                let ins = Insert { clip: None,
                     block: blk.name.clone(),
                     insert: blk.base,
                     scale: cadcraft_geom::Vec3::new(1.0, 1.0, 1.0),

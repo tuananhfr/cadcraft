@@ -68,7 +68,7 @@ pub fn place(s: &mut Session, name: &str, at: [f64; 2], scale: f64, rot_deg: f64
         .add(
             &Space::Model,
             Common::default(),
-            EntityKind::Insert(Insert {
+            EntityKind::Insert(Insert { clip: None,
                 block: name.into(),
                 insert: Vec3::new(at[0], at[1], 0.0),
                 scale: Vec3::new(if mirror_x { -scale } else { scale }, scale, 1.0),
@@ -88,7 +88,7 @@ pub fn nest(d: &mut Drawing, outer: &str, inner: &str, at: [f64; 2], rot: f64) {
     let block = d.blocks.entry(outer.into()).or_insert_with(|| Arc::new(Block::new(outer)));
     Arc::make_mut(block).entities.push(Entity::new(
         h,
-        EntityKind::Insert(Insert {
+        EntityKind::Insert(Insert { clip: None,
             block: inner.into(),
             insert: Vec3::new(at[0], at[1], 0.0),
             scale: Vec3::new(1.0, 1.0, 1.0),

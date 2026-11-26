@@ -52,7 +52,7 @@ fn place(s: &mut Session, name: &str, x: f64) -> Handle {
         .add(
             &Space::Model,
             Common::default(),
-            EntityKind::Insert(Insert {
+            EntityKind::Insert(Insert { clip: None,
                 block: name.into(),
                 insert: Vec3::new(x, 0.0, 0.0),
                 scale: Vec3::new(1.0, 1.0, 1.0),

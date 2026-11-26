@@ -129,7 +129,7 @@ fn profile_of_a_huge_drawing_fits_the_limit() {
         d.add(&Space::Model, Common::default(), text(&format!("Label number {i}"), 1.0 + f64::from(i % 50))).unwrap();
     }
     for i in 0..400 {
-        let ins = Insert {
+        let ins = Insert { clip: None,
             block: format!("BLOCK_{i:03}"),
             insert: Vec3::new(f64::from(i), 0.0, 0.0),
             scale: Vec3::new(1.0, 1.0, 1.0),
@@ -286,7 +286,7 @@ fn profile_lists_xrefs() {
 
     let khung = Block { xref_path: Some("KHUNG.dwg".into()), xref_status: XrefStatus::NotFound, ..Block::new("KHUNG") };
     s.doc_mut().unwrap().blocks.insert("KHUNG".into(), Arc::new(khung));
-    let ins = Insert {
+    let ins = Insert { clip: None,
         block: "KHUNG".into(),
         insert: Vec3::new(0.0, 0.0, 0.0),
         scale: Vec3::new(1.0, 1.0, 1.0),

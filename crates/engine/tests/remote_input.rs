@@ -305,7 +305,7 @@ fn xref_paths_are_not_loaded_for_remote_open() {
     b.xref_path = Some(text(&secret));
     host.blocks.insert("secret".into(), Arc::new(b));
     let h = host.new_handle();
-    let insert = Insert {
+    let insert = Insert { clip: None,
         block: "secret".into(),
         insert: Vec3::ZERO,
         scale: Vec3::new(1.0, 1.0, 1.0),

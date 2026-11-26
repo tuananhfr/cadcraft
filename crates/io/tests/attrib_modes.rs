@@ -45,7 +45,7 @@ fn drawing() -> Drawing {
         b.entities.push(Entity::new(h, EntityKind::AttDef(a)));
     }
     d.blocks.insert("TAG".into(), Arc::new(b));
-    let ins = Insert {
+    let ins = Insert { clip: None,
         block: "TAG".into(),
         insert: Vec3::ZERO,
         scale: Vec3::new(1.0, 1.0, 1.0),

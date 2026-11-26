@@ -60,7 +60,7 @@ pub(super) fn insert_hidden(d: &Drawing, entity: &Entity) -> Vec<Handle> {
     let mut context = Drawing { foreign: d.foreign.clone(), blocks: d.blocks.clone(), ..Drawing::default() };
     context.model.push(Entity::new(
         entity.handle,
-        EntityKind::Insert(Insert {
+        EntityKind::Insert(Insert { clip: None,
             block: insert.block.clone(),
             insert: insert.insert,
             scale: insert.scale,

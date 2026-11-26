@@ -67,7 +67,7 @@ fn bubble(s: &mut Session, label: &str, x: f64, y: f64) {
     let handle = d.new_handle();
     b.entities.push(Entity { handle, common: Common::default(), kind: EntityKind::AttDef(attrib("X12", text_at("?", 0.0, 0.0))) });
     d.blocks.insert("*U4".into(), Arc::new(b));
-    let ins = Insert {
+    let ins = Insert { clip: None,
         block: "*U4".into(),
         insert: Vec3::new(x, y, 0.0),
         scale: Vec3::new(1.0, 1.0, 1.0),

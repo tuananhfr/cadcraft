@@ -37,7 +37,7 @@ fn line(a: (f64, f64), b: (f64, f64)) -> EntityKind {
 }
 
 fn insert_of(block: &str, at: Vec2, scale: Vec3, rotation: f64) -> EntityKind {
-    EntityKind::Insert(Insert {
+    EntityKind::Insert(Insert { clip: None,
         block: block.into(),
         insert: Vec3::new(at.x, at.y, 0.0),
         scale,

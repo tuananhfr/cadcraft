@@ -269,7 +269,7 @@ pub fn load_sheet_text(s: &mut Session, text: &str, html: Option<&str>) -> bool 
             defs.blocks.insert(name.clone(), Arc::new(b));
             let mut ins = Entity::new(
                 Handle(0),
-                EntityKind::Insert(cadcraft_doc::Insert {
+                EntityKind::Insert(cadcraft_doc::Insert { clip: None,
                     block: name,
                     insert: cadcraft_geom::Vec3::ZERO,
                     scale: cadcraft_geom::Vec3::new(1.0, 1.0, 1.0),

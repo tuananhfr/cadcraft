@@ -9,7 +9,8 @@ stop), with WP0 evidence in the formats of section J.
 | WP1 | Paste Excel/Office cells keeping fills, fonts, borders, merges, sizes (PASTESPEC A: TABLE, B: primitives) | PASS (TB-01/03/06/10); TB-02 producers other than Excel 365 NOT_CHECKED |
 | WP2 | DATALINK to `.xlsx`/`.xlsm` (sheet, range, formatting or text only), Data Link dialog, update and reopen | PASS desktop; web NOT_APPLICABLE |
 | WP3 | DCL dialogs (22 functions, `base.dcl` tiles, dialog drawn in the window), `vl-sort-i`, `vl-string-position`, `regapp`, `grdraw`, APPLOAD keeps `.dcl` | PASS; compiled `0LPC.VLX` BLOCKED (ADR-004) |
-| WP4–WP7 | XCLIP, performance, AI, release | outside this request: NOT_CHECKED |
+| WP4 | XCLIP: clip block references and xrefs (rectangle, polygon, polyline, inverted), ON/OFF, delete, clip depth, generate polyline, XCLIPFRAME; read and written in DXF/DWG the way AutoCAD stores it | PASS (G12) |
+| WP5–WP7 | performance, AI, release | outside this request: NOT_CHECKED |
 
 ## Files
 

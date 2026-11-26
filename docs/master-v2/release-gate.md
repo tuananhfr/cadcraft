@@ -1,8 +1,8 @@
 # Release gate — Master V2, spreadsheet link + LISP (25/11)
 
 Scope of this round: WP1 (Office/Excel paste), WP2 (Excel data link), WP3 (LISP: DCL dialogs,
-missing functions, compiled LISP decision). XCLIP (WP4), WP5–WP7 are outside this request and
-stay NOT_CHECKED.
+missing functions, compiled LISP decision). XCLIP (WP4) was added on 26/11 after the LPC report;
+WP5–WP7 are outside this request and stay NOT_CHECKED.
 
 Branch `ubotcad/master-v2-table-lisp` (gitlab lpcteam/ubotcad) from 0.10.34 (229d553a).
 
@@ -20,6 +20,7 @@ Branch `ubotcad/master-v2-table-lisp` (gitlab lpcteam/ubotcad) from 0.10.34 (229
 | G8 DCL dialogs run (LS-02) | `lisp::dcl::tests` (7), `lispdlg::tests` (2) | PASS |
 | G9 LPC dialogs (LS-04, DCL part) | 13 DCL files / 29 dialogs of 0LPC.VLX parse and draw | PASS (visual check vs AutoCAD pending) |
 | G10 Compiled LPC library (LS-03, LS-04) | ADR-004 | BLOCKED: LPC ownership confirmation or `.lsp` sources |
+| G12 XCLIP (WP4): rectangle, polygon, polyline, inverted, ON/OFF, delete, clip depth, XCLIPFRAME; DXF/DWG both ways | `engine/tests/xclip.rs` (10); `oracle/xclip.lsp` in AutoCAD 2025 accoreconsole: AutoCAD opens and AUDITs what UbotCAD saved, XCLIP lists the same boundaries; UbotCAD reads AutoCAD's clips | PASS |
 | G11 Regression (RG-06 subset): engine, doc, io, ui-egui suites, clippy native + wasm | engine/doc/io 2899 passed, 4 failed; ui-egui 1136 passed, 9 failed; every failure fails the same way on 229d553a (D-07, D-09); clippy native + wasm clean | PARTIAL (no new failure) |
 
 ## Open blockers

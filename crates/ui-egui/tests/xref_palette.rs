@@ -97,7 +97,7 @@ fn missing_xref_palette(can_pick: bool) -> (Harness<'static, CadApp>, std::rc::R
     b.xref_path = Some("Khung ten A3.dwg".into());
     b.xref_status = XrefStatus::NotFound;
     d.blocks.insert("frame".into(), std::sync::Arc::new(b));
-    let insert = Insert {
+    let insert = Insert { clip: None,
         block: "frame".into(),
         insert: Vec3::ZERO,
         scale: Vec3::new(1.0, 1.0, 1.0),
