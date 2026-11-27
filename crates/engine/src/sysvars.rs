@@ -68,6 +68,9 @@ const SESSION_VARS: &[&str] = &[
     "SAVETIME",
     "SAVEFILEPATH",
     "ISAVEBAK",
+    "CMDECHO",
+    "FILEDIA",
+    "MBUTTONPAN",
 ];
 
 pub fn get(s: &Session, name: &str) -> Option<Value> {
@@ -180,6 +183,16 @@ pub fn get(s: &Session, name: &str) -> Option<Value> {
             json!([v.center.x, v.center.y, 0.0])
         }
         "VIEWSIZE" => json!(s.state().ok()?.view().height),
+        // The current viewport's size in pixels.
+        "SCREENSIZE" => json!([s.viewport_px.0, s.viewport_px.1]),
+        "AREA" => json!(s.last_area.0),
+        "PERIMETER" => json!(s.last_area.1),
+        // The Julian date and time as a real (days and fraction), UTC; CDATE as YYYYMMDD.HHMMSSmsec.
+        "DATE" => json!(julian(crate::cmd::ubplot::now_ms())),
+        "CDATE" => json!(calendar_date(crate::cmd::ubplot::now_ms())),
+        "CMDECHO" => json!(i32::from(s.cmdecho)),
+        "FILEDIA" => json!(i32::from(s.filedia)),
+        "MBUTTONPAN" => json!(i32::from(s.mbuttonpan)),
         "EXTMIN" | "EXTMAX" => {
             let d = s.doc().ok()?;
             let e = d.extents(&s.space());
@@ -223,6 +236,31 @@ fn as_pt(v: &Value) -> Option<cadcraft_geom::Vec2> {
     crate::cmd::point_value(v).or_else(|| as_f64(v).map(|f| cadcraft_geom::Vec2::new(f, f)))
 }
 
+/// Unix milliseconds as a Julian date: days since noon UTC, 4713 BC.
+fn julian(ms: u64) -> f64 {
+    ms as f64 / 86_400_000.0 + 2_440_587.5
+}
+
+/// Unix milliseconds as CDATE: YYYYMMDD.HHMMSSmsec (UTC).
+fn calendar_date(ms: u64) -> f64 {
+    let days = (ms / 86_400_000) as i64;
+    let rem = ms % 86_400_000;
+    // Days to a civil date (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    let (h, mi, sec, msec) = (rem / 3_600_000, rem / 60_000 % 60, rem / 1000 % 60, rem % 1000);
+    let date = (y * 10_000 + m * 100 + d) as f64;
+    let time = format!("0.{h:02}{mi:02}{sec:02}{msec:03}").parse::<f64>().unwrap_or(0.0);
+    date + time
+}
+
 fn dwg_prefix(path: Option<String>) -> String {
     let folder = match path.as_deref().map(std::path::Path::new).and_then(std::path::Path::parent) {
         Some(f) if !f.as_os_str().is_empty() => f.to_string_lossy().into_owned(),
@@ -252,6 +290,11 @@ const READ_ONLY: &[&str] = &[
     "LASTPOINT",
     "VIEWCTR",
     "VIEWSIZE",
+    "SCREENSIZE",
+    "AREA",
+    "PERIMETER",
+    "DATE",
+    "CDATE",
     "EXTMIN",
     "EXTMAX",
     "UNDOCTL",
@@ -388,6 +431,9 @@ pub fn set(s: &mut Session, name: &str, v: &Value) -> Result<()> {
         "CURSORSIZE" => st.cursorsize = as_f64(v).ok_or_else(bad)?.clamp(1.0, 100.0),
         "MAXARRAY" => st.maxarray = as_f64(v).ok_or_else(bad)?.clamp(100.0, 10_000_000.0) as u64,
         "ZOOMFACTOR" => st.zoomfactor = as_i(v).filter(|z| (3..=100).contains(z)).ok_or_else(bad)? as u32,
+        "CMDECHO" => s.cmdecho = small(v, 1).ok_or_else(bad)? == 1,
+        "FILEDIA" => s.filedia = small(v, 1).ok_or_else(bad)? == 1,
+        "MBUTTONPAN" => s.mbuttonpan = small(v, 1).ok_or_else(bad)? == 1,
         "FONTALT" => cadcraft_fonts::ttf::set_font_alt(v.as_str().ok_or_else(bad)?),
         "FONTFALLBACK" => cadcraft_fonts::ttf::set_fallback_fonts(v.as_str().ok_or_else(bad)?),
         "SAVETIME" => crate::autosave::set_savetime(
@@ -405,6 +451,24 @@ pub fn set(s: &mut Session, name: &str, v: &Value) -> Result<()> {
             s.doc_mut()?.header.set_f64("ANGBASE", cadcraft_geom::norm_angle(a));
         }
         "CONSTRAINTINFER" => s.doc_mut()?.parametric.settings.infer = as_bool(v).ok_or_else(bad)?,
+        // The current layer, linetype and text style name ones the drawing has (AutoCAD
+        // rejects others: a routine setting CLAYER to a layer it never made fails there).
+        "CLAYER" | "CELTYPE" | "TEXTSTYLE" => {
+            let t = match v {
+                Value::String(t) => t.trim().to_string(),
+                Value::Number(x) => x.to_string(),
+                _ => return Err(bad()),
+            };
+            let d = s.doc_mut()?;
+            let name = match n.as_str() {
+                "CLAYER" => d.layer(&t).filter(|l| !l.frozen).map(|l| l.name.clone()),
+                "CELTYPE" if t.eq_ignore_ascii_case("bylayer") => Some("ByLayer".to_string()),
+                "CELTYPE" if t.eq_ignore_ascii_case("byblock") => Some("ByBlock".to_string()),
+                "CELTYPE" => d.linetype(&t).map(|l| l.name.clone()),
+                _ => d.text_style(&t).map(|st| st.name.clone()),
+            };
+            d.header.set(&n, cadcraft_doc::HVal::Str(name.ok_or_else(bad)?));
+        }
         _ => {
             if let Some(r) = table::set(s, &n, v) {
                 return r;

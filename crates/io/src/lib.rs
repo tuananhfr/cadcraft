@@ -13,6 +13,7 @@ mod dxf_read;
 mod dxf_table;
 mod dxf_write;
 mod dxf_xref;
+mod entget;
 pub mod pdf;
 pub mod pdf_merge;
 pub mod pdf_read;

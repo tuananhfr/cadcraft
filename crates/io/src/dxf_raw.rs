@@ -260,6 +260,17 @@ fn foreign_xdata(kind: &str, tags: &[Tag]) -> Vec<RawTag> {
     out
 }
 
+/// Other applications' xdata of an entity list (AutoLISP's `entmake`/`entmod`), as a file read
+/// keeps it.
+pub(crate) fn list_xdata(kind: &str, tags: &[Tag]) -> Vec<RawTag> {
+    foreign_xdata(&up(kind), tags)
+}
+
+/// Kept xdata as groups (AutoLISP's `entget`).
+pub(crate) fn xdata_groups(xdata: &[RawTag]) -> Vec<Tag> {
+    xdata.iter().map(tag).collect()
+}
+
 /// The groups of an entity's AcDbEntity subclass (after `100 AcDbEntity`, up to the next `100`).
 fn entity_groups(tags: &[Tag]) -> &[Tag] {
     let Some(start) = tags.iter().position(|t| t.code == 100 && t.str().trim() == "AcDbEntity") else { return &[] };

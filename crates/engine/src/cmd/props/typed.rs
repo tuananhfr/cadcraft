@@ -497,6 +497,11 @@ impl Interactive for ChangeM {
                     return Err(EngineError::Other("Color books are not available.".into()));
                 }
                 if !t.is_empty() && !self.set_prop(s, p, &t)? {
+                    // A layer or linetype the drawing lacks ends the command (AutoCAD); other
+                    // values are asked again.
+                    if matches!(p, Prop::Ltype | Prop::Layer) {
+                        return Ok(Step::Cancel);
+                    }
                     self.stage = ChStage::Value(p);
                 }
                 Ok(Step::Continue)

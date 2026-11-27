@@ -102,6 +102,10 @@ fn arithmetic_follows_autolisp() {
     assert_eq!(ok(&mut s, "(< 1 2 3)"), "T");
     assert_eq!(ok(&mut s, "(= 1 1.0)"), "T");
     assert_eq!(ok(&mut s, "(= \"a\" \"a\")"), "T");
+    // AutoCAD 2025: = and /= never fail; other values compare as eq.
+    assert_eq!(ok(&mut s, "(list (= 'a 'a) (= 'a 'b) (= nil nil) (= 'REAL (type 1.0)) (/= 'a 'b) (/= 'a 'a))"), "(T nil T T T nil)");
+    assert_eq!(ok(&mut s, "(list (= \"a\" 1) (= '(1) '(1)) (= 'a 1) (= nil 0) (= 1 1 'a) (/= 'a \"a\"))"), "(nil nil nil nil nil T)");
+    assert!(eval(&mut s, "(< 'a 'b)").is_err());
     assert_eq!(eval(&mut s, "(/ 1 0)"), Err("divide by zero".into()));
     assert_eq!(eval(&mut s, "(+ 1 nil)"), Err("bad argument type: numberp: nil".into()));
 }
@@ -419,6 +423,139 @@ fn interactive_routine_waits_for_the_user() {
     assert!(s.doc().unwrap().model.iter().any(|e| matches!(&e.kind, cadcraft_doc::EntityKind::Circle(c) if c.center.x == 50.0 && c.radius == 2.0)));
 }
 
+#[test]
+fn pause_and_ssget_at_a_commands_selection_take_the_whole_selection() {
+    use cadcraft_geom::Vec2;
+    let mut s = session();
+    s.cmdline("(command \"_.line\" \"0,0\" \"10,0\" \"\")").unwrap();
+    s.cmdline("(command \"_.line\" \"0,5\" \"10,5\" \"\")").unwrap();
+    let moved = |s: &Session| s.doc().unwrap().model.iter().filter(|e| matches!(&e.kind, cadcraft_doc::EntityKind::Line(l) if l.a.x == 100.0)).count();
+    // `pause` at "Select objects:" lasts until Enter ends the selection (AutoCAD), then the
+    // rest of the arguments answer the next prompts.
+    s.cmdline("(command \"_.move\" pause \"0,0\" \"100,0\")").unwrap();
+    s.input(crate::Input::Point(Vec2::new(5.0, 0.0))).unwrap();
+    assert!(s.lisp_running());
+    s.input(crate::Input::Point(Vec2::new(5.0, 5.0))).unwrap();
+    assert!(s.lisp_running());
+    s.input(crate::Input::Enter).unwrap();
+    assert!(!s.lisp_running() && s.running.is_none());
+    assert_eq!(moved(&s), 2);
+    // `(ssget)` while a routine's command waits: the selection runs inside it, and the command
+    // goes on with what was picked.
+    s.cmdline("(progn (command \"_.move\") (command (ssget) \"\" \"0,0\" \"-100,0\"))").unwrap();
+    assert!(s.lisp_running());
+    assert_eq!(s.running.as_ref().map(|r| r.id.as_str()), Some("select"));
+    s.input(crate::Input::Point(Vec2::new(105.0, 0.0))).unwrap();
+    s.input(crate::Input::Enter).unwrap();
+    assert!(!s.lisp_running() && s.running.is_none());
+    assert_eq!(moved(&s), 1);
+}
+
+#[test]
+fn break_takes_an_object_by_name_then_both_points() {
+    let mut s = session();
+    s.cmdline("(command \"_.line\" \"0,0\" \"10,0\" \"\")").unwrap();
+    s.cmdline("(command \"_.line\" \"0,0\" \"0,10\" \"\")").unwrap();
+    // The first line by name; the break points are on it, not on the line they lie closer to.
+    s.cmdline("(command \"_.break\" (entnext) \"4,0\" \"6,0\")").unwrap();
+    assert!(s.running.is_none());
+    let lines: Vec<_> = s.doc().unwrap().model.iter().filter_map(|e| match &e.kind {
+        cadcraft_doc::EntityKind::Line(l) => Some((l.a.x, l.b.x, l.b.y)),
+        _ => None,
+    }).collect();
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert!(lines.contains(&(0.0, 0.0, 10.0)));
+}
+
+#[test]
+fn a_command_cancelling_itself_stops_the_routine() {
+    let mut s = session();
+    s.cmdline("(command \"_.line\" \"0,0\" \"10,0\" \"\")").unwrap();
+    // CHANGE ends at a linetype not loaded; the arguments after it don't start LAYER.
+    let r = ok(&mut s, "(vl-catch-all-error-message (vl-catch-all-apply '(lambda () (command \"_.change\" (ssget \"X\") \"\" \"p\" \"lt\" \"nope\" \"la\" \"0\" \"\")) nil))");
+    assert_eq!(r, "\"Function cancelled\"");
+    assert!(s.running.is_none());
+    // An input the command refuses stops the routine too; "5" never becomes the radius.
+    let r = ok(&mut s, "(vl-catch-all-error-message (vl-catch-all-apply '(lambda () (command \"_.circle\" \"0,0\" \"abc\" \"5\")) nil))");
+    assert_eq!(r, "\"Function cancelled\"");
+    assert!(!s.doc().unwrap().model.iter().any(|e| matches!(&e.kind, cadcraft_doc::EntityKind::Circle(_))));
+}
+
+#[test]
+fn setvar_takes_only_a_layer_linetype_or_style_the_drawing_has() {
+    let mut s = session();
+    for (var, missing) in [("CLAYER", "nosuch"), ("CELTYPE", "nosuch"), ("TEXTSTYLE", "nosuch")] {
+        assert_eq!(ok(&mut s, &format!("(vl-catch-all-error-p (vl-catch-all-apply 'setvar '(\"{var}\" \"{missing}\")))")), "T", "{var}");
+    }
+    assert_eq!(ok(&mut s, "(setvar \"CLAYER\" \"defpoints\") (getvar \"CLAYER\")"), "\"Defpoints\"");
+    assert_eq!(ok(&mut s, "(setvar \"CELTYPE\" \"bylayer\") (getvar \"CELTYPE\")"), "\"ByLayer\"");
+    assert_eq!(ok(&mut s, "(setvar \"TEXTSTYLE\" \"standard\") (getvar \"TEXTSTYLE\")"), "\"Standard\"");
+}
+
+#[test]
+fn entmod_of_an_insert_keeps_its_attributes() {
+    let mut s = session();
+    s.cmdline("(command \"_.-block\" \"kt\" \"0,0\" (entmakex (list (cons 0 \"ATTDEF\") (list 10 4. 1. 0.) (cons 40 2.5) (cons 1 \"-\") (cons 3 \"So\") (cons 2 \"SH\") (cons 70 0))) \"\")").unwrap();
+    s.cmdline("(command \"_.-insert\" \"kt\" \"10,0\" 1 1 0 \"A-01\")").unwrap();
+    assert_eq!(ok(&mut s, "(cdr (assoc 1 (entget (entnext (entlast)))))"), "\"A-01\"");
+    assert_eq!(ok(&mut s, "(entmod (subst (cons 8 \"0\") (assoc 8 (entget (entlast))) (entget (entlast)))) (cdr (assoc 1 (entget (entnext (entlast)))))"), "\"A-01\"");
+    // A block the drawing doesn't have: entmod and entmake give nil, the reference stays.
+    assert_eq!(ok(&mut s, "(entmod (subst (cons 2 \"nosuch\") (assoc 2 (entget (entlast))) (entget (entlast))))"), "nil");
+    assert_eq!(ok(&mut s, "(entmake '((0 . \"INSERT\") (2 . \"nosuch\") (10 0. 0. 0.)))"), "nil");
+    assert_eq!(ok(&mut s, "(cdr (assoc 2 (entget (entlast))))"), "\"kt\"");
+}
+
+#[test]
+fn pedit_takes_a_line_by_name_and_joins() {
+    let mut s = session();
+    s.cmdline("(command \"_.line\" \"0,0\" \"10,0\" \"\")").unwrap();
+    s.cmdline("(command \"_.line\" \"0,0\" \"0,10\" \"\")").unwrap();
+    s.cmdline("(command \"_.pedit\" (entnext) \"_y\" \"_j\" \"_all\" \"\" \"\")").unwrap();
+    assert!(s.running.is_none());
+    let polys: Vec<Vec<(f64, f64)>> = s.doc().unwrap().model.iter().filter_map(|e| match &e.kind {
+        cadcraft_doc::EntityKind::LwPolyline(p) => Some(p.vertices.iter().map(|v| (v.p.x, v.p.y)).collect()),
+        _ => None,
+    }).collect();
+    // Both start at 0,0: the polyline is turned round (AutoCAD, `oracle/ls04` NN).
+    assert_eq!(polys, [vec![(10.0, 0.0), (0.0, 0.0), (0.0, 10.0)]]);
+    assert_eq!(s.doc().unwrap().model.iter().count(), 1);
+}
+
+#[test]
+fn offset_of_a_closed_outline_goes_out_from_a_point_off_a_corner() {
+    let mut s = session();
+    s.cmdline("(command \"_.pline\" \"2000,0\" \"3000,0\" \"3000,800\" \"2000,800\" \"_c\")").unwrap();
+    // The side point lies beyond the corner 2000,0: outside, on neither edge's outer side.
+    s.cmdline("(command \"_.offset\" 100 (entlast) '(1999.0 -0.001) \"\")").unwrap();
+    let xs: Vec<f64> = s.doc().unwrap().model.iter().filter_map(|e| match &e.kind {
+        cadcraft_doc::EntityKind::LwPolyline(p) => p.vertices.iter().map(|v| v.p.x).reduce(f64::min),
+        _ => None,
+    }).collect();
+    assert_eq!(xs.len(), 2);
+    assert!(xs.iter().any(|x| (x - 1900.0).abs() < 1e-6), "{xs:?}");
+    // A point on the outline: outside too (0LPC G2 offsets from a vertex both ways).
+    s.cmdline("(command \"_.offset\" 100 (entnext) '(2000.0 0.000001) \"\")").unwrap();
+    let outside = s.doc().unwrap().model.iter().filter(|e| matches!(&e.kind, cadcraft_doc::EntityKind::LwPolyline(p) if p.vertices.iter().any(|v| (v.p.x - 1900.0).abs() < 1e-6))).count();
+    assert_eq!(outside, 2);
+}
+
+#[test]
+fn a_routines_command_comes_before_an_alias_of_its_name() {
+    let mut s = session();
+    // C is CIRCLE's alias; the routine's c:C wins, as in AutoCAD, but not over CIRCLE itself.
+    s.cmdline("(defun c:c () (setq ran 1) (princ))").unwrap();
+    s.cmdline("C").unwrap();
+    assert!(s.running.is_none());
+    assert_eq!(to_text(&s.lisp_var("RAN"), true), "1");
+    s.cmdline("(defun c:circle () (setq ran 2) (princ))").unwrap();
+    s.cmdline("CIRCLE").unwrap();
+    assert_eq!(s.running.as_ref().map(|r| r.id.as_str()), Some("circle"));
+    s.cancel();
+    s.cmdline("_C").unwrap();
+    assert_eq!(s.running.as_ref().map(|r| r.id.as_str()), Some("circle"));
+    s.cancel();
+}
+
 fn approve_source(text: &str) {
     assert!(super::trust::approve(&super::trust::source_sha(text)));
 }
@@ -690,4 +827,20 @@ fn lpc_library_list_and_string_functions() {
     assert_eq!(ok(&mut s, "(regapp \"ACAD\")"), "nil");
     assert_eq!(ok(&mut s, "(regapp \"a b\")"), "nil");
     assert_eq!(ok(&mut s, "(grdraw '(0 0) '(1 1) 1)"), "nil");
+}
+
+/// Extended data as AutoCAD 2025 lists it (`oracle/cmd/x`): only for the applications asked,
+/// under -3; entmod without -3 keeps it, with -3 replaces that application's.
+#[test]
+fn xdata_is_listed_when_asked_and_kept_by_entmod() {
+    let mut s = session();
+    ok(&mut s, r#"(regapp "LPC") (entmake (list (cons 0 "LINE") (list 10 0. 0. 0.) (list 11 1. 0. 0.) (list -3 (list "LPC" (cons 1000 "x") (cons 1070 7))))) (setq e (entlast))"#);
+    assert_eq!(ok(&mut s, "(assoc -3 (entget e))"), "nil");
+    assert_eq!(ok(&mut s, r#"(assoc -3 (entget e '("LPC")))"#), r#"(-3 ("LPC" (1000 . "x") (1070 . 7)))"#);
+    assert_eq!(ok(&mut s, r#"(assoc -3 (entget e '("L*")))"#), r#"(-3 ("LPC" (1000 . "x") (1070 . 7)))"#);
+    assert_eq!(ok(&mut s, r#"(assoc -3 (entget e '("OTHER")))"#), "nil");
+    ok(&mut s, r#"(entmod (subst (cons 8 "0") (assoc 8 (entget e)) (entget e)))"#);
+    assert_eq!(ok(&mut s, r#"(assoc -3 (entget e '("LPC")))"#), r#"(-3 ("LPC" (1000 . "x") (1070 . 7)))"#);
+    ok(&mut s, r#"(entmod (append (entget e) (list (list -3 (list "LPC" (cons 1000 "y"))))))"#);
+    assert_eq!(ok(&mut s, r#"(assoc -3 (entget e '("LPC")))"#), r#"(-3 ("LPC" (1000 . "y")))"#);
 }

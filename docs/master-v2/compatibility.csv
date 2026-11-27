@@ -17,4 +17,4 @@ base.dcl prototypes,DCL,all,native,ok_only ok_cancel ok_cancel_help ok_cancel_he
 0LPC DCL files (13 files / 29 dialogs),DCL,desktop,native,parse + draw,all parse and draw,PASS,visual comparison with AutoCAD pending
 vl-sort-i / vl-string-position / regapp / grdraw,AutoLISP,all,native,AutoCAD results,as expected,PASS,grdraw draws nothing
 namedobjdict / dictsearch,AutoLISP,all,native,dictionary access,missing,NOT_CHECKED,no named object dictionary in the model
-0LPC.VLX (28 FAS modules),VLX / FAS4,all,native,168 commands run,loads; 167 commands start; typed CHANGE/LEADER/-DIMSTYLE/-STYLE/COLOR/-PLOT as AutoCAD; I1 batch print to files and printer,PARTIAL,ADR-004
+0LPC.VLX (28 FAS modules),VLX / FAS4,all,native,168 commands run,loads; 167 commands start; typed CHANGE/LEADER/-DIMSTYLE/-STYLE/COLOR/-PLOT as AutoCAD; I1–I4 batch print; LS-04 27/11: 42 same + 43 same drawing (error text differs) + 26 both cancelled; 20 dialogs and 29 diverging prompts to check by hand,PARTIAL,ADR-004 / oracle/ls04

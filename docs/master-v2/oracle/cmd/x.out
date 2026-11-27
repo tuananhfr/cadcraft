@@ -1,0 +1,31 @@
+﻿menu utilities loaded.
+Command:
+Command:
+Command:
+Command: (regapp "LPC")
+"LPC"
+Command: (entmake (list (cons 0 "LINE") (list 10 0. 0. 0.) (list 11 1. 0. 0.) (list -3 (list "LPC" (cons 1000 "x") (cons 1070 7)))))
+((0 . "LINE") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0) (-3 ("LPC" (1000 . "x") (1070 . 7))))
+Command: (setq e (entlast))
+<Entity name: 19faf793500>
+Command: (print (assoc -3 (entget e)))
+nil nil
+Command: (print (assoc -3 (entget e '("LPC"))))
+(-3 ("LPC" (1000 . "x") (1070 . 7))) (-3 ("LPC" (1000 . "x") (1070 . 7)))
+Command: (print (assoc -3 (entget e '("L*"))))
+(-3 ("LPC" (1000 . "x") (1070 . 7))) (-3 ("LPC" (1000 . "x") (1070 . 7)))
+Command: (print (assoc -3 (entget e '("OTHER"))))
+nil nil
+Command: (entmod (subst (cons 8 "0") (assoc 8 (entget e)) (entget e)))
+((-1 . <Entity name: 19faf793500>) (0 . "LINE") (330 . <Entity name: 19faf7911f0>) (5 . "250") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbLine") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0) (210 0.0 0.0 1.0))
+Command: (print (assoc -3 (entget e '("LPC"))))
+(-3 ("LPC" (1000 . "x") (1070 . 7))) (-3 ("LPC" (1000 . "x") (1070 . 7)))
+Command: (entmod (append (entget e) (list (list -3 (list "LPC" (cons 1000 "y"))))))
+((-1 . <Entity name: 19faf793500>) (0 . "LINE") (330 . <Entity name: 19faf7911f0>) (5 . "250") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbLine") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0) (210 0.0 0.0 1.0) (-3 ("LPC" (1000 . "y"))))
+Command: (print (assoc -3 (entget e '("LPC"))))
+(-3 ("LPC" (1000 . "y"))) (-3 ("LPC" (1000 . "y")))
+Command: _.QUIT
+Y
+Really want to discard all changes to drawing? <N> Y
+LogFilePath has been restored to ''.
+

@@ -1,0 +1,13 @@
+(print (list (= 'a 'a) (= 'a 'b) (= nil nil) (= 'REAL (type 1.0)) (/= 'a 'b) (/= 'a 'a)))
+(print (vl-catch-all-error-message (vl-catch-all-apply '= (list "a" 1))))
+(print (vl-catch-all-apply '= (list '(1) '(1))))
+(print (vl-catch-all-apply '= (list 'a 1)))
+(print (vl-catch-all-apply '= (list nil 0)))
+(print (vl-catch-all-apply '< (list 'a 'b)))
+(print (vl-catch-all-apply '= (list 'a 'a 'b)))
+(print (vl-catch-all-apply '/= (list 'a "a")))
+(print (vl-catch-all-apply '= (list 1 1 'a)))
+(setq e (entlast))
+(print (vl-catch-all-apply '= (list (car (list e)) e)))
+_.QUIT
+Y

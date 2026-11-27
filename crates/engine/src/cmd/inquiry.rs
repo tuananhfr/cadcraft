@@ -311,6 +311,7 @@ fn run_area(s: &mut Session, p: &Value) -> Result<Value> {
         let h = targets(s, p)?.first().copied().ok_or_else(|| bad("area", "`points` or `handle` is required"))?;
         object_area(s, h)?
     };
+    s.last_area = (a, per);
     Ok(json!({ "area": a, "perimeter": per, "message": area_text(s, a, per) }))
 }
 
@@ -858,11 +859,13 @@ impl AreaM {
     /// Report an area (and the running total in add/subtract mode); ends the command in single mode.
     fn measured(&mut self, s: &mut Session, a: f64, per: f64) -> Step {
         s.echo(area_text(s, a, per));
+        s.last_area = (a, per);
         match self.mode {
             AreaMode::Single => return Step::Done,
             AreaMode::Add => self.total += a,
             AreaMode::Subtract => self.total -= a,
         }
+        s.last_area.0 = self.total;
         s.echo(format!("Total area = {}", fmt_d(s, self.total)));
         Step::Continue
     }

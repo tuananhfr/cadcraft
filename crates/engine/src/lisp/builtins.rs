@@ -307,11 +307,23 @@ fn chain(a: &[Value], ok: fn(std::cmp::Ordering) -> bool) -> R {
     }
     Ok(Value::t())
 }
+/// `=` and `/=` never fail: numbers compare by value, strings by text, anything else as `eq`
+/// (a number and a string are not equal), as in AutoCAD.
+fn same(x: &Value, y: &Value) -> bool {
+    match (x.as_number(), y.as_number(), x, y) {
+        (Some(p), Some(q), _, _) => p == q,
+        (_, _, Value::Str(p), Value::Str(q)) => p == q,
+        (None, None, _, _) => eq(x, y),
+        _ => false,
+    }
+}
 fn num_eq(a: &[Value]) -> R {
-    chain(a, |o| o.is_eq())
+    arity(a, 1, usize::MAX)?;
+    Ok(Value::bool(a.windows(2).all(|w| same(&w[0], &w[1]))))
 }
 fn num_ne(a: &[Value]) -> R {
-    chain(a, |o| o.is_ne())
+    arity(a, 1, usize::MAX)?;
+    Ok(Value::bool(a.windows(2).all(|w| !same(&w[0], &w[1]))))
 }
 fn lt(a: &[Value]) -> R {
     chain(a, |o| o.is_lt())

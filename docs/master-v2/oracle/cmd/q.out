@@ -1,0 +1,31 @@
+﻿menu utilities loaded.
+Command:
+Command:
+Command:
+Command: (print (list (= 'a 'a) (= 'a 'b) (= nil nil) (= 'REAL (type 1.0)) (/= 'a 'b) (/= 'a 'a)))
+(T nil T T T nil) (T nil T T T nil)
+Command: (print (vl-catch-all-error-message (vl-catch-all-apply '= (list "a" 1))))
+; error: argument is not a vl-catch-all-apply error: nil
+Command: (print (vl-catch-all-apply '= (list '(1) '(1))))
+nil nil
+Command: (print (vl-catch-all-apply '= (list 'a 1)))
+nil nil
+Command: (print (vl-catch-all-apply '= (list nil 0)))
+nil nil
+Command: (print (vl-catch-all-apply '< (list 'a 'b)))
+#<%catch-all-apply-error%> #<%catch-all-apply-error%>
+Command: (print (vl-catch-all-apply '= (list 'a 'a 'b)))
+nil nil
+Command: (print (vl-catch-all-apply '/= (list 'a "a")))
+T T
+Command: (print (vl-catch-all-apply '= (list 1 1 'a)))
+nil nil
+Command: (setq e (entlast))
+nil
+Command: (print (vl-catch-all-apply '= (list (car (list e)) e)))
+T T
+Command: _.QUIT
+Y
+Really want to discard all changes to drawing? <N> Y
+LogFilePath has been restored to ''.
+

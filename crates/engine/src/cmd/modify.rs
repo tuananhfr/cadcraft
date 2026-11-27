@@ -480,7 +480,20 @@ impl StretchM {
                     }
                 }
             },
-            Input::Pick(hs) => self.add(s, hs, true),
+            Input::Pick(hs) => {
+                // The selection set of a routine's `ssget "C"`: stretched with its window.
+                let mut set = hs.clone();
+                set.sort_unstable();
+                match s.lisp_crossing.as_ref().filter(|(c, _)| *c == set) {
+                    Some((_, outline)) => {
+                        if !self.removing {
+                            self.windows.push(StretchArea::Polygon(outline.clone()));
+                        }
+                        self.add(s, hs, false);
+                    }
+                    None => self.add(s, hs, true),
+                }
+            }
             Input::Text(t) | Input::Keyword(t) => {
                 self.corner = None;
                 let d = s.doc()?;
@@ -689,7 +702,17 @@ pub(crate) fn offset_kind(k: &EntityKind, dist: f64, side: Vec2) -> Option<Entit
             let nearest = segs.iter().min_by(|a, b| a.closest(side).dist(side).total_cmp(&b.closest(side).dist(side)))?;
             let c = nearest.closest(side);
             let t = nearest.tangent(0.5);
-            let left = t.cross(side - c) > 0.0;
+            let pts = if p.closed { pl.tessellate(pl.len().max(1.0) * 1e-4) } else { Vec::new() };
+            let left = if pts.len() >= 3 {
+                // A closed outline: inside or outside, whichever segment is nearest (a point
+                // off a corner is on neither segment's side). Inside is left of a CCW outline.
+                // A point on the outline itself counts as outside (AutoCAD).
+                let area2: f64 = pts.iter().zip(pts.iter().cycle().skip(1)).map(|(a, b)| a.cross(*b)).sum();
+                let on = c.dist(side) <= 1e-9 * pl.len().max(1.0);
+                (!on && cadcraft_geom::point_in_polygon(&pts, side)) == (area2 > 0.0)
+            } else {
+                t.cross(side - c) > 0.0
+            };
             let d = if left { dist } else { -dist };
             offset_polyline(&pl, d).map(|vs| {
                 let mut k = lwpoly(vs, p.closed);
@@ -2530,6 +2553,14 @@ impl Interactive for OffsetM {
                 }
                 Ok(Step::Continue)
             }
+            // `(command "offset" d ename side)`: the object by name.
+            (None, Input::Pick(hs)) => {
+                if let Some(&h) = hs.first() {
+                    self.picked = Some(h);
+                    s.set_selection(vec![h]);
+                }
+                Ok(Step::Continue)
+            }
             (Some(h), Input::Point(p)) => {
                 let e = s.doc()?.entity(h).map(|e| (**e).clone());
                 let mut made = None;
@@ -3044,6 +3075,16 @@ impl Interactive for BreakM {
                         s.set_selection(vec![h]);
                     }
                     None => s.echo("*Invalid selection*"),
+                }
+                Ok(Step::Continue)
+            }
+            // An object given by name (`(command "break" ename …)`) has no pick point: the first
+            // break point is asked for, as in AutoCAD.
+            (None, Input::Pick(hs)) => {
+                if let Some(&h) = hs.first() {
+                    self.obj = Some((h, Vec2::ZERO));
+                    self.first_point = true;
+                    s.set_selection(vec![h]);
                 }
                 Ok(Step::Continue)
             }

@@ -139,6 +139,9 @@ pub struct LispState {
     acad_loaded: bool,
     /// Memory caps (lowered by tests).
     pub(crate) limits: Limits,
+    /// The last errors handed to a routine's own `*error*` (which usually prints nothing of
+    /// them), newest last.
+    handled: std::collections::VecDeque<String>,
 }
 
 /// What a run may use (see [`value`]'s memory notes).
@@ -172,6 +175,8 @@ struct Run {
     /// The drawing it runs in.
     uid: u64,
     waiting: Option<Need>,
+    /// The `pause` it waits on came at a "Select objects:" prompt: it lasts the whole selection.
+    pause_selecting: bool,
     /// A command-line expression: its value is printed at the end.
     print: bool,
     /// Undo label: the command (`c:` function) or "LISP".
@@ -228,6 +233,12 @@ impl Session {
     /// typing answer it; with none, the interface is idle (clicks select, Delete erases).
     pub fn prompting(&self) -> bool {
         self.running.is_some() || self.lisp_prompt().is_some()
+    }
+
+    /// The last errors a routine's own `*error*` received, newest last: what went wrong when the
+    /// handler only says "*Cancel*" or nothing.
+    pub fn lisp_handled_errors(&self) -> impl Iterator<Item = &str> {
+        self.lisp.handled.iter().map(String::as_str)
     }
 
     /// A routine is stopped, waiting for input or for a frame.
@@ -291,6 +302,7 @@ impl Session {
             load_backup: None,
             uid,
             waiting: None,
+            pause_selecting: false,
             print,
             label,
             before,
@@ -418,11 +430,20 @@ impl Session {
                     if self.running.is_none() || run.blocking {
                         run.machine.resume(Value::Nil);
                         if run.blocking && self.running.is_some() {
-                            self.cancel();
+                            if matches!(need, Need::Select) && self.suspended.is_some() {
+                                // Only the selection is cancelled: the command it ran in goes on.
+                                if let Some(nested) = self.running.take() {
+                                    self.finish(nested, true);
+                                }
+                                self.running = self.suspended.take();
+                            } else {
+                                self.cancel();
+                            }
                         }
                         self.lisp.run = Some(run);
                         continue;
                     }
+                    run.pause_selecting = matches!(need, Need::Pause) && self.running.as_ref().is_some_and(|r| r.machine.prompt(self).accept.select);
                     run.waiting = Some(need);
                     self.lisp.run = Some(run);
                     return;
@@ -541,6 +562,10 @@ impl Session {
         }
         let handler = self.lisp.envs.get(&run.uid).map(|env| env.get("*ERROR*")).unwrap_or_default();
         if !run.handler && matches!(handler, Value::Func(_) | Value::Subr(_)) {
+            if self.lisp.handled.len() >= 16 {
+                self.lisp.handled.pop_front();
+            }
+            self.lisp.handled.push_back(e.msg.clone());
             run.handler = true;
             run.waiting = None;
             run.print = false;
@@ -676,7 +701,13 @@ impl Session {
 
     /// After the running command took an input: a routine paused for it carries on.
     pub(crate) fn lisp_after_command_input(&mut self) {
-        let ended = self.running.is_none();
+        // SELECT of an interactive `ssget` ended: nothing runs, or the command it ran in is back.
+        let ended = self.running.as_ref().is_none_or(|r| r.id != "select");
+        // A `pause` at "Select objects:" lasts the whole selection, up to its Enter (AutoCAD).
+        let selecting = self.running.as_ref().is_some_and(|r| r.machine.prompt(self).accept.select);
+        if self.lisp.run.as_ref().is_some_and(|r| r.pause_selecting && selecting && matches!(r.waiting, Some(Need::Pause))) {
+            return;
+        }
         if self.lisp.run.as_ref().is_some_and(|r| matches!(r.waiting, Some(Need::Pause)) || (ended && matches!(r.waiting, Some(Need::Select)))) {
             if let Some(r) = self.lisp.run.as_mut() {
                 r.waiting = None;

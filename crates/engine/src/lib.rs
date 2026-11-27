@@ -753,12 +753,25 @@ pub struct Session {
     pub tracking: snap::tracking::Tracker,
     /// Viewport size in pixels (from the UI; used for zoom and pick apertures).
     pub viewport_px: (f64, f64),
+    /// What AREA (and LIST's area) measured last: AREA and PERIMETER.
+    pub last_area: (f64, f64),
+    /// CMDECHO, FILEDIA and MBUTTONPAN: kept for the routines that save and restore them, as
+    /// AutoCAD keeps them for the session (on by default).
+    pub cmdecho: bool,
+    pub filedia: bool,
+    pub mbuttonpan: bool,
     pub clipboard: Vec<Entity>,
     pub clipboard_base: Vec2,
     pub pending_window: Option<PendingWindow>,
     /// Crossing windows that selected the current selection with no command running: STRETCH
     /// stretches what they selected with them (see [`Session::idle_click`]).
     pub preselect_crossings: Vec<Bounds2>,
+    /// The last crossing selection a routine's `ssget "C"` / `"CP"` made: its objects (sorted)
+    /// and the window's outline. STRETCH given that selection set stretches it with the window.
+    pub lisp_crossing: Option<(Vec<Handle>, Vec<Vec2>)>,
+    /// The running command refused the last input, or ended by cancelling itself (or Esc): a
+    /// routine's `(command …)` that fed it stops with "Function cancelled", as in AutoCAD.
+    pub(crate) command_cancelled: bool,
     /// A selection mode typed at "Select objects" (W, C, F, WP, CP) collecting its points.
     pub select_mode: Option<select::SelectMode>,
     /// SIngle typed at "Select objects": the next selection ends the prompt.
@@ -841,10 +854,16 @@ impl Session {
             compare: None,
             tracking: snap::tracking::Tracker::default(),
             viewport_px: (1200.0, 800.0),
+            last_area: (0.0, 0.0),
+            cmdecho: true,
+            filedia: true,
+            mbuttonpan: true,
             clipboard: Vec::new(),
             clipboard_base: Vec2::ZERO,
             pending_window: None,
             preselect_crossings: Vec::new(),
+            lisp_crossing: None,
+            command_cancelled: false,
             select_mode: None,
             select_single: false,
             select_remove_once: false,
@@ -1236,12 +1255,16 @@ impl Session {
         // A command-line form with an id of its own (-ATTEDIT) is not the command it prefixes.
         let dashed = cmd::resolve_alias(&name.trim_start_matches(['_', '.']).to_ascii_lowercase());
         let id = if find_command(&dashed).is_some() { dashed } else { cmd::resolve_alias(&lower) };
+        // A routine's (defun c:V …) comes before the alias V (AutoCAD reads acad.pgp aliases
+        // last), not before a command's own name or a prefixed `_V` / `.V`.
+        let lisp_over_alias = !transparent && !name.starts_with(['_', '.', '-']) && find_command(&lower).is_none() && self.lisp_command(&lower).is_some();
+        let spec = if lisp_over_alias { None } else { find_command(&id) };
         // View and inquiry commands are not the user's work on the drawing; LISP commands and
         // unknown names close the group as before.
-        if find_command(&id).is_none_or(|c| c.undoable || UNDO_HISTORY_IDS.contains(&c.id)) {
+        if spec.is_none_or(|c| c.undoable || UNDO_HISTORY_IDS.contains(&c.id)) {
             self.end_ai_group_for_user();
         }
-        let Some(spec) = find_command(&id) else {
+        let Some(spec) = spec else {
             // A command defined in LISP: (defun c:NAME …).
             if !transparent && let Some(f) = self.lisp_command(&lower) {
                 if self.running.is_some() {
@@ -1558,6 +1581,7 @@ impl Session {
                 self.echo("*Cancel*");
                 self.finish(run, true);
                 self.resume_suspended();
+                self.command_cancelled = true;
                 Ok(())
             }
             Err(EngineError::Internal(id, m)) => {
@@ -1573,6 +1597,7 @@ impl Session {
                 // Invalid input: report and keep prompting (AutoCAD re-prompts).
                 self.echo(e.to_string());
                 self.running = Some(run);
+                self.command_cancelled = true;
                 Ok(())
             }
         }

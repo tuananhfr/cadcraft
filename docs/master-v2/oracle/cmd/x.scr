@@ -1,0 +1,13 @@
+(regapp "LPC")
+(entmake (list (cons 0 "LINE") (list 10 0. 0. 0.) (list 11 1. 0. 0.) (list -3 (list "LPC" (cons 1000 "x") (cons 1070 7)))))
+(setq e (entlast))
+(print (assoc -3 (entget e)))
+(print (assoc -3 (entget e '("LPC"))))
+(print (assoc -3 (entget e '("L*"))))
+(print (assoc -3 (entget e '("OTHER"))))
+(entmod (subst (cons 8 "0") (assoc 8 (entget e)) (entget e)))
+(print (assoc -3 (entget e '("LPC"))))
+(entmod (append (entget e) (list (list -3 (list "LPC" (cons 1000 "y"))))))
+(print (assoc -3 (entget e '("LPC"))))
+_.QUIT
+Y

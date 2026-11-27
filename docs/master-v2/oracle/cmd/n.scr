@@ -1,0 +1,12 @@
+(defun *error* (m) (princ (strcat "\n#ERR " m " active=" (itoa (getvar "CMDACTIVE")))) (princ))
+(command "_.line" "0,0" "10,0" "")
+(progn (command "_.circle" "0,0" "abc" "5") (princ "\n#AFTERCMD"))
+5
+(princ (list "\n#C" (getvar "CMDACTIVE") (cdr (assoc 0 (entget (entlast)))) (cdr (assoc 40 (entget (entlast))))))
+(progn (command "_.rotate" (entlast) "" "AcDbEntity" "0,0" "30") (princ "\n#AFTERROT"))
+(princ (list "\n#R" (getvar "CMDACTIVE")))
+(progn (command "_.-insert" "nosuchblk" "0,0" 1 1 0) (princ "\n#AFTERINS"))
+(princ (list "\n#I" (getvar "CMDACTIVE")))
+(princ "\n#END")
+_.QUIT
+Y

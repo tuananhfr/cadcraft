@@ -63,3 +63,14 @@ run without sources, recorded in this ADR before any work starts. Until then LS-
   short -PLOT uses what was saved, as 0LPC's I1–I4 expect.
 - For I1–I4: `DWGPREFIX`/`DWGTITLED` read the drawing's folder; an interactive `ssget` waits for
   SELECT to end (not for one pick) and leaves nothing selected. A `.ps`/`.plt` name gets `.pdf`.
+
+## LS-04 (27/11)
+
+- Each of the 167 commands run in UbotCAD with scripted answers and replayed in AutoCAD 2025
+  with the same drawing and answers (`oracle/ls04`, `tests/lpc_ls04.rs`). What it found in the
+  LISP runtime, all fixed and tested in `lisp::tests`: `=` on symbols, missing system variables
+  (CMDECHO…), `entget` groups and extended data, `(ssget)` inside a running command, `pause` at
+  "Select objects", `c:` commands against aliases, a refused input stopping the routine with
+  "Function cancelled", `entmod` of a block reference, SETVAR of a missing layer.
+- At load the library runs `(load "C:/WINDOWS/system32/cdsptbae.vlx" "")` (security note in
+  `oracle/ls04/README.md`).

@@ -2695,5 +2695,7 @@ pub fn attrib_from_groups(tags: &[Tag], insert_layer: &str) -> Attrib {
 /// An entity from the groups of a DXF record of type `kind` (without its `0` group), as the
 /// reader makes it. AutoLISP's `entmake` and `entmod` are built on it.
 pub fn entity_from_groups(kind: &str, tags: &[Tag]) -> Option<(Common, EntityKind)> {
-    entity(&kind.to_ascii_uppercase(), tags)
+    let (mut common, k) = entity(&kind.to_ascii_uppercase(), tags)?;
+    common.xdata = crate::dxf_raw::list_xdata(kind, tags);
+    Some((common, k))
 }

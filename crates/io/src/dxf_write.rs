@@ -2940,7 +2940,10 @@ pub fn entity_groups(d: &Drawing, e: &Entity) -> (String, Vec<Tag>) {
     entity(&mut w, d, e, "0", paper, &cx);
     let mut tags = w.t.into_iter();
     let kind = tags.next().filter(|t| t.code == 0).map(|t| t.value.as_str()).unwrap_or_default();
-    (kind, tags.take_while(|t| t.code != 0).filter(|t| t.code != 330).collect())
+    let groups = tags.take_while(|t| t.code != 0).filter(|t| t.code != 330).collect();
+    let mut groups = crate::entget::complete(&kind, groups);
+    groups.extend(crate::dxf_raw::xdata_groups(&e.common.xdata));
+    (kind, groups)
 }
 
 /// The entity and the records that follow it in a DXF file (a block reference's ATTRIBs and
@@ -2967,6 +2970,13 @@ pub fn entity_records(d: &Drawing, e: &Entity) -> Vec<(String, Vec<Tag>)> {
         {
             tags.push(t);
         }
+    }
+    let mut out: Vec<(String, Vec<Tag>)> = out.into_iter().map(|(kind, tags)| {
+        let tags = crate::entget::complete(&kind, tags);
+        (kind, tags)
+    }).collect();
+    if let Some((_, tags)) = out.first_mut() {
+        tags.extend(crate::dxf_raw::xdata_groups(&e.common.xdata));
     }
     out
 }

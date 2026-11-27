@@ -1,0 +1,158 @@
+﻿menu utilities loaded.
+Command:
+Command:
+Command:
+Command: (setvar "SECURELOAD" 0)
+0
+Command: (setvar "DIMZIN" 0)
+0
+Command: (command "_.line" "0,0" "1000,0" "")
+_.line
+Specify first point: 0,0
+Specify next point or [Undo]: 1000,0
+Specify next point or [Undo]:
+Command: nil
+Command: (command "_.line" "0,0" "0,1000" "")
+_.line
+Specify first point: 0,0
+Specify next point or [Undo]: 0,1000
+Specify next point or [Undo]:
+Command: nil
+Command: (command "_.pline" "2000,0" "3000,0" "3000,800" "2000,800" "_c")
+_.pline
+Specify start point: 2000,0
+Current line-width is 0.0000
+Specify next point or [Arc/Halfwidth/Length/Undo/Width]: 3000,0
+Specify next point or [Arc/Close/Halfwidth/Length/Undo/Width]: 3000,800
+Specify next point or [Arc/Close/Halfwidth/Length/Undo/Width]: 2000,800
+Specify next point or [Arc/Close/Halfwidth/Length/Undo/Width]: _c
+Command: nil
+Command: (command "_.circle" "5000,500" "300")
+_.circle
+Specify center point for circle or [3P/2P/Ttr (tan tan radius)]: 5000,500
+Specify radius of circle or [Diameter]: 300
+Command: nil
+Command: (entmake (list (cons 0 "TEXT") (list 10 0. 2000. 0.) (cons 40 100.) (cons 1 "A1")))
+((0 . "TEXT") (10 0.0 2000.0 0.0) (40 . 100.0) (1 . "A1"))
+Command: (command "_.-block" "kt" "0,0" (entmakex (list (cons 0 "ATTDEF") (list 10 40000. 1000. 0.) (cons 40 250.) (cons 1 "-") (cons 3 "So hieu") (cons 2 "SH") (cons 70 0))) "")
+_.-block Current settings: Object conversion=Delete
+Enter block name or [?]: kt Specify insertion base point or [Annotative/mOde]: 0,0
+Select objects:   1 found
+Select objects:
+Command: nil
+Command: (command "_.-insert" "kt" "10000,0" 0.1 0.1 0 "A-01")
+_.-insert Enter block name or [?]: kt
+Units: Inches   Conversion:    1.0000
+Specify insertion point or [Basepoint/Scale/X/Y/Z/Rotate/Explode/REpeat]: 10000,0
+Enter X scale factor, specify opposite corner, or [Corner/XYZ] <1>: 0.1 Enter Y scale factor <use X scale factor>: 0.1
+Specify rotation angle <0>: 0
+Enter attribute values
+So hieu <->: A-01
+Command: nil
+Command: (command "_.zoom" "_e")
+_.zoom
+Specify corner of window, enter a scale factor (nX or nXP), or
+[All/Center/Dynamic/Extents/Previous/Scale/Window/Object] <real time>: _e Regenerating model.
+Command: nil
+Command: (setq ls04mark (entlast))
+<Entity name: 1ddc9e5c590>
+Command: (command "_.arc" "6000,0" "6500,500" "7000,0")
+_.arc
+Specify start point of arc or [Center]: 6000,0
+Specify second point of arc or [Center/End]: 6500,500
+Specify end point of arc: 7000,0
+Command: nil
+Command: (command "_.mtext" "8000,2000" "9000,1500" "Hello" "")
+_.mtext
+Current text style:  "Standard"  Text height:  0.2000  Annotative:  No
+Specify first corner: 8000,2000
+Specify opposite corner or [Height/Justify/Line spacing/Rotation/Style/Width/Columns]: 9000,1500
+MText: Hello
+MText:
+Command: nil
+Command: (command "_.dimlinear" "0,0" "1000,0" "500,-300")
+_.dimlinear
+Specify first extension line origin or <select object>: 0,0
+Specify second extension line origin: 1000,0
+Specify dimension line location or
+[Mtext/Text/Angle/Horizontal/Vertical/Rotated]: 500,-300
+Dimension text = 1000.0000
+Command: nil
+Command: (command "_.-hatch" "_p" "ANSI31" "1" "0" "_s" (ssget "_X" (list (cons 0 "LWPOLYLINE"))) "" "")
+_.-hatch
+Current hatch pattern:  ANSI31
+Specify internal point or [Properties/Select objects/draW boundary/remove Boundaries/Advanced/DRaw order/Origin/ANnotative/hatch COlor/LAyer/Transparency]: _p
+Enter a pattern name or [?/Solid/User defined/Gradient] <ANSI31>: ANSI31
+Specify a scale for the pattern <1.0000>: 1
+Specify an angle for the pattern <0>: 0
+Current hatch pattern:  ANSI31
+Specify internal point or [Properties/Select objects/draW boundary/remove Boundaries/Advanced/DRaw order/Origin/ANnotative/hatch COlor/LAyer/Transparency]: _s
+Select objects:   1 found
+Select objects:
+Current hatch pattern:  ANSI31
+Specify internal point or [Properties/Select objects/draW boundary/remove Boundaries/Advanced/DRaw order/Origin/ANnotative/hatch COlor/LAyer/Transparency]:
+Command: nil
+Command: (command "_.point" "100,100")
+_.point
+Current point modes:  PDMODE=0  PDSIZE=0.0000
+Specify a point: 100,100
+Command: nil
+Command: (command "_.ellipse" "0,3000" "1000,3000" "200")
+_.ellipse
+Specify axis endpoint of ellipse or [Arc/Center]: 0,3000
+Specify other endpoint of axis: 1000,3000
+Specify distance to other axis or [Rotation]: 200
+Command: nil
+Command: (command "_.spline" "0,4000" "500,4500" "1000,4000" "" "" "")
+_.spline
+Specify first point or [Object]: 0,4000
+Specify next point: 500,4500
+Specify next point or [Close/Fit tolerance] <start tangent>: 1000,4000
+Specify next point or [Close/Fit tolerance] <start tangent>:
+Specify start tangent:
+Specify end tangent:
+Command: nil
+Command: (command "_.pline" "0,5000" "_w" "10" "20" "1000,5000" "_a" "2000,5000" "")
+_.pline
+Specify start point: 0,5000
+Current line-width is 0.0000
+Specify next point or [Arc/Halfwidth/Length/Undo/Width]: _w
+Specify starting width <0.0000>: 10
+Specify ending width <10.0000>: 20
+Specify next point or [Arc/Halfwidth/Length/Undo/Width]: 1000,5000
+Specify next point or [Arc/Close/Halfwidth/Length/Undo/Width]: _a
+Specify endpoint of arc (hold Ctrl to switch direction) or
+[Angle/CEnter/CLose/Direction/Halfwidth/Line/Radius/Second pt/Undo/Width]: 2000,5000 *Invalid*
+Specify endpoint of arc (hold Ctrl to switch direction) or
+[Angle/CEnter/CLose/Direction/Halfwidth/Line/Radius/Second pt/Undo/Width]:
+Command: nil
+Command: (entmake (list (cons 0 "LINE") (cons 8 "0") (cons 62 1) (cons 6 "Continuous") (list 10 0. 6000. 0.) (list 11 100. 6000. 0.)))
+((0 . "LINE") (8 . "0") (62 . 1) (6 . "Continuous") (10 0.0 6000.0 0.0) (11 100.0 6000.0 0.0))
+Command: (entmake (list (cons 0 "TEXT") (list 10 0. 7000. 0.) (cons 40 100.) (cons 1 "B2") (cons 72 1) (list 11 50. 7000. 0.)))
+((0 . "TEXT") (10 0.0 7000.0 0.0) (40 . 100.0) (1 . "B2") (72 . 1) (11 50.0 7000.0 0.0))
+Command: (setq e (entnext))
+<Entity name: 1ddc9e5c4f0>
+Command: (while e (print (entget e)) (setq e (entnext e)))
+((-1 . <Entity name: 1ddc9e5c4f0>) (0 . "LINE") (5 . "24F") (102 . "{ACAD_REACTORS") (330 . <Entity name: 1ddd00dd010>) (102 . "}") (330 . <Entity name: 1ddc9e541f0>) (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbLine") (10 0.0 0.0 0.0) (11 1000.0 0.0 0.0) (210 0.0 0.0 1.0))
+((-1 . <Entity name: 1ddc9e5c500>) (0 . "LINE") (5 . "250") (102 . "{ACAD_REACTORS") (330 . <Entity name: 1ddd00dd010>) (102 . "}") (330 . <Entity name: 1ddc9e541f0>) (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbLine") (10 0.0 0.0 0.0) (11 0.0 1000.0 0.0) (210 0.0 0.0 1.0))
+((-1 . <Entity name: 1ddc9e5c510>) (0 . "LWPOLYLINE") (5 . "251") (102 . "{ACAD_REACTORS") (330 . <Entity name: 1ddd00dd040>) (102 . "}") (330 . <Entity name: 1ddc9e541f0>) (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbPolyline") (90 . 4) (70 . 1) (43 . 0.0) (38 . 0.0) (39 . 0.0) (10 2000.0 0.0) (40 . 0.0) (41 . 0.0) (42 . 0.0) (91 . 0) (10 3000.0 0.0) (40 . 0.0) (41 . 0.0) (42 . 0.0) (91 . 0) (10 3000.0 800.0) (40 . 0.0) (41 . 0.0) (42 . 0.0) (91 . 0) (10 2000.0 800.0) (40 . 0.0) (41 . 0.0) (42 . 0.0) (91 . 0) (210 0.0 0.0 1.0))
+((-1 . <Entity name: 1ddc9e5c520>) (0 . "CIRCLE") (330 . <Entity name: 1ddc9e541f0>) (5 . "252") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbCircle") (10 5000.0 500.0 0.0) (40 . 300.0) (210 0.0 0.0 1.0))
+((-1 . <Entity name: 1ddc9e5c530>) (0 . "TEXT") (330 . <Entity name: 1ddc9e541f0>) (5 . "253") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbText") (10 0.0 2000.0 0.0) (40 . 100.0) (1 . "A1") (50 . 0.0) (41 . 1.0) (51 . 0.0) (7 . "Standard") (71 . 0) (72 . 0) (11 0.0 0.0 0.0) (210 0.0 0.0 1.0) (100 . "AcDbText") (73 . 0))
+((-1 . <Entity name: 1ddc9e5c590>) (0 . "INSERT") (330 . <Entity name: 1ddc9e541f0>) (5 . "259") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbBlockReference") (66 . 1) (2 . "kt") (10 10000.0 0.0 0.0) (41 . 0.1) (42 . 0.1) (43 . 0.1) (50 . 0.0) (70 . 0) (71 . 0) (44 . 0.0) (45 . 0.0) (210 0.0 0.0 1.0))
+((-1 . <Entity name: 1ddc9e5c5b0>) (0 . "ATTRIB") (330 . <Entity name: 1ddc9e5c590>) (5 . "25B") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbText") (10 14000.0 100.0 0.0) (40 . 25.0) (1 . "A-01") (50 . 0.0) (41 . 1.0) (51 . 0.0) (7 . "Standard") (71 . 0) (72 . 0) (11 0.0 0.0 0.0) (210 0.0 0.0 1.0) (100 . "AcDbAttribute") (280 . 0) (2 . "SH") (70 . 0) (73 . 0) (74 . 0) (280 . 0))
+((-1 . <Entity name: 1ddc9e5c5a0>) (0 . "SEQEND") (330 . <Entity name: 1ddc9e5c590>) (5 . "25A") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (-2 . <Entity name: 1ddc9e5c590>))
+((-1 . <Entity name: 1ddc9e5c5c0>) (0 . "ARC") (330 . <Entity name: 1ddc9e541f0>) (5 . "25C") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbCircle") (10 6500.0 0.0 0.0) (40 . 500.0) (210 0.0 0.0 1.0) (100 . "AcDbArc") (50 . 0.0) (51 . 3.14159))
+((-1 . <Entity name: 1ddc9e5c5d0>) (0 . "MTEXT") (330 . <Entity name: 1ddc9e541f0>) (5 . "25D") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbMText") (10 8000.0 2000.0 0.0) (40 . 0.2) (41 . 1000.0) (46 . 0.0) (71 . 1) (72 . 5) (1 . "Hello") (7 . "Standard") (210 0.0 0.0 1.0) (11 1.0 0.0 0.0) (42 . 0.603956) (43 . 0.203274) (50 . 0.0) (73 . 1) (44 . 1.0))
+((-1 . <Entity name: 1ddc9e5c5f0>) (0 . "DIMENSION") (5 . "25F") (102 . "{ACAD_XDICTIONARY") (360 . <Entity name: 1ddc9e5c6e0>) (102 . "}") (102 . "{ACAD_REACTORS") (330 . <Entity name: 1ddd00dd010>) (102 . "}") (330 . <Entity name: 1ddc9e541f0>) (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbDimension") (280 . 0) (2 . "*D2") (10 1000.0 -300.0 0.0) (11 500.0 -300.0 0.0) (12 0.0 0.0 0.0) (70 . 32) (1 . "") (71 . 5) (72 . 1) (41 . 1.0) (42 . 1000.0) (73 . 0) (74 . 0) (75 . 0) (52 . 0.0) (53 . 0.0) (54 . 0.0) (51 . 0.0) (210 0.0 0.0 1.0) (3 . "Standard") (100 . "AcDbAlignedDimension") (13 0.0 0.0 0.0) (14 1000.0 0.0 0.0) (15 0.0 0.0 0.0) (16 0.0 0.0 0.0) (40 . 0.0) (50 . 0.0) (100 . "AcDbRotatedDimension"))
+((-1 . <Entity name: 1ddd00dd040>) (0 . "HATCH") (330 . <Entity name: 1ddc9e541f0>) (5 . "27C") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbHatch") (10 0.0 0.0 0.0) (210 0.0 0.0 1.0) (2 . "ANSI31") (70 . 0) (71 . 1) (91 . 1) (92 . 1) (93 . 4) (72 . 1) (10 2000.0 0.0 0.0) (11 3000.0 0.0 0.0) (72 . 1) (10 3000.0 0.0 0.0) (11 3000.0 800.0 0.0) (72 . 1) (10 3000.0 800.0 0.0) (11 2000.0 800.0 0.0) (72 . 1) (10 2000.0 800.0 0.0) (11 2000.0 0.0 0.0) (97 . 1) (330 . <Entity name: 1ddc9e5c510>) (75 . 1) (76 . 1) (52 . 0.0) (41 . 1.0) (77 . 0) (78 . 1) (53 . 0.785398) (43 . 0.0) (44 . 0.0) (45 . -0.0883883) (46 . 0.0883883) (79 . 0) (98 . 1) (10 0.0 0.0 0.0))
+((-1 . <Entity name: 1ddd00dd060>) (0 . "POINT") (330 . <Entity name: 1ddc9e541f0>) (5 . "27E") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbPoint") (10 0.0 0.0 0.0) (210 0.0 0.0 1.0) (50 . 0.0))
+((-1 . <Entity name: 1ddd00dd070>) (0 . "ELLIPSE") (330 . <Entity name: 1ddc9e541f0>) (5 . "27F") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbEllipse") (10 500.0 3000.0 0.0) (11 -500.0 0.0 0.0) (210 0.0 0.0 1.0) (40 . 0.4) (41 . 0.0) (42 . 6.28319))
+((-1 . <Entity name: 1ddd00dd080>) (0 . "SPLINE") (330 . <Entity name: 1ddc9e541f0>) (5 . "280") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbSpline") (210 0.0 0.0 1.0) (70 . 1064) (71 . 3) (72 . 9) (73 . 5) (74 . 3) (42 . 1.0e-09) (43 . 1.0e-10) (44 . 1.0e-10) (40 . 0.0) (40 . 0.0) (40 . 0.0) (40 . 0.0) (40 . 707.107) (40 . 1414.21) (40 . 1414.21) (40 . 1414.21) (40 . 1414.21) (10 0.0 4000.0 0.0) (10 166.667 4250.0 0.0) (10 500.0 4750.0 0.0) (10 833.333 4250.0 0.0) (10 1000.0 4000.0 0.0) (11 0.0 4000.0 0.0) (11 500.0 4500.0 0.0) (11 1000.0 4000.0 0.0))
+((-1 . <Entity name: 1ddd00dd090>) (0 . "LWPOLYLINE") (330 . <Entity name: 1ddc9e541f0>) (5 . "281") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbPolyline") (90 . 2) (70 . 0) (38 . 0.0) (39 . 0.0) (10 0.0 5000.0) (40 . 10.0) (41 . 20.0) (42 . 0.0) (91 . 0) (10 1000.0 5000.0) (40 . 20.0) (41 . 20.0) (42 . 0.0) (91 . 0) (210 0.0 0.0 1.0))
+((-1 . <Entity name: 1ddd00dd0a0>) (0 . "LINE") (330 . <Entity name: 1ddc9e541f0>) (5 . "282") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (62 . 1) (6 . "Continuous") (100 . "AcDbLine") (10 0.0 6000.0 0.0) (11 100.0 6000.0 0.0) (210 0.0 0.0 1.0))
+((-1 . <Entity name: 1ddd00dd0b0>) (0 . "TEXT") (330 . <Entity name: 1ddc9e541f0>) (5 . "283") (100 . "AcDbEntity") (67 . 0) (410 . "Model") (8 . "0") (100 . "AcDbText") (10 -35.4366 7000.0 0.0) (40 . 100.0) (1 . "B2") (50 . 0.0) (41 . 1.0) (51 . 0.0) (7 . "Standard") (71 . 0) (72 . 1) (11 50.0 7000.0 0.0) (210 0.0 0.0 1.0) (100 . "AcDbText") (73 . 0)) nil
+Command: _.QUIT
+Y
+Really want to discard all changes to drawing? <N> Y
+LogFilePath has been restored to ''.
+

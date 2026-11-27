@@ -260,9 +260,10 @@ pub(crate) fn pedit_join(s: &mut Session, h: Handle, others: &[Handle], fuzz: f6
             v.extend(chain.segs);
             chain.segs = v;
         } else {
-            let mut v = c.reversed().segs;
-            v.extend(chain.segs);
-            chain.segs = v;
+            // Both start at the same point: AutoCAD turns the polyline round and goes on along
+            // the object (a line from its start stays as drawn).
+            chain = chain.reversed();
+            chain.segs.extend(c.segs);
         }
         joined.push(oh);
     }
@@ -517,8 +518,14 @@ impl Interactive for PeditM {
         };
         match self.phase {
             PPhase::Select => match i {
-                Input::Point(p) => {
-                    let h = curves::pick_at(s, p).ok_or_else(|| other("*Invalid selection*"))?;
+                // A point picks the object under it; `(command "pedit" ename …)` names it.
+                Input::Point(_) | Input::Pick(_) => {
+                    let h = match i {
+                        Input::Point(p) => curves::pick_at(s, p),
+                        Input::Pick(hs) => hs.first().copied(),
+                        _ => None,
+                    };
+                    let h = h.ok_or_else(|| other("*Invalid selection*"))?;
                     let k = curves::entity(s, h)?.kind;
                     self.h = Some(h);
                     match k {

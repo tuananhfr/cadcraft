@@ -1,4 +1,4 @@
-# Command-line oracle (CHANGE, -STYLE, -DIMSTYLE, COLOR, LEADER)
+# Command-line oracle (CHANGE, -STYLE, -DIMSTYLE, COLOR, LEADER, -PLOT, AutoLISP)
 
 What AutoCAD 2025 asks and does for the command-line forms that AutoLISP routines drive with
 `(command …)` (0LPC.VLX sends CHANGE 27 times, LEADER 9, -DIMSTYLE 8, -STYLE 4, COLOR 1).
@@ -13,7 +13,11 @@ Each `X.scr` is run by `run.ps1 X` in accoreconsole; `X.out` is what AutoCAD pri
 | `e` | COLOR (number, Truecolor, BYLAYER, name, Enter, invalid) |
 | `f` | LEADER (None, text lines, Block with attributes, Copy, Format) |
 | `k` | AutoLISP walk of a block reference: `entnext` through ATTRIB, ATTRIB, SEQEND, LINE; `entmod` of an ATTRIB (`tests/lisp_attribs.rs`) |
-| `h`, `j` | LEADER Copy of a TEXT (becomes MTEXT); CHANGE with a missing layer, linetype or bad value |
+| `h`, `j` | LEADER Copy of a TEXT (becomes MTEXT); CHANGE with a missing layer, linetype or bad value: the routine stops with "Function cancelled" (`lisp::tests::a_command_cancelling_itself_stops_the_routine`) |
+| `n` | `(command …)` given an input the command refuses (a radius `abc`): `*error*` gets "Function cancelled", the rest of the arguments are not sent |
+| `q` | `=` and `/=` on symbols, strings, lists (`lisp::tests::arithmetic_follows_autolisp`) |
+| `g` | `entget` of each entity type the LS-04 fixture and the library make: the groups and their order (`io/src/entget.rs`) |
+| `x` | Extended data: `entget` hides `-3` unless the application is asked for, wildcards, `entmod` keeps it (`lisp::tests::xdata_is_listed_when_asked_and_kept_by_entmod`) |
 | `p` | -PLOT detailed (every question, Proceed N), from `(command ...)` with a window and a `.ps` name, short form (`n`, page setup, device, file) (`tests/dash_plot.rs`) |
 
 ```powershell

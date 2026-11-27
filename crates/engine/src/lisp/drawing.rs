@@ -74,6 +74,7 @@ pub fn command(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
         return Ok(Flow::Value(Value::Nil));
     }
     for (i, arg) in a.iter().enumerate() {
+        ctx.s.command_cancelled = false;
         match arg {
             Value::Nil => {}
             Value::Str(s) if &**s == "\\" => {
@@ -121,6 +122,11 @@ pub fn command(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
                 }
             }
             other => return Err(LispError::bad_arg("command argument", other)),
+        }
+        // The command refused this input or cancelled itself at it: the routine stops (AutoCAD),
+        // rather than the rest of the arguments answering other prompts or starting commands.
+        if std::mem::take(&mut ctx.s.command_cancelled) {
+            return Err(LispError::new("Function cancelled"));
         }
     }
     Ok(Flow::Value(Value::Nil))
@@ -265,22 +271,39 @@ fn list_to_groups(list: &Value) -> Result<(String, Vec<Tag>), LispError> {
                 })
             }
             -1 | 5 | 330 | 360 | 410 | 102 => {}
-            _ if point_group(code) && matches!(v, Value::Cons(_)) => {
-                let p = v.as_point().ok_or_else(|| LispError::bad_arg("2D/3D point", &v))?;
-                tags.push(Tag::f(code, p[0]));
-                tags.push(Tag::f(code + 10, p[1]));
-                tags.push(Tag::f(code + 20, p[2]));
+            // Extended data: (-3 ("APP" (1000 . "…") …) …).
+            -3 => {
+                for app in v.iter() {
+                    let Value::Str(name) = app.car() else { return Err(LispError::bad_arg("stringp", &app.car())) };
+                    tags.push(Tag::s(1001, &*name));
+                    for g in app.cdr().iter() {
+                        let Value::Int(c) = g.car() else { return Err(LispError::bad_arg("fixnump", &g.car())) };
+                        push_group(&mut tags, c, &g.cdr())?;
+                    }
+                }
             }
-            _ => tags.push(match &v {
-                Value::Int(i) => Tag::i(code, i64::from(*i)),
-                Value::Real(r) => Tag::f(code, *r),
-                Value::Str(s) => Tag::s(code, &**s),
-                Value::Ename(h) => Tag::s(code, h.hex()),
-                other => return Err(LispError::bad_arg("DXF group value", other)),
-            }),
+            _ => push_group(&mut tags, code, &v)?,
         }
     }
     Ok((kind.ok_or_else(|| LispError::new("bad DXF group: no entity type (0)"))?, tags))
+}
+
+fn push_group(tags: &mut Vec<Tag>, code: i32, v: &Value) -> Result<(), LispError> {
+    if point_group(code) && matches!(v, Value::Cons(_)) {
+        let p = v.as_point().ok_or_else(|| LispError::bad_arg("2D/3D point", v))?;
+        tags.push(Tag::f(code, p[0]));
+        tags.push(Tag::f(code + 10, p[1]));
+        tags.push(Tag::f(code + 20, p[2]));
+        return Ok(());
+    }
+    tags.push(match v {
+        Value::Int(i) => Tag::i(code, i64::from(*i)),
+        Value::Real(r) => Tag::f(code, *r),
+        Value::Str(s) => Tag::s(code, &**s),
+        Value::Ename(h) => Tag::s(code, h.hex()),
+        other => return Err(LispError::bad_arg("DXF group value", other)),
+    });
+    Ok(())
 }
 
 fn codec() -> Result<&'static crate::cmd::file::EntityCodec, LispError> {
@@ -310,17 +333,55 @@ pub fn entget(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
         };
         let Some((kind, mut tags)) = (idx < recs.len()).then(|| recs.swap_remove(idx)) else { return Ok(Flow::Value(Value::Nil)) };
         convert_angles(&kind, &mut tags, f64::to_radians);
+        let xdata = split_xdata(&mut tags);
         let mut list = entity_list(h, &kind, &tags, &layout_of(parent), Some(parent));
         if at.is_none() {
             // A SEQEND names the object it ends.
             list.push(Value::cons(Value::Int(-2), Value::Ename(parent)));
         }
+        list.extend(xdata_list(&xdata, a.get(1)));
         return Ok(Flow::Value(Value::list(list)));
     }
     let Some(e) = d.entity(h) else { return Ok(Flow::Value(Value::Nil)) };
     let (kind, mut tags) = (codec()?.groups)(d, e);
     convert_angles(&kind, &mut tags, f64::to_radians);
-    Ok(Flow::Value(Value::list(entity_list(h, &kind, &tags, &layout_of(h), None))))
+    let xdata = split_xdata(&mut tags);
+    let mut list = entity_list(h, &kind, &tags, &layout_of(h), None);
+    list.extend(xdata_list(&xdata, a.get(1)));
+    Ok(Flow::Value(Value::list(list)))
+}
+
+/// Take the extended data (from the first `1001`) off the groups.
+fn split_xdata(tags: &mut Vec<Tag>) -> Vec<Tag> {
+    let at = tags.iter().position(|t| t.code == 1001).unwrap_or(tags.len());
+    tags.split_off(at)
+}
+
+/// The application names of extended data, upper case.
+fn xdata_apps(xdata: &[Tag]) -> Vec<String> {
+    xdata.iter().filter(|t| t.code == 1001).map(|t| t.str().to_uppercase()).collect()
+}
+
+/// The extended data `(entget e apps)` asked for, as AutoCAD lists it: `(-3 ("APP" (1000 . "…")
+/// …) …)`; nothing without an application list (as AutoCAD) or when no application matches.
+fn xdata_list(xdata: &[Tag], apps: Option<&Value>) -> Option<Value> {
+    let patterns: Vec<String> = apps?.iter().filter_map(|v| match v {
+        Value::Str(s) => Some(s.to_uppercase()),
+        _ => None,
+    }).collect();
+    let mut out = vec![Value::Int(-3)];
+    let mut i = 0;
+    while i < xdata.len() {
+        let end = xdata[i + 1..].iter().position(|t| t.code == 1001).map_or(xdata.len(), |j| i + 1 + j);
+        let app = xdata[i].str();
+        if patterns.iter().any(|p| p.split(',').any(|w| super::builtins::wild_match(&app.to_uppercase(), w.trim()))) {
+            let mut items = vec![Value::str(&app)];
+            items.extend(groups_to_list(&xdata[i + 1..end]));
+            out.push(Value::list(items));
+        }
+        i = end;
+    }
+    (out.len() > 1).then(|| Value::list(out))
 }
 
 /// An entity list: the name, the type, the owner of a sub-entity, then the groups with the
@@ -403,8 +464,20 @@ fn entmod_attrib(ctx: &mut Ctx<'_>, list: &Value, parent: Handle, index: usize) 
 }
 
 /// The entity a list describes, as the reader makes it; a missing layer (8) is the current one.
-fn entity_from_list(ctx: &Ctx<'_>, list: &Value) -> Result<(String, cadcraft_doc::Common, cadcraft_doc::EntityKind), LispError> {
+///
+/// `keep`: the extended data the object had (entmod): an application the list doesn't name keeps
+/// its data, as in AutoCAD.
+fn entity_from_list(ctx: &Ctx<'_>, list: &Value, keep: &[Tag]) -> Result<(String, cadcraft_doc::Common, cadcraft_doc::EntityKind), LispError> {
     let (kind, mut tags) = list_to_groups(list)?;
+    let named = xdata_apps(&tags);
+    let mut i = 0;
+    while i < keep.len() {
+        let end = keep[i + 1..].iter().position(|t| t.code == 1001).map_or(keep.len(), |j| i + 1 + j);
+        if keep[i].code == 1001 && !named.contains(&keep[i].str().to_uppercase()) {
+            tags.extend_from_slice(&keep[i..end]);
+        }
+        i = end;
+    }
     convert_angles(&kind, &mut tags, f64::to_degrees);
     if !tags.iter().any(|t| t.code == 8) {
         let layer = crate::sysvars::get(ctx.s, "CLAYER").and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "0".into());
@@ -413,6 +486,10 @@ fn entity_from_list(ctx: &Ctx<'_>, list: &Value) -> Result<(String, cadcraft_doc
     match (codec()?.entity)(&kind, &tags) {
         // A type the reader only carries through (an unknown or invalid name) isn't made.
         Some((_, cadcraft_doc::EntityKind::Unknown(_))) | None => Err(LispError::new(format!("bad DXF group: {kind} can't be made from this list"))),
+        // A block reference to a block the drawing doesn't have isn't made (AutoCAD: nil).
+        Some((_, cadcraft_doc::EntityKind::Insert(ins))) if ctx.s.doc().is_ok_and(|d| d.block(&ins.block).is_none()) => {
+            Err(LispError::new(format!("bad DXF group: (2 . \"{}\")", ins.block)))
+        }
         Some((common, k)) => Ok((kind, common, k)),
     }
 }
@@ -427,7 +504,7 @@ fn make_entity(ctx: &mut Ctx<'_>, a: &[Value]) -> Result<Option<cadcraft_doc::Ha
     arity(a, 0, 1)?;
     gate(ctx)?;
     let Some(list) = a.first().filter(|v| !v.is_nil()) else { return Ok(None) };
-    let Ok((_, common, kind)) = entity_from_list(ctx, list) else { return Ok(None) };
+    let Ok((_, common, kind)) = entity_from_list(ctx, list, &[]) else { return Ok(None) };
     let space = ctx.s.space();
     let Ok(d) = ctx.s.doc_mut() else { return Ok(None) };
     // A layer entmake names that doesn't exist yet is created.
@@ -464,10 +541,24 @@ pub fn entmod(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
         };
     }
     let Some(old) = ctx.s.doc().ok().and_then(|d| d.entity(h)).cloned() else { return Ok(Flow::Value(Value::Nil)) };
-    let (kind_name, common, kind) = match entity_from_list(ctx, list) {
+    let keep = match ctx.s.doc() {
+        Ok(d) => {
+            let (_, mut tags) = (codec()?.groups)(d, &old);
+            split_xdata(&mut tags)
+        }
+        Err(_) => Vec::new(),
+    };
+    let (kind_name, common, mut kind) = match entity_from_list(ctx, list, &keep) {
         Ok(x) => x,
         Err(_) => return Ok(Flow::Value(Value::Nil)),
     };
+    // An INSERT's list doesn't hold its attributes (they are entities after it): they stay as
+    // they were, where they were (AutoCAD).
+    if let (cadcraft_doc::EntityKind::Insert(new), cadcraft_doc::EntityKind::Insert(was)) = (&mut kind, &old.kind)
+        && new.attribs.is_empty()
+    {
+        new.attribs = was.attribs.clone();
+    }
     // entmod changes an entity, never its type.
     if !kind_name.eq_ignore_ascii_case(old.kind.dxf_name()) {
         return Ok(Flow::Value(Value::Nil));
@@ -638,9 +729,14 @@ pub fn ssget(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
         Some("I") => ctx.s.selection(),
         Some("W") | Some("C") => {
             let (p1, p2) = (point(0)?, point(1)?);
-            let s = &*ctx.s;
-            let Ok(d) = s.doc() else { return Ok(Flow::Value(Value::Nil)) };
-            crate::select::select_window(d, &space, cadcraft_geom::Bounds2::from_points([p1, p2]), mode.as_deref() == Some("C"))
+            let bx = cadcraft_geom::Bounds2::from_points([p1, p2]);
+            let crossing = mode.as_deref() == Some("C");
+            let Ok(d) = ctx.s.doc() else { return Ok(Flow::Value(Value::Nil)) };
+            let hs = crate::select::select_window(d, &space, bx, crossing);
+            if crossing {
+                remember_crossing(ctx.s, &hs, vec![bx.min, Vec2::new(bx.max.x, bx.min.y), bx.max, Vec2::new(bx.min.x, bx.max.y)]);
+            }
+            hs
         }
         Some("F") | Some("WP") | Some("CP") => {
             let poly: Vec<Vec2> =
@@ -649,7 +745,13 @@ pub fn ssget(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
             let Ok(d) = s.doc() else { return Ok(Flow::Value(Value::Nil)) };
             match mode.as_deref() {
                 Some("F") => crate::select::select_fence(d, &space, &poly),
-                m => crate::select::select_polygon(d, &space, &poly, m == Some("CP")),
+                m => {
+                    let hs = crate::select::select_polygon(d, &space, &poly, m == Some("CP"));
+                    if m == Some("CP") {
+                        remember_crossing(ctx.s, &hs, poly);
+                    }
+                    hs
+                }
             }
         }
         Some(":S") | Some("A") | None => {
@@ -681,15 +783,30 @@ pub fn ssget(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
     Ok(Flow::Value(new_pickset(ctx, found)))
 }
 
+/// A crossing selection `ssget` made: a STRETCH given it stretches with its window (AutoCAD).
+fn remember_crossing(s: &mut Session, hs: &[Handle], outline: Vec<Vec2>) {
+    let mut set = hs.to_vec();
+    set.sort_unstable();
+    s.lisp_crossing = Some((set, outline));
+}
+
 /// The internal `ssget` mode that takes what SELECT collected.
 const SELECTED: &str = "P%SELECTED";
 
 /// `ssget` asking the user: the SELECT command collects the objects.
 fn interactive_ssget(ctx: &mut Ctx<'_>, filter: Option<Value>) -> Result<Flow, LispError> {
+    // Inside a command a routine left running (`(command "change")` then `(ssget)`), the
+    // selection runs within it, as a transparent command does, and the command carries on after.
     if ctx.s.running.is_some() {
-        return Ok(Flow::Value(Value::Nil));
+        if ctx.s.suspended.is_some() {
+            return Ok(Flow::Value(Value::Nil));
+        }
+        ctx.s.suspended = ctx.s.running.take();
     }
     if let Err(e) = ctx.s.start("select") {
+        if ctx.s.running.is_none() {
+            ctx.s.running = ctx.s.suspended.take();
+        }
         return Err(LispError::new(e.to_string()));
     }
     let f = super::eval::lookup(ctx.env, &super::value::Sym::new("SSGET"));
