@@ -55,7 +55,8 @@ impl Store {
                 let projects = frames::projects(&payload);
                 let kept = self.projects.selected.clone().filter(|id| projects.iter().any(|project| &project.id == id));
                 let dropped = kept != self.projects.selected;
-                self.projects = ProjectChoice { projects, selected: kept, loaded: true, available: true, locked: false };
+                let available = !projects.is_empty();
+                self.projects = ProjectChoice { projects, selected: kept, loaded: true, available, locked: false };
                 if dropped {
                     self.ask_list();
                 }

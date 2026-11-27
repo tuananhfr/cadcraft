@@ -15,8 +15,8 @@ use super::*;
 use crate::Services;
 use crate::assistant::model::{
     Agent, Approval, ApprovalDecision, CheckReport, CheckRow, CheckStatus, DelegateCard, DelegateStatus, DelegateTask, FieldKind, FormCard,
-    FormField, FormState, IndependentCheck, Ledger, LedgerCheck, LedgerCheckStatus, LedgerWrite, ProjectChoice, ReadOnly, SearchHit, StepStatus,
-    TabChat, Upload, UploadStatus, Verdict,
+    FormField, FormState, IndependentCheck, Ledger, LedgerCheck, LedgerCheckStatus, LedgerWrite, Project, ProjectChoice, ReadOnly, SearchHit,
+    StepStatus, TabChat, Upload, UploadStatus, Verdict,
 };
 use crate::menus::Entry;
 use crate::picore::{PicoreHost, Status};
@@ -27,6 +27,7 @@ pub(crate) struct Fake {
     chats: RefCell<Vec<ChatSummary>>,
     current: RefCell<Option<Conversation>>,
     agents: RefCell<AgentChoice>,
+    projects: RefCell<ProjectChoice>,
     files: RefCell<HashMap<String, FileFetch>>,
     sent: RefCell<Vec<String>>,
     pointings: RefCell<Vec<Option<Value>>>,
@@ -97,7 +98,7 @@ impl AssistantHost for Fake {
     }
     fn select_agent(&self, _id: &str) {}
     fn projects(&self) -> ProjectChoice {
-        ProjectChoice::default()
+        self.projects.borrow().clone()
     }
     fn select_project(&self, _id: Option<&str>) {}
     fn save_version(&self) {}
@@ -393,6 +394,39 @@ fn no_cad_agent_shows_the_hint_and_disables_send() {
     h.run_steps(2);
     assert!(fake.sent.borrow().is_empty());
     assert_eq!(h.state().assistant.draft, "Vẽ cột", "what was typed stays");
+}
+
+#[test]
+fn one_agent_shows_no_picker_and_two_do() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    app.assistant.draft = "Vẽ cột".into();
+    let h = harness(app, 400.0);
+    assert!(h.query_by_role(Role::ComboBox).is_none(), "pi-core named the one agent");
+    assert!(!disabled(&h, "Gửi"), "the single agent is used");
+    drop(h);
+    fake.agents.borrow_mut().agents.push(Agent { id: "a2".into(), name: "Kết cấu".into() });
+    let h = harness(app_with(&fake), 400.0);
+    assert_eq!(h.query_all_by_role(Role::ComboBox).count(), 1, "the agent picker");
+}
+
+#[test]
+fn no_projects_hide_the_project_picker_and_save_version() {
+    let fake = online();
+    *fake.projects.borrow_mut() = ProjectChoice { loaded: true, ..ProjectChoice::default() };
+    let h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Dự án").is_none());
+    assert!(h.query_by_label("Lưu phiên bản").is_none());
+    drop(h);
+    let project = Project { id: "p1".into(), name: "Nhà A".into(), owner: true, roles: Vec::new() };
+    *fake.projects.borrow_mut() = ProjectChoice { projects: vec![project], selected: None, loaded: true, available: true, locked: true };
+    let h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Dự án").is_some(), "an older server's projects keep the picker");
+    assert!(h.query_by_label("Lưu phiên bản").is_none(), "the open chat is in no project");
+    drop(h);
+    fake.projects.borrow_mut().selected = Some("p1".into());
+    let h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Lưu phiên bản").is_some());
 }
 
 #[test]

@@ -982,13 +982,18 @@ fn listed(rows: Value) -> super::store::Store {
 
 /// [`listed`], with `projects.cad` answered by `projects`: a payload, or `{"error": {code, message}}` for a refusal.
 fn started(rows: Value, projects: Value) -> super::store::Store {
+    started_with(json!({"agents": [{"id": "a1", "name": "CAD"}], "defaultId": "a1"}), rows, projects)
+}
+
+/// [`started`], with `agents.cad` answered by `agents`.
+fn started_with(agents: Value, rows: Value, projects: Value) -> super::store::Store {
     let mut store = super::store::Store::new(true);
     store.connected();
     for frame in store.take_outbox() {
         let request: Value = serde_json::from_str(&frame).unwrap();
         let payload = match request["method"].as_str().unwrap() {
             "sessions.list" => json!({"sessions": rows}),
-            "agents.cad" => json!({"agents": [{"id": "a1", "name": "CAD"}], "defaultId": "a1"}),
+            "agents.cad" => agents.clone(),
             "projects.cad" => projects.clone(),
             other => panic!("unexpected start-up request {other}"),
         };
@@ -1156,6 +1161,60 @@ fn an_unknown_projects_method_hides_the_picker() {
     let projects = store.projects();
     assert!(!projects.available);
     assert!(projects.loaded);
+}
+
+#[test]
+fn one_agent_is_used_without_a_picker_and_two_show_it() {
+    let one = started_with(json!({"agents": [{"id": "pi-cad", "name": "Pi CAD"}], "defaultId": "pi-cad"}), json!([]), json!({"projects": []}));
+    let agents = one.agents();
+    assert_eq!(agents.selected.as_deref(), Some("pi-cad"));
+    assert!(!agents.shows_picker());
+    let both = json!({"agents": [{"id": "a1", "name": "Kiến trúc"}, {"id": "a2", "name": "Kết cấu"}], "defaultId": "a2"});
+    let two = started_with(both, json!([]), json!({"projects": []}));
+    assert!(two.agents().shows_picker());
+    assert_eq!(two.agents().selected.as_deref(), Some("a2"));
+}
+
+#[test]
+fn a_new_chat_runs_on_the_single_agent() {
+    let mut store = started_with(json!({"agents": [{"id": "pi-cad", "name": "Pi CAD"}], "defaultId": "pi-cad"}), json!([]), json!({"projects": []}));
+    store.send("vẽ", "k1".into(), None, &[]);
+    let run = sent(&mut store, "agent.run");
+    assert_eq!(run[0]["params"]["agentId"], "pi-cad", "{}", run[0]);
+}
+
+#[test]
+fn an_existing_chat_keeps_its_own_agent_when_one_agent_is_listed() {
+    let rows = json!([{"sessionId": "c1", "agentId": "old-agent", "title": "c1", "lastActiveAt": "2026-11-21T08:00:00Z", "cadKind": "drafter"}]);
+    let mut store = started_with(json!({"agents": [{"id": "pi-cad", "name": "Pi CAD"}], "defaultId": "pi-cad"}), rows, json!({"projects": []}));
+    store.open_chat(Some("c1"));
+    store.take_outbox();
+    store.send("thêm cột", "k1".into(), None, &[]);
+    let run = sent(&mut store, "agent.run");
+    assert_eq!(run[0]["params"]["agentId"], "old-agent", "{}", run[0]);
+    assert_eq!(run[0]["params"]["sessionId"], "c1");
+}
+
+#[test]
+fn no_projects_hide_the_picker_and_listed_projects_show_it() {
+    let none = started(json!([]), json!({"projects": []}));
+    let projects = none.projects();
+    assert!(projects.loaded);
+    assert!(!projects.available, "a server that picks the panel's agent lists no projects");
+    assert!(started(json!([]), two_projects()).projects().available, "an older server's projects keep the picker");
+}
+
+#[test]
+fn save_version_shows_only_for_a_chat_in_a_project() {
+    assert!(opened(Some("p1")).projects().shows_save_version());
+    assert!(!opened(None).projects().shows_save_version());
+    let mut fresh = started(json!([]), two_projects());
+    fresh.select_project(Some("p1"));
+    assert!(!fresh.projects().shows_save_version(), "a new chat is not bound to its project yet");
+    let rows = json!([{"sessionId": "c1", "agentId": "a1", "title": "c1", "lastActiveAt": "2026-11-21T08:00:00Z", "projectId": "p1"}]);
+    let mut no_projects = started(rows, json!({"projects": []}));
+    no_projects.open_chat(Some("c1"));
+    assert!(!no_projects.projects().shows_save_version(), "pi-core answers NO_PROJECT when it lists no projects");
 }
 
 #[test]
