@@ -1876,6 +1876,11 @@ pub fn read_tags(tags: Vec<Tag>) -> Result<Drawing> {
     layout_objs.sort_by_key(|l| l.1);
     for (name, order, br, page) in &layout_objs {
         if name.eq_ignore_ascii_case("Model") {
+            // Kept when it names a device: what -PLOT offers for model space.
+            let device = page.device.trim();
+            if !device.is_empty() && !device.eq_ignore_ascii_case("None") {
+                d.model_page = Some(page.clone());
+            }
             continue;
         }
         d.layouts.push(Layout { page: page.clone(), ..Layout::new(name, *order) });
@@ -2592,6 +2597,14 @@ fn page_setup(t: &T) -> PageSetup {
         _ => "layout",
     }
     .into();
+    let corner = |a: i32, b: i32| Some(Vec2::new(t.f(a)?, t.f(b)?)).filter(|v| v.is_finite());
+    if p.plot_area == "window"
+        && let (Some(a), Some(b)) = (corner(48, 49), corner(140, 141))
+        && (a.x - b.x).abs() > 1e-9
+        && (a.y - b.y).abs() > 1e-9
+    {
+        p.window = Some([a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)]);
+    }
     p.plot_style_table = t.s(7).unwrap_or_default();
     p
 }

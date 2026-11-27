@@ -772,6 +772,10 @@ pub struct PageSetup {
     /// The layout's paper units are millimetres (plot paper units 1 in DXF) whatever the
     /// drawing's MEASUREMENT says; otherwise paper units follow MEASUREMENT (#1058).
     pub paper_mm: bool,
+    /// The plot window of a "window" plot area, `[x1, y1, x2, y2]` in drawing units (paper
+    /// units in a layout): DXF plot settings 48, 49, 140, 141.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<[f64; 4]>,
 }
 
 impl Default for PageSetup {
@@ -792,6 +796,7 @@ impl Default for PageSetup {
             show_plot_styles: false,
             plot_transparency: false,
             paper_mm: false,
+            window: None,
         }
     }
 }

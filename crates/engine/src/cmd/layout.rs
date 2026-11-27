@@ -13,6 +13,7 @@ use super::*;
 use crate::{Accept, Input, Interactive, Prompt, Result, Session, Step};
 use viewports::MviewM;
 
+mod dashplot;
 mod import;
 mod plotstyle;
 mod prompts;
@@ -87,6 +88,9 @@ pub fn specs() -> Vec<CommandSpec> {
             .alias(&["print"])
             .params("{path? (else returns base64 `data`), layout?: current|\"Model\", paper?, landscape?, fit?: bool, scale?: number | \"1:50\", scaleMode?: \"real\" (physical ratio using INSUNITS; default: paper units per drawing unit), center?: bool (Model, default true), offset?: [x,y] mm (Model, when center is false; each within ±100000), lineweights?: bool, plotTransparency?: bool (default: the page setup's; PLOTTRANSPARENCYOVERRIDE 0/2 overrides it), plotArea?: extents|display|limits|window (Model) | layout|extents|window (layouts), window?: [[x1,y1],[x2,y2]] (drawing units; paper units in a layout)} (typed or from the menu: the Plot dialog)")
             .noundo(),
+        CommandSpec::new("-plot", "Plot (command line)", dashplot::run)
+            .params("{…as PLOT} (typed: AutoCAD's -PLOT questions, detailed or from a page setup)")
+            .interactive(|_| Ok(Box::new(dashplot::PlotM::new()))),
         CommandSpec::new("exportpdf", "Export to PDF...", |s, p| run_plot(s, p, "exportpdf"))
             .menu(&["File", "Export to PDF..."])
             .params("{path? (else returns base64 `data`), layout?, paper?, landscape?, fit?, scale?, scaleMode?: \"real\" (as PLOT), center?: bool (Model, default true), offset?: [x,y] mm (Model, when center is false; each within ±100000), lineweights?, plotTransparency?, plotArea?, window?} (as PLOT)")

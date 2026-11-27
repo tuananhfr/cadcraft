@@ -19,6 +19,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `-dimstyle` | `cad.other.-dimstyle` | Other | model, paper | available | edit |  |
 | `-group` | `cad.other.-group` | Other | model, paper | available | edit | -g |
 | `-linetype` | `cad.other.-linetype` | Other | model, paper | available | edit |  |
+| `-plot` | `cad.other.-plot` | Other | model, paper | available | edit |  |
 | `-plottermanager` | `cad.other.-plottermanager` | Other | model, paper | available | read |  |
 | `-style` | `cad.other.-style` | Other | model, paper | available | edit |  |
 | `-vports` | `cad.other.-vports` | Other | model, paper | available | edit |  |

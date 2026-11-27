@@ -144,6 +144,8 @@ pub enum Need {
     Get(super::input::GetRequest),
     /// `pause` inside `command`: the running command takes one input from the user.
     Pause,
+    /// `ssget` asking the user: SELECT takes objects until it ends (Enter).
+    Select,
     /// The step budget ran out: let the interface draw a frame, then carry on.
     Yield,
     /// `start_dialog`: the interface shows the DCL dialog ([`super::dcl`]) until it closes.

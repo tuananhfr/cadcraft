@@ -92,6 +92,7 @@ pub fn outside_model(before: &Drawing, after: &Drawing) -> bool {
         blocks,
         model: _,
         layouts,
+        model_page,
         views,
         vports,
         ucss,
@@ -123,6 +124,7 @@ pub fn outside_model(before: &Drawing, after: &Drawing) -> bool {
         && *table_styles == after.table_styles
         && *mline_styles == after.mline_styles
         && *layouts == after.layouts
+        && *model_page == after.model_page
         && *views == after.views
         && *vports == after.vports
         && *ucss == after.ucss

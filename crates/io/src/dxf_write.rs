@@ -2646,6 +2646,7 @@ fn tags_for(d: &Drawing, version: Version, target: Version) -> Vec<Tag> {
         w.s(2, if device.is_empty() || device.eq_ignore_ascii_case("None") { "none_device" } else { device });
         w.s(4, page.paper.replace(' ', "_"));
         w.s(6, "");
+        let win = page.window.filter(|_| plot_type == 4).unwrap_or([0.0; 4]);
         for (c, v) in [
             (40, page.margins_mm[0]),
             (41, page.margins_mm[1]),
@@ -2655,10 +2656,10 @@ fn tags_for(d: &Drawing, version: Version, target: Version) -> Vec<Tag> {
             (45, page.height_mm),
             (46, 0.0),
             (47, 0.0),
-            (48, 0.0),
-            (49, 0.0),
-            (140, 0.0),
-            (141, 0.0),
+            (48, win[0]),
+            (49, win[1]),
+            (140, win[2]),
+            (141, win[3]),
             (142, scale),
             (143, 1.0),
         ] {
@@ -2703,7 +2704,8 @@ fn tags_for(d: &Drawing, version: Version, target: Version) -> Vec<Tag> {
     // fitted to the paper (plot type 1, scaled to fit). The default page's "layout" area is
     // plot type 5, "Layout information" (DXF Reference, PLOTSETTINGS group 74), which means
     // nothing for model space: another program's Plot dialog then shows no plot area or scale.
-    let model_page = PageSetup { plot_area: "extents".into(), scale_to_fit: true, ..PageSetup::default() };
+    // A page setup -PLOT saved or the file had is written as it is.
+    let model_page = d.model_page.clone().unwrap_or_else(|| PageSetup { plot_area: "extents".into(), scale_to_fit: true, ..PageSetup::default() });
     layout_obj(&mut w, &model_layout, "Model", 0, &ms_br, 1, &model_page, None);
     for (i, (_, brh, l)) in ps_brs.iter().enumerate() {
         let h = layout_handles.get(i).cloned().unwrap_or_default();

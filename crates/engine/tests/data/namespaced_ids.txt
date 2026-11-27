@@ -3,6 +3,7 @@
 -dimstyle	cad.other.-dimstyle
 -group	cad.other.-group
 -linetype	cad.other.-linetype
+-plot	cad.other.-plot
 -plottermanager	cad.other.-plottermanager
 -style	cad.other.-style
 -vports	cad.other.-vports

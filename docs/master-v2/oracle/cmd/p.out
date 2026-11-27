@@ -1,0 +1,51 @@
+﻿menu utilities loaded.
+Command:
+Command:
+Command:
+Command: _.rectang
+Specify first corner point or [Chamfer/Elevation/Fillet/Thickness/Width]: 0,0
+Specify other corner point or [Area/Dimensions/Rotation]: 4200,2970
+Command: _.-plot
+Detailed plot configuration? [Yes/No] <No>: y
+Enter a layout name or [?] <Model>:
+Enter an output device name or [?] <None>: Microsoft Print to PDF
+Enter paper size or [?] <Letter>: A4
+Enter paper units [Inches/Millimeters] <Inches>: M
+Enter drawing orientation [Portrait/Landscape] <Landscape>: L
+Plot upside down? [Yes/No] <No>: N
+Enter plot area [Display/Extents/Limits/View/Window] <Display>: E
+Enter plot scale (Plotted Millimeters=Drawing Units) or [Fit] <Fit>: F
+Enter plot offset (x,y) or [Center] <0.00,0.00>: C
+Plot with plot styles? [Yes/No] <Yes>: Y
+Enter plot style table name or [?] (enter . for none) <>: .
+Plot with lineweights? [Yes/No] <Yes>: Y
+Enter shade plot setting [As displayed/legacy Wireframe/legacy Hidden/Visual styles/Rendered] <As displayed>: A
+Write the plot to a file [Yes/No] <N>: Y
+Enter file name <Drawing1-Model.plt>: C:\project\erpcons-workspace\cmd-oracle\p5.pdf
+Save changes to page setup [Yes/No]? <N> Y
+Proceed with plot [Yes/No] <Y>: N
+Command: (command "-plot" "y" "" "" "" "" "Portrait" "" "w" '(0 0) '(4200 2970) "" "" "" "" "" "" "y" "C:/project/erpcons-workspace/cmd-oracle/p6.ps" "y" "y")
+-plot Detailed plot configuration? [Yes/No] <No>: y
+Enter a layout name or [?] <Model>: Enter an output device name or [?] <Microsoft Print to PDF>: Enter paper size or [?] <A4>: Enter paper units [Inches/Millimeters] <Inches>: Enter drawing orientation [Portrait/Landscape] <Landscape>: Portrait Plot upside down? [Yes/No] <No>: Enter plot area [Display/Extents/Limits/View/Window] <Extents>: w Enter lower left corner of window <0.000000,0.000000>: Enter upper right corner of window <0.000000,0.000000>: Enter plot scale (Plotted Inches=Drawing Units) or [Fit] <Fit>: Enter plot offset (x,y) or [Center] <Center>: Plot with plot styles? [Yes/No] <No>: Enter plot style table name or [?] (enter . for none) <>: Plot with lineweights? [Yes/No] <Yes>: Enter shade plot setting [As displayed/legacy Wireframe/legacy Hidden/Visual styles/Rendered] <As displayed>: Write the plot to a file [Yes/No] <N>: y
+Enter file name <Drawing1-Model.plt>: C:/project/erpcons-workspace/cmd-oracle/p6.ps Save changes to page setup [Yes/No]? <N> y Proceed with plot [Yes/No] <Y>: y Effective plotting area:  210.00 wide by 148.50 high
+Plotting viewport 2.
+Command: nil
+Command: (print (getvar "CMDACTIVE"))
+4 4
+Command: -plot
+Detailed plot configuration? [Yes/No] <No>: n
+Enter a layout name or [?] <Model>:
+Enter a page setup name <>:
+Enter an output device name or [?] <Microsoft Print to PDF>:
+Write the plot to a file [Yes/No] <N>: Y
+Enter file name <Drawing1-Model.plt>: C:\project\erpcons-workspace\cmd-oracle\p7
+Save changes to page setup [Yes/No]? <N> N
+Proceed with plot [Yes/No] <Y>: Y
+Effective plotting area:  210.00 wide by 148.50 high
+Plotting viewport 2.
+CoreHeartBeat
+Command: _.QUIT
+Y
+Really want to discard all changes to drawing? <N> Y
+LogFilePath has been restored to ''.
+

@@ -111,6 +111,9 @@ pub struct Drawing {
     pub blocks: BTreeMap<String, std::sync::Arc<Block>>,
     pub model: EntityStore,
     pub layouts: Vec<Layout>,
+    /// Model space's page setup, as the file's Model layout has it or -PLOT saved it (`None`:
+    /// none was set; plotting model space then starts from the defaults).
+    pub model_page: Option<PageSetup>,
     pub views: Vec<NamedView>,
     /// Model space viewport configurations (VPORTS): the tiles shown and named ones.
     pub vports: Vec<VportConfig>,
@@ -191,6 +194,7 @@ impl Drawing {
             blocks: BTreeMap::new(),
             model: EntityStore::new(),
             layouts: vec![Layout::new("Layout1", 1), Layout::new("Layout2", 2)],
+            model_page: None,
             views: Vec::new(),
             vports: Vec::new(),
             ucss: Vec::new(),

@@ -5866,3 +5866,43 @@ echo	{name}: resource {res} not loaded.	{name}: chưa nạp tài nguyên {res}.
 	Object is not a dimension.	Đối tượng không phải kích thước.
 	Add the tolerance with TOLERANCE at the end of the leader.	Thêm dung sai bằng lệnh TOLERANCE ở cuối đường dẫn.
 	Please select an mtext, text, block reference, or tolerance object.	Hãy chọn chữ nhiều dòng, chữ, tham chiếu khối hoặc dung sai.
+	Plot (command line)	In (dòng lệnh)
+	Detailed plot configuration?	Cấu hình in chi tiết?
+	Enter a layout name	Nhập tên bố cục
+	Enter a page setup name	Nhập tên thiết lập trang
+	Enter an output device name	Nhập tên thiết bị in
+	Enter paper size	Nhập khổ giấy
+	Enter paper units	Nhập đơn vị giấy
+	Enter drawing orientation	Nhập hướng bản vẽ
+	Plot upside down?	In lộn ngược?
+	Enter plot area	Nhập vùng in
+	Enter view name	Nhập tên khung nhìn
+	Enter lower left corner of window	Nhập góc dưới trái của cửa sổ
+	Enter upper right corner of window	Nhập góc trên phải của cửa sổ
+	Enter plot scale (Plotted Millimeters=Drawing Units)	Nhập tỷ lệ in (Milimét trên giấy=Đơn vị bản vẽ)
+	Enter plot scale (Plotted Inches=Drawing Units)	Nhập tỷ lệ in (Inch trên giấy=Đơn vị bản vẽ)
+	Enter plot offset (x,y)	Nhập độ dời bản in (x,y)
+	Plot with plot styles?	In theo kiểu in?
+	Enter plot style table name (enter . for none)	Nhập tên bảng kiểu in (nhập . nếu không dùng)
+	Plot with lineweights?	In theo độ dày nét?
+	Enter shade plot setting	Nhập cách in tô bóng
+	Scale lineweights with plot scale?	Co giãn độ dày nét theo tỷ lệ in?
+	Plot paper space first?	In không gian giấy trước?
+	Hide paperspace objects?	Ẩn đối tượng của không gian giấy?
+	Write the plot to a file	Ghi bản in ra tệp
+	Save changes to page setup?	Lưu các thay đổi vào thiết lập trang?
+	Proceed with plot?	Tiến hành in?
+	Available plot devices.	Các thiết bị in hiện có.
+	Available media sizes.	Các khổ giấy hiện có.
+	Available plot style tables.	Các bảng kiểu in hiện có.
+	Can not use None device for plotting.	Không thể in bằng thiết bị None.
+	Unknown paper size.	Thiết bị không có khổ giấy này.
+	Unknown view name.	Không có khung nhìn tên này.
+	Unknown plot style table.	Không có bảng kiểu in này.
+	Invalid scale.	Tỷ lệ không hợp lệ.
+	Upside-down plots are not available; the plot is upright.	Chưa in lộn ngược được; bản in giữ chiều thường.
+	Yes or No, please.	Hãy trả lời Yes hoặc No.
+	<{name}> not found.	Không tìm thấy <{name}>.
+	Sent to printer "{printer}".	Đã gửi tới máy in "{printer}".
+	Plot written to "{path}".	Đã in ra tệp "{path}".
+	Printing is only in the desktop app.	Chỉ in ra máy in được trong bản cài trên máy tính.

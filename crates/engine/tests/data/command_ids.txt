@@ -3,6 +3,7 @@
 -dimstyle
 -group
 -linetype
+-plot
 -plottermanager
 -style
 -vports

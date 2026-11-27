@@ -163,6 +163,10 @@ pub fn get(s: &Session, name: &str) -> Option<Value> {
         "ISAVEBAK" => json!(i32::from(crate::cmd::file::isavebak())),
         "CMDNAMES" => json!(s.running.as_ref().map(|r| r.id.to_ascii_uppercase()).unwrap_or_default()),
         "DWGNAME" => json!(s.state().map(|d| d.title.clone()).unwrap_or_default()),
+        // The drawing's folder with a separator at the end (AutoLISP routines put file names
+        // after it); an unsaved drawing's is the current folder, as in AutoCAD.
+        "DWGPREFIX" => json!(dwg_prefix(s.state().ok().and_then(|d| d.path.clone()))),
+        "DWGTITLED" => json!(i32::from(s.state().is_ok_and(|d| d.path.is_some()))),
         "DBMOD" => json!(s.state().map(|d| i32::from(d.is_dirty())).unwrap_or(0)),
         "BLOCKEDITOR" => json!(i32::from(s.state().is_ok_and(|d| d.block_edit.is_some()))),
         // The template NEW/QNEW start from (a profile setting, like FONTALT; "" = none).
@@ -219,10 +223,29 @@ fn as_pt(v: &Value) -> Option<cadcraft_geom::Vec2> {
     crate::cmd::point_value(v).or_else(|| as_f64(v).map(|f| cadcraft_geom::Vec2::new(f, f)))
 }
 
+fn dwg_prefix(path: Option<String>) -> String {
+    let folder = match path.as_deref().map(std::path::Path::new).and_then(std::path::Path::parent) {
+        Some(f) if !f.as_os_str().is_empty() => f.to_string_lossy().into_owned(),
+        _ => {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                String::new()
+            }
+        }
+    };
+    if folder.is_empty() || folder.ends_with(['/', '\\']) { folder } else { format!("{folder}{}", std::path::MAIN_SEPARATOR) }
+}
+
 /// Variables `get` reports from session or drawing state that `set` can't change.
 const READ_ONLY: &[&str] = &[
     "CMDNAMES",
     "DWGNAME",
+    "DWGPREFIX",
+    "DWGTITLED",
     "DBMOD",
     "BLOCKEDITOR",
     "CTAB",

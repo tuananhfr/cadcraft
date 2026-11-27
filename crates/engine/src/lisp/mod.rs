@@ -411,9 +411,10 @@ impl Session {
                     self.lisp.run = Some(run);
                     return;
                 }
-                Outcome::Wait(Need::Pause) => {
-                    // The command `command` left running takes the next input; with none
-                    // running there is nothing to wait for.
+                Outcome::Wait(need @ (Need::Pause | Need::Select)) => {
+                    // The command `command` (or `ssget`) left running takes the next input
+                    // (all of them, up to its end); with none running there is nothing to
+                    // wait for.
                     if self.running.is_none() || run.blocking {
                         run.machine.resume(Value::Nil);
                         if run.blocking && self.running.is_some() {
@@ -422,7 +423,7 @@ impl Session {
                         self.lisp.run = Some(run);
                         continue;
                     }
-                    run.waiting = Some(Need::Pause);
+                    run.waiting = Some(need);
                     self.lisp.run = Some(run);
                     return;
                 }
@@ -675,7 +676,8 @@ impl Session {
 
     /// After the running command took an input: a routine paused for it carries on.
     pub(crate) fn lisp_after_command_input(&mut self) {
-        if self.lisp.run.as_ref().is_some_and(|r| matches!(r.waiting, Some(Need::Pause))) {
+        let ended = self.running.is_none();
+        if self.lisp.run.as_ref().is_some_and(|r| matches!(r.waiting, Some(Need::Pause)) || (ended && matches!(r.waiting, Some(Need::Select)))) {
             if let Some(r) = self.lisp.run.as_mut() {
                 r.waiting = None;
                 r.machine.resume(Value::Nil);

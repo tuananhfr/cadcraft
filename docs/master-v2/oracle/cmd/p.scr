@@ -1,0 +1,33 @@
+_.rectang 0,0 4200,2970
+_.-plot
+y
+
+Microsoft Print to PDF
+A4
+M
+L
+N
+E
+F
+C
+Y
+.
+Y
+A
+Y
+C:\project\erpcons-workspace\cmd-oracle\p5.pdf
+Y
+N
+(command "-plot" "y" "" "" "" "" "Portrait" "" "w" '(0 0) '(4200 2970) "" "" "" "" "" "" "y" "C:/project/erpcons-workspace/cmd-oracle/p6.ps" "y" "y")
+(print (getvar "CMDACTIVE"))
+-plot
+n
+
+
+
+Y
+C:\project\erpcons-workspace\cmd-oracle\p7
+N
+Y
+_.QUIT
+Y

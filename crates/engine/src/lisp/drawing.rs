@@ -629,6 +629,12 @@ pub fn ssget(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
             order.last().copied().into_iter().collect()
         }
         Some("P") => ctx.s.state().map(|st| st.previous_selection.clone()).unwrap_or_default(),
+        // What the SELECT of an interactive `ssget` collected: as in AutoCAD, the objects are
+        // not left selected.
+        Some(SELECTED) => {
+            ctx.s.set_selection(Vec::new());
+            ctx.s.state().map(|st| st.previous_selection.clone()).unwrap_or_default()
+        }
         Some("I") => ctx.s.selection(),
         Some("W") | Some("C") => {
             let (p1, p2) = (point(0)?, point(1)?);
@@ -675,6 +681,9 @@ pub fn ssget(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
     Ok(Flow::Value(new_pickset(ctx, found)))
 }
 
+/// The internal `ssget` mode that takes what SELECT collected.
+const SELECTED: &str = "P%SELECTED";
+
 /// `ssget` asking the user: the SELECT command collects the objects.
 fn interactive_ssget(ctx: &mut Ctx<'_>, filter: Option<Value>) -> Result<Flow, LispError> {
     if ctx.s.running.is_some() {
@@ -684,10 +693,10 @@ fn interactive_ssget(ctx: &mut Ctx<'_>, filter: Option<Value>) -> Result<Flow, L
         return Err(LispError::new(e.to_string()));
     }
     let f = super::eval::lookup(ctx.env, &super::value::Sym::new("SSGET"));
-    // When SELECT ends, its objects are the previous selection: (ssget "P" [filter]).
-    let mut args = vec![Value::str("P")];
+    // When SELECT ends, its objects are the previous selection.
+    let mut args = vec![Value::str(SELECTED)];
     args.extend(filter);
-    Ok(Flow::WaitThen(Need::Pause, f, args))
+    Ok(Flow::WaitThen(Need::Select, f, args))
 }
 
 /// A parsed `ssget` filter.

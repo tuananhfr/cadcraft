@@ -53,3 +53,13 @@ run without sources, recorded in this ADR before any work starts. Until then LS-
 - 0LPC.VLX: the 28 modules load and print their banners, the 13 DCL files are kept, the 167 `c:`
   commands run up to their first prompt. Commands the library types that UbotCAD lacks in their
   typed form: CHANGE (27 uses), LEADER (9), -DIMSTYLE (8), -STYLE (4), COLOR (1), -PLOT.
+
+## -PLOT (27/11)
+
+- `crates/engine/src/cmd/layout/dashplot.rs`: typed -PLOT asks what AutoCAD 2025 asks
+  (`oracle/cmd/p`), detailed and short (page setup, device, file, save, proceed). AutoCAD device
+  names are mapped: "DWG To PDF.pc3" → CADCraft PDF; a printer spools a PDF of the sheet.
+- The model page setup (`Document.model_page`, with its plot window) is kept in the DXF, so a
+  short -PLOT uses what was saved, as 0LPC's I1–I4 expect.
+- For I1–I4: `DWGPREFIX`/`DWGTITLED` read the drawing's folder; an interactive `ssget` waits for
+  SELECT to end (not for one pick) and leaves nothing selected. A `.ps`/`.plt` name gets `.pdf`.

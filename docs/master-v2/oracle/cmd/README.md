@@ -14,6 +14,7 @@ Each `X.scr` is run by `run.ps1 X` in accoreconsole; `X.out` is what AutoCAD pri
 | `f` | LEADER (None, text lines, Block with attributes, Copy, Format) |
 | `k` | AutoLISP walk of a block reference: `entnext` through ATTRIB, ATTRIB, SEQEND, LINE; `entmod` of an ATTRIB (`tests/lisp_attribs.rs`) |
 | `h`, `j` | LEADER Copy of a TEXT (becomes MTEXT); CHANGE with a missing layer, linetype or bad value |
+| `p` | -PLOT detailed (every question, Proceed N), from `(command ...)` with a window and a `.ps` name, short form (`n`, page setup, device, file) (`tests/dash_plot.rs`) |
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File run.ps1 a
