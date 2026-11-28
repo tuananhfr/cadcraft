@@ -30,14 +30,14 @@ kept: they name the private library's path). All 167 commands were run again on 
 
 | Class | Commands | Meaning |
 |---|---|---|
-| SAME | 43 | Same objects, layers and blocks after the command; the same prompts asked |
+| SAME | 44 | Same objects, layers and blocks after the command; the same prompts asked |
 | SAME-OBJECTS-ERR-DIFF | 46 | Same drawing; one side printed an error the other did not |
 | SAME-CANCELLED | 41 | Both stopped the routine at the same refused input ("Function cancelled"), or both went into its `*error*`; accoreconsole hangs after it, so there is no dump |
 | SAME-LOOP | 4 | Both ask the same prompt again and again (PL12A, PL7A: the scripted count was 100; TSA, TSD: a diameter not in the list) |
 | DIALOG | 20 | The command opens a DCL dialog: accoreconsole shows none, so AutoCAD can't be driven the same way |
 | ENV | 7 | The difference is accoreconsole's, not UbotCAD's (below) |
 | ACAD-CRASH | 2 | AutoCAD crashed (Access Violation): GDT, SAPTK |
-| DIFF | 3 | The drawings differ: CHENKHUNGTEN, DOIBLOCK1, W0 (below) |
+| DIFF | 2 | The drawings differ: CHENKHUNGTEN, DOIBLOCK1 (below) |
 | SAME-OBJECTS-PROMPT-DIFF | 1 | ZD: same drawing; ZOOM Dynamic asks for its view box in AutoCAD |
 
 No DESYNC is left: the 29 of the first round were UbotCAD differences (fixed, listed below) or
@@ -46,11 +46,15 @@ the classes above. In a SAME-CANCELLED row AutoCAD 2025 often refuses the librar
 (*push-error-using-command*)". UbotCAD runs that `(command)` (its UNDO End), which older AutoCAD
 releases did too.
 
-The 3 DIFF: CHENKHUNGTEN (environment: PASTECLIP pastes the machine clipboard in AutoCAD, the test
-session's clipboard is empty); W0 (a reference moved to another layer by CHANGE takes its
-attributes along: UbotCAD keeps an attribute on layer 0 as following its reference, a model
-change); DOIBLOCK1 (a mirrored reference is kept as Y scale -1 with rotation 180° where AutoCAD
-keeps X scale -1: the same picture).
+The 2 DIFF: CHENKHUNGTEN (environment: PASTECLIP pastes the machine clipboard in AutoCAD, the test
+session's clipboard is empty); DOIBLOCK1 (the mirrored attribute: UbotCAD right-justifies it at
+the mirrored end, AutoCAD keeps it left-justified and moves it by its text width in txt.shx,
+which UbotCAD's Standard font measures wider; the same footprint for the same font).
+
+Fixed 28/11 after the full run: W0 (an attribute takes its reference's layer when inserted,
+from a definition on layer 0, and keeps it when the reference goes to another layer by CHANGE,
+CHPROP, the properties or entmod; renaming or merging a layer moves the attributes on it);
+DOIBLOCK1's reference (MIRROR stores X scale -1, as AutoCAD, not Y -1 turned 180°).
 
 ENV, where accoreconsole is the difference:
 

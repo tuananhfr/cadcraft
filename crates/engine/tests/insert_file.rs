@@ -147,7 +147,9 @@ fn a_drawing_file_becomes_a_block_with_its_insbase_and_tables() {
     assert!(s.execute("insert", &json!({ "file": "/no/such/part.dxf", "at": [0, 0] })).is_err());
     s.cmdline("-INSERT /no/such/part.dxf").unwrap();
     assert!(s.log.iter().any(|m| m.contains("/no/such/part.dxf")), "{:?}", s.log.last());
-    assert!(s.prompt_text().contains("block name"), "{}", s.prompt_text());
+    // AutoCAD: *Invalid*, and the command ends.
+    assert!(s.log.iter().any(|m| m.contains("*Invalid*")), "{:?}", s.log);
+    assert!(s.running.is_none(), "{}", s.prompt_text());
     assert_eq!(inserts(&s).len(), n);
 }
 

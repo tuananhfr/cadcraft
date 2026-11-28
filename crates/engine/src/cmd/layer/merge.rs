@@ -135,9 +135,10 @@ pub(super) fn run_laymrg(s: &mut Session, p: &Value) -> Result<Value> {
     let set = lower_set(&sources);
     let d = s.doc_mut()?;
     let moved = for_each_store(d, &set, |store| {
-        let hs: Vec<Handle> = on_layers(store, &set).collect();
+        let picked = |l: &str| set.contains(&l.to_ascii_lowercase());
+        let hs: Vec<Handle> = store.iter().filter(|e| e.on_layer(picked)).map(|e| e.handle).collect();
         for h in &hs {
-            store.modify(*h, |e| e.common.layer = target.clone());
+            store.modify(*h, |e| e.repoint_layer(picked, &target));
         }
         hs.len()
     });

@@ -469,7 +469,7 @@ fn layer_and_props(w: &mut W, c: &Common, base: Option<&Common>) {
 }
 
 /// The properties attribute `a` of block reference `e` (of `ins`) is drawn with: its own, else its
-/// definition's; an attribute defined on layer 0 is on the reference's layer. Also the
+/// definition's; an attribute defined on layer 0 is on the reference's layer (unless it was given a layer). Also the
 /// definition's properties.
 fn attrib_common(d: &Drawing, e: &Entity, ins: &Insert, a: &Attrib) -> (Common, Common) {
     let def = d
@@ -477,9 +477,7 @@ fn attrib_common(d: &Drawing, e: &Entity, ins: &Insert, a: &Attrib) -> (Common, 
         .and_then(|b| b.entities.iter().find(|be| matches!(&be.kind, EntityKind::AttDef(ad) if ad.tag.eq_ignore_ascii_case(&a.tag))));
     let base = def.map(|de| de.common.clone()).unwrap_or_default();
     let mut c = a.props.over(&base);
-    if c.layer == "0" {
-        c.layer.clone_from(&e.common.layer);
-    }
+    c.layer = a.props.layer_in(&base, &e.common.layer);
     (c, base)
 }
 

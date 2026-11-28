@@ -45,7 +45,7 @@ DM,SAME-OBJECTS-ERR-DIFF,3,
 DM1,SAME-OBJECTS-ERR-DIFF,7,
 DOIBLOCK,SAME,3,
 DOIBLOCK0,SAME-CANCELLED,4,
-DOIBLOCK1,DIFF,4,"representation: mirrored reference stored as Y scale -1 + rotation 180 (AutoCAD: X scale -1); same picture, attribute justified differently"
+DOIBLOCK1,DIFF,4,"reference now X scale -1 as AutoCAD (fixed 28/11); only the mirrored attribute differs: UbotCAD right-justifies it at the mirrored end, AutoCAD keeps it left-justified and moves it by the text width of txt.shx, which UbotCAD's Standard font measures wider"
 DONTENDAM,SAME-OBJECTS-ERR-DIFF,3,
 DONTENLANHTO,SAME-OBJECTS-ERR-DIFF,3,
 DSH,SAME,2,
@@ -143,7 +143,7 @@ VE0,SAME,2,
 VTMCD,DIALOG,5,
 VTMCDAM,DIALOG,4,
 VTMCN,DIALOG,6,
-W0,DIFF,2,model: CHANGE to another layer moves the reference attributes too (UbotCAD keeps an attribute on layer 0 as following its reference)
+W0,SAME,2,"fixed 28/11: a reference moved to another layer leaves its attributes on the layer they were given"
 W1,SAME-CANCELLED,2,
 W2,SAME-CANCELLED,2,
 W3,SAME-CANCELLED,2,

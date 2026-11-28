@@ -857,6 +857,41 @@ fn insert_of_a_missing_block_stops_the_routine() {
 }
 
 #[test]
+fn a_reference_moved_to_another_layer_leaves_its_attributes() {
+    let mut s = session();
+    // AutoCAD puts an attribute defined on layer 0 on the reference's layer when inserted; it
+    // stays there when the reference later goes to another layer (CHANGE, CHPROP, entmod).
+    s.cmdline("(command \"_.-layer\" \"_n\" \"A,B\" \"\")").unwrap();
+    s.cmdline("(command \"_.-block\" \"kt\" \"0,0\" (entmakex '((0 . \"ATTDEF\") (10 40. 10. 0.) (40 . 2.5) (1 . \"-\") (3 . \"So\") (2 . \"SH\") (70 . 0))) \"\")").unwrap();
+    s.cmdline("(command \"_.-insert\" \"kt\" \"0,0\" 1 1 0 \"A-01\")").unwrap();
+    let attrib_layer = "(cdr (assoc 8 (entget (entnext (entlast)))))";
+    assert_eq!(ok(&mut s, attrib_layer), "\"0\"");
+    s.cmdline("(command \"_.change\" (entlast) \"\" \"_p\" \"_la\" \"A\" \"\")").unwrap();
+    assert_eq!(ok(&mut s, "(cdr (assoc 8 (entget (entlast))))"), "\"A\"");
+    assert_eq!(ok(&mut s, attrib_layer), "\"0\"");
+    // Inserted on A, it goes on A, and stays there.
+    s.cmdline("(setvar \"CLAYER\" \"A\")").unwrap();
+    s.cmdline("(command \"_.-insert\" \"kt\" \"100,0\" 1 1 0 \"A-02\")").unwrap();
+    assert_eq!(ok(&mut s, attrib_layer), "\"A\"");
+    s.cmdline("(command \"_.chprop\" (entlast) \"\" \"_la\" \"B\" \"\")").unwrap();
+    assert_eq!(ok(&mut s, attrib_layer), "\"A\"");
+    // A layer merged into another takes the attributes on it along.
+    s.cmdline("(setvar \"CLAYER\" \"0\")").unwrap();
+    s.cmdline("(command \"_.-laymrg\" \"_n\" \"A\" \"\" \"_n\" \"B\" \"_y\")").unwrap();
+    assert_eq!(ok(&mut s, attrib_layer), "\"B\"");
+}
+
+#[test]
+fn a_mirrored_reference_has_its_x_scale_negated() {
+    let mut s = session();
+    s.cmdline("(command \"_.-block\" \"m\" \"0,0\" (entmakex '((0 . \"LINE\") (10 0. 0. 0.) (11 10. 0. 0.))) \"\")").unwrap();
+    s.cmdline("(command \"_.-insert\" \"m\" \"10,0\" 0.1 0.1 0)").unwrap();
+    s.cmdline("(command \"_.mirror\" (entlast) \"\" \"0,0\" \"0,10\" \"_y\")").unwrap();
+    let g = |s: &mut crate::Session, c: i32| ok(s, &format!("(cdr (assoc {c} (entget (entlast))))"));
+    assert_eq!((g(&mut s, 41), g(&mut s, 42), g(&mut s, 50)), ("-0.1".into(), "0.1".into(), "0.0".into()));
+}
+
+#[test]
 fn a_word_where_a_command_wants_a_point_stops_the_routine() {
     let mut s = session();
     s.cmdline("(command \"_.line\" \"0,0\" \"10,0\" \"\")").unwrap();

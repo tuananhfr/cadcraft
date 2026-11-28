@@ -1982,13 +1982,18 @@ fn insert_contents(b: &mut Builder, ctx: &Ctx, e: &Entity, ins: &cadcraft_doc::I
             let sh = if multiline.is_none() { Some(place_text_entity(ctx.d, &a.text, &a.text.value).0) } else { None };
             // Properties of the attribute's definition (as AutoCAD copies them to the attribute
             // on insertion), except those set on the attribute itself: ByBlock = the reference's,
-            // layer 0 = the reference's layer.
+            // layer 0 = the reference's layer (unless it was given a layer).
             let def = ctx.d.block(&ins.block).and_then(|blk| blk.entities.iter().find(|be| attdef_tag(be, &a.tag)));
             let (ink, lw, shown, t) = match (def, a.props.is_empty()) {
                 (None, true) => (rgb, resolve(ctx, e, b.plotting).1, true, reference),
                 (def, _) => {
                     let c = a.props.over(&def.map(|d| d.common.clone()).unwrap_or_else(by_block));
-                    let (ink, lw, _, _, shown, layer_t) = resolve_common(&sub_ctx(ctx, e, Mat3::IDENTITY), &c, b.plotting);
+                    let mut sc = sub_ctx(ctx, e, Mat3::IDENTITY);
+                    // Given a layer of its own (layer 0 too), it is on that layer.
+                    if a.props.layer.is_some() {
+                        sc.block_layer = None;
+                    }
+                    let (ink, lw, _, _, shown, layer_t) = resolve_common(&sc, &c, b.plotting);
                     let t = if b.opts.transparency { transparency(c.transparency, layer_t, reference) } else { 0 };
                     (ink, lw, shown, t)
                 }

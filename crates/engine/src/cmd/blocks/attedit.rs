@@ -160,9 +160,9 @@ fn current_props(s: &Session, (h, k): (Handle, usize)) -> Option<(String, Color)
     let def = d
         .block(&ins.block)
         .and_then(|b| b.entities.iter().find(|be| matches!(&be.kind, EntityKind::AttDef(ad) if ad.tag.eq_ignore_ascii_case(&a.tag))));
-    let c = a.props.over(&def.map(|de| de.common.clone()).unwrap_or_else(Common::default));
-    let layer = if c.layer == "0" { e.common.layer.clone() } else { c.layer };
-    Some((layer, c.color))
+    let base = def.map(|de| de.common.clone()).unwrap_or_else(Common::default);
+    let c = a.props.over(&base);
+    Some((a.props.layer_in(&base, &e.common.layer), c.color))
 }
 
 /// Replace every `find` in `value` with `with`, unless the result would be too long.

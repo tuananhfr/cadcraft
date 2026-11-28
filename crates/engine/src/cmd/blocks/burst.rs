@@ -47,9 +47,7 @@ fn attrib_common(d: &Drawing, e: &Entity, ins: &Insert, tag: &str, props: &cadcr
     // An attribute without a definition follows the reference.
     let base = def.map(|de| de.common.clone()).unwrap_or_else(|| Common { color: Color::ByBlock, ..Common::default() });
     let mut c = props.over(&base);
-    if c.layer == "0" {
-        c.layer.clone_from(&e.common.layer);
-    }
+    c.layer = props.layer_in(&base, &e.common.layer);
     if c.color == Color::ByBlock {
         c.color = e.common.color;
     }

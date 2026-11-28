@@ -350,8 +350,39 @@ impl Drawing {
     }
     pub fn modify_entity<F: FnOnce(&mut Entity)>(&mut self, h: Handle, f: F) -> Result<()> {
         let sp = self.space_of(h).ok_or(DocError::NoEntity(h))?;
+        // Attributes that are on their reference's layer only through a definition on layer 0:
+        // they stay on that layer when the reference goes to another, as AutoCAD's ATTRIBs do.
+        let following = self.attribs_following_layer(h);
         let store = self.space_mut(&sp).ok_or(DocError::NoEntity(h))?;
-        if store.modify(h, f) { Ok(()) } else { Err(DocError::NoEntity(h)) }
+        let done = store.modify(h, |e| {
+            let before = (!following.is_empty()).then(|| e.common.layer.clone());
+            f(e);
+            if let (Some(old), EntityKind::Insert(ins)) = (before, &mut e.kind)
+                && !old.eq_ignore_ascii_case(&e.common.layer)
+            {
+                for a in &mut ins.attribs {
+                    if a.props.layer.is_none() && following.iter().any(|t| t.eq_ignore_ascii_case(&a.tag)) {
+                        a.props.layer = Some(old.clone());
+                    }
+                }
+            }
+        });
+        if done { Ok(()) } else { Err(DocError::NoEntity(h)) }
+    }
+
+    /// The tags of the attributes of block reference `h` that take its layer: without a layer of
+    /// their own, defined on layer 0 (or not defined).
+    fn attribs_following_layer(&self, h: Handle) -> Vec<String> {
+        let Some(EntityKind::Insert(ins)) = self.entity(h).map(|e| &e.kind) else { return Vec::new() };
+        let def = |tag: &str| {
+            self.block(&ins.block).and_then(|b| {
+                b.entities.iter().find_map(|be| match &be.kind {
+                    EntityKind::AttDef(ad) if ad.tag.eq_ignore_ascii_case(tag) => Some(be.common.layer.as_str()),
+                    _ => None,
+                })
+            })
+        };
+        ins.attribs.iter().filter(|a| a.props.layer.is_none() && def(&a.tag).is_none_or(|l| l == "0")).map(|a| a.tag.clone()).collect()
     }
     pub fn remove_entity(&mut self, h: Handle) -> Option<std::sync::Arc<Entity>> {
         let sp = self.space_of(h)?;

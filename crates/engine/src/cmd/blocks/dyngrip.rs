@@ -101,7 +101,9 @@ fn drawn(d: &Drawing, h: Handle) -> Vec<Entity> {
             EntityKind::AttDef(ad) if ad.tag.eq_ignore_ascii_case(&a.tag) => Some(&e.common),
             _ => None,
         });
-        let common = under(&a.props.over(def.unwrap_or(&by_block)), r);
+        let base = def.unwrap_or(&by_block);
+        let mut common = under(&a.props.over(base), r);
+        common.layer = a.props.layer_in(base, &r.layer);
         Entity { handle: Handle(0), common, kind: EntityKind::Text(a.text.clone()) }
     }));
     out

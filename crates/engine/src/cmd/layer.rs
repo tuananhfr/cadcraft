@@ -259,9 +259,10 @@ fn run_set(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn repoint(store: &mut cadcraft_doc::EntityStore, old: &str, new: &str) {
-    let hs: Vec<_> = store.iter().filter(|e| e.common.layer.eq_ignore_ascii_case(old)).map(|e| e.handle).collect();
+    let is = |l: &str| l.eq_ignore_ascii_case(old);
+    let hs: Vec<_> = store.iter().filter(|e| e.on_layer(is)).map(|e| e.handle).collect();
     for h in hs {
-        store.modify(h, |e| e.common.layer = new.to_string());
+        store.modify(h, |e| e.repoint_layer(is, new));
     }
 }
 

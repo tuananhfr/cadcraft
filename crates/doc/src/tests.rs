@@ -739,4 +739,7 @@ fn mirrored_text_and_attributes_read_left_to_right_in_the_mirrored_footprint() {
     let a = &i.attribs[0].text;
     assert!(a.rotation.abs() < 1e-9, "upside down: {a:?}");
     assert!(a.halign == HAlign::Right && a.justify_point().near(Vec2::new(8.0, 0.0), 1e-9), "{a:?}");
+    // The reference is stored as AutoCAD stores it: X scale negated, not turned round.
+    assert!(i.scale.x == -1.0 && i.scale.y == 1.0 && i.rotation.abs() < 1e-9, "{i:?}");
+    assert!(i.insert.xy().near(Vec2::new(10.0, 0.0), 1e-9), "{i:?}");
 }

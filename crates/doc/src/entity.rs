@@ -138,6 +138,26 @@ pub struct Entity {
 }
 
 impl Entity {
+    /// Whether the object, or an attribute of it given a layer of its own, is on a layer `is`
+    /// picks.
+    pub fn on_layer(&self, is: impl Fn(&str) -> bool) -> bool {
+        is(&self.common.layer)
+            || matches!(&self.kind, EntityKind::Insert(i) if i.attribs.iter().any(|a| a.props.layer.as_deref().is_some_and(&is)))
+    }
+    /// Move the object, and its attributes given a layer of their own, from the layers `is`
+    /// picks to `to` (a layer renamed or merged into another).
+    pub fn repoint_layer(&mut self, is: impl Fn(&str) -> bool, to: &str) {
+        if is(&self.common.layer) {
+            self.common.layer = to.to_string();
+        }
+        if let EntityKind::Insert(i) = &mut self.kind {
+            for l in i.attribs.iter_mut().filter_map(|a| a.props.layer.as_mut()) {
+                if is(l) {
+                    *l = to.to_string();
+                }
+            }
+        }
+    }
     pub fn new(handle: Handle, kind: EntityKind) -> Self {
         Entity { handle, common: Common::default(), kind }
     }
@@ -490,6 +510,16 @@ impl AttribProps {
     /// Nothing set: the attribute is drawn with its definition's properties.
     pub fn is_empty(&self) -> bool {
         *self == AttribProps::default()
+    }
+    /// The layer the attribute is on, its reference on `reference_layer`, `base` its
+    /// definition's properties: its own; else its definition's, where layer 0 is the
+    /// reference's (AutoCAD puts it there on insertion). Its own layer 0 is layer 0.
+    pub fn layer_in(&self, base: &Common, reference_layer: &str) -> String {
+        match &self.layer {
+            Some(l) => l.clone(),
+            None if base.layer == "0" => reference_layer.to_string(),
+            None => base.layer.clone(),
+        }
     }
     /// `base` (the definition's properties) with the ones set here in place.
     pub fn over(&self, base: &Common) -> Common {
@@ -1373,8 +1403,10 @@ impl EntityKind {
                 i.scale.z *= s;
                 i.rotation = cadcraft_geom::norm_angle(i.rotation + rot);
                 if mirror {
-                    i.scale.y = -i.scale.y;
-                    i.rotation = cadcraft_geom::norm_angle(rot - (i.rotation - rot));
+                    // The same placement as Y scale negated at `2·rot − θ`, written the way
+                    // AutoCAD stores it: X scale negated, turned a half turn further.
+                    i.scale.x = -i.scale.x;
+                    i.rotation = cadcraft_geom::norm_angle(rot - (i.rotation - rot) + std::f64::consts::PI);
                 }
                 // Attributes keep reading left to right, like text (MIRRTEXT = 0).
                 for a in &mut i.attribs {
