@@ -372,6 +372,13 @@ pub struct AgentChoice {
     pub loaded: bool,
 }
 
+impl AgentChoice {
+    /// A picker only when there is a choice: pi-core may name the one agent the panel uses.
+    pub fn shows_picker(&self) -> bool {
+        self.agents.len() > 1
+    }
+}
+
 /// A CAD project the user owns or is a CAD member of.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Project {
@@ -390,10 +397,18 @@ pub struct ProjectChoice {
     pub selected: Option<String>,
     /// The list has arrived, so an empty one means there is none.
     pub loaded: bool,
-    /// The pi-core server offers projects to the panel; the picker is hidden otherwise.
+    /// The pi-core server lists projects for the panel; the picker is hidden otherwise. A server
+    /// that runs panel chats on its own agent answers an empty list.
     pub available: bool,
     /// The open chat already belongs to `selected`, so the choice cannot change.
     pub locked: bool,
+}
+
+impl ProjectChoice {
+    /// "Lưu phiên bản" is shown only for an open chat bound to a project the server lists projects for.
+    pub fn shows_save_version(&self) -> bool {
+        self.available && self.locked && self.selected.is_some()
+    }
 }
 
 /// A file's bytes, fetched over the chat connection once and kept.

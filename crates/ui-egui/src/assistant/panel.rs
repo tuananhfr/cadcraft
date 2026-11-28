@@ -455,8 +455,7 @@ fn header(
             host.open_chat(None);
             state.show_chats = false;
         }
-        // A picker only when there is a choice to make.
-        if agents.agents.len() > 1 {
+        if agents.shows_picker() {
             let selected = agents.selected.as_ref().and_then(|id| agents.agents.iter().find(|agent| &agent.id == id));
             let shown = selected.map_or(String::new(), |agent| agent.name.clone());
             // A combo box does not wrap by itself: start a row of its own when it would overflow.
@@ -483,6 +482,8 @@ fn header(
         let projects = host.projects();
         if projects.available {
             project_picker(ui, host, &projects);
+        }
+        if projects.shows_save_version() {
             let hover = crate::tl!("Lưu bản vẽ đang mở thành một phiên bản trong dự án");
             let save = ui.add_enabled(host.can_save_version(), egui::Button::new(crate::tl!("Lưu phiên bản")));
             if save.on_hover_text(hover).on_disabled_hover_text(hover).clicked() {
