@@ -1,0 +1,17 @@
+[package]
+name = "cadcraft-dwg-wasm"
+description = "UbotCAD's DWG reader (cadcraft-dwg: DWG → ASCII DXF) on its own for web pages: the same conversion cadcraft-cli convert runs on the server, without the editor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cadcraft-dwg = { workspace = true }
+wasm-bindgen = "0.2"

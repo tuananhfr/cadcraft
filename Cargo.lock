@@ -705,6 +705,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cadcraft-dwg-wasm"
+version = "0.10.39"
+dependencies = [
+ "cadcraft-dwg",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "cadcraft-dxf"
 version = "0.10.39"
 dependencies = [
