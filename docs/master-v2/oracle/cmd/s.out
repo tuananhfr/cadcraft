@@ -1,0 +1,31 @@
+﻿menu utilities loaded.
+Command:
+Command:
+Command:
+Command: (defun tr (f) (setq r (vl-catch-all-apply f nil)) (princ (strcat "\n#R " (vl-prin1-to-string (if (vl-catch-all-error-p r) (vl-catch-all-error-message r) r)))))
+TR
+Command: (tr '(lambda () (vl-sort-i '(nil nil nil "A1" nil "A-01") '<)))
+#R (4 2 1 0 5 3)"\n#R (4 2 1 0 5 3)"
+Command: (tr '(lambda () (vl-sort-i '("A-01" nil "A1" nil nil nil) '<)))
+#R (5 4 3 1 0 2)"\n#R (5 4 3 1 0 2)"
+Command: (tr '(lambda () (vl-sort-i '(3 nil 1) '<)))
+#R (1 2 0)"\n#R (1 2 0)"
+Command: (tr '(lambda () (vl-sort-i '("b" "a" "c") '<)))
+#R (1 0 2)"\n#R (1 0 2)"
+Command: (tr '(lambda () (< nil "A1")))
+#R T"\n#R T"
+Command: (tr '(lambda () (< "A1" nil)))
+#R nil"\n#R nil"
+Command: (tr '(lambda () (< "A1" "A-01")))
+#R nil"\n#R nil"
+Command: (tr '(lambda () (vl-sort '(nil "b" nil "a") '<)))
+#R (nil "a" "b")"\n#R (nil \"a\" \"b\")"
+Command: (tr '(lambda () (vl-sort-i '(nil nil) '<)))
+#R (1 0)"\n#R (1 0)"
+Command: (princ "\n#END")
+#END"\n#END"
+Command: _.QUIT
+Y
+Really want to discard all changes to drawing? <N> Y
+LogFilePath has been restored to ''.
+

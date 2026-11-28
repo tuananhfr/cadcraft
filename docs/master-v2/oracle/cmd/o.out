@@ -1,0 +1,52 @@
+﻿menu utilities loaded.
+Command:
+Command:
+Command:
+Command: (command "_.line" "0,0" "1000,0" "")
+_.line
+Specify first point: 0,0
+Specify next point or [Undo]: 1000,0
+Specify next point or [Undo]:
+Command: nil
+Command: (command "_.line" "0,0" "0,1000" "")
+_.line
+Specify first point: 0,0
+Specify next point or [Undo]: 0,1000
+Specify next point or [Undo]:
+Command: nil
+Command: (command "_.circle" "5000,500" "300")
+_.circle
+Specify center point for circle or [3P/2P/Ttr (tan tan radius)]: 5000,500
+Specify radius of circle or [Diameter]: 300
+Command: nil
+Command: (entmake (list (cons 0 "TEXT") (list 10 0. 2000. 0.) (cons 40 100.) (cons 1 "A1")))
+((0 . "TEXT") (10 0.0 2000.0 0.0) (40 . 100.0) (1 . "A1"))
+Command: (defun ord (ss / i r) (setq i 0 r "") (repeat (sslength ss) (setq r (strcat r " " (cdr (assoc 0 (entget (ssname ss i)))))) (setq i (1+ i))) r)
+ORD
+Command: (princ (strcat "\n#X" (ord (ssget "_X"))))
+#X TEXT CIRCLE LINE LINE"\n#X TEXT CIRCLE LINE LINE"
+Command: (princ (strcat "\n#A" (ord (ssget "_A"))))
+#A TEXT CIRCLE LINE LINE"\n#A TEXT CIRCLE LINE LINE"
+Command: (princ (strcat "\n#W" (ord (ssget "_C" '(-100 -100) '(6000 3000)))))
+#W LINE LINE"\n#W LINE LINE"
+Command: (setq ss (ssget))
+Select objects: ALL
+4 found
+Select objects:
+<Selection set: 8>
+Command: (princ (strcat "\n#U" (ord ss)))
+#U TEXT CIRCLE LINE LINE"\n#U TEXT CIRCLE LINE LINE"
+Command: (command "_.select" "ALL" "")
+_.select
+Select objects: ALL 4 found
+Select objects:
+Command: nil
+Command: (princ (strcat "\n#P" (ord (ssget "_P"))))
+#P TEXT CIRCLE LINE LINE"\n#P TEXT CIRCLE LINE LINE"
+Command: (princ "\n#END")
+#END"\n#END"
+Command: _.QUIT
+Y
+Really want to discard all changes to drawing? <N> Y
+LogFilePath has been restored to ''.
+

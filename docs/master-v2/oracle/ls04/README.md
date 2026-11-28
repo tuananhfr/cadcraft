@@ -23,40 +23,45 @@ Every one of the library's 167 commands is run in UbotCAD and replayed in AutoCA
 The AutoCAD script also makes the layer Defpoints first: a new UbotCAD drawing has it, AutoCAD's
 gets it with the first dimension, and the library moves objects to it (W0…W9).
 
-## Results (27/11, UbotCAD 0.10.39)
+## Results (28/11, after the DESYNC round)
 
 See `results.csv` (`compare.py` and `run.ps1` are the scripts used; the `.scr` files are not
-kept: they name the private library's path). 42 SAME, 43 SAME-OBJECTS-ERR-DIFF, 26 SAME-CANCELLED,
-20 DIALOG, 29 DESYNC, 4 DIFF, 3 others (DANHSOCOC, GDT: the scripted answers run into an
-AutoCAD crash or a number prompt; ZD: same drawing, another prompt). Classes:
+kept: they name the private library's path). All 167 commands were run again on both sides:
 
-| Class | Meaning |
-|---|---|
-| SAME | Same objects, layers and blocks after the command; the same prompts asked |
-| SAME-OBJECTS-ERR-DIFF | Same drawing; one side printed an error the other did not |
-| SAME-CANCELLED | Both stopped the routine at the same refused input ("Function cancelled"); accoreconsole hangs after it, so there is no dump |
-| DESYNC | AutoCAD asked for more or other input than UbotCAD did, and the dump line became an answer |
-| DIALOG | The command opens a DCL dialog: accoreconsole shows none, so AutoCAD can't be driven the same way |
-| DIFF | The drawings differ |
-| UB-DUMP-FAILED | UbotCAD's dump did not finish |
+| Class | Commands | Meaning |
+|---|---|---|
+| SAME | 43 | Same objects, layers and blocks after the command; the same prompts asked |
+| SAME-OBJECTS-ERR-DIFF | 46 | Same drawing; one side printed an error the other did not |
+| SAME-CANCELLED | 41 | Both stopped the routine at the same refused input ("Function cancelled"), or both went into its `*error*`; accoreconsole hangs after it, so there is no dump |
+| SAME-LOOP | 4 | Both ask the same prompt again and again (PL12A, PL7A: the scripted count was 100; TSA, TSD: a diameter not in the list) |
+| DIALOG | 20 | The command opens a DCL dialog: accoreconsole shows none, so AutoCAD can't be driven the same way |
+| ENV | 7 | The difference is accoreconsole's, not UbotCAD's (below) |
+| ACAD-CRASH | 2 | AutoCAD crashed (Access Violation): GDT, SAPTK |
+| DIFF | 3 | The drawings differ: CHENKHUNGTEN, DOIBLOCK1, W0 (below) |
+| SAME-OBJECTS-PROMPT-DIFF | 1 | ZD: same drawing; ZOOM Dynamic asks for its view box in AutoCAD |
 
-The 4 DIFF: CHENKHUNGTEN and LAMKHUNGTEN (environment, below); W0 (a reference moved to another
-layer by CHANGE takes its attributes along: UbotCAD keeps an attribute on layer 0 as following its
-reference, a model change); DOIBLOCK1 (a mirrored reference is kept as Y scale -1 with rotation
-180° where AutoCAD keeps X scale -1: the same picture).
+No DESYNC is left: the 29 of the first round were UbotCAD differences (fixed, listed below) or
+the classes above. In a SAME-CANCELLED row AutoCAD 2025 often refuses the library's own
+`*error*`, which calls `(command)`: "Cannot invoke (command) from *error* without prior call to
+(*push-error-using-command*)". UbotCAD runs that `(command)` (its UNDO End), which older AutoCAD
+releases did too.
 
-DESYNC is where the two parted: AutoCAD asked for something the scripted answers did not give
-(often the library's own `*error*` running `(command)`, which AutoCAD 2025 refuses: "Cannot invoke
-(command) from *error*"). Each needs a look by hand: AR1 BTK C1 DANHCOT DANHTENCOT DANHTENDAM
-DOIBLOCK0 G HEDAM I0 LANHTO M1 MANG MAY MR1 PL12A PL7A RO1 S1 SAPTK SC1 TKBMA TKMC TSA TSD WQ (and
-R, ZA, ZE, below).
+The 3 DIFF: CHENKHUNGTEN (environment: PASTECLIP pastes the machine clipboard in AutoCAD, the test
+session's clipboard is empty); W0 (a reference moved to another layer by CHANGE takes its
+attributes along: UbotCAD keeps an attribute on layer 0 as following its reference, a model
+change); DOIBLOCK1 (a mirrored reference is kept as Y scale -1 with rotation 180° where AutoCAD
+keeps X scale -1: the same picture).
 
-Known differences that are the test environment, not UbotCAD:
+ENV, where accoreconsole is the difference:
 
-- CHENKHUNGTEN, LAMKHUNGTEN paste the Windows clipboard (PASTECLIP): AutoCAD pastes whatever
-  the machine holds, UbotCAD's test session has an empty clipboard.
-- R, ZA, ZE send `""` after ZOOM: AutoCAD repeats the last command (the routine itself:
-  "Unknown command") and the script stops; the drawing is unchanged on both sides.
+- AR1: accoreconsole runs the pre-2012 ARRAY (Rectangular/Polar, rows, columns) the routine was
+  written for, and also the pre-2016 REVCLOUD prompts; AutoCAD's ARRAY asks the associative
+  array's prompts, as UbotCAD does.
+- C1, M1, S1 (and WQ before its *error*): the routine gives COPY, MOVE, STRETCH or LINE a number
+  for the second point, a direct distance along the cursor; accoreconsole has no cursor ("Point
+  or option keyword required", "Invalid point").
+- R, ZA, ZE send `""` after ZOOM: AutoCAD repeats the routine (the routine itself: "Unknown
+  command") and the script stops; the drawing is unchanged on both sides.
 - I1–I4 batch print: compared separately (`lpc_ls04_plots`); AutoCAD wrote I1 and I2 (two A3
   sheets each, 1:100 fit, same windows as UbotCAD); I3 and I4 print to the Windows printer,
   whose save dialog accoreconsole cannot answer, so AutoCAD is followed up to the -PLOT answers.
@@ -73,13 +78,27 @@ Known differences that are the test environment, not UbotCAD:
 - A `(defun c:V …)` comes before the alias V.
 - BREAK, PEDIT and OFFSET take an object given by name; STRETCH given a `ssget "C"` set stretches
   with its window; OFFSET of a closed outline goes in or out by where the point is (a point on
-  the outline: out); PEDIT Join of an object starting where the polyline starts turns the
-  polyline round.
+  the outline: out).
 - `entmod`/`entmake` of a block reference to a block the drawing lacks give nil.
 - `entmod` of an INSERT keeps its attributes.
 - A command refusing an input, or ending itself (CHANGE to a missing layer or linetype), stops
   the routine with "Function cancelled" (`oracle/cmd/n`, `h`, `j`).
 - SETVAR CLAYER, CELTYPE, TEXTSTYLE take only names the drawing has.
+
+- (DESYNC round, 28/11) `-INSERT` of a name that is neither a block nor a file ends with
+  `*Invalid*` (the routine stops), instead of taking the next arguments as block names.
+- A word where a command wants a point (`"AcDbEntity"`) stops the routine, as a refused number
+  does.
+- `pause` lasts until the command takes an answer (an unknown MLINE style asks again); MLINE ended
+  by Enter before two points is no cancel.
+- `(command "_xref" …)` answers -XREF's prompts, as the palette command does in AutoCAD.
+- ALL, `ssget "X"` and `ssget "_A"` list the newest object first (`oracle/cmd/o`); `"_A"` is
+  All, not a selection; an interactive `ssget` ended with nothing is nil.
+- `<`, `>`, `<=`, `>=`: nil comes before anything; a number and a string give "bad argument type
+  for compare"; `vl-sort` drops a repeated integer, nil or symbol (`oracle/cmd/s`, `s2`, `s3`).
+- `vlr-beep-reaction`.
+- PEDIT Join of an object starting where the polyline starts puts it in front, turned round
+  (`oracle/cmd/pj`; the first round's rule was read from a run that had picked the other line).
 
 ## Security note
 

@@ -142,6 +142,9 @@ pub struct LispState {
     /// The last errors handed to a routine's own `*error*` (which usually prints nothing of
     /// them), newest last.
     handled: std::collections::VecDeque<String>,
+    /// The previous selection while an interactive `ssget` runs: SELECT ending with nothing
+    /// gives nil, not the selection before it, and leaves that one as it was.
+    ssget_previous: Option<Vec<cadcraft_doc::Handle>>,
 }
 
 /// What a run may use (see [`value`]'s memory notes).
@@ -701,6 +704,13 @@ impl Session {
 
     /// After the running command took an input: a routine paused for it carries on.
     pub(crate) fn lisp_after_command_input(&mut self) {
+        // A `pause` lasts until the command takes an answer: one it refused (an unknown MLINE
+        // style, a word where it wants a point) asks again, still the user's (AutoCAD).
+        let refused = self.command_cancelled && self.running.is_some();
+        if refused && self.lisp.run.as_ref().is_some_and(|r| matches!(r.waiting, Some(Need::Pause))) {
+            self.command_cancelled = false;
+            return;
+        }
         // SELECT of an interactive `ssget` ended: nothing runs, or the command it ran in is back.
         let ended = self.running.as_ref().is_none_or(|r| r.id != "select");
         // A `pause` at "Select objects:" lasts the whole selection, up to its Enter (AutoCAD).

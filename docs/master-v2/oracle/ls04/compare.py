@@ -63,6 +63,21 @@ def acad(path):
     return run, entities, "#KILLED" in t, waiting
 
 
+# Rows where accoreconsole, not UbotCAD, is the difference (checked by hand, see README).
+ENV = {
+    "AR1": "accoreconsole runs the pre-2012 ARRAY (Rectangular/Polar, rows, columns) the routine was written for; AutoCAD's ARRAY asks the associative array's prompts, as UbotCAD does",
+    "C1": "direct distance: the routine gives COPY a number for its second point, which goes along the cursor; accoreconsole has no cursor (Point or option keyword required)",
+    "M1": "direct distance for MOVE's second point (no cursor in accoreconsole)",
+    "S1": "direct distance for STRETCH's second point (no cursor in accoreconsole)",
+    "WQ": "direct distance for LINE's next point (no cursor in accoreconsole)",
+    "R": "the routine sends \"\" after ZOOM: AutoCAD repeats the routine (Unknown command) and the script stops; same drawing",
+    "ZA": "same as R",
+    "ZE": "same as R",
+}
+
+# An input AutoCAD refused, as the last thing it printed.
+REFUSED = re.compile(r"(Requires|Invalid|must be|keyword required|Unable to|Cannot find|not found)[^\n]*\.?\s*$")
+
 ERR = re.compile(r"; error:.*|Cannot invoke \(command\) from \*error\*.*|\*Cancel\*")
 
 
@@ -80,6 +95,9 @@ def main():
         ub_err = sorted(set(m.group(0) for l in log for m in [ERR.search(l)] if m))
         ac_err = sorted(set(m.group(0) for m in ERR.finditer(run)))
         dialog = any(p == "<dialog>" for p, _ in steps)
+        ub_stopped = any("Function cancelled" in l or l.startswith(("#HANDLED", "; error:", "Error:")) for l in log)
+        ac_stopped = "Cannot invoke (command) from *error*" in run or "; error:" in run or bool(REFUSED.search(run.rstrip()))
+        loop_prompt = norm(steps[-1][0] or "").rstrip(":").strip() if looped and steps else ""
         flat = norm(run)
         missing = [p for p, _ in steps if p and p != "<dialog>" and norm(p) and norm(p).rstrip(":").strip() not in flat]
         same_objects = Counter(ue) == Counter(ae)
@@ -95,6 +113,18 @@ def main():
             # Both stopped the routine at the same refused input; accoreconsole then hangs, so
             # there is no AutoCAD dump to compare.
             result = "SAME-CANCELLED"
+        elif waiting and loop_prompt and norm(run).count(loop_prompt) >= 12:
+            # Both asked the same prompt over and over (the scripted answer was a big count).
+            result = "SAME-LOOP"
+        elif "Access Violation" in run:
+            # AutoCAD itself crashed: nothing to compare.
+            result = "ACAD-CRASH"
+        elif waiting and ub_stopped and ac_stopped and "Can't reenter LISP" not in run:
+            # Both stopped the routine at a refused input or in its *error* (AutoCAD 2025 refuses
+            # the handler's (command): "Cannot invoke (command) from *error*").
+            result = "SAME-CANCELLED"
+        elif name in ENV:
+            result = "ENV"
         elif waiting:
             result = "DESYNC"
         elif same_objects and not missing and bool(ub_err) == bool(ac_err):
@@ -118,8 +148,9 @@ def main():
             "only_autocad": " ; ".join(only_ac[:3]),
             "n_only_ub": len(only_ub),
             "n_only_ac": len(only_ac),
+            "note": ENV.get(name, "") if result == "ENV" else "",
         })
-    keys = ["command", "result", "inputs", "looped", "ub_errors", "acad_errors", "prompts_missing_in_acad", "acad_waiting", "n_only_ub", "n_only_ac", "only_ubotcad", "only_autocad"]
+    keys = ["command", "result", "inputs", "looped", "ub_errors", "acad_errors", "prompts_missing_in_acad", "acad_waiting", "n_only_ub", "n_only_ac", "only_ubotcad", "only_autocad", "note"]
     with open(d / "ls04.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=keys)
         w.writeheader()

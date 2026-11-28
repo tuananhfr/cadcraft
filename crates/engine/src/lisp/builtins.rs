@@ -288,11 +288,20 @@ fn lognot(a: &[Value]) -> R {
     Ok(Value::Int(!int(&a[0])?))
 }
 
-/// Numbers compare by value; strings by text.
+/// Numbers compare by value; strings by text; nil comes before anything else (AutoCAD:
+/// `(< nil -5)` and `(< nil "")` are T, so `vl-sort` puts the nils of a list first). Other
+/// pairs (a number and a string, symbols, lists) can't be compared.
 fn compare(a: &Value, b: &Value) -> Result<std::cmp::Ordering, LispError> {
+    use std::cmp::Ordering;
     match (a, b) {
+        (Value::Nil, Value::Nil) => Ok(Ordering::Equal),
+        (Value::Nil, _) => Ok(Ordering::Less),
+        (_, Value::Nil) => Ok(Ordering::Greater),
         (Value::Str(x), Value::Str(y)) => Ok(x.cmp(y)),
-        _ => num(a)?.partial_cmp(&num(b)?).ok_or_else(|| LispError::new("bad argument value")),
+        _ => match (a.as_number(), b.as_number()) {
+            (Some(x), Some(y)) => x.partial_cmp(&y).ok_or_else(|| LispError::new("bad argument value")),
+            _ => Err(LispError::new(format!("bad argument type for compare: {} {}", to_text(a, true), to_text(b, true)))),
+        },
     }
 }
 
@@ -1195,6 +1204,15 @@ fn vl_sort(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
     if let Some(e) = err {
         return Err(e);
     }
+    // AutoCAD drops an item that is the very atom before it: equal integers, nils, symbols, the
+    // same string object; equal reals, strings typed twice and lists stay.
+    items.dedup_by(|y, x| match (&*x, &*y) {
+        (Value::Int(p), Value::Int(q)) => p == q,
+        (Value::Nil, Value::Nil) => true,
+        (Value::Sym(p), Value::Sym(q)) => p == q,
+        (Value::Str(p), Value::Str(q)) => Arc::ptr_eq(p, q),
+        _ => false,
+    });
     Ok(Flow::Value(Value::list(items)))
 }
 
@@ -1524,6 +1542,8 @@ static BUILTINS: &[Builtin] = &[
     pure!("VL-CATCH-ALL-ERROR-P", vl_catch_all_error_p),
     pure!("VL-CATCH-ALL-ERROR-MESSAGE", vl_catch_all_error_message),
     pure!("VL-LOAD-COM", noop),
+    // The reactor callback that beeps; routines call it to flag a wrong answer. No sound here.
+    pure!("VLR-BEEP-REACTION", noop),
     pure!("GC", noop),
     pure!("REDRAW", noop),
     pure!("VER", ver),

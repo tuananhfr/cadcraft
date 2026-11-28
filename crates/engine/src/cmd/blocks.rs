@@ -652,11 +652,14 @@ impl InsertM {
         Ok(Step::Continue)
     }
 
-    /// Block `name` chosen: collect its attribute prompts and ask for the insertion point.
-    fn choose(&mut self, s: &mut Session, name: &str) -> Result<()> {
+    /// Block `name` chosen: collect its attribute prompts and ask for the insertion point. A
+    /// name that is neither a block nor a file ends the command, as AutoCAD's `*Invalid*` does
+    /// (a routine's `(command "insert" …)` then stops with "Function cancelled"): false.
+    fn choose(&mut self, s: &mut Session, name: &str) -> Result<bool> {
         let Some(b) = s.doc()?.block(name).cloned() else {
-            s.echo(format!("Block \"{name}\" not found."));
-            return Ok(());
+            s.echo(format!("Block \"{name}\" not found: no block or \"{name}.dwg\" in the search path."));
+            s.echo("*Invalid*");
+            return Ok(false);
         };
         self.attdefs = if self.explode {
             Vec::new()
@@ -675,16 +678,18 @@ impl InsertM {
         s.doc_mut()?.header.set_str("INSNAME", &b.name);
         self.name = Some(b.name.clone());
         self.stage = InsStage::Point;
-        Ok(())
+        Ok(true)
     }
 
-    /// Define the block from a file, then choose it; a file that can't be read is reported.
-    fn choose_file(&mut self, s: &mut Session, f: &insert_file::FileRef) -> Result<()> {
+    /// Define the block from a file, then choose it; a file that can't be read is reported and
+    /// ends the command (false).
+    fn choose_file(&mut self, s: &mut Session, f: &insert_file::FileRef) -> Result<bool> {
         match f.define(s) {
             Ok(name) => self.choose(s, &name),
             Err(e) => {
                 s.echo(e.to_string());
-                Ok(())
+                s.echo("*Invalid*");
+                Ok(false)
             }
         }
     }
@@ -752,23 +757,26 @@ impl Interactive for InsertM {
                 // `*name`: insert exploded.
                 self.explode = n.starts_with('*');
                 let n = n.strip_prefix('*').map_or(n.as_str(), str::trim).to_string();
-                match insert_file::file_ref(s, &n) {
+                let found = match insert_file::file_ref(s, &n) {
                     Some(f) if f.ask_redefine(s) => {
                         self.file = Some(f);
                         self.stage = InsStage::Redefine;
+                        true
                     }
                     Some(f) => self.choose_file(s, &f)?,
                     None => self.choose(s, &n)?,
+                };
+                if !found {
+                    return Ok(Step::Cancel);
                 }
             }
             InsStage::Redefine => {
                 // Yes defines the block from the file; No (the default) inserts the existing block.
                 let Some(f) = self.file.take() else { return Ok(Step::Continue) };
                 let yes = matches!(&i, Input::Keyword(k) | Input::Text(k) if k.trim().to_ascii_lowercase().starts_with('y'));
-                if yes {
-                    self.choose_file(s, &f)?;
-                } else {
-                    self.choose(s, &f.name)?;
+                let found = if yes { self.choose_file(s, &f)? } else { self.choose(s, &f.name)? };
+                if !found {
+                    return Ok(Step::Cancel);
                 }
             }
             InsStage::Point => match i {

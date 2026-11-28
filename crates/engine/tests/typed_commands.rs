@@ -87,10 +87,9 @@ fn change_point_moves_line_ends_and_edits_text_and_circles() {
     let mut s = drawing();
     eval(&mut s, r#"(command "_.line" "0,5" "10,5" "") (setq ln2 (entlast))"#);
     // AutoCAD: each line's nearer end moves to 12,3; the text and the circle ignore the point
-    // and ask (all Enter here but the new text).
-    // Here the circle comes first (radius: Enter), then the text (point, style, height and
-    // rotation: Enter; new text).
-    eval(&mut s, r#"(command "change" "all" "" "12,3" "" "" "" "" "" "world")"#);
+    // and ask (all Enter here but the new text), newest first as ALL lists them (`oracle/cmd/c`):
+    // the text (point, style, height and rotation: Enter; new text), then the circle (radius).
+    eval(&mut s, r#"(command "change" "all" "" "12,3" "" "" "" "" "world" "")"#);
     assert!(s.current_prompt().is_none(), "{:?} {:?}", s.current_prompt().map(|p| p.message), &s.log[s.log.len().saturating_sub(12)..]);
     assert_eq!(group(&mut s, "ln", 10), "(0.0 0.0 0.0)");
     assert_eq!(group(&mut s, "ln", 11), "(12.0 3.0 0.0)");

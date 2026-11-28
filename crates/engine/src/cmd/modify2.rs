@@ -260,10 +260,11 @@ pub(crate) fn pedit_join(s: &mut Session, h: Handle, others: &[Handle], fuzz: f6
             v.extend(chain.segs);
             chain.segs = v;
         } else {
-            // Both start at the same point: AutoCAD turns the polyline round and goes on along
-            // the object (a line from its start stays as drawn).
-            chain = chain.reversed();
-            chain.segs.extend(c.segs);
+            // Both start at the same point: the object goes in front, turned round; the
+            // polyline keeps its direction (AutoCAD, `oracle/cmd/pj`).
+            let mut v = c.reversed().segs;
+            v.extend(chain.segs);
+            chain.segs = v;
         }
         joined.push(oh);
     }

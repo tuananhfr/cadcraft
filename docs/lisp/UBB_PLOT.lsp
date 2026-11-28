@@ -101,12 +101,15 @@
   (initget "All Select")
   (setq choice (getkword "\nFrames [All/Select] <Select>: "))
   (setq selected (if (= choice "All") (ssget "X" '((0 . "INSERT"))) (ssget '((0 . "INSERT")))))
-  (setq kept (ssadd) i 0)
+  (setq kept (ssadd))
   (if selected
     (progn
       (if (> (sslength selected) 10000) (ubb:fail "Selection exceeds 10000 INSERTs"))
+      ; ssget "X" lists the newest object first (AutoCAD): All walks it backwards, so the sheets
+      ; come in drawing order.
+      (setq i (if (= choice "All") (1- (sslength selected)) 0))
       (repeat (sslength selected)
-        (setq entity (ssname selected i) i (1+ i))
+        (setq entity (ssname selected i) i (if (= choice "All") (1- i) (1+ i)))
         (if (ubb:template (ubb:effective-name entity)) (ssadd entity kept)))))
   kept)
 

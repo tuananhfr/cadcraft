@@ -1,0 +1,17 @@
+(command "_.line" "0,0" "1000,0" "")
+(command "_.line" "0,0" "0,1000" "")
+(command "_.circle" "5000,500" "300")
+(entmake (list (cons 0 "TEXT") (list 10 0. 2000. 0.) (cons 40 100.) (cons 1 "A1")))
+(defun ord (ss / i r) (setq i 0 r "") (repeat (sslength ss) (setq r (strcat r " " (cdr (assoc 0 (entget (ssname ss i)))))) (setq i (1+ i))) r)
+(princ (strcat "\n#X" (ord (ssget "_X"))))
+(princ (strcat "\n#A" (ord (ssget "_A"))))
+(princ (strcat "\n#W" (ord (ssget "_C" '(-100 -100) '(6000 3000)))))
+(setq ss (ssget))
+ALL
+
+(princ (strcat "\n#U" (ord ss)))
+(command "_.select" "ALL" "")
+(princ (strcat "\n#P" (ord (ssget "_P"))))
+(princ "\n#END")
+_.QUIT
+Y

@@ -516,8 +516,8 @@ fn pedit_takes_a_line_by_name_and_joins() {
         cadcraft_doc::EntityKind::LwPolyline(p) => Some(p.vertices.iter().map(|v| (v.p.x, v.p.y)).collect()),
         _ => None,
     }).collect();
-    // Both start at 0,0: the polyline is turned round (AutoCAD, `oracle/ls04` NN).
-    assert_eq!(polys, [vec![(10.0, 0.0), (0.0, 0.0), (0.0, 10.0)]]);
+    // Both start at 0,0: the other line goes in front, turned round (AutoCAD, `oracle/cmd/pj`).
+    assert_eq!(polys, [vec![(0.0, 10.0), (0.0, 0.0), (10.0, 0.0)]]);
     assert_eq!(s.doc().unwrap().model.iter().count(), 1);
 }
 
@@ -843,4 +843,92 @@ fn xdata_is_listed_when_asked_and_kept_by_entmod() {
     assert_eq!(ok(&mut s, r#"(assoc -3 (entget e '("LPC")))"#), r#"(-3 ("LPC" (1000 . "x") (1070 . 7)))"#);
     ok(&mut s, r#"(entmod (append (entget e) (list (list -3 (list "LPC" (cons 1000 "y"))))))"#);
     assert_eq!(ok(&mut s, r#"(assoc -3 (entget e '("LPC")))"#), r#"(-3 ("LPC" (1000 . "y")))"#);
+}
+
+#[test]
+fn insert_of_a_missing_block_stops_the_routine() {
+    let mut s = session();
+    // AutoCAD: no block and no file of that name is *Invalid*; the other arguments don't
+    // become block names one after another.
+    let r = ok(&mut s, "(vl-catch-all-error-message (vl-catch-all-apply '(lambda () (command \"_.-insert\" \"nosuch\" \"0,0\" 1 1 0)) nil))");
+    assert_eq!(r, "\"Function cancelled\"");
+    assert!(s.running.is_none());
+    assert!(!s.log.iter().any(|l| l.contains("Block \"0,0\"")), "{:?}", s.log);
+}
+
+#[test]
+fn a_word_where_a_command_wants_a_point_stops_the_routine() {
+    let mut s = session();
+    s.cmdline("(command \"_.line\" \"0,0\" \"10,0\" \"\")").unwrap();
+    let r = ok(&mut s, "(vl-catch-all-error-message (vl-catch-all-apply '(lambda () (command \"_.rotate\" (entlast) \"\" \"AcDbEntity\" \"0,0\" \"30\")) nil))");
+    assert_eq!(r, "\"Function cancelled\"");
+    assert_eq!(ok(&mut s, "(cdr (assoc 11 (entget (entlast))))"), "(10.0 0.0 0.0)");
+}
+
+#[test]
+fn a_pause_lasts_until_the_command_takes_an_answer() {
+    let mut s = session();
+    // An unknown MLINE style at a paused prompt asks again, still the user's; Enter keeps the
+    // current style and the routine goes on.
+    s.cmdline("(command \"_.mline\" \"_st\" pause \"0,0\" \"10,0\" \"\")").unwrap();
+    s.cmdline("nosuch").unwrap();
+    assert!(s.lisp_running());
+    assert_eq!(s.running.as_ref().map(|r| r.id.as_str()), Some("mline"));
+    s.input(crate::Input::Enter).unwrap();
+    assert!(!s.lisp_running() && s.running.is_none());
+    assert!(s.doc().unwrap().model.iter().any(|e| matches!(&e.kind, cadcraft_doc::EntityKind::MLine(_))));
+}
+
+#[test]
+fn ssget_lists_the_newest_object_first() {
+    let mut s = session();
+    s.cmdline("(command \"_.line\" \"0,0\" \"10,0\" \"\")").unwrap();
+    s.cmdline("(command \"_.circle\" \"50,0\" \"5\")").unwrap();
+    s.cmdline("(command \"_.line\" \"0,5\" \"10,5\" \"\")").unwrap();
+    s.cmdline("(command \"_.circle\" \"80,0\" \"5\")").unwrap();
+    let order = "(progn (setq i 0 r nil) (repeat (sslength ss) (setq r (cons (cdr (assoc 0 (entget (ssname ss i)))) r) i (1+ i))) (reverse r))";
+    let want = "(\"CIRCLE\" \"LINE\" \"CIRCLE\" \"LINE\")";
+    assert_eq!(ok(&mut s, &format!("(setq ss (ssget \"X\")) {order}")), want);
+    assert_eq!(ok(&mut s, &format!("(setq ss (ssget \"_A\")) {order}")), want);
+    // ALL at the selection prompt of an interactive ssget.
+    s.cmdline("(setq ss (ssget))").unwrap();
+    s.cmdline("all").unwrap();
+    s.input(crate::Input::Enter).unwrap();
+    assert_eq!(ok(&mut s, order), want);
+}
+
+#[test]
+fn an_interactive_ssget_ended_with_nothing_is_nil() {
+    let mut s = session();
+    s.cmdline("(command \"_.line\" \"0,0\" \"10,0\" \"\")").unwrap();
+    s.cmdline("(command \"_.select\" \"all\" \"\")").unwrap();
+    s.cmdline("(sssetfirst nil nil)").unwrap();
+    s.cmdline("(setq ss (ssget))").unwrap();
+    s.input(crate::Input::Enter).unwrap();
+    assert_eq!(ok(&mut s, "ss"), "nil");
+    // The previous selection is the one before it.
+    assert_eq!(ok(&mut s, "(sslength (ssget \"P\"))"), "1");
+}
+
+#[test]
+fn nil_compares_before_anything_and_vl_sort_drops_the_same_atom() {
+    let mut s = session();
+    // AutoCAD 2025 (accoreconsole).
+    assert_eq!(ok(&mut s, "(list (< nil -5) (< nil \"\") (> nil -5) (< nil nil) (<= nil nil) (> 1 nil) (< \"A1\" nil))"), "(T T nil nil T T nil)");
+    assert_eq!(ok(&mut s, "(vl-sort-i '(nil nil nil \"A1\" nil \"A-01\") '<)"), "(4 2 1 0 5 3)");
+    assert_eq!(ok(&mut s, "(vl-sort '(nil \"b\" nil \"a\") '<)"), "(nil \"a\" \"b\")");
+    assert_eq!(ok(&mut s, "(vl-sort '(3 1 2 3 1) '<)"), "(1 2 3)");
+    assert_eq!(ok(&mut s, "(vl-sort '(1.5 1.5 2.0 1 1.0) '<)"), "(1 1.0 1.5 1.5 2.0)");
+    assert_eq!(ok(&mut s, "(vl-sort '(\"b\" \"a\" \"b\") '<)"), "(\"a\" \"b\" \"b\")");
+    assert_eq!(ok(&mut s, "(vl-catch-all-error-message (vl-catch-all-apply '< '(1 \"a\")))"), "\"bad argument type for compare: 1 \\\"a\\\"\"");
+}
+
+#[test]
+fn xref_from_a_routine_takes_the_command_line_options() {
+    let mut s = session();
+    // (command "_xref" "_R" "kt*") answers -XREF: no xref matches, and "kt*" is not a command.
+    s.cmdline("(command \"_xref\" \"_R\" \"kt*\")").unwrap();
+    assert!(s.running.is_none());
+    assert!(!s.log.iter().any(|l| l.to_ascii_lowercase().contains("unknown command")), "{:?}", s.log);
+    assert_eq!(ok(&mut s, "(vlr-beep-reaction)"), "nil");
 }

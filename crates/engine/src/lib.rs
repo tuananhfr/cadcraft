@@ -772,6 +772,9 @@ pub struct Session {
     /// The running command refused the last input, or ended by cancelling itself (or Esc): a
     /// routine's `(command …)` that fed it stops with "Function cancelled", as in AutoCAD.
     pub(crate) command_cancelled: bool,
+    /// A routine's `(command …)` is typing: a word a point prompt can't take is refused
+    /// rather than handed to the command as text.
+    pub(crate) typed_by_lisp: bool,
     /// A selection mode typed at "Select objects" (W, C, F, WP, CP) collecting its points.
     pub select_mode: Option<select::SelectMode>,
     /// SIngle typed at "Select objects": the next selection ends the prompt.
@@ -864,6 +867,7 @@ impl Session {
             preselect_crossings: Vec::new(),
             lisp_crossing: None,
             command_cancelled: false,
+            typed_by_lisp: false,
             select_mode: None,
             select_single: false,
             select_remove_once: false,
@@ -1368,6 +1372,7 @@ impl Session {
         if self.lisp_input(input.clone()) {
             return Ok(());
         }
+        self.command_cancelled = false;
         let r = self.input_to_command(input);
         self.lisp_after_command_input();
         r
@@ -1475,7 +1480,12 @@ impl Session {
                 let d = self.doc()?;
                 let store = d.space(&space);
                 let picked = match tl.as_str() {
-                    "all" => store.map(|s| s.iter().filter(|e| d.is_visible(e)).map(|e| e.handle).collect()),
+                    // Newest first, as AutoCAD lists ALL (`ssname` 0 is the last object drawn).
+                    "all" => store.map(|s| {
+                        let mut hs: Vec<Handle> = s.iter().filter(|e| d.is_visible(e)).map(|e| e.handle).collect();
+                        hs.sort_unstable_by(|a, b| b.cmp(a));
+                        hs
+                    }),
                     "l" | "last" => store.and_then(|s| s.last()).map(|e| vec![e.handle]),
                     "p" | "previous" => Some(self.state()?.previous_selection.clone()),
                     _ => None,
@@ -1957,6 +1967,11 @@ impl Session {
                 let dir = (c - base).normalized();
                 let dir = if dir == Vec2::ZERO { Vec2::X } else { dir };
                 return self.input(Input::Point(base + dir * dist));
+            }
+            // A word that is neither a point nor one of the prompt's keywords ("AcDbEntity" from a
+            // routine): refused, as AutoCAD refuses it (a routine's `command` then stops).
+            if self.typed_by_lisp && !prompt.accept.text && !prompt.accept.number && !prompt.accept.select && !prompt.raw {
+                return Err(EngineError::Other("Point or option keyword required.".into()));
             }
         }
         self.input(Input::Text(tt.to_string()))

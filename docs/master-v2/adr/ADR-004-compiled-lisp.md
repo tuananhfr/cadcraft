@@ -72,5 +72,10 @@ run without sources, recorded in this ADR before any work starts. Until then LS-
   (CMDECHO…), `entget` groups and extended data, `(ssget)` inside a running command, `pause` at
   "Select objects", `c:` commands against aliases, a refused input stopping the routine with
   "Function cancelled", `entmod` of a block reference, SETVAR of a missing layer.
+- 28/11, the 29 commands whose prompts parted from AutoCAD's: `-INSERT` of a missing block ends
+  with `*Invalid*`, a word where a point is wanted and a refused `pause` answer behave as in
+  AutoCAD, `(command "_xref")` takes -XREF's options, selection sets list the newest object first,
+  nil compares before anything in `<`, `vl-sort` drops repeated atoms, `vlr-beep-reaction`, PEDIT
+  Join of two pieces starting at one point. None of the 29 is left.
 - At load the library runs `(load "C:/WINDOWS/system32/cdsptbae.vlx" "")` (security note in
   `oracle/ls04/README.md`).

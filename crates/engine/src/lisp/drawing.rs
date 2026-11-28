@@ -62,6 +62,19 @@ fn items(p: &PickSet) -> Vec<Handle> {
 
 // ---------------- command ----------------
 
+/// A command whose plain name opens a palette runs in its command-line form from `(command)`,
+/// as in AutoCAD: `(command "_xref" "_R" "kt*")` answers -XREF's prompts.
+fn command_line_form(name: &str) -> String {
+    let bare = name.trim().trim_start_matches(['_', '.']);
+    if bare.starts_with('-') {
+        return name.to_string();
+    }
+    match crate::cmd::resolve_alias(&bare.to_ascii_lowercase()).as_str() {
+        "xref" => format!("{}-xref", &name.trim()[..name.trim().len() - bare.len()]),
+        _ => name.to_string(),
+    }
+}
+
 /// `(command arg…)`: arguments go to the command line as typed input: a string starts a command
 /// or answers a prompt ("" is Enter), a number or a point is entered, an entity name or a
 /// selection set picks objects, and `pause` waits for the user. A command not finished by the
@@ -86,15 +99,24 @@ pub fn command(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
                 }
             }
             Value::Str(s) => {
-                let r = if ctx.s.running.is_none() {
-                    if s.trim().is_empty() { Ok(()) } else { ctx.s.start(s) }
+                let answering = ctx.s.running.is_some();
+                let r = if !answering {
+                    if s.trim().is_empty() { Ok(()) } else { ctx.s.start(&command_line_form(s)) }
                 } else if s.is_empty() {
                     ctx.s.input(Input::Enter)
                 } else {
-                    ctx.s.typed(s)
+                    ctx.s.typed_by_lisp = true;
+                    let r = ctx.s.typed(s);
+                    ctx.s.typed_by_lisp = false;
+                    r
                 };
                 if let Err(e) = r {
                     ctx.s.echo(e.to_string());
+                    // A prompt that can't take the text ("AcDbEntity" for a point) stops the
+                    // routine; an unknown command name does not (AutoCAD).
+                    if answering {
+                        ctx.s.command_cancelled = true;
+                    }
                 }
             }
             Value::Int(_) | Value::Real(_) => {
@@ -106,6 +128,7 @@ pub fn command(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
                     };
                     if let Err(e) = ctx.s.typed(&text) {
                         ctx.s.echo(e.to_string());
+                        ctx.s.command_cancelled = true;
                     }
                 }
             }
@@ -713,8 +736,18 @@ pub fn ssget(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
         }
     };
     let space = s.state().map(|st| st.edit_space()).unwrap_or(Space::Model);
+    // "X" and "A" list the newest object first, as AutoCAD does.
+    let newest_first = |mut v: Vec<Handle>| {
+        v.sort_unstable_by(|a, b| b.cmp(a));
+        v
+    };
     let mut found: Vec<Handle> = match mode.as_deref() {
-        Some("X") => all(s, true),
+        Some("X") => newest_first(all(s, true)),
+        // All: what ALL at "Select objects" takes (this space, on layers that are on and thawed).
+        Some("A") => {
+            let Ok(d) = s.doc() else { return Ok(Flow::Value(Value::Nil)) };
+            newest_first(d.space(&space).map(|st| st.iter().filter(|e| d.is_visible(e)).map(|e| e.handle).collect()).unwrap_or_default())
+        }
         Some("L") => {
             let order = handles_in_order(ctx);
             order.last().copied().into_iter().collect()
@@ -724,7 +757,14 @@ pub fn ssget(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
         // not left selected.
         Some(SELECTED) => {
             ctx.s.set_selection(Vec::new());
-            ctx.s.state().map(|st| st.previous_selection.clone()).unwrap_or_default()
+            let got = ctx.s.state().map(|st| st.previous_selection.clone()).unwrap_or_default();
+            if let Some(before) = ctx.s.lisp.ssget_previous.take()
+                && got.is_empty()
+                && let Ok(st) = ctx.s.state_mut()
+            {
+                st.previous_selection = before;
+            }
+            got
         }
         Some("I") => ctx.s.selection(),
         Some("W") | Some("C") => {
@@ -754,7 +794,7 @@ pub fn ssget(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
                 }
             }
         }
-        Some(":S") | Some("A") | None => {
+        Some(":S") | None => {
             let implied = ctx.s.selection();
             if !implied.is_empty() {
                 implied
@@ -803,12 +843,17 @@ fn interactive_ssget(ctx: &mut Ctx<'_>, filter: Option<Value>) -> Result<Flow, L
         }
         ctx.s.suspended = ctx.s.running.take();
     }
+    let before = ctx.s.state_mut().map(|st| std::mem::take(&mut st.previous_selection)).unwrap_or_default();
     if let Err(e) = ctx.s.start("select") {
         if ctx.s.running.is_none() {
             ctx.s.running = ctx.s.suspended.take();
         }
+        if let Ok(st) = ctx.s.state_mut() {
+            st.previous_selection = before;
+        }
         return Err(LispError::new(e.to_string()));
     }
+    ctx.s.lisp.ssget_previous = Some(before);
     let f = super::eval::lookup(ctx.env, &super::value::Sym::new("SSGET"));
     // When SELECT ends, its objects are the previous selection.
     let mut args = vec![Value::str(SELECTED)];

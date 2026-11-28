@@ -12,7 +12,8 @@ use serde_json::{Value, json};
 use support::frames::{anon_dynamic, frame_block, place};
 use support::lpc_fixture::lpc_like_drawing;
 
-const INSERTS: &str = r#"(ssget "X" '((0 . "INSERT")))"#;
+/// The drawing's references in drawing order (`ssget "X"` lists the newest first, as AutoCAD).
+const INSERTS: &str = r#"(progn (setq ubb-ss (ssadd) ubb-e (entnext)) (while ubb-e (if (= (cdr (assoc 0 (entget ubb-e))) "INSERT") (ssadd ubb-e ubb-ss)) (setq ubb-e (entnext ubb-e))) ubb-ss)"#;
 
 fn setup() -> Session {
     static HOOKS: Once = Once::new();

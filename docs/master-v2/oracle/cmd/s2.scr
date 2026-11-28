@@ -1,0 +1,14 @@
+(defun tr (f) (setq r (vl-catch-all-apply f nil)) (princ (strcat "\n#R " (vl-prin1-to-string (if (vl-catch-all-error-p r) (vl-catch-all-error-message r) r)))))
+(tr '(lambda () (list (< nil -5) (< nil 0) (> nil -5) (< nil "") (> nil "") (< nil nil) (= nil 0) (<= nil nil) (>= nil 0) (> 1 nil))))
+(tr '(lambda () (list (< 'a 'b) (< "a" 'b))))
+(tr '(lambda () (list (< 1 "a") (< "a" 1))))
+(tr '(lambda () (list (< '(1) 2))))
+(tr '(lambda () (vl-sort '(3 1 2 3 1) '<)))
+(tr '(lambda () (vl-sort '("b" "a" "b") '<)))
+(tr '(lambda () (vl-sort-i '(2 1 2 1) '<)))
+(tr '(lambda () (vl-sort-i '(2 1 2 1) '>)))
+(tr '(lambda () (vl-sort '((1 . "a") (1 . "b")) '(lambda (x y) (< (car x) (car y))))))
+(tr '(lambda () (vl-sort-i '("b" "a" "b") '(lambda (x y) (< x y)))))
+(princ "\n#END")
+_.QUIT
+Y

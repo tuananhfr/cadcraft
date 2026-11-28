@@ -1,0 +1,33 @@
+﻿menu utilities loaded.
+Command:
+Command:
+Command:
+Command: (defun tr (f) (setq r (vl-catch-all-apply f nil)) (princ (strcat "\n#R " (vl-prin1-to-string (if (vl-catch-all-error-p r) (vl-catch-all-error-message r) r)))))
+TR
+Command: (tr '(lambda () (list (< nil -5) (< nil 0) (> nil -5) (< nil "") (> nil "") (< nil nil) (= nil 0) (<= nil nil) (>= nil 0) (> 1 nil))))
+#R (T T nil T nil nil nil T nil T)"\n#R (T T nil T nil nil nil T nil T)"
+Command: (tr '(lambda () (list (< 'a 'b) (< "a" 'b))))
+#R "bad argument type for compare: A B""\n#R \"bad argument type for compare: A B\""
+Command: (tr '(lambda () (list (< 1 "a") (< "a" 1))))
+#R "bad argument type for compare: 1 \"a\"""\n#R \"bad argument type for compare: 1 \\\"a\\\"\""
+Command: (tr '(lambda () (list (< '(1) 2))))
+#R "bad argument type for compare: (1) 2""\n#R \"bad argument type for compare: (1) 2\""
+Command: (tr '(lambda () (vl-sort '(3 1 2 3 1) '<)))
+#R (1 2 3)"\n#R (1 2 3)"
+Command: (tr '(lambda () (vl-sort '("b" "a" "b") '<)))
+#R ("a" "b" "b")"\n#R (\"a\" \"b\" \"b\")"
+Command: (tr '(lambda () (vl-sort-i '(2 1 2 1) '<)))
+#R (3 1 2 0)"\n#R (3 1 2 0)"
+Command: (tr '(lambda () (vl-sort-i '(2 1 2 1) '>)))
+#R (2 0 3 1)"\n#R (2 0 3 1)"
+Command: (tr '(lambda () (vl-sort '((1 . "a") (1 . "b")) '(lambda (x y) (< (car x) (car y))))))
+#R ((1 . "a") (1 . "b"))"\n#R ((1 . \"a\") (1 . \"b\"))"
+Command: (tr '(lambda () (vl-sort-i '("b" "a" "b") '(lambda (x y) (< x y)))))
+#R (1 2 0)"\n#R (1 2 0)"
+Command: (princ "\n#END")
+#END"\n#END"
+Command: _.QUIT
+Y
+Really want to discard all changes to drawing? <N> Y
+LogFilePath has been restored to ''.
+

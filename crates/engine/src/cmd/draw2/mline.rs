@@ -199,13 +199,9 @@ impl Interactive for MlineM {
                 }
                 Ok(Step::Continue)
             }
-            Input::Enter => {
-                if self.pts.len() >= 2 {
-                    self.finish(s, false)
-                } else {
-                    Ok(Step::Cancel)
-                }
-            }
+            // Enter ends the command; before two points it draws nothing and is no cancel, so a
+            // routine's (command "mline" … "") goes on (AutoCAD).
+            Input::Enter => self.finish(s, false),
             _ => Ok(Step::Continue),
         }
     }

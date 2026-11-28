@@ -1,0 +1,136 @@
+﻿menu utilities loaded.
+Command:
+Command:
+Command:
+Command: (defun vx (e / r) (foreach g (entget e) (if (= (car g) 10) (setq r (cons (list (cadr g) (caddr g)) r)))) (reverse r))
+VX
+Command: (command "_.line" "0,0" "10,0" "")
+_.line
+Specify first point: 0,0
+Specify next point or [Undo]: 10,0
+Specify next point or [Undo]:
+Command: nil
+Command: (setq l1 (entlast))
+<Entity name: 28a1d5694f0>
+Command: (command "_.line" "0,0" "0,10" "")
+_.line
+Specify first point: 0,0
+Specify next point or [Undo]: 0,10
+Specify next point or [Undo]:
+Command: nil
+Command: (command "_.pedit" l1 "_y" "_j" "_all" "" "")
+_.pedit
+Select polyline or [Multiple]:
+Object selected is not a polyline
+Do you want to turn it into one? <Y> _y
+Enter an option [Close/Join/Width/Edit vertex/Fit/Spline/Decurve/Ltype gen/Reverse/Undo]: _j
+Select objects: _all 2 found
+Select objects:
+1 segments added to polyline
+Enter an option [Close/Join/Width/Edit vertex/Fit/Spline/Decurve/Ltype gen/Reverse/Undo]:
+Command: nil
+Command: (princ (strcat "\n#A " (vl-prin1-to-string (vx (entlast)))))
+#A ((0.0 10.0) (0.0 0.0) (10.0 0.0))"\n#A ((0.0 10.0) (0.0 0.0) (10.0 0.0))"
+Command: (command "_.erase" "_all" "")
+_.erase
+Select objects: _all 1 found
+Select objects:
+Command: nil
+Command: (command "_.line" "0,0" "10,0" "")
+_.line
+Specify first point: 0,0
+Specify next point or [Undo]: 10,0
+Specify next point or [Undo]:
+Command: nil
+Command: (command "_.line" "0,0" "0,10" "")
+_.line
+Specify first point: 0,0
+Specify next point or [Undo]: 0,10
+Specify next point or [Undo]:
+Command: nil
+Command: (setq l2 (entlast))
+<Entity name: 28a1d569540>
+Command: (command "_.pedit" l2 "_y" "_j" "_all" "" "")
+_.pedit
+Select polyline or [Multiple]:
+Object selected is not a polyline
+Do you want to turn it into one? <Y> _y
+Enter an option [Close/Join/Width/Edit vertex/Fit/Spline/Decurve/Ltype gen/Reverse/Undo]: _j
+Select objects: _all 2 found
+Select objects:
+1 segments added to polyline
+Enter an option [Close/Join/Width/Edit vertex/Fit/Spline/Decurve/Ltype gen/Reverse/Undo]:
+Command: nil
+Command: (princ (strcat "\n#B " (vl-prin1-to-string (vx (entlast)))))
+#B ((10.0 0.0) (0.0 0.0) (0.0 10.0))"\n#B ((10.0 0.0) (0.0 0.0) (0.0 10.0))"
+Command: (command "_.erase" "_all" "")
+_.erase
+Select objects: _all 1 found
+Select objects:
+Command: nil
+Command: (command "_.line" "10,0" "0,0" "")
+_.line
+Specify first point: 10,0
+Specify next point or [Undo]: 0,0
+Specify next point or [Undo]:
+Command: nil
+Command: (setq l1 (entlast))
+<Entity name: 28a1d569560>
+Command: (command "_.line" "0,0" "0,10" "")
+_.line
+Specify first point: 0,0
+Specify next point or [Undo]: 0,10
+Specify next point or [Undo]:
+Command: nil
+Command: (command "_.pedit" l1 "_y" "_j" "_all" "" "")
+_.pedit
+Select polyline or [Multiple]:
+Object selected is not a polyline
+Do you want to turn it into one? <Y> _y
+Enter an option [Close/Join/Width/Edit vertex/Fit/Spline/Decurve/Ltype gen/Reverse/Undo]: _j
+Select objects: _all 2 found
+Select objects:
+1 segments added to polyline
+Enter an option [Close/Join/Width/Edit vertex/Fit/Spline/Decurve/Ltype gen/Reverse/Undo]:
+Command: nil
+Command: (princ (strcat "\n#C " (vl-prin1-to-string (vx (entlast)))))
+#C ((10.0 0.0) (0.0 0.0) (0.0 10.0))"\n#C ((10.0 0.0) (0.0 0.0) (0.0 10.0))"
+Command: (command "_.erase" "_all" "")
+_.erase
+Select objects: _all 1 found
+Select objects:
+Command: nil
+Command: (command "_.line" "0,0" "10,0" "")
+_.line
+Specify first point: 0,0
+Specify next point or [Undo]: 10,0
+Specify next point or [Undo]:
+Command: nil
+Command: (setq l1 (entlast))
+<Entity name: 28a1d569590>
+Command: (command "_.line" "0,10" "0,0" "")
+_.line
+Specify first point: 0,10
+Specify next point or [Undo]: 0,0
+Specify next point or [Undo]:
+Command: nil
+Command: (command "_.pedit" l1 "_y" "_j" "_all" "" "")
+_.pedit
+Select polyline or [Multiple]:
+Object selected is not a polyline
+Do you want to turn it into one? <Y> _y
+Enter an option [Close/Join/Width/Edit vertex/Fit/Spline/Decurve/Ltype gen/Reverse/Undo]: _j
+Select objects: _all 2 found
+Select objects:
+1 segments added to polyline
+Enter an option [Close/Join/Width/Edit vertex/Fit/Spline/Decurve/Ltype gen/Reverse/Undo]:
+Command: nil
+Command: (princ (strcat "\n#D " (vl-prin1-to-string (vx (entlast)))))
+#D ((0.0 10.0) (0.0 0.0) (10.0 0.0))"\n#D ((0.0 10.0) (0.0 0.0) (10.0 0.0))"
+Command: (princ "\n#END")
+#END"\n#END"
+Command: _.QUIT
+Y
+Really want to discard all changes to drawing? <N> Y
+LogFilePath has been restored to ''.
+
