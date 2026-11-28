@@ -149,6 +149,11 @@ pub fn command(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
         // The command refused this input or cancelled itself at it: the routine stops (AutoCAD),
         // rather than the rest of the arguments answering other prompts or starting commands.
         if std::mem::take(&mut ctx.s.command_cancelled) {
+            // The command still asking again goes too.
+            if ctx.s.running.is_some() {
+                let _ = ctx.s.input(Input::Cancel);
+                ctx.s.command_cancelled = false;
+            }
             return Err(LispError::new("Function cancelled"));
         }
     }

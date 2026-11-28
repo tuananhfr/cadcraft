@@ -892,6 +892,20 @@ fn a_mirrored_reference_has_its_x_scale_negated() {
 }
 
 #[test]
+fn linetype_set_loads_from_the_library_or_stops_the_routine() {
+    let mut s = session();
+    // AutoCAD: a linetype not loaded is loaded from acad.lin; one not there is refused and
+    // asked again, so the routine stops ("Function cancelled").
+    s.cmdline("(command \"_.-linetype\" \"_s\" \"DASHED\" \"\")").unwrap();
+    assert_eq!(ok(&mut s, "(getvar \"CELTYPE\")"), "\"DASHED\"");
+    let r = ok(&mut s, "(vl-catch-all-error-message (vl-catch-all-apply '(lambda () (command \"_.-linetype\" \"_s\" \"ketcau-1\" \"\")) nil))");
+    assert_eq!(r, "\"Function cancelled\"");
+    assert!(s.log.iter().any(|l| l.contains("Linetype \"ketcau-1\" not found in acad.lin.")), "{:?}", s.log);
+    assert!(s.running.is_none());
+    assert_eq!(ok(&mut s, "(getvar \"CELTYPE\")"), "\"DASHED\"");
+}
+
+#[test]
 fn a_word_where_a_command_wants_a_point_stops_the_routine() {
     let mut s = session();
     s.cmdline("(command \"_.line\" \"0,0\" \"10,0\" \"\")").unwrap();

@@ -108,7 +108,7 @@ fn mline_command_line_style_option() {
     };
     assert_eq!((m.style.as_str(), m.def.elements.len()), ("Triple", 3));
     assert_eq!(s.doc().unwrap().header.str("CMLSTYLE", ""), "Triple");
-    assert!(s.cmdline("mline st nosuch").is_err() || s.log.iter().any(|l| l.contains("Cannot find")));
+    assert!(s.cmdline("mline st nosuch").is_err() || s.log.iter().any(|l| l.contains("Multiline style nosuch not found in acad.mln.")));
 }
 
 #[test]

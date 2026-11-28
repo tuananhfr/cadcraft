@@ -53,7 +53,7 @@ G,SAME-OBJECTS-ERR-DIFF,6,
 G2,SAME,3,
 GC,SAME-OBJECTS-ERR-DIFF,5,
 GCC,SAME-OBJECTS-ERR-DIFF,4,
-GDS,DIALOG,3,
+GDS,SAME,3,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values"
 GDT,ACAD-CRASH,3,AutoCAD crashes (Access Violation) at the scripted answers
 H,SAME-OBJECTS-ERR-DIFF,2,
 HEDAM,SAME-CANCELLED,8,
@@ -72,9 +72,9 @@ LANHTO,SAME-CANCELLED,3,
 M1,ENV,4,direct distance for MOVE's second point (no cursor in accoreconsole)
 MANG,SAME-CANCELLED,6,
 MAY,SAME-CANCELLED,2,
-MONGBANG,DIALOG,2,
-MONGCOC,DIALOG,2,
-MONGDON,DIALOG,2,
+MONGBANG,SAME-CANCELLED,2,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values; both stop at the missing block file tenck.dwg (*Invalid*)"
+MONGCOC,SAME-OBJECTS-ERR-DIFF,2,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values; both stop at (setvar ""CLAYER"" ""ketcau-8""), a layer the drawing lacks"
+MONGDON,SAME-CANCELLED,2,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values; both stop at the missing block file Tenckn.dwg (*Invalid*)"
 MR1,SAME-CANCELLED,4,
 NN,SAME-OBJECTS-ERR-DIFF,2,
 PL1,SAME-OBJECTS-ERR-DIFF,2,
@@ -105,23 +105,23 @@ SAPTK,ACAD-CRASH,14,AutoCAD crashes (Access Violation) in the second MOVE
 SBT,SAME,3,
 SC1,SAME-CANCELLED,4,
 SG,SAME-OBJECTS-ERR-DIFF,2,
-SUABIEN,DIALOG,1,
+SUABIEN,SAME,1,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values"
 SUATHUOCTINH,SAME-OBJECTS-ERR-DIFF,4,
 SV,SAME,2,
-T1,DIALOG,3,
-TAS,DIALOG,5,
-TATD,DIALOG,4,
+T1,SAME,3,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values"
+TAS,SAME-OBJECTS-ERR-DIFF,5,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values; both stop at (setvar ""CLAYER"" ""ketcau-6"")"
+TATD,SAME-CANCELLED,4,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values; both stop at -LINETYPE Set ketcau-1, not in acad.lin (fixed 28/11: UbotCAD went on)"
 TB,SAME,5,
 TC,SAME,3,
-TDS,DIALOG,5,
+TDS,SAME-OBJECTS-ERR-DIFF,5,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values; both stop at (setvar ""CLAYER""), a layer the drawing lacks"
 TG,SAME,3,
 THONGKEDAM,SAME-OBJECTS-ERR-DIFF,3,
 THONGKELANHTO,SAME-OBJECTS-ERR-DIFF,3,
 TK,SAME,10,
 TKBMA,SAME-CANCELLED,5,
-TKDAM,DIALOG,2,
+TKDAM,SAME,2,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values"
 TKK,SAME,8,
-TKMB,DIALOG,2,
+TKMB,SAME,2,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values"
 TKMC,SAME,4,
 TKMCTUBANPHIM,SAME,6,
 TKNHAN,SAME,3,
@@ -129,21 +129,21 @@ TL,SAME,1,
 TOADOHECOC,SAME-OBJECTS-ERR-DIFF,3,
 TSA,SAME-LOOP,24,both ask the diameter again after a value not in the list (vlr-beep-reaction)
 TSD,SAME-LOOP,24,as TSA
-TSRD,DIALOG,5,
-TSRD2,DIALOG,4,
+TSRD,SAME-CANCELLED,5,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values; both stop at -LINETYPE Set ketcau-3 (fixed 28/11)"
+TSRD2,SAME-CANCELLED,4,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values; both stop at -LINETYPE Set ketcau-3 (fixed 28/11)"
 TT,SAME,2,
 TTK,SAME,7,
 V,SAME,4,
-VC,DIALOG,4,
+VC,SAME-OBJECTS-ERR-DIFF,4,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values; both stop at (setvar ""CLAYER""), a layer the drawing lacks"
 VCB,SAME-OBJECTS-ERR-DIFF,4,
-VCC,DIALOG,2,
-VD,DIALOG,2,
-VDB,DIALOG,1,
+VCC,DIFF,2,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values; the dialog's pile block name is empty, so -INSERT takes the fixture block kt, whose attribute prompt takes the routine's next ""_insert""; then AutoCAD repeats VCC on the Enter (""Unknown command"") and waits at a window corner for the point; UbotCAD ignores Enter and points at Command:"
+VD,SAME,2,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values"
+VDB,SAME-CANCELLED,1,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values; both stop at MLINE style D100D, not loaded; AutoCAD then opens its own Load multiline style file dialog"
 VE0,SAME,2,
-VTMCD,DIALOG,5,
-VTMCDAM,DIALOG,4,
-VTMCN,DIALOG,6,
-W0,SAME,2,"fixed 28/11: a reference moved to another layer leaves its attributes on the layer they were given"
+VTMCD,SAME-CANCELLED,5,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values; both stop at -LINETYPE Set ketcau-1 (fixed 28/11)"
+VTMCDAM,SAME-CANCELLED,4,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values; both stop at -LINETYPE Set ketcau-1 (fixed 28/11)"
+VTMCN,SAME-CANCELLED,6,"AutoCAD GUI 28/11 (gui.ps1), dialog answered OK: the dialog shows the same values; both stop at -LINETYPE Set ketcau-1 (fixed 28/11)"
+W0,SAME,2,fixed 28/11: a reference moved to another layer leaves its attributes on the layer they were given
 W1,SAME-CANCELLED,2,
 W2,SAME-CANCELLED,2,
 W3,SAME-CANCELLED,2,

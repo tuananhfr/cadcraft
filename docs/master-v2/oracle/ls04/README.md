@@ -26,18 +26,19 @@ gets it with the first dimension, and the library moves objects to it (W0…W9).
 ## Results (28/11, after the DESYNC round)
 
 See `results.csv` (`compare.py` and `run.ps1` are the scripts used; the `.scr` files are not
-kept: they name the private library's path). All 167 commands were run again on both sides:
+kept: they name the private library's path). All 167 commands were run again on both sides; the
+20 that open a DCL dialog were then run in AutoCAD with its GUI (below), so the table counts them
+in their classes:
 
 | Class | Commands | Meaning |
 |---|---|---|
-| SAME | 44 | Same objects, layers and blocks after the command; the same prompts asked |
-| SAME-OBJECTS-ERR-DIFF | 46 | Same drawing; one side printed an error the other did not |
-| SAME-CANCELLED | 41 | Both stopped the routine at the same refused input ("Function cancelled"), or both went into its `*error*`; accoreconsole hangs after it, so there is no dump |
+| SAME | 50 | Same objects, layers and blocks after the command; the same prompts asked |
+| SAME-OBJECTS-ERR-DIFF | 50 | Same drawing; one side printed an error the other did not |
+| SAME-CANCELLED | 50 | Both stopped the routine at the same refused input ("Function cancelled"), or both went into its `*error*`; accoreconsole hangs after it, so there is no dump |
 | SAME-LOOP | 4 | Both ask the same prompt again and again (PL12A, PL7A: the scripted count was 100; TSA, TSD: a diameter not in the list) |
-| DIALOG | 20 | The command opens a DCL dialog: accoreconsole shows none, so AutoCAD can't be driven the same way |
 | ENV | 7 | The difference is accoreconsole's, not UbotCAD's (below) |
 | ACAD-CRASH | 2 | AutoCAD crashed (Access Violation): GDT, SAPTK |
-| DIFF | 2 | The drawings differ: CHENKHUNGTEN, DOIBLOCK1 (below) |
+| DIFF | 3 | The drawings differ: CHENKHUNGTEN, DOIBLOCK1, VCC (below) |
 | SAME-OBJECTS-PROMPT-DIFF | 1 | ZD: same drawing; ZOOM Dynamic asks for its view box in AutoCAD |
 
 No DESYNC is left: the 29 of the first round were UbotCAD differences (fixed, listed below) or
@@ -49,12 +50,45 @@ releases did too.
 The 2 DIFF: CHENKHUNGTEN (environment: PASTECLIP pastes the machine clipboard in AutoCAD, the test
 session's clipboard is empty); DOIBLOCK1 (the mirrored attribute: UbotCAD right-justifies it at
 the mirrored end, AutoCAD keeps it left-justified and moves it by its text width in txt.shx,
-which UbotCAD's Standard font measures wider; the same footprint for the same font).
+which UbotCAD's Standard font measures wider; the same footprint for the same font); VCC (in the
+dialogs below).
 
 Fixed 28/11 after the full run: W0 (an attribute takes its reference's layer when inserted,
 from a definition on layer 0, and keeps it when the reference goes to another layer by CHANGE,
 CHPROP, the properties or entmod; renaming or merging a layer moves the attributes on it);
 DOIBLOCK1's reference (MIRROR stores X scale -1, as AutoCAD, not Y -1 turned 180°).
+
+### The 20 dialogs: AutoCAD with its GUI (28/11)
+
+accoreconsole shows no DCL dialog, so these were run in `acad.exe` by `gui.ps1`: the same script
+(with LOGFILEON for the command line), AutoCAD started minimized and not activated, and each
+dialog of that process (window class `adesk_dlg…`) read (its controls, a PrintWindow picture of the
+window alone) and answered with its default button, a WM_COMMAND posted to it. No screen capture,
+no foreground change, no mouse or keyboard input. UbotCAD's run answers the same dialogs OK
+(`D` lines in its result: each edit box, toggle, radio button and list with its value).
+`compare.py DIR --gui` compares them like the other commands; `dialogs.py DIR` compares the
+dialogs' values. AutoCAD with its GUI drops the rest of a script when a routine fails, so a run
+where both sides stopped the routine has no AutoCAD dump (SAME-CANCELLED).
+
+- The dialogs: all 20 show the same title and the same values, tile for tile, in UbotCAD and in
+  AutoCAD (`dialogs.py`). VDB opens a second window in AutoCAD: its own "Load multiline style from
+  file" after the routine failed at MLINE's style D100D.
+- The drawings: 6 SAME (GDS, SUABIEN, T1, TKDAM, TKMB, VD); 4 SAME-OBJECTS-ERR-DIFF (MONGCOC,
+  TAS, TDS, VC: both stop at `(setvar "CLAYER")` of a layer the drawing lacks; AutoCAD refuses the
+  `*error*`'s `(command)`); 9 SAME-CANCELLED (MONGBANG, MONGDON: a block file not found; TATD,
+  TSRD, TSRD2, VTMCD, VTMCDAM, VTMCN: `-LINETYPE` Set of a linetype not loaded; VDB: MLINE
+  style D100D not loaded); 1 DIFF, VCC.
+- VCC: the dialog's pile block name is empty, so `(command "_insert" "" pt 1 1 0)` inserts the
+  fixture's block `kt` (INSNAME), whose attribute prompt takes the routine's next `"_insert"`;
+  the arguments after it land on the command prompt. AutoCAD then repeats VCC on the Enter
+  ("Unknown command", as R/ZA/ZE do) and a point there starts a window it waits on; UbotCAD
+  ignores an Enter and points at the command prompt. Left as it is: the routine's own
+  misalignment, not something to copy.
+- Fixed in UbotCAD by this run: `-LINETYPE` Set of a linetype not loaded loads it from the
+  library, as AutoCAD does from acad.lin, and one not there is refused ("Linetype "X" not found
+  in acad.lin. You can use the "Load" option…"), so a routine stops there ("Function
+  cancelled"; UbotCAD went on); a command that refuses a routine's answer is cancelled with the
+  routine, not left asking; MLINE's style prompt words a missing style as AutoCAD does.
 
 ENV, where accoreconsole is the difference:
 

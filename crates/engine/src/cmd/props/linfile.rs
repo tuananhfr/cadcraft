@@ -256,6 +256,17 @@ impl Interactive for DashLinetype {
             Ask::Set if t == "?" => Self::list(s),
             Ask::Set if t.is_empty() => self.ask = Ask::Option,
             Ask::Set => {
+                // As AutoCAD: a linetype not loaded comes from the library (acad.lin); one not
+                // there either is refused and asked again (a routine's (command) stops there).
+                let loaded = |s: &Session| s.doc().is_ok_and(|d| t.eq_ignore_ascii_case("ByLayer") || t.eq_ignore_ascii_case("ByBlock") || d.linetype(&t).is_some());
+                if !loaded(s) {
+                    let _ = super::run_linetype(s, &json!({ "load": t }));
+                }
+                if !loaded(s) {
+                    let lib = if s.doc()?.header.i64("MEASUREMENT", 0) == 1 { "acadiso.lin" } else { "acad.lin" };
+                    s.echo(format!("Linetype \"{t}\" not found in {lib}.\nYou can use the \"Load\" option to load it from another file."));
+                    return Err(crate::EngineError::Other(format!("linetype \"{t}\" not found")));
+                }
                 if let Err(e) = super::run_linetype(s, &json!({ "current": t })) {
                     s.echo(e.to_string());
                 }

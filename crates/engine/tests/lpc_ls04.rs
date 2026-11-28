@@ -117,6 +117,8 @@ fn answer(s: &Session, asked: &mut std::collections::HashMap<String, usize>, poi
 /// One command: its transcript (prompt, answer), the dump after it, the errors it printed.
 struct Run {
     steps: Vec<(String, String)>,
+    /// What each dialog showed when it was answered OK, after the step it is: its tiles' values.
+    dialogs: Vec<(usize, String)>,
     looped: bool,
     log: String,
     dump: String,
@@ -136,6 +138,7 @@ fn run(bytes: &[u8], name: &str) -> Run {
     let mut points = 0;
     let _ = s.cmdline(name);
     let mut looped = false;
+    let mut dialogs = Vec::new();
     while let Some((prompt, text)) = answer(&s, &mut asked, &mut points) {
         if steps.len() >= MAX_INPUTS {
             looped = true;
@@ -146,6 +149,9 @@ fn run(bytes: &[u8], name: &str) -> Run {
             break;
         }
         if prompt == "<dialog>" {
+            if let Some(d) = s.lisp_dialog() {
+                dialogs.push((steps.len(), shown(d)));
+            }
             s.lisp_dialog_event("accept", None, cadcraft_engine::lisp::dcl::REASON_SELECTED);
         } else {
             let _ = s.cmdline(&text);
@@ -158,7 +164,30 @@ fn run(bytes: &[u8], name: &str) -> Run {
         log.push_str(e);
     }
     let dump = output(&eval(&mut s, DUMP));
-    Run { steps, looped, log, dump }
+    Run { steps, dialogs, looped, log, dump }
+}
+
+/// A dialog as it is answered: its name and label, then each edit box, toggle, radio button,
+/// popup list and list box with its value (a list's, the item chosen), in layout order.
+fn shown(d: &cadcraft_engine::lisp::dcl::Active) -> String {
+    let mut t = format!("{}|{}", d.name, d.root.label());
+    for tile in d.root.walk() {
+        let Some(key) = tile.key() else { continue };
+        let kind = tile.kind.as_str();
+        if !matches!(kind, "edit_box" | "toggle" | "radio_button" | "popup_list" | "list_box") {
+            continue;
+        }
+        let v = d.values.get(key).cloned().unwrap_or_default();
+        let v = match (kind, d.lists.get(key)) {
+            ("popup_list" | "list_box", Some(items)) => {
+                let item = v.trim().parse::<usize>().ok().and_then(|i| items.get(i)).cloned().unwrap_or_default();
+                format!("{v}:{item}")
+            }
+            _ => v,
+        };
+        let _ = write!(t, "|{kind} {key}={v}");
+    }
+    t
 }
 
 /// The accoreconsole script that replays a run: the same drawing, the command, the answers.
@@ -210,8 +239,11 @@ fn lpc_ls04_record() {
         }
         let r = run(&bytes, name);
         let mut t = String::new();
-        for (p, a) in &r.steps {
+        for (i, (p, a)) in r.steps.iter().enumerate() {
             let _ = writeln!(t, "P {p}\nA {a}");
+            for (_, d) in r.dialogs.iter().filter(|(at, _)| *at == i) {
+                let _ = writeln!(t, "D {d}");
+            }
         }
         if r.looped {
             t.push_str("#LOOP\n");

@@ -169,7 +169,11 @@ impl Interactive for MlineM {
                         return Ok(Step::Continue);
                     }
                     if !t.is_empty() {
-                        self.style = style_named(s, t)?;
+                        // AutoCAD's words (it names its acad.mln with its folder).
+                        self.style = style_named(s, t).map_err(|_| {
+                            other(format!("Multiline style {t} not found in acad.mln.
+You can use the \"MLSTYLE\" command to load it from another file."))
+                        })?;
                         s.doc_mut()?.header.set_str("CMLSTYLE", &self.style.name);
                     }
                 }

@@ -1,6 +1,8 @@
 """LS-04: compare each LPC command's UbotCAD run (NAME.ub.txt) with AutoCAD's replay (NAME.acad.txt).
 
-python -I compare.py DIR  -> DIR/ls04.csv and a summary on stdout.
+python -I compare.py DIR [--gui]  -> DIR/ls04.csv and a summary on stdout.
+--gui: AutoCAD ran with its GUI (gui.ps1) and its DCL dialogs were answered OK, as UbotCAD's
+were: a command with a dialog is compared like the others.
 """
 import csv
 import re
@@ -83,6 +85,7 @@ ERR = re.compile(r"; error:.*|Cannot invoke \(command\) from \*error\*.*|\*Cance
 
 def main():
     d = Path(sys.argv[1])
+    gui = "--gui" in sys.argv[2:]
     rows = []
     for f in sorted(d.glob("*.ub.txt")):
         name = f.name[: -len(".ub.txt")]
@@ -94,7 +97,7 @@ def main():
         run, ae, killed, waiting = acad(a)
         ub_err = sorted(set(m.group(0) for l in log for m in [ERR.search(l)] if m))
         ac_err = sorted(set(m.group(0) for m in ERR.finditer(run)))
-        dialog = any(p == "<dialog>" for p, _ in steps)
+        dialog = not gui and any(p == "<dialog>" for p, _ in steps)
         ub_stopped = any("Function cancelled" in l or l.startswith(("#HANDLED", "; error:", "Error:")) for l in log)
         ac_stopped = "Cannot invoke (command) from *error*" in run or "; error:" in run or bool(REFUSED.search(run.rstrip()))
         loop_prompt = norm(steps[-1][0] or "").rstrip(":").strip() if looped and steps else ""
@@ -107,6 +110,10 @@ def main():
             result = "UB-DUMP-FAILED"
         elif dialog:
             result = "DIALOG"
+        elif gui and killed and ub_stopped and ac_stopped:
+            # AutoCAD with its GUI drops the rest of a script when a routine fails, so there is
+            # no dump: both stopped the routine at the same place.
+            result = "SAME-CANCELLED"
         elif killed:
             result = "ACAD-HUNG"
         elif waiting.endswith("Function cancelled") and any("Function cancelled" in l for l in log):
