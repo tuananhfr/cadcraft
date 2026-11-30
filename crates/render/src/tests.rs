@@ -1118,3 +1118,53 @@ fn wide_polyline_centre_line_is_drawn_on_screen_only() {
         assert_eq!(lines(&see_through), 0, "{lt}: a transparent band gets no hairline");
     }
 }
+
+/// AR-CONC's stones are triangles: a 50° and a 355° edge from one point, closed by a 100.45° edge.
+/// The 50° and 100° families step to their next line *downwards* (negative offset across), and their dashes must
+/// shift the matching way, or the edges no longer meet (the stones fell apart into loose strokes).
+#[test]
+fn ar_conc_edges_meet_as_triangles() {
+    use cadcraft_doc::library::PatternLine;
+    // The first three lines AutoCAD wrote for an AR-CONC hatch (scale 0.1 in a metric drawing), as
+    // the DXF holds them: offsets in drawing axes, turned into the line's own axes as on reading.
+    let fam = |angle: f64, origin: (f64, f64), offset: (f64, f64), dashes: [f64; 2]| {
+        let delta = Vec2::new(offset.0, offset.1).rotate(-angle.to_radians());
+        PatternLine { angle, origin, delta: (delta.x, delta.y), dashes: dashes.to_vec() }
+    };
+    let families = [
+        fam(50.0, (0.0, 0.0), (18.2184668996004, -1.5939085538903086), [1.905, -20.955]),
+        fam(355.0, (0.0, 0.0), (-3.524342142496934, 19.105684523903516), [1.524, -16.764058417]),
+        fam(100.4514447, (1.5182007, -0.13282535), (14.694124709035329, 17.51177519121951), [1.61900088, -17.80902446]),
+    ];
+    let runs = |l: &PatternLine| {
+        let h = Hatch {
+            pattern: "AR-CONC".into(),
+            solid: false,
+            loops: Vec::new(),
+            scale: 1.0,
+            angle: 0.0,
+            associative: false,
+            style: 0,
+            elevation: 0.0,
+            gradient: None,
+            origin: Vec2::ZERO,
+            background: None,
+            pattern_lines: vec![l.clone()],
+        };
+        let square = vec![Vec2::new(0.0, 0.0), Vec2::new(200.0, 0.0), Vec2::new(200.0, 200.0), Vec2::new(0.0, 200.0)];
+        crate::hatch::pattern_lines(&cadcraft_doc::Drawing::new_imperial(), &h, &[square], 0.0, None)
+    };
+    let [a, b, c] = [runs(&families[0]), runs(&families[1]), runs(&families[2])];
+    // The pattern's numbers have 7–9 decimals, so lines far from the origin meet to a few 1e-4 (a dash is 1.5–2.9 long).
+    let gap = |p: Vec2, set: &[Vec2]| set.iter().map(|q| p.dist(*q)).fold(f64::INFINITY, f64::min);
+    let near = |p: Vec2, set: &[Vec2]| gap(p, set) < 1e-3;
+    let starts_b: Vec<Vec2> = b.iter().filter_map(|r| r.first().copied()).collect();
+    let ends_c: Vec<Vec2> = c.iter().filter_map(|r| r.last().copied()).collect();
+    let inner = |p: Vec2| p.x > 10.0 && p.x < 190.0 && p.y > 10.0 && p.y < 190.0;
+    let whole: Vec<&Vec<Vec2>> = a.iter().filter(|r| r.len() == 2 && inner(r[0]) && inner(r[1])).collect();
+    assert!(whole.len() > 50, "{} 50° edges", whole.len());
+    for r in whole {
+        assert!(near(r[0], &starts_b), "a 50° edge starting at {:?} has no 355° edge with it ({})", r[0], gap(r[0], &starts_b));
+        assert!(near(r[1], &ends_c), "a 50° edge ending at {:?} has no 100° edge closing it ({})", r[1], gap(r[1], &ends_c));
+    }
+}

@@ -451,7 +451,11 @@ impl Family<'_> {
             hi = Vec2::new(hi.x.min(vb.max.x), hi.y.min(vb.max.y));
             span_cut = Some((vb.min.x, vb.max.x));
         }
-        let shift_per_line = self.delta.rotate(-self.ang).x;
+        // Line k lies k spacings up (+y). A family whose offset steps down (negative perpendicular
+        // part, as AR-CONC's 50° and 46° edges) reaches that line by stepping -k times, so its dashes
+        // shift the other way: taking the along-line part as is broke AR-CONC's triangles apart.
+        let step = self.delta.rotate(-self.ang);
+        let shift_per_line = if step.y < 0.0 { -step.x } else { step.x };
         let k0 = (lo.y / self.spacing).floor() as i64;
         let k1 = (hi.y / self.spacing).ceil() as i64;
         let max_lines = if view.is_some() { MAX_VIEW_FAMILY_LINES } else { MAX_FAMILY_LINES };

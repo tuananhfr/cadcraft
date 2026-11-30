@@ -217,6 +217,47 @@ fn status_icon(p: &egui::Painter, r: Rect, current: bool, used: bool) {
     }
 }
 
+/// `text` cut to fit `max` points: a bound-xref name (`DRAWING$0$LAYER`, `DRAWING|LAYER`) keeps
+/// its own layer name after the drawing's and loses the middle of the drawing name; any other
+/// name loses its end. Each cut is marked "…". `None` when the whole text fits.
+fn fit_text(p: &egui::Painter, text: &str, font: &egui::FontId, max: f32) -> Option<String> {
+    let width = |s: &str| p.layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x;
+    if width(text) <= max {
+        return None;
+    }
+    let (head, tail) = match text.rfind("$0$").or_else(|| text.rfind('|')) {
+        Some(i) if i > 0 => text.split_at(i),
+        _ => (text, ""),
+    };
+    let tail = if width(&format!("…{tail}")) <= max { tail } else { "" };
+    let head: Vec<char> = head.chars().collect();
+    let fits = |k: usize| width(&format!("{}…{tail}", head[..k].iter().collect::<String>())) <= max;
+    // The longest start of the drawing name that still fits with the tail.
+    let (mut lo, mut hi) = (0usize, head.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if fits(mid) { lo = mid } else { hi = mid - 1 }
+    }
+    Some(format!("{}…{tail}", head[..lo].iter().collect::<String>()))
+}
+
+/// `text` drawn left-aligned in `r`, cut to fit ([`fit_text`]) and clipped to it. Returns whether
+/// it was cut, so the caller can show the whole text on hover.
+fn cell_text(p: &egui::Painter, r: Rect, text: &str, color: Color32) -> bool {
+    let font = crate::theme::body();
+    let cut = fit_text(p, text, &font, r.width().max(0.0));
+    p.with_clip_rect(r.intersect(p.clip_rect())).text(r.left_center(), egui::Align2::LEFT_CENTER, cut.as_deref().unwrap_or(text), font, color);
+    cut.is_some()
+}
+
+/// Width of the Name column: the widest name, between 150 and 320 points.
+fn name_column_width(ctx: &egui::Context, layers: &[Layer]) -> f32 {
+    let font = crate::theme::body();
+    let widest =
+        ctx.fonts_mut(|f| layers.iter().map(|l| f.layout_no_wrap(l.name.clone(), font.clone(), Color32::WHITE).size().x).fold(0.0, f32::max));
+    (widest + 12.0).clamp(150.0, 320.0)
+}
+
 fn natural_lower(s: &str) -> String {
     s.to_lowercase()
 }
@@ -250,6 +291,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         .filter(|l| st.filter == 0 || used.contains(&l.name.to_ascii_lowercase()))
         .filter(|l| q.is_empty() || crate_wild(&q, &l.name.to_lowercase()))
         .collect();
+    let name_w = name_column_width(ctx, &shown);
     let title = match &vp {
         Some(_) => crate::tl!("Layer Properties Manager — current viewport"),
         None => "Layer Properties Manager",
@@ -394,7 +436,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                                 }
                                 ui.end_row();
                                 for l in &shown {
-                                    row(ui, l, &cur, &used, vp.as_ref(), &linetypes, &library, &mut st, &mut actions);
+                                    row(ui, l, name_w, &cur, &used, vp.as_ref(), &linetypes, &library, &mut st, &mut actions);
                                     ui.end_row();
                                 }
                             },
@@ -426,6 +468,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
 fn row(
     ui: &mut egui::Ui,
     l: &Layer,
+    name_w: f32,
     cur: &str,
     used: &std::collections::HashSet<String>,
     vp: Option<&(Handle, cadcraft_doc::Viewport)>,
@@ -458,7 +501,7 @@ fn row(
     // Name (double-click or F2-style rename).
     match st.renaming.clone() {
         Some((n, mut buf)) if n.eq_ignore_ascii_case(&name) => {
-            let r = ui.add(egui::TextEdit::singleline(&mut buf).desired_width(150.0).id(egui::Id::new(("lpm_rename", &name))));
+            let r = ui.add(egui::TextEdit::singleline(&mut buf).desired_width(name_w - 8.0).id(egui::Id::new(("lpm_rename", &name))));
             if !r.has_focus() && !r.lost_focus() {
                 r.request_focus();
             }
@@ -474,13 +517,15 @@ fn row(
             }
         }
         _ => {
-            let (nr, r) = ui.allocate_exact_size(vec2(150.0, 20.0), Sense::click());
+            let (nr, r) = ui.allocate_exact_size(vec2(name_w, 20.0), Sense::click());
             if selected {
                 ui.painter().rect_filled(nr, 2.0, t.accent.gamma_multiply(0.45));
             } else if r.hovered() {
                 ui.painter().rect_filled(nr, 2.0, t.control_hover.gamma_multiply(0.5));
             }
-            ui.painter().text(pos2(nr.left() + 4.0, nr.center().y), egui::Align2::LEFT_CENTER, &name, crate::theme::body(), t.text);
+            // A long name (a bound xref's) is cut inside its column, never over the next ones.
+            let cut = cell_text(ui.painter(), Rect::from_min_max(pos2(nr.left() + 4.0, nr.top()), nr.right_bottom() - vec2(4.0, 0.0)), &name, t.text);
+            let r = if cut { r.on_hover_text(&name) } else { r };
             if r.clicked() {
                 st.selected = Some(name.clone());
             }
@@ -533,8 +578,8 @@ fn row(
     }
     // Linetype.
     let lt_resp = ui
-        .allocate_ui(vec2(130.0, 20.0), |ui| {
-            let (r, resp) = ui.allocate_exact_size(vec2(130.0, 20.0), Sense::click());
+        .allocate_ui(vec2(LT_COLUMN, 20.0), |ui| {
+            let (r, resp) = ui.allocate_exact_size(vec2(LT_COLUMN, 20.0), Sense::click());
             if resp.hovered() {
                 ui.painter().rect_filled(r, 2.0, t.control_hover.gamma_multiply(0.5));
             }
@@ -544,8 +589,9 @@ fn row(
                 linetypes.iter().find(|x| x.name.eq_ignore_ascii_case(&l.linetype)),
                 t.text,
             );
-            ui.painter().text(pos2(r.left() + 38.0, r.center().y), egui::Align2::LEFT_CENTER, &l.linetype, crate::theme::body(), t.text);
-            resp
+            let cut =
+                cell_text(ui.painter(), Rect::from_min_max(pos2(r.left() + 38.0, r.top()), r.right_bottom() - vec2(4.0, 0.0)), &l.linetype, t.text);
+            if cut { resp.on_hover_text(&l.linetype) } else { resp }
         })
         .inner;
     egui::Popup::from_toggle_button_response(&lt_resp)
@@ -594,11 +640,10 @@ fn row(
                 ui.painter().rect_filled(r, 2.0, t.control_hover.gamma_multiply(0.5));
             }
             lw_sample(ui.painter(), Rect::from_min_size(pos2(r.left() + 3.0, r.top()), vec2(22.0, r.height())), l.lineweight, t.text);
-            ui.painter().text(
-                pos2(r.left() + 30.0, r.center().y),
-                egui::Align2::LEFT_CENTER,
+            cell_text(
+                ui.painter(),
+                Rect::from_min_max(pos2(r.left() + 30.0, r.top()), r.right_bottom()),
                 crate::i18n::t(&l.lineweight.name()),
-                crate::theme::body(),
                 t.text,
             );
             resp
@@ -701,6 +746,9 @@ fn row(
     }
 }
 
+/// Width of the Linetype column (preview + name).
+const LT_COLUMN: f32 = 160.0;
+
 /// Lower-case names of layers with objects on them.
 fn used_layers(d: &cadcraft_doc::Drawing) -> std::collections::HashSet<String> {
     let mut set = std::collections::HashSet::new();
@@ -757,6 +805,30 @@ mod tests {
         assert!(crate_wild("w*s", "walls"));
         assert!(crate_wild("?alls", "walls"));
         assert!(!crate_wild("x*", "walls"));
+    }
+
+    /// Bound-xref layer names (long, sharing the drawing's name) are cut inside their column and
+    /// keep the layer's own name; short names are drawn whole.
+    #[test]
+    fn long_layer_names_are_cut_keeping_the_layer_name() {
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(Default::default(), |_| {});
+        out.textures_delta.clear();
+        let p = egui::Painter::new(ctx.clone(), egui::LayerId::background(), Rect::EVERYTHING);
+        let font = crate::theme::body();
+        let w = |s: &str| p.layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x;
+        assert_eq!(fit_text(&p, "A-WALL", &font, 150.0), None);
+        let bound = "25136_MR.TRUNG - HOÀI ĐỨC - triển khai - p.a chốt lần cuối$0$A-WALL-HATCH";
+        let cut = fit_text(&p, bound, &font, 200.0).expect("too long for 200 points");
+        assert!(cut.starts_with("25136") && cut.ends_with("…$0$A-WALL-HATCH"), "{cut}");
+        assert!(w(&cut) <= 200.0, "{cut} is {} wide", w(&cut));
+        let xref = fit_text(&p, "A very long drawing name used as an xref|A-DOOR", &font, 120.0).expect("cut");
+        assert!(xref.ends_with("…|A-DOOR") && w(&xref) <= 120.0, "{xref}");
+        let plain = fit_text(&p, "A plain layer name that is far too long for its column", &font, 100.0).expect("cut");
+        assert!(plain.starts_with("A plain") && plain.ends_with('…') && w(&plain) <= 100.0, "{plain}");
+        // Too narrow even for the tail: the start is kept.
+        let narrow = fit_text(&p, bound, &font, 40.0).expect("cut");
+        assert!(narrow.ends_with('…') && w(&narrow) <= 40.0, "{narrow}");
     }
 
     /// Issue #29: just opening the dialog must not grow its window frame after frame.
