@@ -322,13 +322,18 @@ fn bad_values_are_refused_and_change_nothing() {
     let editable: Vec<(&str, bool)> = ps.iter().map(|p| (p.name.as_str(), p.editable)).collect();
     assert_eq!(editable, [("Visibility1", true), ("Width", true), ("Size", true)]);
     for (name, value) in
-        [("Visibility1", "Ajar"), ("Size", "Huge"), ("Width", "wide"), ("Width", "0"), ("Width", "-3"), ("Width", "inf"), ("Nope", "x"), ("", "")]
+        [("Visibility1", "Ajar"), ("Size", "Huge"), ("Width", "wide"), ("Width", "-3"), ("Width", "inf"), ("Nope", "x"), ("", "")]
     {
         assert!(cadcraft_doc::dynblock::set_property(&mut d, h("80"), name, value).is_err(), "{name}={value}");
     }
     assert!(cadcraft_doc::dynblock::set_property(&mut d, h("30"), "Visibility1", "Open").is_err(), "not a reference");
     assert!(cadcraft_doc::dynblock::set_property(&mut d, h("FFFF"), "Visibility1", "Open").is_err());
     assert_eq!(d, before);
+    // A distance of 0 is a value, as AutoCAD takes it (the LPC VD.dll sets lengths to 0): here
+    // Width's list (30, 32, 36) gives the nearest, 30.
+    cadcraft_doc::dynblock::set_property(&mut d, h("80"), "Width", "0").unwrap();
+    let width = cadcraft_doc::dynblock::custom_properties(&d, h("80")).unwrap().1.into_iter().find(|p| p.name == "Width").unwrap();
+    assert_eq!(width.value.parse::<f64>().unwrap(), 30.0);
 }
 
 /// The ends of the lines of the block reference `insert` shows, in block coordinates.

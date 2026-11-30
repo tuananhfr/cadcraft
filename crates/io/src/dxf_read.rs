@@ -489,7 +489,7 @@ fn entity(kind: &str, tags: &[Tag]) -> Option<(Common, EntityKind)> {
             center: t.p(10),
             width: t.fd(40, 1.0),
             height: t.fd(41, 1.0),
-            view_center: Vec2::new(t.fd(12, 0.0), t.fd(22, 0.0)),
+            view_center: viewport_center(&t),
             view_height: t.fd(45, 1.0),
             id: t.i(69).unwrap_or(0) as u32,
             locked: t.i(90).unwrap_or(0) & 16384 != 0,
@@ -529,6 +529,26 @@ fn entity(kind: &str, tags: &[Tag]) -> Option<(Common, EntityKind)> {
 
 /// An ACAD_TABLE entity: sizes, cell texts and merges (DXF Reference), plus CADCraft's
 /// title/header flags, text height and style name from xdata when present.
+/// A paper-space viewport's view centre in the world. DXF gives it (12/22) in display
+/// coordinates, whose origin is the view target (17/27/37) and which the view twist (51) turns:
+/// a drawing far from the origin keeps a small centre and a large target. Viewports keep the
+/// centre in the world (CADCraft writes no target), so a plan view's target is added here; a
+/// view in another direction keeps the centre as given.
+fn viewport_center(t: &T) -> Vec2 {
+    let center = Vec2::new(t.fd(12, 0.0), t.fd(22, 0.0));
+    let target = t.p(17);
+    let dir = Vec3::new(t.fd(16, 0.0), t.fd(26, 0.0), t.fd(36, 1.0));
+    let plan = dir.z > 0.0 && dir.x.hypot(dir.y) <= dir.z * 1e-6;
+    if !plan || !target.xy().is_finite() || target.xy() == Vec2::ZERO {
+        return center;
+    }
+    // A point q of the world shows at R(twist)(q − target).
+    let twist = t.fd(51, 0.0).to_radians();
+    let (s, c) = (-twist).sin_cos();
+    let world = target.xy() + Vec2::new(center.x * c - center.y * s, center.x * s + center.y * c);
+    if world.is_finite() { world } else { center }
+}
+
 fn acad_table(tags: &[Tag]) -> Table {
     const MAX_CELLS: usize = 1_000_000;
     let start = tags.iter().position(|x| x.code == 100 && x.str() == "AcDbTable").unwrap_or(0);
@@ -1015,7 +1035,7 @@ struct Rx {
     pstyles: HashMap<String, String>,
     /// Upper-case block name → associative array parameters from its BLOCK_RECORD.
     block_arrays: HashMap<String, cadcraft_doc::ArrayParams>,
-    /// LAYER record handle (upper case) → layer name (VIEWPORT group 341 frozen layers).
+    /// LAYER record handle (upper case) → layer name (VIEWPORT group 331 frozen layers).
     layers: HashMap<String, String>,
 }
 
@@ -1188,12 +1208,13 @@ fn entity_extras(kind: &str, tags: &[Tag], h: Handle, k: &mut EntityKind, rx: &m
             }
             rx.mleader_fix.push((h, pending));
         }
-        // CADCraft's VPFROZEN xdata wins; otherwise AutoCAD's group 341 layer handles.
+        // CADCraft's VPFROZEN xdata wins; otherwise the layer handles: group 331 as AutoCAD
+        // writes them, or 341 as CADCraft wrote them before 0.10.43.
         ("VIEWPORT", EntityKind::Viewport(v)) if v.frozen_layers.is_empty() => {
             v.frozen_layers = tags
                 .iter()
                 .take_while(|t| t.code < 1000)
-                .filter(|t| t.code == 341)
+                .filter(|t| t.code == 331 || t.code == 341)
                 .filter_map(|t| rx.layers.get(&t.str().trim().to_ascii_uppercase()).cloned())
                 .collect();
         }

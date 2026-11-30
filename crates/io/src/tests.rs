@@ -809,41 +809,87 @@ fn join(p: &[(String, String)]) -> String {
 }
 
 #[test]
-fn viewport_frozen_layers_written_as_341_handles() {
+fn viewport_frozen_layers_written_as_331_handles() {
     let (_, p) = frozen_vp_dxf();
     let r = vp_record(&p, "2");
     let rec = &p[r];
-    let h341: Vec<&str> = rec.iter().filter(|(c, _)| c == "341").map(|(_, v)| v.as_str()).collect();
-    assert_eq!(h341, vec![layer_handle(&p, "Walls").as_str(), layer_handle(&p, "A B").as_str()]);
-    let last341 = rec.iter().rposition(|(c, _)| c == "341").unwrap();
+    // Group 331, as AutoCAD writes a viewport's frozen layers (341 is not one of its groups).
+    let h331: Vec<&str> = rec.iter().filter(|(c, _)| c == "331").map(|(_, v)| v.as_str()).collect();
+    assert_eq!(h331, vec![layer_handle(&p, "Walls").as_str(), layer_handle(&p, "A B").as_str()]);
+    assert!(!rec.iter().any(|(c, _)| c == "341"));
+    let last331 = rec.iter().rposition(|(c, _)| c == "331").unwrap();
     let x = rec.iter().position(|(c, _)| c == "1001").expect("xdata");
-    assert!(last341 < x, "341 must precede the xdata");
+    assert!(last331 < x, "331 must precede the xdata");
+}
+
+/// AutoCAD's list (331), and CADCraft's before 0.10.43 (341), without the CADCraft xdata; a
+/// handle that names no layer is skipped.
+#[test]
+fn viewport_frozen_layers_read_from_331_or_341_without_xdata() {
+    let (_, p) = frozen_vp_dxf();
+    for code in ["331", "341"] {
+        let r = vp_record(&p, "2");
+        let x = p[r.clone()].iter().position(|(c, _)| c == "1001").unwrap() + r.start;
+        let mut q: Vec<(String, String)> = p[..r.start].to_vec();
+        let mut head: Vec<(String, String)> = p[r.start..x].iter().map(|(c, v)| (if c == "331" { code.to_string() } else { c.clone() }, v.clone())).collect();
+        head.push((code.into(), "FFFFF".into()));
+        q.extend(head);
+        q.extend(p[r.end..].iter().cloned());
+        let back = read_dxf(join(&q).as_bytes()).unwrap();
+        assert_eq!(viewport_frozen(&back, 2), vec!["Walls".to_string(), "A B".to_string()], "{code}");
+    }
+}
+
+/// A viewport of a drawing far from the origin, as AutoCAD writes it: a small centre in display
+/// coordinates (12/22) and the view target (17/27/37) far away. The centre is read in the world.
+#[test]
+fn viewport_center_is_read_in_the_world_from_the_view_target() {
+    let (_, p) = frozen_vp_dxf();
+    let with = |extra: &[(&str, &str)], center: (&str, &str)| {
+        let r = vp_record(&p, "2");
+        let mut q: Vec<(String, String)> = p[..r.start].to_vec();
+        for (c, v) in &p[r.clone()] {
+            match c.as_str() {
+                "12" => q.push((c.clone(), center.0.into())),
+                "22" => q.push((c.clone(), center.1.into())),
+                _ => q.push((c.clone(), v.clone())),
+            }
+        }
+        // Before the xdata: insert after the record's group 45.
+        let at = q.iter().rposition(|(c, _)| c == "45").unwrap() + 1;
+        for (k, (c, v)) in extra.iter().enumerate() {
+            q.insert(at + k, (c.to_string(), v.to_string()));
+        }
+        q.extend(p[r.end..].iter().cloned());
+        let d = read_dxf(join(&q).as_bytes()).unwrap();
+        d.layouts.iter().flat_map(|l| l.entities.iter()).find_map(|e| match &e.kind {
+            EntityKind::Viewport(v) if v.id == 2 => Some(v.view_center),
+            _ => None,
+        }).unwrap()
+    };
+    // The file of the report: target (280508438.05, 30019717.997), plan view.
+    let plan = [("16", "0.0000002980232238769531"), ("26", "0.0"), ("36", "1384857358.815578"), ("17", "280508438.05020046"), ("27", "30019717.996820245"), ("37", "0.0")];
+    let c = with(&plan, ("-280106211.8988272", "-29932831.64134598"));
+    assert!((c.x - 402226.1513732).abs() < 1e-3 && (c.y - 86886.3554742).abs() < 1e-3, "{c:?}");
+    // A twist of 90°: the display x axis is the world's y.
+    let twisted = [("17", "1000.0"), ("27", "2000.0"), ("51", "90.0")];
+    let c = with(&twisted, ("10.0", "0.0"));
+    assert!((c.x - 1000.0).abs() < 1e-9 && (c.y - 1990.0).abs() < 1e-9, "{c:?}");
+    // No target, or a view in another direction: the centre as given.
+    assert_eq!(with(&[], ("5.0", "6.0")), Vec2::new(5.0, 6.0));
+    let side = [("16", "1.0"), ("26", "0.0"), ("36", "0.0"), ("17", "1000.0"), ("27", "2000.0")];
+    assert_eq!(with(&side, ("5.0", "6.0")), Vec2::new(5.0, 6.0));
 }
 
 #[test]
-fn viewport_frozen_layers_read_from_341_without_xdata() {
+fn viewport_frozen_xdata_wins_over_331() {
     let (_, p) = frozen_vp_dxf();
     let r = vp_record(&p, "2");
-    // Strip the CADCraft xdata, and add a 341 to a handle that names no layer.
-    let x = p[r.clone()].iter().position(|(c, _)| c == "1001").unwrap() + r.start;
-    let mut q: Vec<(String, String)> = p[..r.start].to_vec();
-    let mut head = p[r.start..x].to_vec();
-    head.push(("341".into(), "FFFFF".into()));
-    q.extend(head);
-    q.extend(p[r.end..].iter().cloned());
-    let back = read_dxf(join(&q).as_bytes()).unwrap();
-    assert_eq!(viewport_frozen(&back, 2), vec!["Walls".to_string(), "A B".to_string()]);
-}
-
-#[test]
-fn viewport_frozen_xdata_wins_over_341() {
-    let (_, p) = frozen_vp_dxf();
-    let r = vp_record(&p, "2");
-    // Point every 341 at layer 0: the xdata list must still be what is read.
+    // Point every 331 at layer 0: the xdata list must still be what is read.
     let zero = layer_handle(&p, "0");
     let mut q = p.clone();
     for t in &mut q[r] {
-        if t.0 == "341" {
+        if t.0 == "331" {
             t.1 = zero.clone();
         }
     }
@@ -857,7 +903,6 @@ fn viewport_frozen_layers_survive_dwg() {
     let dwg = write(&d, "t.dwg").unwrap();
     let back = read(&dwg, "t.dwg").unwrap();
     assert_eq!(viewport_frozen(&back, 2), vec!["Walls".to_string(), "A B".to_string()]);
-    // Survives via the CADCraft xdata: the DWG converter does not yet carry group 341 itself.
 }
 
 #[test]
