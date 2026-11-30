@@ -723,6 +723,8 @@ pub struct Session {
     pub suspended: Option<Running>,
     pub log: Vec<String>,
     pub last_command: Option<String>,
+    /// The LPC .NET apps NETLOAD has loaded (`cmd::netlpc`): their commands exist from then on.
+    pub netlpc: cmd::netlpc::State,
     /// LASTPOINT.
     pub last_point: Vec2,
     /// The last segment given at a point prompt (its base point and the point): polar angles
@@ -846,6 +848,7 @@ impl Session {
             suspended: None,
             log: Vec::new(),
             last_command: None,
+            netlpc: cmd::netlpc::State::default(),
             last_point: Vec2::ZERO,
             last_segment: None,
             last_polar: None,
@@ -1075,7 +1078,7 @@ impl Session {
 
     /// Run a command with JSON parameters (no dialogs). Records undo when the drawing changes.
     pub fn execute(&mut self, id: &str, params: &Value) -> Result<Value> {
-        let spec = find_command(id).ok_or_else(|| EngineError::UnknownCommand(id.to_string()))?;
+        let spec = find_command(id).or_else(|| cmd::netlpc::find(self, id)).ok_or_else(|| EngineError::UnknownCommand(id.to_string()))?;
         let run = spec.run;
         self.execute_as(id, spec, params, &mut |s, p| run(s, p))
     }
@@ -1242,6 +1245,7 @@ impl Session {
         let dashed = cmd::resolve_alias(&name.trim_start_matches(['_', '.']).to_ascii_lowercase());
         find_command(&dashed).is_some()
             || find_command(&cmd::resolve_alias(&lower)).is_some()
+            || (!name.starts_with('-') && cmd::netlpc::find(self, &lower).is_some())
             || self.lisp_command(&lower).is_some()
             || sysvars::get(self, &lower.to_ascii_uppercase()).is_some()
     }
@@ -1262,7 +1266,16 @@ impl Session {
         // A routine's (defun c:V …) comes before the alias V (AutoCAD reads acad.pgp aliases
         // last), not before a command's own name or a prefixed `_V` / `.V`.
         let lisp_over_alias = !transparent && !name.starts_with(['_', '.', '-']) && find_command(&lower).is_none() && self.lisp_command(&lower).is_some();
-        let spec = if lisp_over_alias { None } else { find_command(&id) };
+        // A command of an app NETLOAD loaded (TD, VD…) comes before a routine and an alias of the
+        // same name, as a .NET command does in AutoCAD; a command's own name still comes first.
+        let net = (!transparent && !name.starts_with('-') && find_command(&lower).is_none()).then(|| cmd::netlpc::find(self, &lower)).flatten();
+        let spec = if net.is_some() {
+            net
+        } else if lisp_over_alias {
+            None
+        } else {
+            find_command(&id)
+        };
         // View and inquiry commands are not the user's work on the drawing; LISP commands and
         // unknown names close the group as before.
         if spec.is_none_or(|c| c.undoable || UNDO_HISTORY_IDS.contains(&c.id)) {

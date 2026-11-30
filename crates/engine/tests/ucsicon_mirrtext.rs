@@ -35,7 +35,7 @@ fn mirrtext_is_a_variable_that_keeps_text_readable() {
 fn autocad_plugin_loaders_say_why_they_do_not_load() {
     let mut s = Session::new();
     for (cmd, word) in [("netload", ".NET"), ("vbaload", "TUB.lsp"), ("arx", "ObjectARX")] {
-        let err = s.execute(cmd, &json!({})).unwrap_err().to_string();
+        let err = s.execute(cmd, &json!({"path": "C:/plugins/Other.dll"})).unwrap_err().to_string();
         assert!(err.contains(word), "{cmd}: {err}");
     }
 }

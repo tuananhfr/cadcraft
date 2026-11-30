@@ -46,6 +46,114 @@ fn a_dropped_lisp_file_loads_and_defines_its_commands() {
     assert_eq!(app.session.log.last().map(String::as_str), Some("hi from lisp"));
 }
 
+/// 0LPC.VLX's H typed in the window: AutoCAD runs the routine's C:H, not HATCH (alias H), and a
+/// command's own name still comes before a routine's.
+#[test]
+fn a_routine_command_comes_before_an_alias_dialog() {
+    let _permissions = Permissions::new();
+    let mut app = CadApp::new(Session::new(), Services::default());
+    app.open_bytes("h.lsp", b"(defun c:h () (princ \"routine H\") (princ))");
+    app.session.cmdline("Y").unwrap();
+    assert_eq!(app.cmdline("H"), None);
+    assert_eq!(app.session.log.last().map(String::as_str), Some("routine H"), "{:?}", app.session.log);
+    assert!(app.session.lisp_defines_command("H"));
+    assert!(!app.session.lisp_defines_command("hatch"));
+}
+
+/// RTS (SHT.dll) typed after NETLOAD opens its form, which comes back after its sample pick;
+/// before NETLOAD it is unknown.
+#[test]
+fn rts_opens_its_form_once_sht_dll_is_loaded() {
+    let mut app = CadApp::new(Session::new(), Services::default());
+    assert!(app.cmdline("RTS").is_some());
+    assert_eq!(app.ui.dialog, None);
+    let dir = std::env::temp_dir().join(format!("ubotcad-rts-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dll = dir.join("SHT.dll");
+    std::fs::write(&dll, b"MZ ... BSJB ... accoremgd").unwrap();
+    app.session.execute("netload", &serde_json::json!({"path": dll.to_string_lossy()})).unwrap();
+    assert_eq!(app.cmdline("RTS"), None);
+    assert_eq!(app.ui.dialog.as_deref(), Some(cadcraft_ui_egui::rtsdlg::DIALOG));
+    // Thép mẫu: the form hides while the pick runs, and comes back when it ends.
+    app.ui.dialog = None;
+    app.rts_picking = true;
+    app.start("rts");
+    app.session.input(cadcraft_engine::Input::Keyword("Sample".into())).unwrap();
+    cadcraft_ui_egui::rtsdlg::resume(&mut app);
+    assert_eq!(app.ui.dialog, None);
+    app.session.input(cadcraft_engine::Input::Enter).unwrap();
+    cadcraft_ui_egui::rtsdlg::resume(&mut app);
+    assert_eq!(app.ui.dialog.as_deref(), Some(cadcraft_ui_egui::rtsdlg::DIALOG));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// VC (VC.dll) typed after NETLOAD opens its form; Quét đường hides it while the STORY lines
+/// are selected and brings it back with the stories.
+#[test]
+fn vc_opens_its_form_and_scan_fills_it() {
+    let mut app = CadApp::new(Session::new(), Services::default());
+    let dir = std::env::temp_dir().join(format!("ubotcad-vc-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dll = dir.join("VC.dll");
+    std::fs::write(&dll, b"MZ ... BSJB ... accoremgd").unwrap();
+    app.session.execute("netload", &serde_json::json!({"path": dll.to_string_lossy()})).unwrap();
+    app.session.cmdline(r#"(command "_.-layer" "_m" "STORY" "")"#).unwrap();
+    for y in [0, 3600] {
+        app.session.execute("line", &serde_json::json!({"points": [[0, y], [100, y]]})).unwrap();
+    }
+    assert_eq!(app.cmdline("VC"), None);
+    assert_eq!(app.ui.dialog.as_deref(), Some(cadcraft_ui_egui::vcdlg::DIALOG));
+    app.ui.dialog = None;
+    app.vc_scanning = true;
+    app.start("vc");
+    app.session.input(cadcraft_engine::Input::Keyword("Scan".into())).unwrap();
+    cadcraft_ui_egui::vcdlg::resume(&mut app);
+    assert_eq!(app.ui.dialog, None);
+    assert_eq!(app.cmdline("ALL"), None);
+    assert_eq!(app.cmdline(""), None);
+    cadcraft_ui_egui::vcdlg::resume(&mut app);
+    assert_eq!(app.ui.dialog.as_deref(), Some(cadcraft_ui_egui::vcdlg::DIALOG));
+    assert_eq!(app.session.netlpc.vc.stories.len(), 1);
+    assert_eq!(app.session.netlpc.vc.stories[0].height, "3600");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// PRS (PRS.dll) typed after NETLOAD opens Prokon support; its windows draw with a section table,
+/// an ETABS export and a force table; Quét tiết diện hides the main window until it ends.
+#[test]
+fn prs_windows_open_and_draw() {
+    let mut app = CadApp::new(Session::new(), Services::default());
+    let dir = std::env::temp_dir().join(format!("ubotcad-prs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dll = dir.join("PRS.dll");
+    std::fs::write(&dll, b"MZ ... BSJB ... accoremgd").unwrap();
+    app.session.execute("netload", &serde_json::json!({"path": dll.to_string_lossy()})).unwrap();
+    assert_eq!(app.cmdline("PRS"), None);
+    assert!(app.prs.main);
+    let xml = "<NewDataSet><Program_x0020_Control><a>ETABS</a><v>16.2.0</v><b/><c/><u>KN, m, C</u></Program_x0020_Control>\
+        <Column_x0020_Forces><s>S1</s><c>C1</c><n>1</n><l>TH1</l><st>0</st><p>-10</p><v2>0</v2><v3>0</v3><t>0</t><m2>1</m2><m3>2</m3></Column_x0020_Forces>\
+        <Frame_x0020_Assignments_x0020_-_x0020_Summary><s>S1</s><c>C1</c><n>1</n><t>Column</t><d>Concrete</d><sec>C30X30</sec></Frame_x0020_Assignments_x0020_-_x0020_Summary></NewDataSet>";
+    app.session.execute("prs", &serde_json::json!({"xml": xml})).unwrap();
+    app.session.execute("prs", &serde_json::json!({"forces": "general"})).unwrap();
+    app.session.netlpc.prs.section.push(Default::default());
+    (app.prs.import, app.prs.forces, app.prs.help) = (true, true, true);
+    let ctx = egui::Context::default();
+    let mut out = ctx.run_ui(egui::RawInput::default(), |ui| cadcraft_ui_egui::prsdlg::show(&mut app, ui.ctx()));
+    out.textures_delta.clear();
+    assert!(app.prs.main && app.prs.import && app.prs.forces && app.prs.help);
+    let f = app.session.netlpc.prs.forces.as_ref().unwrap();
+    assert_eq!(f.text(), "1\tC1-S1-TH1\t10\t-2\t-1\t2\t1");
+    // Quét tiết diện: hidden while selecting, back when the selection ends.
+    app.prs.scanning = true;
+    app.start("prs");
+    cadcraft_ui_egui::prsdlg::resume(&mut app);
+    assert!(app.prs.scanning);
+    app.session.input(cadcraft_engine::Input::Enter).unwrap();
+    cadcraft_ui_egui::prsdlg::resume(&mut app);
+    assert!(!app.prs.scanning && app.prs.main);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn a_long_routine_runs_across_frames() {
     let _permissions = Permissions::new();
@@ -217,4 +325,118 @@ fn panel_folder_controls_use_sandbox_commands() {
     assert!(sandbox::write_roots().is_empty());
     assert!(harness.query_by_label("No allowed folders").is_some());
     assert!(harness.state().session.lisp_audit().is_empty());
+}
+
+/// SS (TK.dll) typed after NETLOAD: the rows selected wait for its dialog, filled from the row
+/// when one is selected; Chèn writes it, with the lengths and weights worked out again.
+#[test]
+fn ss_dialog_fills_from_the_row_and_writes_it() {
+    let mut app = CadApp::new(Session::new(), Services::default());
+    let dir = std::env::temp_dir().join(format!("ubotcad-tk-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dll = dir.join("TK.dll");
+    std::fs::write(&dll, b"MZ ... BSJB ... accoremgd").unwrap();
+    app.session.execute("netload", &serde_json::json!({"path": dll.to_string_lossy()})).unwrap();
+    let mut hs = vec![app.session.execute("line", &serde_json::json!({"points": [[0, 0], [10, 0]]})).unwrap()["handles"][0].clone()];
+    for (i, tag) in ["SH", "DK", "SLKC", "SLT", "L1", "L2", "L3", "CD", "SLTB", "TCD", "TKL", "CDTONG"].iter().enumerate() {
+        hs.push(app.session.execute("attdef", &serde_json::json!({"tag": tag, "default": "-", "at": [0, i], "height": 1})).unwrap()["handle"].clone());
+    }
+    app.session.execute("block", &serde_json::json!({"name": "moctrai-ntluyen", "base": [0, 0], "handles": hs, "keep": "delete"})).unwrap();
+    let attribs = serde_json::json!({"SH": "1", "DK": "16", "SLKC": "2", "SLT": "4", "L1": "300", "L2": "5000", "L3": "0"});
+    app.session.execute("insert", &serde_json::json!({"name": "moctrai-ntluyen", "at": [0, 0], "attribs": attribs})).unwrap();
+    assert_eq!(app.cmdline("SS"), None);
+    for input in ["ALL", ""] {
+        app.session.cmdline(input).unwrap();
+    }
+    assert_eq!(app.session.netlpc.tk.ss_queue.len(), 1);
+    let ctx = egui::Context::default();
+    let mut out = ctx.run_ui(egui::RawInput::default(), |ui| cadcraft_ui_egui::ssdlg::show(&mut app, ui.ctx()));
+    out.textures_delta.clear();
+    assert_eq!((app.ss.fields.sh.as_str(), app.ss.fields.l2.as_str(), app.ss.fields.l3.as_str()), ("1", "5000", ""));
+    assert_eq!(app.ss.lengths, [true, true, false]);
+    assert_eq!(cadcraft_ui_egui::ssdlg::calc("5000+350").as_deref(), Some("5350"));
+    app.ss.fields.l2 = "12000".into();
+    cadcraft_ui_egui::ssdlg::commit(&mut app);
+    assert!(app.session.netlpc.tk.ss_queue.is_empty() && app.ss.current.is_none());
+    let d = app.session.doc().unwrap();
+    let cadcraft_doc::EntityKind::Insert(ins) = &d.model.last().unwrap().kind else { panic!() };
+    let a = |t: &str| ins.attribs.iter().find(|x| x.tag == t).unwrap().text.value.clone();
+    assert_eq!([a("L2"), a("CD"), a("SLTB"), a("CDTONG")], ["12000", "13020", "8", "(12300+1*720)"]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// VD (VD.dll) typed after NETLOAD opens its form (each tab and Khai báo dầm giao draw); the
+/// cross beams accepted go back to the support; "Vẽ" asks for the point.
+#[test]
+fn vd_opens_its_form_and_draw_asks_for_the_point() {
+    let mut app = CadApp::new(Session::new(), Services::default());
+    let dir = std::env::temp_dir().join(format!("ubotcad-vd-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dll = dir.join("VD.dll");
+    std::fs::write(&dll, b"MZ ... BSJB ... accoremgd").unwrap();
+    app.session.execute("netload", &serde_json::json!({"path": dll.to_string_lossy()})).unwrap();
+    assert_eq!(app.cmdline("VD"), None);
+    assert_eq!(app.ui.dialog.as_deref(), Some(cadcraft_ui_egui::vddlg::DIALOG));
+    assert_eq!(app.session.netlpc.vd.bars.len(), 4);
+    let ctx = egui::Context::default();
+    for tab in 0..3 {
+        app.vd.tab = tab;
+        if tab == 0 {
+            app.vd.cross = Some((1, app.session.netlpc.vd.cross_rows(1)));
+        }
+        let mut open = true;
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| cadcraft_ui_egui::vddlg::dialog(&mut app, ui.ctx(), &mut open));
+        out.textures_delta.clear();
+        assert!(open);
+    }
+    let rows = app.vd.cross.take().unwrap().1;
+    assert_eq!(rows[1], ["400", "700", "3500", "120"].map(String::from));
+    app.session.netlpc.vd.set_cross(1, &rows[..1]);
+    assert_eq!(app.session.netlpc.vd.geo[1].cross, ["500a800b100c120"]);
+    // A support without a type: one bar row fewer.
+    app.session.netlpc.vd.geo[3].kind.clear();
+    app.session.netlpc.vd.sync_bars();
+    assert_eq!(app.session.netlpc.vd.bars.len(), 3);
+    app.ui.dialog = None;
+    app.start("vd");
+    assert_eq!(app.session.current_prompt().map(|p| p.message), Some("Chọn điểm vẽ dầm".to_string()));
+    assert_eq!(app.cmdline(""), None);
+    assert!(app.session.running.is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// VMC (VD.dll) typed after NETLOAD opens Form3 (both tabs draw); "Vẽ dầm" asks for the point;
+/// "Lấy thông số dầm" hides it while selecting and brings it back.
+#[test]
+fn vmc_opens_its_form_and_read_brings_it_back() {
+    let mut app = CadApp::new(Session::new(), Services::default());
+    let dir = std::env::temp_dir().join(format!("ubotcad-vmc-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dll = dir.join("VD.dll");
+    std::fs::write(&dll, b"MZ ... BSJB ... accoremgd").unwrap();
+    app.session.execute("netload", &serde_json::json!({"path": dll.to_string_lossy()})).unwrap();
+    assert_eq!(app.cmdline("VMC"), None);
+    assert_eq!(app.ui.dialog.as_deref(), Some(cadcraft_ui_egui::vddlg::DIALOG_VMC));
+    let ctx = egui::Context::default();
+    for tab in 0..2 {
+        app.vd.vmc_tab = tab;
+        let mut open = true;
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| cadcraft_ui_egui::vddlg::dialog_vmc(&mut app, ui.ctx(), &mut open));
+        out.textures_delta.clear();
+        assert!(open);
+    }
+    app.ui.dialog = None;
+    app.start("vmc");
+    assert_eq!(app.session.current_prompt().map(|p| p.message), Some("Chọn điểm vẽ mặt cắt ngang".to_string()));
+    assert_eq!(app.cmdline(""), None);
+    // Lấy thông số dầm: selecting, then the form again.
+    app.vd.vmc_reading = true;
+    app.start("vmc");
+    app.session.input(cadcraft_engine::Input::Keyword("Read".into())).unwrap();
+    cadcraft_ui_egui::vddlg::resume(&mut app);
+    assert_eq!(app.ui.dialog, None);
+    assert_eq!(app.cmdline(""), None);
+    cadcraft_ui_egui::vddlg::resume(&mut app);
+    assert_eq!(app.ui.dialog.as_deref(), Some(cadcraft_ui_egui::vddlg::DIALOG_VMC));
+    let _ = std::fs::remove_dir_all(dir);
 }

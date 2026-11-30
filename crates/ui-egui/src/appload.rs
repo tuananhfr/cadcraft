@@ -82,6 +82,27 @@ pub fn browse(app: &mut CadApp) -> bool {
     true
 }
 
+/// NETLOAD typed alone or from the Tools menu: the host's picker for a .NET assembly, as AutoCAD's
+/// "Choose .NET Assembly". Returns whether the picker was shown: `false` when the host has none
+/// (NETLOAD then asks for the file name at the command line).
+pub fn browse_netload(app: &mut CadApp) -> bool {
+    if app.services.pick_open_kind.is_none() && app.services.pick_open.is_none() {
+        return false;
+    }
+    if let Some(path) = app.services.open_file(&crate::NET_ASSEMBLY_FILE) {
+        netload(app, &path);
+    }
+    true
+}
+
+/// Load a .NET assembly with NETLOAD: one of the LPC apps built in, or a clear refusal.
+pub fn netload(app: &mut CadApp, path: &str) {
+    match app.session.execute("netload", &serde_json::json!({ "path": path })) {
+        Ok(r) => cadcraft_engine::cmd::netlpc::report(&mut app.session, &r),
+        Err(e) => app.open_failed(e.to_string()),
+    }
+}
+
 /// Load the file at `path` as APPLOAD does (the review prompt for unreviewed source).
 fn load(app: &mut CadApp, path: &str) {
     let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
@@ -92,7 +113,9 @@ fn load(app: &mut CadApp, path: &str) {
             "APPLOAD: {name} is a VBA project, which UbotCAD does not run. The LPC macros TUB and TKTHEP are built in: load TUB.lsp or TKTHEP.lsp, or use VBARUN",
             name = path
         ));
-    } else if matches!(ext.as_str(), "arx" | "crx" | "dbx" | "dll") {
+    } else if ext == "dll" {
+        netload(app, path);
+    } else if matches!(ext.as_str(), "arx" | "crx" | "dbx") {
         app.open_failed(crate::tf!("APPLOAD: {name} is an AutoCAD plug-in (ObjectARX or .NET), which UbotCAD cannot run", name = path));
     } else {
         app.open_failed(crate::tf!("APPLOAD: {name} is not an AutoLISP (.lsp) file", name = path));

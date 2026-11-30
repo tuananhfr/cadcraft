@@ -18,7 +18,7 @@ use cadcraft_geom::{Mat3, Vec2, Vec3};
 
 use super::{ActionKind, DynamicBlock, ParameterKind, Value, dynamic_block, reference};
 use crate::foreign::{ForeignExtra, ForeignObject};
-use crate::{Block, Drawing, Entity, EntityKind, Handle, RawTag};
+use crate::{Block, DimKind, Drawing, Entity, EntityKind, Handle, RawTag};
 
 /// Xdata application naming a copied object's object in the dynamic block (its element tag).
 const ETAG: &str = "AcDbBlockRepETag";
@@ -87,6 +87,8 @@ enum Val {
     Point(Vec3),
     /// A two-point parameter's base and end points.
     Points(Vec3, Vec3),
+    /// A flip parameter's reflection line and whether it is flipped.
+    Flip(Vec3, Vec3, bool),
 }
 
 /// A parameter's current value on the reference: the value it was given, else the block's own.
@@ -96,7 +98,10 @@ fn current(m: &DynamicBlock, values: &BTreeMap<i32, Value>, node: i32) -> Option
     Some(match (&p.kind, given) {
         (_, Some(Value::Text { value })) => Val::Text(value.clone()),
         (_, Some(Value::Point { at })) => Val::Point(*at),
+        (ParameterKind::Flip { .. }, Some(Value::Points { base, end })) => Val::Flip(*base, *end, false),
         (_, Some(Value::Points { base, end })) => Val::Points(*base, *end),
+        (_, Some(Value::Flip { base, end, flipped })) => Val::Flip(*base, *end, *flipped),
+        (ParameterKind::Flip { base, end, .. }, None) => Val::Flip(*base, *end, false),
         (ParameterKind::Visibility { states, .. }, None) => Val::Text(states.first().map(|s| s.name.clone()).unwrap_or_default()),
         (ParameterKind::Point { at, .. }, None) => Val::Point(*at),
         (
@@ -104,8 +109,7 @@ fn current(m: &DynamicBlock, values: &BTreeMap<i32, Value>, node: i32) -> Option
             | ParameterKind::Polar { base, end }
             | ParameterKind::Xy { base, end }
             | ParameterKind::Rotation { base, end }
-            | ParameterKind::Alignment { base, end }
-            | ParameterKind::Flip { base, end },
+            | ParameterKind::Alignment { base, end },
             None,
         ) => Val::Points(*base, *end),
         _ => return None,
@@ -244,6 +248,8 @@ fn number(value: &str) -> Result<f64, String> {
 
 /// Set custom property `name` (as the Properties palette names it, any case) of dynamic block
 /// reference `insert` to `value` (lengths and positions in drawing units, as Properties shows them).
+/// A property hidden from Properties is set when no shown one has the name, as a program sets it
+/// (see [`super::all_properties`]).
 pub fn set_property(d: &mut Drawing, insert: Handle, name: &str, value: &str) -> Result<(), String> {
     let r = reference(d, insert).ok_or("Not a dynamic block reference.")?;
     let m = dynamic_block(d, &r.definition).ok_or("Not a dynamic block reference.")?;
@@ -256,12 +262,13 @@ pub fn set_property(d: &mut Drawing, insert: Handle, name: &str, value: &str) ->
         Some((l, a)) if a.eq_ignore_ascii_case("X") || a.eq_ignore_ascii_case("Y") => (l, Some(a.eq_ignore_ascii_case("X"))),
         _ => (want, None),
     };
+    let named = |p: &&super::Parameter| p.kind.label().is_some_and(|l| l.eq_ignore_ascii_case(want) || (axis.is_some() && l.eq_ignore_ascii_case(label)));
     let p = m
         .parameters
         .iter()
-        .find(|p| {
-            p.show_properties && p.kind.label().is_some_and(|l| l.eq_ignore_ascii_case(want) || (axis.is_some() && l.eq_ignore_ascii_case(label)))
-        })
+        .filter(named)
+        .find(|p| p.show_properties)
+        .or_else(|| m.parameters.iter().find(named))
         .ok_or_else(|| format!("The reference has no property \"{name}\"."))?;
     let mut plan = Plan::default();
     match (&p.kind, axis) {
@@ -272,23 +279,46 @@ pub fn set_property(d: &mut Drawing, insert: Handle, name: &str, value: &str) ->
             plan.set.insert(p.node, Val::Text(s.name.clone()));
             plan.chain(&m, &r.values, p.node, "VisibilityState")?;
         }
+        (ParameterKind::Flip { label, states, .. }, _) => {
+            let t = value.trim();
+            let want = if t.eq_ignore_ascii_case(&states[1]) || t == "1" {
+                true
+            } else if t.eq_ignore_ascii_case(&states[0]) || t == "0" {
+                false
+            } else {
+                return Err(format!("\"{value}\" is not a state of {label}: {}, {}.", states[0], states[1]));
+            };
+            let Some(Val::Flip(b, e, was)) = current(&m, &r.values, p.node) else { return Err(format!("{name} has no reflection line.")) };
+            if was == want {
+                return Ok(());
+            }
+            plan.set.insert(p.node, Val::Flip(b, e, want));
+        }
         (ParameterKind::Lookup { label, .. }, _) => {
             plan.set.insert(p.node, Val::Text(value.trim().to_string()));
             if !plan.lookup(&m, &r.values, p.node, value, None)? {
                 return Err(format!("\"{value}\" is not a value of {label}."));
             }
         }
-        (ParameterKind::Linear { values, from_midpoint, .. }, None) => {
+        (ParameterKind::Linear { values, from_midpoint, base, end, .. }, None) => {
+            // 0 is a distance too, as AutoCAD takes it (a drop of 0: none).
             let typed = number(value)? / sx;
-            if typed <= 0.0 {
-                return Err(format!("{name} must be more than 0."));
+            if typed < 0.0 {
+                return Err(format!("{name} must not be less than 0."));
             }
             let dist = allowed(values, typed);
-            if dist <= 0.0 {
-                return Err(format!("{name} must be more than 0."));
+            if dist < 0.0 {
+                return Err(format!("{name} must not be less than 0."));
             }
             let Some(Val::Points(b, e)) = current(&m, &r.values, p.node) else { return Err(format!("{name} has no points.")) };
-            let (b2, e2) = linear_points(b, e, dist, *from_midpoint);
+            // From 0, the parameter goes the way the dynamic block has it.
+            let (b2, e2) = if (e - b).len() < 1e-12 {
+                let dir = *end - *base;
+                let u = if dir.len() > 1e-12 { dir * (1.0 / dir.len()) } else { Vec3::new(1.0, 0.0, 0.0) };
+                if *from_midpoint { (b - u * (dist / 2.0), b + u * (dist / 2.0)) } else { (b, b + u * dist) }
+            } else {
+                linear_points(b, e, dist, *from_midpoint)
+            };
             plan.set.insert(p.node, Val::Points(b2, e2));
             plan.chain(&m, &r.values, p.node, "UpdatedDistance")?;
         }
@@ -448,7 +478,59 @@ fn move_entity(e: &mut Entity, vertices: Option<&[i32]>, v: Vec2) {
                 }
             }
         }
+        // A stretch action numbers a dimension's points: 0, 1 the extension line origins (13,
+        // 14), 2 the dimension line's start, 3 its end (10), 4 the text. Some of them in the frame:
+        // those move and the dimension measures again.
+        (EntityKind::Dimension(dm), Some(idx)) if !(0..5).all(|i| idx.contains(&i)) && matches!(dm.kind, DimKind::Linear { .. } | DimKind::Aligned) => {
+            let v3 = v.to3(0.0);
+            if idx.contains(&0) {
+                dm.p13 = dm.p13 + v3;
+            }
+            if idx.contains(&1) {
+                dm.p14 = dm.p14 + v3;
+            }
+            let dir = match dm.kind {
+                DimKind::Linear { rotation } => Vec2::new(rotation.cos(), rotation.sin()),
+                _ => (dm.p14.xy() - dm.p13.xy()).normalized(),
+            };
+            // The dimension line: through `defpt`, along `dir`; its start and end are where the
+            // extension lines meet it. Moved across, it goes with the start or end.
+            let mut on = dm.defpt.xy();
+            if idx.contains(&2) || idx.contains(&3) {
+                on += v - dir * v.dot(dir);
+            }
+            let at_line = |p: Vec2| on + dir * (p - on).dot(dir);
+            dm.defpt = if idx.contains(&3) { at_line(dm.p14.xy()) } else { on }.to3(dm.defpt.z);
+            if idx.contains(&4) {
+                dm.text_mid = dm.text_mid + v3;
+            }
+            let span = dm.p14.xy() - dm.p13.xy();
+            dm.measurement = match dm.kind {
+                DimKind::Linear { .. } => span.dot(dir).abs(),
+                _ => span.len(),
+            };
+            if !dm.user_text_pos {
+                // The text goes back to the middle of the dimension line.
+                dm.text_mid = ((at_line(dm.p13.xy()) + at_line(dm.p14.xy())) * 0.5).to3(dm.text_mid.z);
+            }
+            dm.block = None;
+        }
         _ => e.kind.transform(&Mat3::translate(v)),
+    }
+}
+
+/// Turn entity `e` over by reflection `m`. Text stays readable, as AutoCAD's flip keeps it (with
+/// MIRRTEXT off): it moves to where its point goes.
+fn mirror_entity(e: &mut Entity, m: &Mat3) {
+    let text_at = match &e.kind {
+        EntityKind::Text(t) => Some(t.align_pt.unwrap_or(t.insert).xy()),
+        EntityKind::AttDef(a) => Some(a.text.align_pt.unwrap_or(a.text.insert).xy()),
+        EntityKind::MText(t) => Some(t.insert.xy()),
+        _ => None,
+    };
+    match text_at {
+        Some(p) => e.kind.transform(&Mat3::translate(m.apply(p) - p)),
+        None => e.kind.transform(m),
     }
 }
 
@@ -495,10 +577,61 @@ fn apply(
     // New values, starting from the change; actions add the parameters they carry along.
     let mut new: BTreeMap<i32, Val> = set.clone();
     let mut moves: HashMap<Handle, Vec<(Option<Vec<i32>>, Vec2)>> = HashMap::new();
+    // Reflections of the flip actions whose parameter changes state, by object copy.
+    let mut mirrors: HashMap<Handle, Vec<Mat3>> = HashMap::new();
     let param_of: HashMap<Handle, i32> = m.parameters.iter().map(|p| (p.handle, p.node)).collect();
+    // Objects turned over by a flip already: a stretch or move of them goes the mirrored way.
+    // With each: the reflection, the flip parameter and the line's normal.
+    let turned: Vec<(&[Handle], Mat3, i32, Vec2)> = m
+        .actions
+        .iter()
+        .filter(|a| matches!(a.kind, ActionKind::Flip))
+        .filter_map(|a| {
+            let node = a.connections.first()?.0;
+            match current(&m, values, node)? {
+                Val::Flip(b, e, true) if (e.xy() - b.xy()).len() > 1e-12 => {
+                    Some((a.selection.as_slice(), Mat3::mirror(b.xy(), e.xy()), node, (e.xy() - b.xy()).normalized().perp()))
+                }
+                _ => None,
+            }
+        })
+        .collect();
+    let turn = |h: &Handle, v: Vec2| turned.iter().filter(|(sel, ..)| sel.contains(h)).fold(v, |v, (_, m, ..)| m.apply_vec(v));
     for a in &m.actions {
         let changed: Vec<&(i32, String)> = a.connections.iter().filter(|(n, _)| set.contains_key(n)).collect();
         if changed.is_empty() {
+            continue;
+        }
+        if let ActionKind::Flip = a.kind {
+            // A flip turns its objects (and the parameters among them) over about the line, each
+            // time the parameter's state changes.
+            for (n, _) in &changed {
+                let (Some(Val::Flip(b, e, want)), Some(Val::Flip(_, _, was))) = (set.get(n), current(&m, values, *n)) else { continue };
+                if *want == was || (e.xy() - b.xy()).len() < 1e-12 {
+                    continue;
+                }
+                let mirror = Mat3::mirror(b.xy(), e.xy());
+                let flip3 = |p: Vec3| mirror.apply(p.xy()).to3(p.z);
+                for h in &a.selection {
+                    if let Some(node) = param_of.get(h) {
+                        if set.contains_key(node) {
+                            continue;
+                        }
+                        let Some(cur) = new.get(node).cloned().or_else(|| current(&m, values, *node)) else { continue };
+                        let turned = match cur {
+                            Val::Point(p) => Val::Point(flip3(p)),
+                            Val::Points(pb, pe) => Val::Points(flip3(pb), flip3(pe)),
+                            Val::Flip(pb, pe, f) => Val::Flip(flip3(pb), flip3(pe), f),
+                            t => t,
+                        };
+                        new.insert(*node, turned);
+                        continue;
+                    }
+                    if let Some(c) = copy_of(h) {
+                        mirrors.entry(c).or_default().push(mirror);
+                    }
+                }
+            }
             continue;
         }
         let (mult, angle, frame, vertices): (f64, f64, &[Vec2], &[(Handle, Vec<i32>)]) = match &a.kind {
@@ -518,7 +651,29 @@ fn apply(
         if !(v.x.is_finite() && v.y.is_finite()) || (v.x == 0.0 && v.y == 0.0) {
             continue;
         }
+        // A flipped object whose flip line this action moves too is turned over about the line
+        // where it goes (AutoCAD stretches first, then flips): 2(d·n)n more, d the line's move.
+        let line_moves: Vec<(i32, Vec2)> = a
+            .selection
+            .iter()
+            .filter_map(|h| {
+                let node = *param_of.get(h)?;
+                if set.contains_key(&node) || !turned.iter().any(|t| t.2 == node) {
+                    return None;
+                }
+                let Some(Val::Flip(hb, ..)) = current(&m, &BTreeMap::new(), node) else { return None };
+                (frame.is_empty() || in_frame(frame, hb.xy())).then(|| (node, turn(h, v)))
+            })
+            .collect();
+        let over = |h: &Handle| {
+            turned
+                .iter()
+                .filter(|(sel, ..)| sel.contains(h))
+                .filter_map(|(_, _, node, n)| line_moves.iter().find(|(k, _)| k == node).map(|(_, d)| *n * (2.0 * d.dot(*n))))
+                .fold(Vec2::ZERO, |a, b| a + b)
+        };
         for h in &a.selection {
+            let v = turn(h, v) + over(h);
             if let Some(node) = param_of.get(h) {
                 // A parameter in the selection is carried along: its points in the frame. Which
                 // points are in it is decided where the dynamic block has them (AutoCAD evaluates
@@ -537,6 +692,9 @@ fn apply(
                     (Val::Point(p), _) => Val::Point(shift(p, None)),
                     (Val::Points(b, e), Some(Val::Points(hb, he))) => Val::Points(shift(b, Some(hb)), shift(e, Some(he))),
                     (Val::Points(b, e), _) => Val::Points(shift(b, None), shift(e, None)),
+                    // A flip line goes along too (a label's flip follows the label).
+                    (Val::Flip(b, e, f), Some(Val::Flip(hb, he, _))) => Val::Flip(shift(b, Some(hb)), shift(e, Some(he)), f),
+                    (Val::Flip(b, e, f), _) => Val::Flip(shift(b, None), shift(e, None), f),
                     (t, _) => t,
                 };
                 new.insert(*node, moved);
@@ -578,7 +736,9 @@ fn apply(
         .iter()
         .filter_map(|e| match &e.kind {
             EntityKind::AttDef(ad) => {
-                let v = moves.get(&e.handle).into_iter().flatten().fold(Vec2::ZERO, |acc, (_, v)| acc + *v);
+                let mut v = moves.get(&e.handle).into_iter().flatten().fold(Vec2::ZERO, |acc, (_, v)| acc + *v);
+                let at = ad.text.align_pt.unwrap_or(ad.text.insert).xy() + v;
+                v += mirrors.get(&e.handle).into_iter().flatten().fold(at, |p, m| m.apply(p)) - at;
                 (v != Vec2::ZERO).then(|| (ad.tag.to_ascii_uppercase(), v))
             }
             _ => None,
@@ -593,6 +753,9 @@ fn apply(
         }
         for (idx, v) in moves.get(&e.handle).into_iter().flatten() {
             move_entity(&mut c, idx.as_deref(), *v);
+        }
+        for m in mirrors.get(&e.handle).into_iter().flatten() {
+            mirror_entity(&mut c, m);
         }
         if let EntityKind::Hatch(h) = &mut c.kind {
             for l in &mut h.loops {
@@ -954,7 +1117,18 @@ fn write_history(tags: &mut Vec<RawTag>, p: &super::Parameter, old: Option<&Val>
 /// Write value `v` into a value record's groups: its text (group 1), or its points in order over
 /// the record's points (10/20/30), adding them when it has fewer.
 fn write_value(tags: &mut Vec<RawTag>, v: &Val) {
+    if let Val::Flip(b, e, flipped) = v {
+        // Its points, then its state: the record's last 70.
+        write_value(tags, &Val::Points(*b, *e));
+        let state = if *flipped { "1" } else { "0" };
+        match tags.iter_mut().rev().find(|x| x.code == 70) {
+            Some(x) => x.value = state.into(),
+            None => tags.push(tag(70, state)),
+        }
+        return;
+    }
     let points: Vec<Vec3> = match v {
+        Val::Flip(..) => return,
         Val::Text(t) => {
             match tags.iter_mut().find(|x| x.code == 1) {
                 Some(x) => x.value.clone_from(t),

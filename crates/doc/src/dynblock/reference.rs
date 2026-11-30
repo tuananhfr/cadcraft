@@ -29,6 +29,8 @@ pub enum Value {
     Point { at: Vec3 },
     /// A two-point parameter's points.
     Points { base: Vec3, end: Vec3 },
+    /// A flip parameter's reflection line and whether it is flipped.
+    Flip { base: Vec3, end: Vec3, flipped: bool },
 }
 
 /// A dynamic block reference.
@@ -122,13 +124,23 @@ pub fn reference(d: &Drawing, insert: Handle) -> Option<Reference> {
     let target = data.tags.iter().find(|t| t.code == 340).and_then(|t| Handle::parse_hex(&t.value))?;
     let (kind, name) = d.foreign.targets.get(&target)?;
     let definition = d.block(name).filter(|_| kind == "BLOCK_RECORD")?.name.clone();
-    dynamic_block(d, &definition)?;
+    let m = dynamic_block(d, &definition)?;
     let mut values = BTreeMap::new();
     let cache = entry(&objects, rep, "AppDataCache").and_then(|c| entry(&objects, c, "ACAD_ENHANCEDBLOCKDATA"));
     for (key, h) in cache.map(|c| entries(&objects, c)).unwrap_or_default().into_iter().take(MAX_VALUES) {
-        if let (Ok(node), Some(v)) = (key.trim().parse::<i32>(), objects.get(&h).and_then(|o| value(o))) {
-            values.insert(node, v);
-        }
+        let Ok(node) = key.trim().parse::<i32>() else { continue };
+        let Some(o) = objects.get(&h) else { continue };
+        let Some(v) = value(o) else { continue };
+        // A flip parameter's record: its points, then its state (the last 70).
+        let flip = m.parameters.iter().any(|p| p.node == node && matches!(p.kind, ParameterKind::Flip { .. }));
+        let v = match v {
+            Value::Points { base, end } if flip => {
+                let flipped = o.tags.iter().rev().find(|t| t.code == 70).is_some_and(|t| t.value.trim() == "1");
+                Value::Flip { base, end, flipped }
+            }
+            v => v,
+        };
+        values.insert(node, v);
     }
     Some(Reference { definition, values })
 }
@@ -264,6 +276,17 @@ impl Current<'_> {
 /// with its value. Lengths and positions are in drawing units (block units × the reference's
 /// scale); positions are relative to the block's base point.
 pub fn custom_properties(d: &Drawing, insert: Handle) -> Option<(String, Vec<CustomProperty>)> {
+    properties(d, insert, false)
+}
+
+/// Every custom property of reference `insert`, the ones hidden from Properties too, as a
+/// program sees them (AutoCAD's DynamicBlockReferencePropertyCollection, the ActiveX dynamic
+/// properties): LPC's apps set hidden lengths this way.
+pub fn all_properties(d: &Drawing, insert: Handle) -> Option<(String, Vec<CustomProperty>)> {
+    properties(d, insert, true)
+}
+
+fn properties(d: &Drawing, insert: Handle, hidden: bool) -> Option<(String, Vec<CustomProperty>)> {
     let r = reference(d, insert)?;
     let EntityKind::Insert(ins) = &d.entity(insert)?.kind else { return None };
     let m = dynamic_block(d, &r.definition)?;
@@ -271,7 +294,7 @@ pub fn custom_properties(d: &Drawing, insert: Handle) -> Option<(String, Vec<Cus
     let (sx, sy) = (ins.scale.x.abs(), ins.scale.y.abs());
     let cur = Current { m: &m, values: &r.values };
     let mut out = Vec::new();
-    for p in m.parameters.iter().filter(|p| p.show_properties) {
+    for p in m.parameters.iter().filter(|p| hidden || p.show_properties) {
         let v = r.values.get(&p.node);
         match &p.kind {
             ParameterKind::Linear { base: b, end: e, label, values, .. } => {
@@ -289,6 +312,10 @@ pub fn custom_properties(d: &Drawing, insert: Handle) -> Option<(String, Vec<Cus
                 };
                 out.push(CustomProperty { name: format!("{label} X"), value: number(d, (at.x - base.x) * sx), choices: Vec::new(), editable: true });
                 out.push(CustomProperty { name: format!("{label} Y"), value: number(d, (at.y - base.y) * sy), choices: Vec::new(), editable: true });
+            }
+            ParameterKind::Flip { label, states, .. } => {
+                let flipped = matches!(v, Some(Value::Flip { flipped: true, .. }));
+                out.push(CustomProperty { name: label.clone(), value: states[usize::from(flipped)].clone(), choices: states.to_vec(), editable: true });
             }
             ParameterKind::Visibility { label, states, .. } => {
                 let value = cur.property(p.node, "VisibilityState").unwrap_or_default();

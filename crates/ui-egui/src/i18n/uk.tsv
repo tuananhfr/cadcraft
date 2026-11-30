@@ -4905,3 +4905,137 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	Change	Змінити
 	Change Properties	Змінити властивості
 	Plot (command line)	Друк (командний рядок)
+	.NET Assemblies (DLL)	Збірки .NET (DLL)
+	Assembly file name	Ім’я файлу збірки
+echo	{dll} loaded: {commands}	{dll} завантажено: {commands}
+echo	NETLOAD: UbotCAD does not run .NET plug-ins for AutoCAD; {file} is not one of the LPC apps built in ({apps}). Tell the UbotCAD team which of its commands you use.	NETLOAD: UbotCAD не запускає .NET-модулі для AutoCAD; {file} не є жодним із вбудованих застосунків LPC ({apps}). Повідомте команду UbotCAD, якими його командами ви користуєтеся.
+echo	NETLOAD: cannot find {path}	NETLOAD: не вдається знайти {path}
+echo	TD: the drawing has no block TDC; insert it from Pile template.dwg and run again	TD: у кресленні немає блока TDC; вставте його з Pile template.dwg і запустіть знову
+echo	TDT: STT "{value}" is not a number	TDT: STT "{value}" не є числом
+	RTS	RTS
+	Fi:	Fi:
+	a:	a:
+	Thép mẫu	Зразок арматури
+	Kéo dài trái:	Подовження ліворуч:
+	Kéo dài phải:	Подовження праворуч:
+	Trở lại	Назад
+	Thép phương:	Напрямок арматури:
+	Tiến hành	Виконати
+	Chọn block mẫu	Виберіть блок-зразок
+echo	Số lượng thanh thép quá ít	Замало стрижнів арматури
+echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-зразок не вибрано; вибрати ще раз?
+	VC	VC
+	Loại cấu kiện	Тип елемента
+	Cột	Колона
+	Vách	Стіна
+	Nối thép mỗi	Стик арматури кожні
+	1 tầng	1 поверх
+	2 tầng	2 поверхи
+	Xét động đất:	Сейсміка:
+	Tên tầng	Поверх
+	Chiều cao	Висота
+	Cao độ (m)	Відмітка (м)
+	Thay đổi thép	Зміна арматури
+	Delete row	Видалити рядок
+	+ Add story	+ Додати поверх
+	Phải là dữ liệu dạng số!	Має бути число!
+	Tên cột:	Назва колони:
+	Số lượng:	Кількість:
+	Vẽ	Накреслити
+	Quét đường	Сканувати лінії
+	Chọn điểm vẽ dầm	Виберіть точку креслення
+	Import Etabs Access/XML Data	Імпорт даних Etabs Access/XML
+	{n} rows in all	Усього рядків: {n}
+	Lấy dữ liệu	Завантажити дані
+	Rec/Cir Column	Rec/Cir Column
+	General Column	General Column
+	Phiên bản ETABS:	Версія ETABS:
+	Đơn vị:	Одиниці:
+	Hướng dẫn	Довідка
+	Dữ liệu sẵn sàng, chọn Rec/Cir Column hoặc General Column để xuất dữ liệu dạng tương ứng	Дані готові; виберіть Rec/Cir Column або General Column
+	Prokon data forces	Зусилля для Prokon
+	Tiết diện:	Переріз:
+	Tầng:	Поверх:
+	Tổ hợp:	Комбінація:
+	Lọc	Фільтр
+	Sao chép	Копіювати
+	Mô tả	Опис
+	Trường hợp	Випадок
+	UbotCAD reads the XML export only: export the same tables as XML.	UbotCAD читає лише експорт XML: експортуйте ці таблиці як XML.
+	Prokon support	Prokon support
+	Lấy nội lực từ Etabs	Зусилля з Etabs
+	Quét tiết diện	Сканувати переріз
+	Code	Code
+	X/Radius or Bar dia. (mm)	X/Радіус або діаметр стрижня (мм)
+	Y (mm) Angle(o)	Y (мм) Кут(o)
+	+ Add row	+ Додати рядок
+	Etabs 9.7.4	Etabs 9.7.4
+	Etabs 2016	Etabs 2016
+	Access/XML Database	База даних Access/XML
+	SS ({n}/{total})	SS ({n}/{total})
+	SS	SS
+	Sửa	Редагувати
+	Cài đặt	Налаштування
+	Nối:	Напуск:
+	d	d
+	Module thanh thép:	Довжина стрижня:
+	mm	мм
+	Chèn	Вставити
+	Bỏ qua	Пропустити
+	VD	VD
+	ID	ID
+	Tên trục	Вісь
+	Khoảng cách	Відстань
+	Loại gối	Тип опори
+	Gối rộng	Ширина опори
+	Gối cao	Висота опори
+	Lệch cao	Зсув по висоті
+	Lệch trục	Зсув від осі
+	Dầm rộng	Ширина балки
+	Dầm cao	Висота балки
+	Dầm giao	Поперечні балки
+	Khai báo dầm giao	Поперечні балки
+	+ Thêm gối	+ Додати опору
+	Chủ trên	Верхня робоча
+	Gia cường	Додаткова
+	Chủ dưới	Нижня робоча
+	A- gối	A- опора
+	A+ nhịp	A+ проліт
+	Ngắt thép	Обрив арматури
+	Kiểu đai	Тип хомутів
+	Kiểu thép đai	Типи хомутів
+	SH	Марка
+	a Gối	Крок біля опори
+	a Nhịp	Крок у прольоті
+	Nhánh	Гілки
+	+ Thêm kiểu đai	+ Додати тип хомутів
+	Trình bày khổ	Формат аркуша
+	Neo/nối:	Анкерування/напуск:
+	Sàn dày:	Товщина плити:
+	Sàn dày	Товщина плити
+	Cao độ:	Відмітка:
+	Nhịp chính thứ: {n}	Опора № {n}
+	+ Thêm dầm giao	+ Додати поперечну балку
+	Chấp thuận	Прийняти
+	Thoát	Вийти
+	Kích thước hình học	Геометрія
+	Bố trí thép	Армування
+	Thiết lập chung	Загальні налаштування
+	Tên dầm:	Назва балки:
+	SL:	К-сть:
+	- MC ngang trục:	- Переріз по осі:
+	Lệch trục:	Зсув від осі:
+	Thông số dầm	Параметри балки
+	Thông số chung	Загальні параметри
+	Dầm rộng:	Ширина балки:
+	Dầm cao:	Висота балки:
+	Tên trục:	Вісь:
+	Thông thủy:	Проліт у світлі:
+	Gối trái rộng:	Ширина лівої опори:
+	Gối phải rộng:	Ширина правої опори:
+	Thép dọc trên:	Верхня поздовжня:
+	Thép dọc dưới:	Нижня поздовжня:
+	Thép đai:	Хомути:
+	Lấy thông số dầm	Зчитати параметри балки
+	Vẽ dầm	Накреслити балку
+	Chọn các đoạn COLUMN, BEAM và CENTER_LINE cắt dọc dầm	Виберіть відрізки COLUMN, BEAM і CENTER_LINE уздовж балки

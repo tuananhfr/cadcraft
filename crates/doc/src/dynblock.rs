@@ -25,7 +25,7 @@ mod grips;
 mod reference;
 pub use apply::{drag_grip, rebuild_references, set_property};
 pub use grips::{DynGrip, GripPart, GripShape, grips};
-pub use reference::{CustomProperty, Reference, Value, custom_properties, effective_name, hidden_objects, reference};
+pub use reference::{CustomProperty, Reference, Value, all_properties, custom_properties, effective_name, hidden_objects, reference};
 
 /// Most objects one evaluation graph is read with.
 const MAX_NODES: usize = 10_000;
@@ -96,8 +96,9 @@ pub enum ParameterKind {
     Rotation { base: Vec3, end: Vec3 },
     /// Aligns the reference with nearby geometry.
     Alignment { base: Vec3, end: Vec3 },
-    /// Mirrors the objects about a reflection line.
-    Flip { base: Vec3, end: Vec3 },
+    /// Mirrors the objects about a reflection line (base to end): a property with two states,
+    /// not flipped and flipped.
+    Flip { base: Vec3, end: Vec3, label: String, states: [String; 2] },
     /// A position (Position1).
     Point { at: Vec3, label: String, description: String },
     /// Named sets of visible objects.
@@ -124,7 +125,8 @@ impl ParameterKind {
             ParameterKind::Linear { label, .. }
             | ParameterKind::Point { label, .. }
             | ParameterKind::Visibility { label, .. }
-            | ParameterKind::Lookup { label, .. } => Some(label),
+            | ParameterKind::Lookup { label, .. }
+            | ParameterKind::Flip { label, .. } => Some(label),
             _ => None,
         }
     }
@@ -413,7 +415,15 @@ fn parameter(kind: &str, secs: &[(&str, &[RawTag])]) -> ParameterKind {
                 "BLOCKXYPARAMETER" => ParameterKind::Xy { base, end },
                 "BLOCKROTATIONPARAMETER" => ParameterKind::Rotation { base, end },
                 "BLOCKALIGNMENTPARAMETER" => ParameterKind::Alignment { base, end },
-                _ => ParameterKind::Flip { base, end },
+                _ => {
+                    // Its name, description, and the names of its two states (305–308).
+                    let mut c = Cursor::new(section(secs, "AcDbBlockFlipParameter"));
+                    let label = c.string(305);
+                    c.next(306);
+                    let (s0, s1) = (c.string(307), c.string(308));
+                    let state = |s: String, default: &str| if s.trim().is_empty() { default.to_string() } else { s };
+                    ParameterKind::Flip { base, end, label, states: [state(s0, "Not flipped"), state(s1, "Flipped")] }
+                }
             }
         }
         other => ParameterKind::Other { dxf_type: other.to_string() },
@@ -469,7 +479,11 @@ fn action(handle: Handle, node: i32, name: String, kind: &str, secs: &[(&str, &[
         }
         "BLOCKSCALEACTION" => (Vec::new(), ActionKind::Scale),
         "BLOCKROTATEACTION" => (Vec::new(), ActionKind::Rotate),
-        "BLOCKFLIPACTION" => (Vec::new(), ActionKind::Flip),
+        "BLOCKFLIPACTION" => {
+            // The flip parameter it follows (92; 93–95 name the same one for its points).
+            let node = Cursor::new(section(secs, "AcDbBlockFlipAction")).int(92);
+            (vec![(node, "UpdatedFlip".to_string())], ActionKind::Flip)
+        }
         "BLOCKARRAYACTION" => (Vec::new(), ActionKind::Array),
         "BLOCKPOLARSTRETCHACTION" => (Vec::new(), ActionKind::PolarStretch),
         other => (Vec::new(), ActionKind::Other { dxf_type: other.to_string() }),

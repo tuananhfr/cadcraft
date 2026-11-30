@@ -39,6 +39,11 @@ pub mod fontmgr;
 pub mod fontstore;
 pub mod fullscreen;
 pub mod hatchdlg;
+pub mod prsdlg;
+pub mod rtsdlg;
+pub mod ssdlg;
+pub mod vcdlg;
+pub mod vddlg;
 mod mtext_editor;
 pub mod notifications;
 pub mod pdf_import;
@@ -484,6 +489,16 @@ pub struct CadApp {
     pub alias_dlg: Option<aliasdlg::AliasDlgState>,
     /// The Hatch and Gradient dialog while open or picking ([`hatchdlg`]).
     pub hatch_dlg: Option<hatchdlg::HatchDlgState>,
+    /// The RTS form is hidden while a command it started runs ([`rtsdlg`]).
+    pub rts_picking: bool,
+    /// The VC form is hidden while its scan of STORY lines runs ([`vcdlg`]).
+    pub vc_scanning: bool,
+    /// The PRS windows ([`prsdlg`]).
+    pub prs: prsdlg::Windows,
+    /// SS's dialog, while schedule rows wait for it ([`ssdlg`]).
+    pub ss: ssdlg::Form,
+    /// The VD form's tab and its cross beam window ([`vddlg`]).
+    pub vd: vddlg::State,
     /// The hatch the open Hatch dialog would make, drawn under it, with the settings it is for.
     pub(crate) hatch_preview: Option<(serde_json::Value, Vec<cadcraft_doc::Entity>)>,
     /// The Edit Block Definition dialog ([`bedit`]).
@@ -557,6 +572,11 @@ impl CadApp {
             gpu_notice: None,
             alias_dlg: None,
             hatch_dlg: None,
+            rts_picking: false,
+            vc_scanning: false,
+            prs: prsdlg::Windows::default(),
+            ss: ssdlg::Form::default(),
+            vd: vddlg::State::default(),
             hatch_preview: None,
             bedit: bedit::State::default(),
             linepat: linepat::State::default(),
@@ -732,13 +752,27 @@ impl CadApp {
             let ui_id = if resolved == "osnap" { "dsettings" } else { typed.as_str() };
             // -PURGE, -LAYER…: the dashed forms keep their command-line prompts.
             let resolved = if typed.starts_with('-') { typed.clone() } else { resolved };
-            // APPLOAD typed with a path loads it; alone it opens its dialog.
-            let typed_path = resolved == "appload" && text.split_whitespace().nth(1).is_some();
+            // APPLOAD and NETLOAD typed with a path load it; alone they open their dialog or picker.
+            let typed_path = matches!(resolved.as_str(), "appload" | "netload") && text.split_whitespace().nth(1).is_some();
+            // A routine's (defun c:H …) comes before the alias H (AutoCAD reads acad.pgp aliases
+            // last), not before a command's own name: the engine runs it, so the alias's dialog
+            // (HATCH) must not open instead.
+            // A loaded LPC .NET command (NETLOAD) comes before both; RTS opens its form.
+            let net = (!typed.starts_with('-') && cadcraft_engine::find_command(&typed).is_none())
+                .then(|| cadcraft_engine::cmd::netlpc::find(&self.session, &typed).map(|c| c.id))
+                .flatten();
+            let lisp_over_alias = !typed.starts_with(['_', '.', '-'])
+                && cadcraft_engine::find_command(&typed).is_none()
+                && (self.session.lisp_defines_command(&typed) || net.is_some());
             if !first.is_empty()
                 && !json_form
                 && !typed_path
-                && let Some(result) = menus::run_ui_command(self, ui_id, &Value::Null)
-                    .or_else(|| (resolved != typed).then(|| menus::run_ui_command(self, &resolved, &Value::Null)).flatten())
+                && let Some(result) = match net {
+                    Some(id) => menus::run_ui_command(self, &format!("netlpc.{id}"), &Value::Null),
+                    None if lisp_over_alias => None,
+                    None => menus::run_ui_command(self, ui_id, &Value::Null)
+                        .or_else(|| (resolved != typed).then(|| menus::run_ui_command(self, &resolved, &Value::Null)).flatten()),
+                }
             {
                 if let Err(error) = result {
                     self.session.echo(error.clone());
@@ -1104,6 +1138,10 @@ impl CadApp {
         ubplot::resume(self, ctx);
         ubplot::worker::tick(self, ctx);
         hatchdlg::resume(self);
+        rtsdlg::resume(self);
+        vcdlg::resume(self);
+        vddlg::resume(self);
+        prsdlg::resume(self);
         fielddlg::resume(self, ctx);
         self.autosave_tick(ctx);
         save_to_file::tick(self, ctx);
@@ -1348,6 +1386,11 @@ pub const LISP_FILE: FileKind = FileKind {
     label: "AutoCAD Apps (LSP, DCL, VLX, FAS, DVB, ARX, DLL)",
     extensions: &["lsp", "dcl", "vlx", "fas", "dvb", "arx", "crx", "dbx", "dll"],
 };
+
+/// NETLOAD's picker: .NET assemblies (the LPC apps built in).
+pub const NET_ASSEMBLY_FILE: FileKind = FileKind { label: ".NET Assemblies (DLL)", extensions: &["dll"] };
+/// PRS: an ETABS results export (XML; an Access .mdb is refused with a message).
+pub const ETABS_FILE: FileKind = FileKind { label: "Access/XML Database", extensions: &["xml", "mdb", "accdb"] };
 
 /// A template or drawing whose layouts LAYOUT Template copies in.
 pub const LAYOUT_TEMPLATE_FILE: FileKind = FileKind { label: "Drawing templates (DWT, DWG, DXF)", extensions: &["dwt", "dwg", "dxf"] };

@@ -294,3 +294,108 @@ fn deleting_another_visibility_state_keeps_the_current_state() {
     assert!(!s.doc().unwrap().model.get(swing).unwrap().common.visible);
     assert_eq!(s.execute("bvstate", &json!({"op":"delete","name":"C"})).unwrap()["current"], "B");
 }
+
+/// A flip parameter and action: references turn the objects over about the line and back, a
+/// stretch after the flip goes the mirrored way, and the state is kept through DWG.
+#[test]
+fn a_flip_parameter_turns_references_over_and_back() {
+    let mut s = Session::new();
+    let (leaf, side, swing) = door(&mut s);
+    s.execute("bparameter", &json!({ "type": "linear", "base": [0, -4], "end": [30, -4], "label": "Width" })).unwrap();
+    s.execute("baction", &json!({ "type": "stretch", "parameter": "Width", "frame": [[28, -10], [40, 10]], "handles": [leaf.hex(), side.hex(), swing.hex()] }))
+        .unwrap();
+    // Reflection line: the y axis, so a flip turns the door to the left.
+    let p = s.execute("bparameter", &json!({ "type": "flip", "base": [0, -10], "end": [0, 40], "label": "F" })).unwrap();
+    assert_eq!(p["label"], "F");
+    let a = s.execute("baction", &json!({ "type": "flip", "parameter": "F", "handles": [leaf.hex(), side.hex(), swing.hex()] })).unwrap();
+    assert_eq!(a["objects"], 3);
+    s.execute("bclose", &json!({ "save": true })).unwrap();
+    let r = h(&s.execute("insert", &json!({ "name": "Door", "at": [100, 0] })).unwrap()["handle"]);
+    let f = property(&mut s, r, "F");
+    assert_eq!((f["value"].as_str(), f["choices"].clone()), (Some("Not flipped"), json!(["Not flipped", "Flipped"])));
+    s.execute("blocks.reference.set", &json!({ "handle": r.hex(), "name": "F", "value": "Flipped" })).unwrap();
+    assert_eq!(shown(&s, r), [[-30.0, 0.0, -30.0, 5.0], [0.0, 0.0, -30.0, 0.0], [0.0, 0.0, 0.0, 30.0]]);
+    assert_eq!(property(&mut s, r, "F")["value"], "Flipped");
+    // Wider after the flip: the leaf grows to the left.
+    s.execute("blocks.reference.set", &json!({ "handle": r.hex(), "name": "Width", "value": "36" })).unwrap();
+    assert_eq!(shown(&s, r), [[-36.0, 0.0, -36.0, 5.0], [0.0, 0.0, -36.0, 0.0], [0.0, 0.0, 0.0, 30.0]]);
+    let bytes = cadcraft_io::write(s.doc().unwrap(), "f.dwg").unwrap();
+    let back = cadcraft_io::read(&bytes, "f.dwg").unwrap();
+    let mut s2 = Session::empty();
+    s2.open_drawing(back, "f", None);
+    let r2 = s2.doc().unwrap().model.iter().find(|e| matches!(e.kind, EntityKind::Insert(_))).unwrap().handle;
+    assert_eq!(property(&mut s2, r2, "F")["value"], "Flipped");
+    // And back.
+    s.execute("blocks.reference.set", &json!({ "handle": r.hex(), "name": "F", "value": "0" })).unwrap();
+    assert_eq!(shown(&s, r), [[0.0, 0.0, 0.0, 30.0], [0.0, 0.0, 36.0, 0.0], [36.0, 0.0, 36.0, 5.0]]);
+}
+
+/// A distance of 0 is taken, as AutoCAD takes it, and the parameter grows back the way the
+/// block has it; less than 0 is refused.
+#[test]
+fn a_distance_of_zero_is_taken_and_grows_back() {
+    let mut s = Session::new();
+    let (leaf, side, swing) = door(&mut s);
+    s.execute("bparameter", &json!({ "type": "linear", "base": [0, -4], "end": [30, -4], "label": "Width" })).unwrap();
+    s.execute("baction", &json!({ "type": "stretch", "parameter": "Width", "frame": [[28, -10], [40, 10]], "handles": [leaf.hex(), side.hex(), swing.hex()] }))
+        .unwrap();
+    s.execute("bclose", &json!({ "save": true })).unwrap();
+    let r = h(&s.execute("insert", &json!({ "name": "Door", "at": [0, 0] })).unwrap()["handle"]);
+    s.execute("blocks.reference.set", &json!({ "handle": r.hex(), "name": "Width", "value": "0" })).unwrap();
+    assert_eq!(shown(&s, r), [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 5.0], [0.0, 0.0, 0.0, 30.0]]);
+    s.execute("blocks.reference.set", &json!({ "handle": r.hex(), "name": "Width", "value": "24" })).unwrap();
+    assert_eq!(shown(&s, r), [[0.0, 0.0, 0.0, 30.0], [0.0, 0.0, 24.0, 0.0], [24.0, 0.0, 24.0, 5.0]]);
+    assert!(s.execute("blocks.reference.set", &json!({ "handle": r.hex(), "name": "Width", "value": "-1" })).is_err());
+}
+
+/// A flip line in a stretch's selection goes along (a label's flip follows the label), and an
+/// object turned over by it is mirrored about the line where it goes, as AutoCAD stretches first
+/// and flips after.
+#[test]
+fn a_flip_line_goes_along_with_a_stretch() {
+    let mut s = Session::new();
+    let (leaf, side, swing) = door(&mut s);
+    s.execute("bparameter", &json!({ "type": "linear", "base": [0, -4], "end": [30, -4], "label": "Width" })).unwrap();
+    let g = s.execute("bparameter", &json!({ "type": "flip", "base": [32, -10], "end": [32, 10], "label": "G" })).unwrap()["node"].as_i64().unwrap();
+    let d = s.doc().unwrap();
+    let gh = cadcraft_doc::dynblock::dynamic_block(d, "Door").unwrap().parameters.iter().find(|p| i64::from(p.node) == g).unwrap().handle;
+    s.execute("baction", &json!({ "type": "stretch", "parameter": "Width", "frame": [[28, -12], [40, 12]], "handles": [leaf.hex(), side.hex(), swing.hex(), gh.hex()] }))
+        .unwrap();
+    s.execute("baction", &json!({ "type": "flip", "parameter": "G", "handles": [side.hex()] })).unwrap();
+    s.execute("bclose", &json!({ "save": true })).unwrap();
+    let r = h(&s.execute("insert", &json!({ "name": "Door", "at": [0, 0] })).unwrap()["handle"]);
+    let set = |s: &mut Session, name: &str, value: &str| {
+        s.execute("blocks.reference.set", &json!({ "handle": r.hex(), "name": name, "value": value })).unwrap();
+    };
+    // Wider first, then flipped: about the line where it went (x = 38).
+    set(&mut s, "Width", "36");
+    set(&mut s, "G", "Flipped");
+    assert_eq!(shown(&s, r), [[0.0, 0.0, 0.0, 30.0], [0.0, 0.0, 36.0, 0.0], [40.0, 0.0, 40.0, 5.0]]);
+    // Flipped first, then wider: the same.
+    set(&mut s, "Width", "30");
+    assert_eq!(shown(&s, r), [[0.0, 0.0, 0.0, 30.0], [0.0, 0.0, 30.0, 0.0], [34.0, 0.0, 34.0, 5.0]]);
+    set(&mut s, "Width", "36");
+    assert_eq!(shown(&s, r), [[0.0, 0.0, 0.0, 30.0], [0.0, 0.0, 36.0, 0.0], [40.0, 0.0, 40.0, 5.0]]);
+    set(&mut s, "G", "Not flipped");
+    assert_eq!(shown(&s, r), [[0.0, 0.0, 0.0, 30.0], [0.0, 0.0, 36.0, 0.0], [36.0, 0.0, 36.0, 5.0]]);
+}
+
+/// A dimension partly in a stretch frame: its points there move and it measures again (LPC's
+/// beam spans show their stirrup zones this way).
+#[test]
+fn a_dimension_partly_in_the_frame_stretches_and_measures_again() {
+    let mut s = Session::new();
+    door(&mut s);
+    let dim = h(&s.execute("dimlinear", &json!({ "p1": [0, 0], "p2": [30, 0], "at": [15, 10] })).unwrap()["handle"]);
+    s.execute("bparameter", &json!({ "type": "linear", "base": [0, -4], "end": [30, -4], "label": "Width" })).unwrap();
+    let a = s.execute("baction", &json!({ "type": "stretch", "parameter": "Width", "frame": [[28, -10], [40, 20]], "handles": [dim.hex()] })).unwrap();
+    assert_eq!(a["objects"], 1);
+    s.execute("bclose", &json!({ "save": true })).unwrap();
+    let r = h(&s.execute("insert", &json!({ "name": "Door", "at": [0, 0] })).unwrap()["handle"]);
+    s.execute("blocks.reference.set", &json!({ "handle": r.hex(), "name": "Width", "value": "36" })).unwrap();
+    let d = s.doc().unwrap();
+    let Some(EntityKind::Insert(i)) = d.entity(r).map(|e| &e.kind) else { panic!() };
+    let dm = d.block(&i.block).unwrap().entities.iter().find_map(|e| match &e.kind { EntityKind::Dimension(dm) => Some(dm.clone()), _ => None }).unwrap();
+    assert_eq!((dm.p13.x, dm.p14.x, dm.defpt.x, dm.defpt.y, dm.measurement), (0.0, 36.0, 36.0, 10.0, 36.0));
+    assert_eq!((dm.text_mid.x, dm.block.clone()), (18.0, None));
+}

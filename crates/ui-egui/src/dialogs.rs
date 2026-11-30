@@ -15,6 +15,8 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     crate::quick::quick_properties(app, ctx);
     crate::linepat::show(app, ctx);
     crate::lispdlg::show(app, ctx);
+    crate::prsdlg::show(app, ctx);
+    crate::ssdlg::show(app, ctx);
     let Some(d) = app.ui.dialog.clone() else { return };
     let mut open = true;
     match d.as_str() {
@@ -35,6 +37,10 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         "hatch" => crate::hatchdlg::dialog(app, ctx, &mut open),
         "aliasedit" => crate::aliasdlg::dialog(app, ctx, &mut open),
         crate::appload::DIALOG => crate::appload::dialog(app, ctx, &mut open),
+        crate::rtsdlg::DIALOG => crate::rtsdlg::dialog(app, ctx, &mut open),
+        crate::vcdlg::DIALOG => crate::vcdlg::dialog(app, ctx, &mut open),
+        crate::vddlg::DIALOG => crate::vddlg::dialog(app, ctx, &mut open),
+        crate::vddlg::DIALOG_VMC => crate::vddlg::dialog_vmc(app, ctx, &mut open),
         crate::sheetpaste::DIALOG => crate::sheetpaste::dialog(app, ctx, &mut open),
         crate::datalinkdlg::DIALOG => crate::datalinkdlg::dialog(app, ctx, &mut open),
         "about" => about(app, ctx, &mut open),

@@ -677,8 +677,39 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
         }
         // Typed alone or from the Tools menu: Load/Unload Applications with its file picker.
         // `appload path`, scripts and JSON calls keep the command-line and JSON forms.
+        // Typed alone or from the Tools menu: the host's file picker (Choose .NET Assembly). Without
+        // a picker, scripts and `netload path` keep the command line.
+        "netload" if params.is_null() && (app.services.pick_open_kind.is_some() || app.services.pick_open.is_some()) => {
+            crate::appload::browse_netload(app);
+            Ok(Value::Null)
+        }
         "appload" | "ap" if params.is_null() => {
             crate::appload::open(app);
+            Ok(Value::Null)
+        }
+        // RTS typed after NETLOAD of SHT.dll: its form (Form2). The JSON form runs without it.
+        "netlpc.rts" if params.is_null() && cadcraft_engine::cmd::netlpc::find(&app.session, "rts").is_some() => {
+            crate::rtsdlg::open(app);
+            Ok(Value::Null)
+        }
+        // VC typed after NETLOAD of VC.dll: its form (Form1). The JSON form runs without it.
+        "netlpc.vc" if params.is_null() && cadcraft_engine::cmd::netlpc::find(&app.session, "vc").is_some() => {
+            crate::vcdlg::open(app);
+            Ok(Value::Null)
+        }
+        // VD typed after NETLOAD of VD.dll: its form (MainFrm). The JSON form runs without it.
+        "netlpc.vd" if params.is_null() && cadcraft_engine::cmd::netlpc::find(&app.session, "vd").is_some() => {
+            crate::vddlg::open(app);
+            Ok(Value::Null)
+        }
+        // VMC typed after NETLOAD of VD.dll: its section form (Form3). The JSON form runs without it.
+        "netlpc.vmc" if params.is_null() && cadcraft_engine::cmd::netlpc::find(&app.session, "vmc").is_some() => {
+            crate::vddlg::open_vmc(app);
+            Ok(Value::Null)
+        }
+        // PRS typed after NETLOAD of PRS.dll: its Prokon support window. JSON calls run without it.
+        "netlpc.prs" if params.is_null() && cadcraft_engine::cmd::netlpc::find(&app.session, "prs").is_some() => {
+            crate::prsdlg::open(app);
             Ok(Value::Null)
         }
         // Typed or from the Edit menu: how spreadsheet cells paste. JSON calls keep the JSON form.

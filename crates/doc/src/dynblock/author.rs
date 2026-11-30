@@ -24,6 +24,8 @@ pub enum NewParameter {
     Point { at: Vec2, label: String },
     /// Named sets of visible objects; it starts with one state showing everything.
     Visibility { at: Vec2, label: String },
+    /// A reflection line (base to end) with two states, not flipped and flipped.
+    Flip { base: Vec2, end: Vec2, label: String },
 }
 
 /// An action to add, following parameter `parameter` (its graph id): at its base point when
@@ -35,6 +37,8 @@ pub enum NewAction {
     Stretch { parameter: i32, base_point: bool, frame: Vec<Vec2>, objects: Vec<(Handle, Option<Vec<i32>>)>, at: Vec2 },
     /// Moves `objects`.
     Move { parameter: i32, base_point: bool, objects: Vec<Handle>, at: Vec2 },
+    /// Turns `objects` over about flip parameter `parameter`'s line when its state changes.
+    Flip { parameter: i32, objects: Vec<Handle>, at: Vec2 },
 }
 
 fn tag(code: i32, value: impl Into<String>) -> RawTag {
@@ -236,7 +240,9 @@ pub fn free_label(d: &Drawing, block: &str, stem: &str) -> String {
 pub fn add_parameter(d: &mut Drawing, block: &str, p: NewParameter) -> Result<i32, String> {
     let m = dynamic_block(d, block);
     let label = match &p {
-        NewParameter::Linear { label, .. } | NewParameter::Point { label, .. } | NewParameter::Visibility { label, .. } => label.trim().to_string(),
+        NewParameter::Linear { label, .. } | NewParameter::Point { label, .. } | NewParameter::Visibility { label, .. } | NewParameter::Flip { label, .. } => {
+            label.trim().to_string()
+        }
     };
     if label.is_empty() {
         return Err("A parameter needs a name.".into());
@@ -290,6 +296,47 @@ pub fn add_parameter(d: &mut Drawing, block: &str, p: NewParameter) -> Result<i3
                     ),
                     ("BLOCKLINEARGRIP", g1, "Grip".into(), Box::new(grip(base, u * -1.0))),
                     ("BLOCKLINEARGRIP", g2, "Grip".into(), Box::new(grip(end, u))),
+                ],
+            )
+        }
+        NewParameter::Flip { base, end, .. } => {
+            if base.dist(end) < 1e-9 {
+                return Err("The parameter's two points must differ.".into());
+            }
+            let lbl = label.clone();
+            let dir = end - base;
+            add_members(
+                d,
+                block,
+                vec![
+                    (
+                        "BLOCKFLIPPARAMETER",
+                        ph,
+                        "Flip".into(),
+                        Box::new(move |ids: &[i32]| {
+                            let mut t = vec![tag(100, "AcDbBlockParameter"), tag(280, "1"), tag(281, "0"), tag(100, "AcDbBlock2PtParameter")];
+                            point(&mut t, 1010, base);
+                            point(&mut t, 1011, end);
+                            t.extend([tag(170, "4"), tag(91, ids[1].to_string()), tag(91, "0"), tag(91, "0"), tag(91, "0")]);
+                            t.extend([tag(171, "0"), tag(172, "0"), tag(173, "0"), tag(174, "0"), tag(177, "0")]);
+                            t.extend([tag(100, "AcDbBlockFlipParameter"), tag(305, lbl), tag(306, ""), tag(307, "Not flipped"), tag(308, "Flipped")]);
+                            point(&mut t, 1012, (base + end) * 0.5);
+                            t.extend([tag(309, "UpdatedFlip"), tag(96, ids[1].to_string())]);
+                            t
+                        }),
+                    ),
+                    (
+                        "BLOCKFLIPGRIP",
+                        g1,
+                        "Grip".into(),
+                        Box::new(move |ids: &[i32]| {
+                            let mut t = vec![tag(100, "AcDbBlockGrip"), tag(91, ids[0].to_string()), tag(92, ids[0].to_string())];
+                            point(&mut t, 1010, base);
+                            t.extend([tag(280, "0"), tag(93, "-1"), tag(100, "AcDbBlockFlipGrip"), tag(140, num(dir.x)), tag(141, num(dir.y)), tag(142, "0")]);
+                            t.push(tag(93, ids[0].to_string()));
+                            t
+                        }),
+                    ),
                 ],
             )
         }
@@ -451,16 +498,23 @@ pub fn add_action(d: &mut Drawing, block: &str, a: NewAction) -> Result<i32, Str
     let m = dynamic_block(d, block).ok_or("The block has no parameters; add one with BPARAMETER first.")?;
     let (parameter, base_point, at) = match &a {
         NewAction::Stretch { parameter, base_point, at, .. } | NewAction::Move { parameter, base_point, at, .. } => (*parameter, *base_point, *at),
+        NewAction::Flip { parameter, at, .. } => (*parameter, false, *at),
     };
     let p = m.parameters.iter().find(|p| p.node == parameter).ok_or("No such parameter.")?;
-    let (x, y) = match &p.kind {
-        ParameterKind::Linear { .. } if base_point => ("BaseXDelta", "BaseYDelta"),
-        ParameterKind::Linear { .. } => ("EndXDelta", "EndYDelta"),
-        ParameterKind::Point { .. } => ("XDelta", "YDelta"),
+    let (x, y) = match (&p.kind, &a) {
+        (ParameterKind::Flip { .. }, NewAction::Flip { .. }) => ("", ""),
+        (_, NewAction::Flip { .. }) => return Err("A flip action follows a flip parameter.".into()),
+        (ParameterKind::Linear { .. }, _) if base_point => ("BaseXDelta", "BaseYDelta"),
+        (ParameterKind::Linear { .. }, _) => ("EndXDelta", "EndYDelta"),
+        (ParameterKind::Point { .. }, _) => ("XDelta", "YDelta"),
         _ => return Err("Stretch and move actions follow a linear or point parameter.".into()),
     };
     let h = d.new_handle();
-    let stem = if matches!(a, NewAction::Stretch { .. }) { "Stretch" } else { "Move" };
+    let stem = match a {
+        NewAction::Stretch { .. } => "Stretch",
+        NewAction::Move { .. } => "Move",
+        NewAction::Flip { .. } => "Flip",
+    };
     let count = m.actions.iter().filter(|q| q.name.to_ascii_lowercase().starts_with(&stem.to_ascii_lowercase())).count();
     let element = if count == 0 { stem.to_string() } else { format!("{stem}{}", count + 1) };
     let (kind, element, body): (&str, String, Vec<RawTag>) = match a {
@@ -496,6 +550,16 @@ pub fn add_action(d: &mut Drawing, block: &str, a: NewAction) -> Result<i32, Str
             t.extend([tag(140, "1"), tag(141, "0"), tag(280, "0")]);
             ("BLOCKMOVEACTION", element, t)
         }
+        NewAction::Flip { objects, .. } => {
+            if objects.is_empty() {
+                return Err("Select the objects to flip.".into());
+            }
+            let mut t = action_head(objects.into_iter(), at);
+            t.push(tag(100, "AcDbBlockFlipAction"));
+            t.extend((92..=95).map(|c| tag(c, parameter.to_string())));
+            t.extend([tag(301, "Flip"), tag(302, "UpdatedFlip"), tag(303, "UpdatedBase"), tag(304, "UpdatedEnd")]);
+            ("BLOCKFLIPACTION", element, t)
+        }
     };
     let ids = add_members(d, block, vec![(kind, h, element, Box::new(move |_: &[i32]| body))]);
     if let Some((node, _, _)) = visibility(d, block) {
@@ -524,6 +588,17 @@ pub fn stretch_part(e: &Entity, bounds: Bounds2, frame: [Vec2; 2]) -> Option<Opt
     let vertices: Option<Vec<Vec2>> = match &e.kind {
         EntityKind::Line(l) => Some(vec![l.a.xy(), l.b.xy()]),
         EntityKind::LwPolyline(pl) => Some(pl.vertices.iter().map(|v| v.p).collect()),
+        // A dimension's points as AutoCAD numbers them: the extension line origins, the
+        // dimension line's start and end, the text.
+        EntityKind::Dimension(dm) if matches!(dm.kind, crate::DimKind::Linear { .. } | crate::DimKind::Aligned) => {
+            let dir = match dm.kind {
+                crate::DimKind::Linear { rotation } => Vec2::new(rotation.cos(), rotation.sin()),
+                _ => (dm.p14.xy() - dm.p13.xy()).normalized(),
+            };
+            let on = dm.defpt.xy();
+            let at_line = |p: Vec2| on + dir * (p - on).dot(dir);
+            Some(vec![dm.p13.xy(), dm.p14.xy(), at_line(dm.p13.xy()), at_line(dm.p14.xy()), dm.text_mid.xy()])
+        }
         _ => None,
     };
     match vertices {

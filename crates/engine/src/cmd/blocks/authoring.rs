@@ -23,7 +23,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             .menu(&["Tools", "Block Authoring", "Parameter"])
             .alias(&["param", "-bparameter"])
             .params(
-                "{type: \"linear\"|\"point\"|\"visibility\"|\"delete\", base?, end? (linear: [x, y] in the Block Editor), at? (point, visibility), label? (the property name references show), list?: [distances] | increment?, minimum?, maximum? (linear: the values allowed), name? (delete: a parameter's or action's name)} → {node, label}",
+                "{type: \"linear\"|\"point\"|\"visibility\"|\"flip\"|\"delete\", base?, end? (linear, flip: [x, y] in the Block Editor; flip: the reflection line), at? (point, visibility), label? (the property name references show), list?: [distances] | increment?, minimum?, maximum? (linear: the values allowed), name? (delete: a parameter's or action's name)} → {node, label}",
             )
             .enabled(authoring)
             .interactive(|_| Ok(Box::new(ParamM::default()))),
@@ -31,7 +31,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             .menu(&["Tools", "Block Authoring", "Action"])
             .alias(&["ac", "-baction"])
             .params(
-                "{type: \"stretch\"|\"move\", parameter (its name), point?: \"base\"|\"end\" (a linear parameter's point it follows; default end), frame? (stretch: two corners), handles? (the objects; default the selection)} → {node, name, objects}",
+                "{type: \"stretch\"|\"move\"|\"flip\", parameter (its name), point?: \"base\"|\"end\" (a linear parameter's point it follows; default end), frame? (stretch: two corners), handles? (the objects, and parameters that go along; default the selection)} → {node, name, objects}",
             )
             .enabled(authoring)
             .interactive(|_| Ok(Box::new(ActionM::default()))),
@@ -158,7 +158,8 @@ fn run_bparameter(s: &mut Session, p: &Value) -> Result<Value> {
         "linear" => "Distance",
         "point" => "Position",
         "visibility" => "Visibility",
-        _ => return Err(bad(cmd, "`type` must be linear, point, visibility or delete")),
+        "flip" => "Flip state",
+        _ => return Err(bad(cmd, "`type` must be linear, point, visibility, flip or delete")),
     };
     let label = match str_param(p, "label").map(str::trim).filter(|l| !l.is_empty()) {
         Some(l) => l.to_string(),
@@ -168,6 +169,7 @@ fn run_bparameter(s: &mut Session, p: &Value) -> Result<Value> {
     let new = match kind.as_str() {
         "linear" => NewParameter::Linear { base: at("base")?, end: at("end")?, label: label.clone(), values: value_set(cmd, p)? },
         "point" => NewParameter::Point { at: at("at")?, label: label.clone() },
+        "flip" => NewParameter::Flip { base: at("base")?, end: at("end")?, label: label.clone() },
         _ => NewParameter::Visibility { at: at("at")?, label: label.clone() },
     };
     let node = author::add_parameter(s.doc_mut()?, &block, new).map_err(EngineError::Other)?;
@@ -183,11 +185,14 @@ fn run_baction(s: &mut Session, p: &Value) -> Result<Value> {
     let base_point = str_param(p, "point").is_some_and(|v| v.trim().eq_ignore_ascii_case("base"));
     let handles = targets(s, p)?;
     let d = s.doc()?;
+    let m = dynamic_block(d, &block).ok_or_else(|| bad(cmd, "the block has no parameters"))?;
+    // Other parameters may go along with the objects, as in AutoCAD (a label's flip with the label).
+    let is_param = |h: &Handle| m.parameters.iter().any(|q| q.handle == *h && q.node != parameter);
+    let carried: Vec<Handle> = handles.iter().copied().filter(|h| is_param(h)).collect();
     let handles: Vec<Handle> = handles.into_iter().filter(|h| d.model.contains(*h)).collect();
     if handles.is_empty() {
         return Err(bad(cmd, "select the objects the action changes"));
     }
-    let m = dynamic_block(d, &block).ok_or_else(|| bad(cmd, "the block has no parameters"))?;
     // Shown beside the point of the parameter it follows.
     let anchor = m
         .parameters
@@ -196,6 +201,7 @@ fn run_baction(s: &mut Session, p: &Value) -> Result<Value> {
         .and_then(|q| match &q.kind {
             ParameterKind::Linear { base, end, .. } => Some(if base_point { base.xy() } else { end.xy() }),
             ParameterKind::Point { at, .. } => Some(at.xy()),
+            ParameterKind::Flip { base, end, .. } => Some(((*base + *end) * 0.5).xy()),
             _ => None,
         })
         .unwrap_or(base);
@@ -210,6 +216,7 @@ fn run_baction(s: &mut Session, p: &Value) -> Result<Value> {
                     let e = d.model.get(*h)?;
                     author::stretch_part(e, entity_bounds(d, e, 0), corners).map(|v| (*h, v))
                 })
+                .chain(carried.iter().map(|h| (*h, None)))
                 .collect();
             let n = objects.len();
             // Shown a little below the parameter's point.
@@ -219,9 +226,13 @@ fn run_baction(s: &mut Session, p: &Value) -> Result<Value> {
         }
         "move" => {
             let n = handles.len();
-            (NewAction::Move { parameter, base_point, objects: handles, at: anchor }, n)
+            (NewAction::Move { parameter, base_point, objects: handles.into_iter().chain(carried).collect(), at: anchor }, n)
         }
-        _ => return Err(bad(cmd, "`type` must be stretch or move")),
+        "flip" => {
+            let n = handles.len();
+            (NewAction::Flip { parameter, objects: handles.into_iter().chain(carried).collect(), at: anchor }, n)
+        }
+        _ => return Err(bad(cmd, "`type` must be stretch, move or flip")),
     };
     let node = author::add_action(s.doc_mut()?, &block, action).map_err(EngineError::Other)?;
     let name = dynamic_block(s.doc()?, &block).and_then(|m| m.actions.into_iter().find(|a| a.node == node).map(|a| a.name)).unwrap_or_default();

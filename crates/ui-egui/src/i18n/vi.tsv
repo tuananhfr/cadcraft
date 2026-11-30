@@ -5906,3 +5906,229 @@ echo	{name}: resource {res} not loaded.	{name}: chưa nạp tài nguyên {res}.
 	Sent to printer "{printer}".	Đã gửi tới máy in "{printer}".
 	Plot written to "{path}".	Đã in ra tệp "{path}".
 	Printing is only in the desktop app.	Chỉ in ra máy in được trong bản cài trên máy tính.
+	.NET Assemblies (DLL)	Thư viện .NET (DLL)
+	Assembly file name	Tên tệp thư viện .NET
+echo	{dll} loaded: {commands}	Đã nạp {dll}: {commands}
+echo	NETLOAD: UbotCAD does not run .NET plug-ins for AutoCAD; {file} is not one of the LPC apps built in ({apps}). Tell the UbotCAD team which of its commands you use.	NETLOAD: UbotCAD không chạy plug-in .NET của AutoCAD; {file} không phải một trong các app LPC đã có sẵn ({apps}). Hãy báo nhóm UbotCAD lệnh nào của nó bạn dùng.
+echo	NETLOAD: cannot find {path}	NETLOAD: không tìm thấy {path}
+echo	TD: the drawing has no block TDC; insert it from Pile template.dwg and run again	TD: bản vẽ chưa có block TDC; chèn từ Pile template.dwg rồi chạy lại
+echo	TDT: STT "{value}" is not a number	TDT: STT "{value}" không phải là số
+echo	Block "{name}" not found: no block or "{name}.dwg" in the search path.	Không tìm thấy block "{name}": không có block hay tệp "{name}.dwg" trong đường dẫn tìm kiếm.
+echo	*Invalid*	*Không hợp lệ*
+echo	Multiline style {t} not found in acad.mln.	Không tìm thấy kiểu đa tuyến {t} trong acad.mln.
+echo	You can use the "MLSTYLE" command to load it from another file.	Bạn có thể dùng lệnh "MLSTYLE" để nạp nó từ tệp khác.
+echo	a remote request cannot read files	yêu cầu từ xa không được đọc tệp
+echo	`path` (the .dll) is required	Cần có `path` (tệp .dll)
+echo	`{key}` ([[x,y], ...]) is required	Cần có `{key}` ([[x,y], ...])
+echo	each point is [x, y]	mỗi điểm là [x, y]
+echo	Linetype "{t}" not found in {lib}.	Không tìm thấy kiểu đường "{t}" trong {lib}.
+echo	You can use the "Load" option to load it from another file.	Bạn có thể dùng tùy chọn "Load" để nạp nó từ tệp khác.
+	Chon vi tri chen thong ke	Chon vi tri chen thong ke
+	Chọn tọa độ thứ {n}	Chọn tọa độ thứ {n}
+	Chọn điểm chèn thống kê	Chọn điểm chèn thống kê
+echo	linetype "{t}" not found	không tìm thấy kiểu đường "{t}"
+echo	SHT: "{text}" is not a bar like %%c16a200 (diameter, then a, then spacing)	SHT: "{text}" không phải ký hiệu thép dạng %%c16a200 (đường kính, chữ a, rồi khoảng cách)
+	RTS	RTS
+	Fi:	Fi:
+	a:	a:
+	Thép mẫu	Thép mẫu
+	Kéo dài trái:	Kéo dài trái:
+	Kéo dài phải:	Kéo dài phải:
+	Trở lại	Trở lại
+	Thép phương:	Thép phương:
+	Tiến hành	Tiến hành
+	Chọn block mẫu	Chọn block mẫu
+echo	RTS: an outline is not closed; close it (PEDIT Close) and run again	RTS: có đường bao chưa khép kín; khép lại (PEDIT Close) rồi chạy lại
+echo	RTS: too many bars; the outlines are too big for this spacing a	RTS: quá nhiều thanh thép; đường bao quá lớn so với khoảng cách a
+echo	RTS: the sample text is not <block>kt…lt…lp…x…tb…at…tt…ap…td…di…; pick the sample block again (Thép mẫu)	RTS: chuỗi thép mẫu không có dạng <block>kt…lt…lp…x…tb…at…tt…ap…td…di…; chọn lại block mẫu (Thép mẫu)
+echo	RTS: Fi is a bar diameter from 0 to 255	RTS: Fi là đường kính thép, từ 0 đến 255
+echo	RTS: a is the bar spacing, above 0	RTS: a là khoảng cách thép, lớn hơn 0
+echo	{cmd}: {name}: {e}	{cmd}: {name}: {e}
+echo	Block {name} does not exist.	Không có block {name}.
+echo	RTS: the drawing has no layer REBAR	RTS: bản vẽ chưa có layer REBAR
+echo	Entity is not a block.	Đối tượng không phải block.
+echo	Số lượng thanh thép quá ít	Số lượng thanh thép quá ít
+echo	Không chọn được block mẫu, bạn có muốn chọn lại	Không chọn được block mẫu, bạn có muốn chọn lại
+echo	VC: select the STORY lines of two levels or more	VC: chọn đường STORY của từ hai cao độ trở lên
+echo	too many STORY lines	quá nhiều đường STORY
+echo	VC: the height "{height}" of story {name} is not a number	VC: chiều cao "{height}" của tầng {name} không phải là số
+echo	VC: the drawing has no layer {layer}	VC: bản vẽ chưa có layer {layer}
+echo	`stories` is [{name, height, change?}, ...]	`stories` có dạng [{name, height, change?}, ...]
+echo	too many stories	quá nhiều tầng
+echo	`at` (the point to draw at) or `scan` (the STORY lines) is required	cần `at` (điểm vẽ) hoặc `scan` (các đường STORY)
+echo	Phải là dữ liệu dạng số!	Phải là dữ liệu dạng số!
+	Chọn điểm vẽ dầm	Chọn điểm vẽ dầm
+	VC	VC
+	Loại cấu kiện	Loại cấu kiện
+	Cột	Cột
+	Vách	Vách
+	Nối thép mỗi	Nối thép mỗi
+	1 tầng	1 tầng
+	2 tầng	2 tầng
+	Xét động đất:	Xét động đất:
+	Tên tầng	Tên tầng
+	Chiều cao	Chiều cao
+	Cao độ (m)	Cao độ (m)
+	Thay đổi thép	Thay đổi thép
+	Delete row	Xoá dòng
+	+ Add story	+ Thêm tầng
+	Phải là dữ liệu dạng số!	Phải là dữ liệu dạng số!
+	Tên cột:	Tên cột:
+	Số lượng:	Số lượng:
+	Vẽ	Vẽ
+	Quét đường	Quét đường
+echo	PRS: the file is not XML ({e})	PRS: tệp không phải XML ({e})
+echo	PRS: the file has too many rows	PRS: tệp có quá nhiều dòng
+echo	PRS: the file has no table Program Control; export it from ETABS with the tables in Hướng dẫn	PRS: tệp không có bảng Program Control; xuất lại từ ETABS với các bảng trong Hướng dẫn
+echo	PRS: UbotCAD reads ETABS results exported as XML; export them from ETABS as XML (see Hướng dẫn)	PRS: UbotCAD đọc kết quả ETABS xuất dạng XML; hãy xuất từ ETABS dạng XML (xem Hướng dẫn)
+echo	PRS: cannot find {path}	PRS: không tìm thấy {path}
+echo	PRS: the file is too big	PRS: tệp quá lớn
+echo	PRS: {path}: {e}	PRS: {path}: {e}
+echo	pass the file's text as `xml`	truyền nội dung tệp qua `xml`
+echo	PRS: "{v}" in {table} is not a number	PRS: "{v}" trong bảng {table} không phải là số
+echo	PRS: the ETABS version "{v}" is not like 16.2.0	PRS: phiên bản ETABS "{v}" không có dạng 16.2.0
+echo	`load` is a file path and `xml` the file's text	`load` là đường dẫn tệp, `xml` là nội dung tệp
+echo	`forces` is "rec" (Rec/Cir Column) or "general" (General Column)	`forces` là "rec" (Rec/Cir Column) hoặc "general" (General Column)
+echo	`filter` is [section, element, story, combination] ("---": all)	`filter` có dạng [tiết diện, cấu kiện, tầng, tổ hợp] ("---": tất cả)
+echo	no force table yet: run `forces` first	chưa có bảng nội lực: chạy `forces` trước
+echo	one of `scan`, `load`, `xml`, `forces`, `filter` is required	cần một trong `scan`, `load`, `xml`, `forces`, `filter`
+echo	PRS: an outline on layer Rebar is left out (bars are circles)	PRS: bỏ qua đường bao trên layer Rebar (thép là đường tròn)
+echo	PRS: only the first Plus circle and the first Plus outline are used; the other Plus objects are left out	PRS: chỉ dùng đường tròn Plus đầu tiên và đường bao Plus đầu tiên; các đối tượng Plus khác bị bỏ qua
+echo	Dữ liệu sẵn sàng, chọn Rec/Cir Column hoặc General Column để xuất dữ liệu dạng tương ứng	Dữ liệu sẵn sàng, chọn Rec/Cir Column hoặc General Column để xuất dữ liệu dạng tương ứng
+	Import Etabs Access/XML Data	Import Etabs Access/XML Data
+	{n} rows in all	Tất cả {n} dòng
+	Lấy dữ liệu	Lấy dữ liệu
+	Rec/Cir Column	Rec/Cir Column
+	General Column	General Column
+	Phiên bản ETABS:	Phiên bản ETABS:
+	Đơn vị:	Đơn vị:
+	Hướng dẫn	Hướng dẫn
+	Dữ liệu sẵn sàng, chọn Rec/Cir Column hoặc General Column để xuất dữ liệu dạng tương ứng	Dữ liệu sẵn sàng, chọn Rec/Cir Column hoặc General Column để xuất dữ liệu dạng tương ứng
+	Prokon data forces	Prokon data forces
+	Tiết diện:	Tiết diện:
+	Tầng:	Tầng:
+	Tổ hợp:	Tổ hợp:
+	Lọc	Lọc
+	Sao chép	Sao chép
+	Mô tả	Mô tả
+	Trường hợp	Trường hợp
+	UbotCAD reads the XML export only: export the same tables as XML.	UbotCAD chỉ đọc tệp xuất XML: hãy xuất các bảng trên dạng XML.
+	Prokon support	Prokon support
+	Lấy nội lực từ Etabs	Lấy nội lực từ Etabs
+	Quét tiết diện	Quét tiết diện
+	Code	Code
+	X/Radius or Bar dia. (mm)	X/Bán kính hoặc đường kính thép (mm)
+	Y (mm) Angle(o)	Y (mm) Góc(o)
+	+ Add row	+ Thêm dòng
+	Etabs 9.7.4	Etabs 9.7.4
+	Etabs 2016	Etabs 2016
+	Access/XML Database	Cơ sở dữ liệu Access/XML
+echo	{cmd}: "{s}" is not a bar spacing like %%c8a150	{cmd}: "{s}" không phải bước thép dạng %%c8a150
+echo	{cmd}: "{s}" is not bars like 4/g20 or 4%%c20	{cmd}: "{s}" không phải số thanh dạng 4/g20 hoặc 4%%c20
+echo	TK: the bar length (module) must be above 0	TK: module thanh thép phải lớn hơn 0
+echo	{cmd}: the drawing has no block {names}; insert it from the template drawing and run again	{cmd}: bản vẽ chưa có block {names}; chèn từ bản vẽ mẫu rồi chạy lại
+echo	{cmd}: the drawing has no layer {layer}	{cmd}: bản vẽ chưa có layer {layer}
+echo	{cmd}: {what} {r} is not from 0 to 255	{cmd}: {what} {r} không nằm trong khoảng 0 đến 255
+echo	TKS: the bar {sh} has no spacing (FI like %%c8a150)	TKS: thanh {sh} chưa có bước thép (FI dạng %%c8a150)
+echo	TKT: "{fi}" is not bars like 4/g20 or 4%%c20	TKT: "{fi}" không phải số thanh dạng 4/g20 hoặc 4%%c20
+echo	not a schedule row	không phải dòng thống kê thép
+echo	no such row	không có dòng này
+echo	`at` (the schedule's point) is required	cần `at` (điểm chèn thống kê)
+echo	TKMC: select a section block MC with its bars	TKMC: chọn block mặt cắt MC cùng các thanh thép của nó
+echo	TKMC: no bar (SHthep or Moc) near the section MC	TKMC: không có thanh thép (SHthep hoặc Moc) gần mặt cắt MC
+echo	{cmd}: the title "{t}" is not like "D1 (SL:2)"	{cmd}: tên cấu kiện "{t}" không có dạng "D1 (SL:2)"
+echo	{cmd}: {what} has no spacing	{cmd}: {what} chưa có bước thép
+echo	TKTC: select the column's bars ThepDoc or stirrups Dai* with its stories Tang	TKTC: chọn thép dọc ThepDoc hoặc thép đai Dai* của cột cùng các block tầng Tang
+echo	HTC: wrong story height at story {name}	HTC: lỗi chiều cao tầng {name}
+echo	HTC: too many errors; check how the stories are set up	HTC: xảy ra quá nhiều lỗi, xem lại cách khai báo
+echo	TKS: blocks on REBAR that are not dynamic are left out	TKS: bỏ qua các block trên layer REBAR không phải block động
+echo	TKD: the tie mark {sh1} is already counted with another span's stirrups	TKD: thép đai móc số hiệu {sh1} đã được thống kê cùng đai của nhịp khác
+	Chọn vị tri chèn thống kê	Chọn vị tri chèn thống kê
+	Nhập chiều cao dầm điển hình, Enter để lấy giá trị 600	Nhập chiều cao dầm điển hình, Enter để lấy giá trị 600
+	SS ({n}/{total})	SS ({n}/{total})
+	SS	SS
+	Sửa	Sửa
+	Cài đặt	Cài đặt
+	Nối:	Nối:
+	d	d
+	Module thanh thép:	Module thanh thép:
+	mm	mm
+	Chèn	Chèn
+	Bỏ qua	Bỏ qua
+echo	VD: the drawing has no layer {layers}; draw in Beam template.dwg or copy its layers	VD: bản vẽ chưa có lớp {layers}; vẽ trong Beam template.dwg hoặc chép các lớp từ đó
+echo	VD: the drawing has no dimension style 1-50; draw in Beam template.dwg or copy it	VD: bản vẽ chưa có kiểu kích thước 1-50; vẽ trong Beam template.dwg hoặc chép kiểu từ đó
+echo	VD: the drawing has no block {blocks}; draw in Beam template.dwg or insert them from it	VD: bản vẽ chưa có block {blocks}; vẽ trong Beam template.dwg hoặc chèn các block từ đó
+echo	VD: {i}	VD: {i}
+echo	`at` (the point to draw at) is required	cần `at` (điểm vẽ dầm)
+echo	VD: the cross beam "{s}" is not like 600a800b0c120	VD: dầm giao "{s}" không đúng dạng 600a800b0c120
+echo	VD: give the beam two supports or more (Loại gối)	VD: dầm cần từ hai gối trở lên (Loại gối)
+echo	VD: no bars are set	VD: chưa nhập thép
+echo	VD: span {span} uses stirrup type {t}; Kiểu thép đai has {count}	VD: nhịp {span} dùng kiểu đai {t}; bảng Kiểu thép đai chỉ có {count} kiểu
+	VD	VD
+	ID	ID
+	Tên trục	Tên trục
+	Khoảng cách	Khoảng cách
+	Loại gối	Loại gối
+	Gối rộng	Gối rộng
+	Gối cao	Gối cao
+	Lệch cao	Lệch cao
+	Lệch trục	Lệch trục
+	Dầm rộng	Dầm rộng
+	Dầm cao	Dầm cao
+	Dầm giao	Dầm giao
+	Khai báo dầm giao	Khai báo dầm giao
+	+ Thêm gối	+ Thêm gối
+	Chủ trên	Chủ trên
+	Gia cường	Gia cường
+	Chủ dưới	Chủ dưới
+	A- gối	A- gối
+	A+ nhịp	A+ nhịp
+	Ngắt thép	Ngắt thép
+	Kiểu đai	Kiểu đai
+	Kiểu thép đai	Kiểu thép đai
+	SH	SH
+	a Gối	a Gối
+	a Nhịp	a Nhịp
+	Nhánh	Nhánh
+	+ Thêm kiểu đai	+ Thêm kiểu đai
+	Trình bày khổ	Trình bày khổ
+	Neo/nối:	Neo/nối:
+	Sàn dày:	Sàn dày:
+	Sàn dày	Sàn dày
+	Cao độ:	Cao độ:
+	Nhịp chính thứ: {n}	Nhịp chính thứ: {n}
+	+ Thêm dầm giao	+ Thêm dầm giao
+	Chấp thuận	Chấp thuận
+	Thoát	Thoát
+	Kích thước hình học	Kích thước hình học
+	Bố trí thép	Bố trí thép
+	Thiết lập chung	Thiết lập chung
+	Tên dầm:	Tên dầm:
+	SL:	SL:
+	- MC ngang trục:	- MC ngang trục:
+	Lệch trục:	Lệch trục:
+	Thông số dầm	Thông số dầm
+	Thông số chung	Thông số chung
+	Dầm rộng:	Dầm rộng:
+	Dầm cao:	Dầm cao:
+	Tên trục:	Tên trục:
+	Thông thủy:	Thông thủy:
+	Gối trái rộng:	Gối trái rộng:
+	Gối phải rộng:	Gối phải rộng:
+	Thép dọc trên:	Thép dọc trên:
+	Thép dọc dưới:	Thép dọc dưới:
+	Thép đai:	Thép đai:
+	Lấy thông số dầm	Lấy thông số dầm
+	Vẽ dầm	Vẽ dầm
+	Chọn điểm chèn mặt cắt ngang	Chọn điểm chèn mặt cắt ngang
+	Chọn điểm vẽ mặt cắt ngang	Chọn điểm vẽ mặt cắt ngang
+echo	{cmd}: the drawing has no layer {layers}; draw in Beam template.dwg or copy its layers	{cmd}: bản vẽ chưa có lớp {layers}; vẽ trong Beam template.dwg hoặc chép các lớp từ đó
+echo	{cmd}: the drawing has no dimension style 1-20; draw in Beam template.dwg or copy it	{cmd}: bản vẽ chưa có kiểu kích thước 1-20; vẽ trong Beam template.dwg hoặc chép kiểu từ đó
+echo	{cmd}: the drawing has no block {blocks}; draw in Beam template.dwg or insert them from it	{cmd}: bản vẽ chưa có block {blocks}; vẽ trong Beam template.dwg hoặc chèn các block từ đó
+echo	{cmd}: {i}	{cmd}: {i}
+echo	Lỗi 262: Không tìm thấy thép trong mặt cắt {l}	Lỗi 262: Không tìm thấy thép trong mặt cắt {l}
+echo	MCN: select the beams VD drew (spans, bars and their sections)	MCN: chọn các dầm do VD vẽ (nhịp, thép và mặt cắt)
+echo	`at` (where the sections go) is required	cần `at` (điểm chèn mặt cắt)
+echo	VMC: select a section VMC drew	VMC: chọn một mặt cắt do VMC vẽ
+echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triển khai thủ công!	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triển khai thủ công!
+	Chọn các đoạn COLUMN, BEAM và CENTER_LINE cắt dọc dầm	Chọn các đoạn COLUMN, BEAM và CENTER_LINE cắt dọc dầm

@@ -742,6 +742,11 @@ impl Session {
         matches!(f, Value::Func(_) | Value::Subr(_)).then_some(f)
     }
 
+    /// Whether a loaded routine defines the command `name` (`(defun c:NAME …)`).
+    pub fn lisp_defines_command(&self, name: &str) -> bool {
+        self.lisp_command(&name.to_ascii_lowercase()).is_some()
+    }
+
     /// Run a `c:` command.
     pub(crate) fn lisp_run_command(&mut self, name: &str, f: Value) -> crate::Result<()> {
         self.lisp_call(f, name.to_ascii_uppercase()).map(|_| ())
