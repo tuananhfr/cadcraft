@@ -50,26 +50,27 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         .resizable(false)
         .show(ctx, |ui| {
             let f = &mut app.session.netlpc.rts;
+            let field = crate::fit::edit(ui, "", [f.sample.as_str(), &f.ext_left, &f.ext_right], field);
             egui::Grid::new("rts-form").num_columns(2).spacing(vec2(6.0, 4.0)).show(ui, |ui| {
                 if ui.button(crate::tl!("Thép mẫu")).clicked() {
                     action = Some(true);
                 }
                 let mut sample = f.sample.clone();
-                ui.add_enabled(false, egui::TextEdit::singleline(&mut sample).desired_width(field));
+                ui.add_enabled(false, egui::TextEdit::singleline(&mut sample).desired_width(field).min_size(egui::vec2(field, 0.0)));
                 ui.end_row();
                 ui.label(crate::tl!("Kéo dài trái:"));
-                ui.add(egui::TextEdit::singleline(&mut f.ext_left).desired_width(field));
+                ui.add(egui::TextEdit::singleline(&mut f.ext_left).desired_width(field).min_size(egui::vec2(field, 0.0)));
                 ui.end_row();
                 ui.label(crate::tl!("Kéo dài phải:"));
-                ui.add(egui::TextEdit::singleline(&mut f.ext_right).desired_width(field));
+                ui.add(egui::TextEdit::singleline(&mut f.ext_right).desired_width(field).min_size(egui::vec2(field, 0.0)));
                 ui.end_row();
                 ui.horizontal(|ui| {
                     ui.label(crate::tl!("Fi:"));
-                    ui.add(egui::TextEdit::singleline(&mut f.fi).desired_width(31.0));
+                    crate::fit::line(ui, &mut f.fi, 31.0);
                 });
                 ui.horizontal(|ui| {
                     ui.label(crate::tl!("a:"));
-                    ui.add(egui::TextEdit::singleline(&mut f.a).desired_width(35.0));
+                    crate::fit::line(ui, &mut f.a, 35.0);
                     if ui.button(crate::tl!("Trở lại")).clicked() {
                         hide = true;
                     }
@@ -77,7 +78,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                 ui.end_row();
                 ui.label(crate::tl!("Thép phương:"));
                 ui.horizontal(|ui| {
-                    egui::ComboBox::from_id_salt("rts-dir").width(35.0).selected_text(f.dir.clone()).show_ui(ui, |ui| {
+                    let dir_w = crate::fit::combo(ui, "", ["X", "Y"], 35.0);
+                    egui::ComboBox::from_id_salt("rts-dir").width(dir_w).selected_text(f.dir.clone()).show_ui(ui, |ui| {
                         ui.selectable_value(&mut f.dir, "X".to_string(), "X");
                         ui.selectable_value(&mut f.dir, "Y".to_string(), "Y");
                     });

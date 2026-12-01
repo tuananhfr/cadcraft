@@ -43,12 +43,12 @@ pub fn open(app: &mut CadApp) {
 }
 
 fn cell(ui: &mut egui::Ui, text: &mut String, width: f32) -> bool {
-    ui.add(egui::TextEdit::singleline(text).desired_width(width)).changed()
+    ui.add(egui::TextEdit::singleline(text).desired_width(width).min_size(egui::vec2(width, 0.0))).changed()
 }
 
 fn combo(ui: &mut egui::Ui, id: String, value: &mut String, items: &[&str], width: f32) -> bool {
     let mut changed = false;
-    egui::ComboBox::from_id_salt(id).selected_text(value.as_str()).width(width).show_ui(ui, |ui| {
+    egui::ComboBox::from_id_salt(id).selected_text(value.as_str()).width(width).wrap_mode(egui::TextWrapMode::Extend).show_ui(ui, |ui| {
         for it in std::iter::once("").chain(items.iter().copied()) {
             changed |= ui.selectable_value(value, it.to_string(), if it.is_empty() { " " } else { it }).changed();
         }
@@ -56,25 +56,50 @@ fn combo(ui: &mut egui::Ui, id: String, value: &mut String, items: &[&str], widt
     changed
 }
 
+/// A row's delete button (the font has no ✕).
+fn delete_button(ui: &mut egui::Ui) -> egui::Response {
+    crate::icons::button(ui, crate::icons::Icon::Close, 18.0, "Delete row", false)
+}
+
 fn geometry(ui: &mut egui::Ui, f: &mut vd::Form, cross: &mut Option<(usize, Vec<[String; 4]>)>) {
     let mut remove = None;
     let mut open_cross = None;
     egui::ScrollArea::both().max_height(260.0).auto_shrink([false, true]).show(ui, |ui| {
-        egui::Grid::new("vd-geo").striped(true).spacing(vec2(4.0, 3.0)).show(ui, |ui| {
-            for h in [
-                crate::tl!("ID"),
-                crate::tl!("Tên trục"),
-                crate::tl!("Khoảng cách"),
-                crate::tl!("Loại gối"),
-                crate::tl!("Gối rộng"),
-                crate::tl!("Gối cao"),
-                crate::tl!("Lệch cao"),
-                crate::tl!("Lệch trục"),
-                crate::tl!("Dầm rộng"),
-                crate::tl!("Dầm cao"),
-                crate::tl!("Lệch cao"),
-                crate::tl!("Dầm giao"),
-            ] {
+        let heads = [
+            crate::tl!("ID"),
+            crate::tl!("Tên trục"),
+            crate::tl!("Khoảng cách"),
+            crate::tl!("Loại gối"),
+            crate::tl!("Gối rộng"),
+            crate::tl!("Gối cao"),
+            crate::tl!("Lệch cao"),
+            crate::tl!("Lệch trục"),
+            crate::tl!("Dầm rộng"),
+            crate::tl!("Dầm cao"),
+            crate::tl!("Lệch cao"),
+            crate::tl!("Dầm giao"),
+        ];
+        // Each column as wide as its header and its longest value.
+        let fields: [fn(&vd::GeoRow) -> &str; 9] = [
+            |g| &g.axis,
+            |g| &g.spacing,
+            |g| &g.width,
+            |g| &g.height,
+            |g| &g.drop,
+            |g| &g.offset,
+            |g| &g.beam_width,
+            |g| &g.beam_height,
+            |g| &g.beam_drop,
+        ];
+        let header = |k: usize| if k < 2 { heads[k + 1] } else { heads[k + 2] };
+        let w: Vec<f32> = fields
+            .iter()
+            .enumerate()
+            .map(|(k, get)| crate::fit::edit(ui, header(k), f.geo.iter().map(get), if k < 2 { 50.0 } else { 44.0 }))
+            .collect();
+        let kind_w = crate::fit::combo(ui, heads[3], vd::SUPPORT_KINDS, 70.0);
+        egui::Grid::new("vd-geo").striped(true).spacing(vec2(8.0, 3.0)).show(ui, |ui| {
+            for h in heads {
                 ui.strong(h);
             }
             ui.label("");
@@ -83,20 +108,20 @@ fn geometry(ui: &mut egui::Ui, f: &mut vd::Form, cross: &mut Option<(usize, Vec<
             for i in 0..n {
                 ui.label((i + 1).to_string());
                 let g = &mut f.geo[i];
-                cell(ui, &mut g.axis, 34.0);
-                cell(ui, &mut g.spacing, 50.0);
-                combo(ui, format!("vd-kind-{i}"), &mut g.kind, &vd::SUPPORT_KINDS, 70.0);
-                cell(ui, &mut g.width, 44.0);
-                cell(ui, &mut g.height, 44.0);
-                cell(ui, &mut g.drop, 44.0);
-                cell(ui, &mut g.offset, 44.0);
-                cell(ui, &mut g.beam_width, 44.0);
-                cell(ui, &mut g.beam_height, 44.0);
-                cell(ui, &mut g.beam_drop, 44.0);
+                cell(ui, &mut g.axis, w[0]);
+                cell(ui, &mut g.spacing, w[1]);
+                combo(ui, format!("vd-kind-{i}"), &mut g.kind, &vd::SUPPORT_KINDS, kind_w);
+                cell(ui, &mut g.width, w[2]);
+                cell(ui, &mut g.height, w[3]);
+                cell(ui, &mut g.drop, w[4]);
+                cell(ui, &mut g.offset, w[5]);
+                cell(ui, &mut g.beam_width, w[6]);
+                cell(ui, &mut g.beam_height, w[7]);
+                cell(ui, &mut g.beam_drop, w[8]);
                 if ui.button(g.cross.len().to_string()).on_hover_text(crate::tl!("Khai báo dầm giao")).clicked() {
                     open_cross = Some(i);
                 }
-                if ui.small_button("✕").on_hover_text(crate::tl!("Delete row")).clicked() {
+                if delete_button(ui).clicked() {
                     remove = Some(i);
                 }
                 ui.end_row();
@@ -118,23 +143,28 @@ fn bars(ui: &mut egui::Ui, f: &mut vd::Form) {
     let t = Tokens::get();
     let areas = vd::areas(f);
     egui::ScrollArea::both().max_height(260.0).auto_shrink([false, true]).show(ui, |ui| {
-        egui::Grid::new("vd-bars").striped(true).spacing(vec2(4.0, 3.0)).show(ui, |ui| {
-            for h in [
-                crate::tl!("ID"),
-                crate::tl!("Chủ trên"),
-                crate::tl!("Gia cường"),
-                crate::tl!("Chủ dưới"),
-                crate::tl!("Gia cường"),
-                crate::tl!("A- gối"),
-                crate::tl!("A+ nhịp"),
-                crate::tl!("Ngắt thép"),
-                crate::tl!("Kiểu đai"),
-            ] {
+        let heads = [
+            crate::tl!("ID"),
+            crate::tl!("Chủ trên"),
+            crate::tl!("Gia cường"),
+            crate::tl!("Chủ dưới"),
+            crate::tl!("Gia cường"),
+            crate::tl!("A- gối"),
+            crate::tl!("A+ nhịp"),
+            crate::tl!("Ngắt thép"),
+            crate::tl!("Kiểu đai"),
+        ];
+        let types: Vec<String> = (1..=f.stirrups.len().max(1)).map(|i| i.to_string()).collect();
+        let types: Vec<&str> = types.iter().map(String::as_str).collect();
+        let fields: [fn(&vd::BarRow) -> &str; 4] = [|b| &b.top, |b| &b.top_extra, |b| &b.bottom, |b| &b.bottom_extra];
+        let w: Vec<f32> = fields.iter().enumerate().map(|(k, get)| crate::fit::edit(ui, heads[k + 1], f.bars.iter().map(get), 60.0)).collect();
+        let cut_w = crate::fit::combo(ui, heads[7], vd::CUTS, 60.0);
+        let stir_w = crate::fit::combo(ui, heads[8], types.iter().copied(), 40.0);
+        egui::Grid::new("vd-bars").striped(true).spacing(vec2(8.0, 3.0)).show(ui, |ui| {
+            for h in heads {
                 ui.strong(h);
             }
             ui.end_row();
-            let types: Vec<String> = (1..=f.stirrups.len().max(1)).map(|i| i.to_string()).collect();
-            let types: Vec<&str> = types.iter().map(String::as_str).collect();
             for i in 0..f.bars.len() {
                 ui.label((i + 1).to_string());
                 // Bars on through the support: the span before's, greyed out (MainFrm's ReadOnly).
@@ -144,20 +174,20 @@ fn bars(ui: &mut egui::Ui, f: &mut vd::Form) {
                 if inherit {
                     ui.label(RichText::new(top).color(t.text_dim));
                 } else {
-                    cell(ui, &mut b.top, 60.0);
+                    cell(ui, &mut b.top, w[0]);
                 }
-                cell(ui, &mut b.top_extra, 60.0);
+                cell(ui, &mut b.top_extra, w[1]);
                 if inherit {
                     ui.label(RichText::new(bottom).color(t.text_dim));
                 } else {
-                    cell(ui, &mut b.bottom, 60.0);
+                    cell(ui, &mut b.bottom, w[2]);
                 }
-                cell(ui, &mut b.bottom_extra, 60.0);
+                cell(ui, &mut b.bottom_extra, w[3]);
                 let (am, ap) = areas.get(i).copied().unwrap_or_default();
                 ui.label(RichText::new(vd::g7(am)).color(t.text_dim));
                 ui.label(RichText::new(vd::g7(ap)).color(t.text_dim));
-                combo(ui, format!("vd-cut-{i}"), &mut b.cut, &vd::CUTS, 60.0);
-                combo(ui, format!("vd-stir-{i}"), &mut b.stirrup, &types, 40.0);
+                combo(ui, format!("vd-cut-{i}"), &mut b.cut, &vd::CUTS, cut_w);
+                combo(ui, format!("vd-stir-{i}"), &mut b.stirrup, &types, stir_w);
                 ui.end_row();
             }
         });
@@ -170,19 +200,24 @@ fn settings(ui: &mut egui::Ui, f: &mut vd::Form) {
             ui.vertical(|ui| {
                 ui.label(crate::tl!("Kiểu thép đai"));
                 let mut remove = None;
-                egui::Grid::new("vd-stirrups").striped(true).spacing(vec2(4.0, 3.0)).show(ui, |ui| {
-                    for h in [crate::tl!("SH"), "Φ", crate::tl!("a Gối"), crate::tl!("a Nhịp"), crate::tl!("Nhánh")] {
+                let heads = [crate::tl!("SH"), "Φ", crate::tl!("a Gối"), crate::tl!("a Nhịp"), crate::tl!("Nhánh")];
+                let fields: [fn(&vd::StirrupType) -> &str; 4] = [|s| &s.dia, |s| &s.support, |s| &s.span, |s| &s.branches];
+                let mins = [30.0, 50.0, 50.0, 24.0];
+                let w: Vec<f32> =
+                    fields.iter().enumerate().map(|(k, get)| crate::fit::edit(ui, heads[k + 1], f.stirrups.iter().map(get), mins[k])).collect();
+                egui::Grid::new("vd-stirrups").striped(true).spacing(vec2(8.0, 3.0)).show(ui, |ui| {
+                    for h in heads {
                         ui.strong(h);
                     }
                     ui.label("");
                     ui.end_row();
                     for (i, st) in f.stirrups.iter_mut().enumerate() {
                         ui.label((i + 1).to_string());
-                        cell(ui, &mut st.dia, 30.0);
-                        cell(ui, &mut st.support, 50.0);
-                        cell(ui, &mut st.span, 50.0);
-                        ui.add(egui::TextEdit::singleline(&mut st.branches).desired_width(24.0).char_limit(1));
-                        if ui.small_button("✕").on_hover_text(crate::tl!("Delete row")).clicked() {
+                        cell(ui, &mut st.dia, w[0]);
+                        cell(ui, &mut st.support, w[1]);
+                        cell(ui, &mut st.span, w[2]);
+                        ui.add(egui::TextEdit::singleline(&mut st.branches).desired_width(w[3]).min_size(egui::vec2(w[3], 0.0)).char_limit(1));
+                        if delete_button(ui).clicked() {
                             remove = Some(i);
                         }
                         ui.end_row();
@@ -203,7 +238,9 @@ fn settings(ui: &mut egui::Ui, f: &mut vd::Form) {
                 ui.label(crate::tl!("Trình bày khổ"));
                 ui.horizontal(|ui| {
                     let before = f.paper.clone();
-                    egui::ComboBox::from_id_salt("vd-paper").selected_text(f.paper.as_str()).width(110.0).show_ui(ui, |ui| {
+                    let paper_w = crate::fit::combo(ui, "", vd::PAPERS.iter().map(|(p, _)| *p), 110.0);
+                    let paper = egui::ComboBox::from_id_salt("vd-paper").selected_text(f.paper.as_str()).width(paper_w);
+                    paper.wrap_mode(egui::TextWrapMode::Extend).show_ui(ui, |ui| {
                         for (p, _) in vd::PAPERS {
                             ui.selectable_value(&mut f.paper, p.to_string(), p);
                         }
@@ -213,20 +250,20 @@ fn settings(ui: &mut egui::Ui, f: &mut vd::Form) {
                     {
                         f.row_len = len.to_string();
                     }
-                    cell(ui, &mut f.row_len, 60.0);
+                    crate::fit::line(ui, &mut f.row_len, 60.0);
                 });
                 ui.end_row();
                 ui.label(crate::tl!("Neo/nối:"));
                 ui.horizontal(|ui| {
-                    cell(ui, &mut f.anchor, 30.0);
+                    crate::fit::line(ui, &mut f.anchor, 30.0);
                     ui.label(crate::tl!("d"));
                 });
                 ui.end_row();
                 ui.label(crate::tl!("Sàn dày:"));
-                cell(ui, &mut f.slab, 50.0);
+                crate::fit::line(ui, &mut f.slab, 50.0);
                 ui.end_row();
                 ui.label(crate::tl!("Cao độ:"));
-                cell(ui, &mut f.level, 80.0);
+                crate::fit::line(ui, &mut f.level, 80.0);
                 ui.end_row();
             });
         });
@@ -242,18 +279,20 @@ fn cross_window(app: &mut CadApp, ctx: &egui::Context) {
     egui::Window::new(crate::tl!("Khai báo dầm giao")).id(egui::Id::new("cadcraft-vd-cross")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
         ui.label(crate::tf!("Nhịp chính thứ: {n}", n = row + 1));
         let mut remove = None;
-        egui::Grid::new("vd-cross").striped(true).spacing(vec2(4.0, 3.0)).show(ui, |ui| {
-            for h in [crate::tl!("ID"), crate::tl!("Dầm rộng"), crate::tl!("Dầm cao"), crate::tl!("Khoảng cách"), crate::tl!("Sàn dày")] {
+        let heads = [crate::tl!("ID"), crate::tl!("Dầm rộng"), crate::tl!("Dầm cao"), crate::tl!("Khoảng cách"), crate::tl!("Sàn dày")];
+        let w: Vec<f32> = (0..4).map(|k| crate::fit::edit(ui, heads[k + 1], rows.iter().map(|r| r[k].as_str()), 50.0)).collect();
+        egui::Grid::new("vd-cross").striped(true).spacing(vec2(8.0, 3.0)).show(ui, |ui| {
+            for h in heads {
                 ui.strong(h);
             }
             ui.label("");
             ui.end_row();
             for (i, r) in rows.iter_mut().enumerate() {
                 ui.label((i + 1).to_string());
-                for c in r.iter_mut() {
-                    cell(ui, c, 50.0);
+                for (k, c) in r.iter_mut().enumerate() {
+                    cell(ui, c, w[k]);
                 }
-                if ui.small_button("✕").on_hover_text(crate::tl!("Delete row")).clicked() {
+                if delete_button(ui).clicked() {
                     remove = Some(i);
                 }
                 ui.end_row();
@@ -291,7 +330,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         .open(open)
         .collapsible(false)
         .resizable(true)
-        .default_width(760.0)
+        .default_width(880.0)
         .show(ctx, |ui| {
             let st = &mut app.vd;
             ui.horizontal(|ui| {
@@ -405,6 +444,8 @@ pub fn dialog_vmc(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         ui.separator();
         let f = &mut app.session.netlpc.vmc;
         if *tab == 0 {
+            let values = [&f.name, &f.qty, &f.width, &f.height, &f.axis, &f.offset, &f.clear, &f.left, &f.right, &f.top, &f.bottom, &f.stirrup];
+            let w = crate::fit::edit(ui, "", values.map(String::as_str), 90.0);
             egui::Grid::new("vmc-beam").num_columns(2).spacing(vec2(6.0, 3.0)).show(ui, |ui| {
                 for (label, v) in [
                     (crate::tl!("Tên dầm:"), &mut f.name),
@@ -421,7 +462,7 @@ pub fn dialog_vmc(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                     (crate::tl!("Thép đai:"), &mut f.stirrup),
                 ] {
                     ui.label(label);
-                    cell(ui, v, 90.0);
+                    cell(ui, v, w);
                     ui.end_row();
                 }
             });
@@ -429,16 +470,17 @@ pub fn dialog_vmc(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             egui::Grid::new("vmc-other").num_columns(2).spacing(vec2(6.0, 3.0)).show(ui, |ui| {
                 ui.label(crate::tl!("Neo/nối:"));
                 ui.horizontal(|ui| {
-                    cell(ui, &mut f.anchor, 30.0);
+                    crate::fit::line(ui, &mut f.anchor, 30.0);
                     ui.label(crate::tl!("d"));
                 });
                 ui.end_row();
                 ui.label(crate::tl!("Sàn dày:"));
-                cell(ui, &mut f.slab, 50.0);
+                crate::fit::line(ui, &mut f.slab, 50.0);
                 ui.end_row();
                 // Form3 shows the level but does not use it.
                 ui.label(crate::tl!("Cao độ:"));
-                ui.add_enabled(false, egui::TextEdit::singleline(&mut f.level).desired_width(80.0));
+                let w = crate::fit::edit(ui, "", [f.level.as_str()], 80.0);
+                ui.add_enabled(false, egui::TextEdit::singleline(&mut f.level).desired_width(w).min_size(egui::vec2(w, 0.0)));
                 ui.end_row();
             });
             if ui.button(crate::tl!("Thoát")).clicked() {

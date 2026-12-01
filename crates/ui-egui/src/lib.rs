@@ -42,6 +42,7 @@ pub mod hatchdlg;
 pub mod prsdlg;
 pub mod rtsdlg;
 pub mod ssdlg;
+pub mod fit;
 pub mod vcdlg;
 pub mod vddlg;
 mod mtext_editor;

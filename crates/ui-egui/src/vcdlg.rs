@@ -95,7 +95,10 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             ui.add_space(4.0);
             let elev = f.elevations();
             egui::ScrollArea::vertical().max_height(320.0).auto_shrink([false, true]).show(ui, |ui| {
-                egui::Grid::new("vc-stories").num_columns(5).striped(true).spacing(vec2(6.0, 3.0)).show(ui, |ui| {
+                let name_w = crate::fit::edit(ui, crate::tl!("Tên tầng"), f.stories.iter().map(|s| s.name.as_str()), 70.0);
+                let height_w = crate::fit::edit(ui, crate::tl!("Chiều cao"), f.stories.iter().map(|s| s.height.as_str()), 80.0);
+                let base_w = crate::fit::edit(ui, crate::tl!("Cao độ (m)"), [f.base.as_str()], 80.0);
+                egui::Grid::new("vc-stories").num_columns(5).striped(true).spacing(vec2(8.0, 3.0)).show(ui, |ui| {
                     ui.strong(crate::tl!("Tên tầng"));
                     ui.strong(crate::tl!("Chiều cao"));
                     ui.strong(crate::tl!("Cao độ (m)"));
@@ -106,10 +109,13 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                     for i in 0..=n {
                         if i < n {
                             let st = &mut f.stories[i];
-                            if ui.add(egui::TextEdit::singleline(&mut st.name).desired_width(70.0)).changed() {
+                            if ui.add(egui::TextEdit::singleline(&mut st.name).desired_width(name_w).min_size(egui::vec2(name_w, 0.0))).changed() {
                                 edit = Some(Edit::Name(i));
                             }
-                            if ui.add(egui::TextEdit::singleline(&mut st.height).desired_width(80.0)).changed() {
+                            if ui
+                                .add(egui::TextEdit::singleline(&mut st.height).desired_width(height_w).min_size(egui::vec2(height_w, 0.0)))
+                                .changed()
+                            {
                                 edit = Some(Edit::Height(i));
                             }
                         } else {
@@ -118,14 +124,14 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                         }
                         // The base elevation is typed; the levels above follow from the heights.
                         if i == 0 {
-                            ui.add(egui::TextEdit::singleline(&mut f.base).desired_width(80.0));
+                            ui.add(egui::TextEdit::singleline(&mut f.base).desired_width(base_w).min_size(egui::vec2(base_w, 0.0)));
                         } else {
                             let v = elev.as_ref().and_then(|e| e.get(i)).map(|v| cadcraft_engine::cmd::netlpc::number_text(*v)).unwrap_or_default();
                             ui.label(RichText::new(v).color(t.text_dim));
                         }
                         if i < n {
                             ui.checkbox(&mut f.stories[i].change, "");
-                            if ui.small_button("✕").on_hover_text(crate::tl!("Delete row")).clicked() {
+                            if crate::icons::button(ui, crate::icons::Icon::Close, 18.0, "Delete row", false).clicked() {
                                 remove = Some(i);
                             }
                         }
@@ -142,9 +148,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.label(crate::tl!("Tên cột:"));
-                ui.add(egui::TextEdit::singleline(&mut f.name).desired_width(50.0));
+                crate::fit::line(ui, &mut f.name, 50.0);
                 ui.label(crate::tl!("Số lượng:"));
-                ui.add(egui::TextEdit::singleline(&mut f.qty).desired_width(30.0));
+                crate::fit::line(ui, &mut f.qty, 30.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button(crate::tl!("Vẽ")).clicked() {
                         action = Some(false);

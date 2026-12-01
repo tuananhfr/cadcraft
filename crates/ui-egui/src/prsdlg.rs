@@ -84,15 +84,21 @@ fn main(app: &mut CadApp, ctx: &egui::Context) {
         });
         let rows = &mut app.session.netlpc.prs.section;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            egui::Grid::new("prs-section").num_columns(3).striped(true).show(ui, |ui| {
-                ui.strong(crate::tl!("Code"));
-                ui.strong(crate::tl!("X/Radius or Bar dia. (mm)"));
-                ui.strong(crate::tl!("Y (mm) Angle(o)"));
+            let heads = [crate::tl!("Code"), crate::tl!("X/Radius or Bar dia. (mm)"), crate::tl!("Y (mm) Angle(o)")];
+            let w = [
+                crate::fit::edit(ui, heads[0], rows.iter().map(|r| r.code.as_str()), 40.0),
+                crate::fit::edit(ui, heads[1], rows.iter().map(|r| r.x.as_str()), 110.0),
+                crate::fit::edit(ui, heads[2], rows.iter().map(|r| r.y.as_str()), 90.0),
+            ];
+            egui::Grid::new("prs-section").num_columns(3).striped(true).spacing(vec2(8.0, 3.0)).show(ui, |ui| {
+                for h in heads {
+                    ui.strong(h);
+                }
                 ui.end_row();
                 for r in rows.iter_mut() {
-                    ui.add(egui::TextEdit::singleline(&mut r.code).desired_width(40.0));
-                    ui.add(egui::TextEdit::singleline(&mut r.x).desired_width(110.0));
-                    ui.add(egui::TextEdit::singleline(&mut r.y).desired_width(90.0));
+                    ui.add(egui::TextEdit::singleline(&mut r.code).desired_width(w[0]).min_size(egui::vec2(w[0], 0.0)));
+                    ui.add(egui::TextEdit::singleline(&mut r.x).desired_width(w[1]).min_size(egui::vec2(w[1], 0.0)));
+                    ui.add(egui::TextEdit::singleline(&mut r.y).desired_width(w[2]).min_size(egui::vec2(w[2], 0.0)));
                     ui.end_row();
                 }
             });
@@ -196,7 +202,7 @@ fn forces(app: &mut CadApp, ctx: &egui::Context) {
             let labels = [crate::tl!("Tiết diện:"), crate::tl!("Tên cột:"), crate::tl!("Tầng:"), crate::tl!("Tổ hợp:")];
             for (i, label) in labels.into_iter().enumerate() {
                 ui.label(label);
-                ui.add(egui::TextEdit::singleline(&mut filters[i]).desired_width(80.0));
+                crate::fit::line(ui, &mut filters[i], 80.0);
                 egui::ComboBox::from_id_salt(("prs-filter", i)).width(16.0).selected_text("").show_ui(ui, |ui| {
                     for c in std::iter::once(cadcraft_engine::cmd::netlpc::prs::ALL).chain(choices[i].iter().map(String::as_str)) {
                         if ui.selectable_label(filters[i] == c, c).clicked() {

@@ -126,16 +126,20 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         if f.settings_tab {
             egui::Grid::new("ss-settings").num_columns(3).show(ui, |ui| {
                 ui.label(crate::tl!("Nối:"));
-                ui.add(egui::TextEdit::singleline(&mut f.lap).char_limit(2).desired_width(24.0));
+                let w = crate::fit::edit(ui, "", ["00"], 24.0);
+                ui.add(egui::TextEdit::singleline(&mut f.lap).char_limit(2).desired_width(w).min_size(egui::vec2(w, 0.0)));
                 ui.label(crate::tl!("d"));
                 ui.end_row();
                 ui.label(crate::tl!("Module thanh thép:"));
-                ui.add(egui::TextEdit::singleline(&mut f.module).char_limit(6).desired_width(50.0));
+                let w = crate::fit::edit(ui, "", ["000000", f.module.as_str()], 50.0);
+                ui.add(egui::TextEdit::singleline(&mut f.module).char_limit(6).desired_width(w).min_size(egui::vec2(w, 0.0)));
                 ui.label(crate::tl!("mm"));
                 ui.end_row();
             });
         } else {
             let on = f.lengths;
+            let fl = &f.fields;
+            let w = crate::fit::edit(ui, "", [&fl.sh, &fl.sl, &fl.fi, &fl.l1, &fl.l2, &fl.l3, &fl.slck].map(String::as_str), 76.0);
             egui::Grid::new("ss-fields").num_columns(2).spacing(vec2(6.0, 3.0)).show(ui, |ui| {
                 let fl = &mut f.fields;
                 let rows: [(&str, &mut String, bool, usize); 7] = [
@@ -149,7 +153,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
                 ];
                 for (i, (label, text, enabled, max)) in rows.into_iter().enumerate() {
                     ui.label(label);
-                    let mut edit = egui::TextEdit::singleline(text).desired_width(76.0).horizontal_align(egui::Align::Max);
+                    let mut edit = egui::TextEdit::singleline(text).desired_width(w).min_size(egui::vec2(w, 0.0)).horizontal_align(egui::Align::Max);
                     if max > 0 {
                         edit = edit.char_limit(max);
                     }
