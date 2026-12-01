@@ -863,7 +863,59 @@ pub fn tree(app: &CadApp) -> Vec<(String, Vec<Entry>)> {
         let at = file.iter().position(|e| matches!(e, Entry::Item { id, .. } if id == "open")).map_or(0, |i| i + 1);
         file.insert(at, Entry::Sub { label: crate::tl!("Open Recent").into(), children: recent_entries(app) });
     }
+    if cadcraft_engine::cmd::netlpc::setup::installed(&app.session) {
+        out.push((STRUCTURAL_APPS.to_string(), structural_apps()));
+    }
     out
+}
+
+/// The menu LPC's StructuralApps.cuix puts on the menu bar after SAYHELLO (DemandLoad loaded).
+pub const STRUCTURAL_APPS: &str = "StructuralApps";
+
+/// StructuralApps' items, as its .cuix names them (LPC's own Vietnamese labels).
+fn structural_apps() -> Vec<Entry> {
+    let item = |label: &str, id: &str| Entry::Item { label: label.into(), id: id.into(), shortcut: None, enabled: true };
+    let sub = |label: &str, children: Vec<Entry>| Entry::Sub { label: label.into(), children };
+    vec![
+        sub(
+            "LoadApps",
+            vec![
+                sub(
+                    "SubApps",
+                    vec![
+                        item("Load cột/vách", "vcload"),
+                        item("Load dầm", "vdload"),
+                        item("Load sàn", "shtload"),
+                        item("Load thống kê", "tkload"),
+                        item("Load prokon", "prsload"),
+                    ],
+                ),
+                item("Load All", "netloadall"),
+            ],
+        ),
+        sub(
+            "Dầm",
+            vec![
+                item("Vẽ dầm VD", "vd"),
+                item("Cắt mặt cắt MCN", "mcn"),
+                item("Thống kê TKD", "tkd"),
+                item("Vẽ dầm VMC", "vmc"),
+                item("Thống kê TKMC", "tkmc"),
+            ],
+        ),
+        sub("Cột/Vách", vec![item("Vẽ cột VC", "vc"), item("Hoàn thiện cột HTC", "htc"), item("Thống kê TKTC", "tktc")]),
+        sub(
+            "Sàn",
+            vec![
+                item("Rải thép sàn RTS", "rts"),
+                item("Đánh số hiệu tự động SHT", "sht"),
+                item("Đánh số hiệu tay SHTT", "shtt"),
+                item("Thống kê TKS", "tks"),
+            ],
+        ),
+        sub("Khác", vec![item("Thống kê ghi chú thép TKT", "tkt"), item("Prokon support PRS", "prs")]),
+        item("About", "aboutst"),
+    ]
 }
 
 /// The items of File ▸ Open Recent: the recent files by name, newest first, then Clear Recent Files.
@@ -1012,6 +1064,18 @@ pub fn activate(app: &mut CadApp, id: &str) {
         return;
     }
     app.cmd.buffer.clear();
+    // A loaded LPC .NET command (the StructuralApps menu's `^C^CVD`): as typed, its form first.
+    if cadcraft_engine::find_command(id).is_none()
+        && let Some(net) = cadcraft_engine::cmd::netlpc::find(&app.session, id).map(|c| c.id)
+    {
+        app.session.cancel();
+        match run_ui_command(app, &format!("netlpc.{net}"), &Value::Null) {
+            Some(Err(error)) => app.session.echo(error),
+            Some(Ok(_)) => {}
+            None => app.start(id),
+        }
+        return;
+    }
     app.start(id);
 }
 

@@ -71,6 +71,49 @@ fn td_commands_exist_only_after_netload_of_td_dll() {
 }
 
 #[test]
+fn netload_takes_the_cad12_builds_that_write_acmgd_in_capitals() {
+    let mut s = session();
+    let path = fake_dll("VC.dll");
+    std::fs::write(&path, b"MZ\x90\x00 ... BSJB ... Acmgd ... Acdbmgd").unwrap();
+    s.execute("netload", &json!({"path": path})).unwrap();
+    assert!(s.knows("VC"));
+}
+
+#[test]
+fn the_guides_setup_installs_structural_apps_and_its_load_commands() {
+    let mut s = session();
+    assert!(!s.knows("SAYHELLO") && !setup::installed(&s));
+    // NETLOAD Setup_CAD13later.dll, then SAYHELLO (Setup\0.HUONGDAN.pdf, I.1–2).
+    s.cmdline("NETLOAD").unwrap();
+    s.cmdline(&fake_dll("Setup_CAD13later.dll")).unwrap();
+    assert!(s.log.iter().any(|l| l == "Setup_CAD13later.dll loaded: SAYHELLO, SAYBYE"), "{:?}", s.log);
+    assert!(!s.knows("VDLOAD"));
+    s.cmdline("SAYHELLO").unwrap();
+    assert!(setup::installed(&s) && setup::registered(&s));
+    assert!(s.log.iter().any(|l| l.starts_with("StructuralApps installed")), "{:?}", s.log);
+    // StructuralApps > LoadApps ▸ Load dầm: VD's commands, without VD.dll next to it.
+    assert!(!s.knows("VD"));
+    s.cmdline("VDLOAD").unwrap();
+    assert!(s.knows("VD") && s.knows("MCN") && s.knows("VMC") && !s.knows("TKD"));
+    assert!(s.log.iter().any(|l| l == "VD.dll loaded: VD, MCN, VMC"), "{:?}", s.log);
+    s.cmdline("NETLOADALL").unwrap();
+    assert!(["TKD", "SHT", "PRS", "TD", "VC"].iter().all(|c| s.knows(c)));
+    // SAYBYE takes the menu and DemandLoad away; the apps already loaded stay for the session.
+    s.cmdline("SAYBYE").unwrap();
+    assert!(!setup::installed(&s) && !setup::registered(&s) && !s.knows("VDLOAD") && s.knows("VD"));
+    // The CAD12 setup and DemandLoad itself, loaded directly (I.4 of the guide), work the same.
+    let mut s = session();
+    s.execute("netload", &json!({"path": fake_dll("setup_cad12previous.DLL")})).unwrap();
+    assert!(s.knows("SAYHELLO"));
+    let mut s = session();
+    let r = s.execute("netload", &json!({"path": fake_dll("DemandLoad13.dll")})).unwrap();
+    assert_eq!(r["dll"], "DemandLoad13.dll");
+    assert!(setup::installed(&s) && !setup::registered(&s) && s.knows("TKLOAD"));
+    s.cmdline("REGISTERMYAPP").unwrap();
+    assert!(setup::registered(&s));
+}
+
+#[test]
 fn netload_refuses_other_assemblies_and_files_that_are_not_net() {
     let mut s = session();
     let other = s.execute("netload", &json!({"path": fake_dll("Other.dll")})).unwrap_err().to_string();

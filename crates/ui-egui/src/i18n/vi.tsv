@@ -5204,6 +5204,7 @@ echo	Clipboard units are unknown. Supply unitScale explicitly (1 keeps drawing u
 echo	Clipboard units: scale factor {scale}	Đơn vị clipboard: hệ số tỷ lệ {scale}
 echo	Requires a positive unit scale between 1e-12 and 1e12	Cần tỷ lệ đổi đơn vị dương từ 1e-12 đến 1e12
 echo	Drawing extents include very distant objects. Review outliers; all visible objects remain included.	Phạm vi bản vẽ có đối tượng ở rất xa. Hãy kiểm tra; mọi đối tượng hiển thị vẫn được tính.
+echo	Zoomed to the main drawing; {n} objects far from it are left out of view. ZOOM Extents shows them all.	Đã zoom vừa phần bản vẽ chính; {n} đối tượng ở rất xa không nằm trong khung nhìn. ZOOM Extents để xem toàn bộ.
 	Attach Image...	Đính kèm ảnh...
 	Attach DWF...	Đính kèm DWF...
 	Attach DGN...	Đính kèm DGN...
@@ -5910,6 +5911,9 @@ echo	{name}: resource {res} not loaded.	{name}: chưa nạp tài nguyên {res}.
 	Assembly file name	Tên tệp thư viện .NET
 echo	{dll} loaded: {commands}	Đã nạp {dll}: {commands}
 echo	NETLOAD: UbotCAD does not run .NET plug-ins for AutoCAD; {file} is not one of the LPC apps built in ({apps}). Tell the UbotCAD team which of its commands you use.	NETLOAD: UbotCAD không chạy plug-in .NET của AutoCAD; {file} không phải một trong các app LPC đã có sẵn ({apps}). Hãy báo nhóm UbotCAD lệnh nào của nó bạn dùng.
+echo	StructuralApps installed: its menu is on the menu bar and it loads with UbotCAD from now on. Load the apps from StructuralApps > LoadApps (or VDLOAD, TKLOAD, SHTLOAD, VCLOAD, PRSLOAD, TDLOAD, NETLOADALL).	Đã cài StructuralApps: menu StructuralApps đã có trên thanh menu và từ nay tự nạp cùng UbotCAD. Nạp các app ở StructuralApps > LoadApps (hoặc VDLOAD, TKLOAD, SHTLOAD, VCLOAD, PRSLOAD, TDLOAD, NETLOADALL).
+echo	StructuralApps removed: its menu is off the menu bar and it no longer loads with UbotCAD.	Đã gỡ StructuralApps: menu StructuralApps đã bỏ khỏi thanh menu và không còn tự nạp cùng UbotCAD.
+echo	StructuralApps: LPC's structural tools (VD, TK, SHT, VC, PRS, TD), built into UbotCAD.	StructuralApps: bộ công cụ kết cấu của LPC (VD, TK, SHT, VC, PRS, TD), có sẵn trong UbotCAD.
 echo	NETLOAD: cannot find {path}	NETLOAD: không tìm thấy {path}
 echo	TD: the drawing has no block TDC; insert it from Pile template.dwg and run again	TD: bản vẽ chưa có block TDC; chèn từ Pile template.dwg rồi chạy lại
 echo	TDT: STT "{value}" is not a number	TDT: STT "{value}" không phải là số

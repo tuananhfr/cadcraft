@@ -834,6 +834,10 @@ impl CadApp {
         if !patterns.is_empty() {
             prefs["userPatterns"] = json!(patterns);
         }
+        // SAYHELLO (LPC's StructuralApps): loads again with UbotCAD, as AutoCAD keeps it registered.
+        if cadcraft_engine::cmd::netlpc::setup::registered(&self.session) {
+            prefs["structuralApps"] = json!(true);
+        }
         prefs.to_string()
     }
 
@@ -887,6 +891,9 @@ impl CadApp {
         }
         if let Some(text) = v.get("userPatterns").and_then(Value::as_str) {
             linepat::restore(self, text);
+        }
+        if v.get("structuralApps").and_then(Value::as_bool) == Some(true) {
+            cadcraft_engine::cmd::netlpc::setup::restore(&mut self.session);
         }
     }
 

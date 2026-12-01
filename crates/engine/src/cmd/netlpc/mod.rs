@@ -3,8 +3,9 @@
 //! UbotCAD does not run .NET assemblies written for AutoCAD. These apps are rewritten here from
 //! what their commands do. NETLOAD of one of their DLLs makes its commands exist, as in AutoCAD:
 //! before it they are unknown (a LISP routine of the same name runs instead); after it they come
-//! before such a routine, as a .NET command comes before a `c:` function. Any other DLL is
-//! refused with a clear message. See docs/lpc-tools.md.
+//! before such a routine, as a .NET command comes before a `c:` function. The Setup and DemandLoad
+//! DLLs LPC's guide installs them with work too ([`setup`]). Any other DLL is refused with a clear
+//! message. See docs/lpc-tools.md.
 
 use serde_json::{Value, json};
 
@@ -13,6 +14,7 @@ use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, St
 
 pub mod prs;
 pub mod rts;
+pub mod setup;
 mod sht;
 mod td;
 pub mod tk;
@@ -27,6 +29,8 @@ pub mod vdvmc;
 #[derive(Clone, Debug, Default)]
 pub struct State {
     pub loaded: std::collections::BTreeSet<&'static str>,
+    /// StructuralApps loads with UbotCAD (SAYHELLO, RegisterMyApp): the host keeps it.
+    pub registered: bool,
     /// SHT.dll's `MainMod.i`: SHTT numbers on from it.
     pub sht_count: i64,
     /// SHT.dll's RTS form (Form2), kept while the session lasts as Form2 is kept once opened.
@@ -43,18 +47,27 @@ pub struct State {
     pub vmc: vdvmc::Form,
 }
 
-/// One of the LPC apps: its DLL's file name (without `.dll`) and the commands it defines.
+/// One of the LPC DLLs: its key, its file names (without `.dll`) and the commands it defines.
 pub struct App {
     pub dll: &'static str,
+    pub files: &'static [&'static str],
     pub commands: &'static [&'static str],
 }
 
 pub const APPS: &[App] = &[
-    App { dll: "PRS", commands: &["prs"] },
-    App { dll: "SHT", commands: &["sht", "shtt", "rts"] }, App { dll: "TD", commands: &["td", "tdt"] },
-    App { dll: "TK", commands: &["ss", "tks", "tkd", "tkmc", "tktc", "htc", "tkt"] },
-    App { dll: "VC", commands: &["vc"] },
-    App { dll: "VD", commands: &["vd", "mcn", "vmc"] },
+    App { dll: "PRS", files: &["PRS"], commands: &["prs"] },
+    App { dll: "SHT", files: &["SHT"], commands: &["sht", "shtt", "rts"] },
+    App { dll: "TD", files: &["TD"], commands: &["td", "tdt"] },
+    App { dll: "TK", files: &["TK"], commands: &["ss", "tks", "tkd", "tkmc", "tktc", "htc", "tkt"] },
+    App { dll: "VC", files: &["VC"], commands: &["vc"] },
+    App { dll: "VD", files: &["VD"], commands: &["vd", "mcn", "vmc"] },
+    // What the guide installs them with (for AutoCAD 2013 and later, 2012 and earlier).
+    App { dll: setup::SETUP, files: &["Setup_CAD13later", "Setup_CAD12previous"], commands: &["sayhello", "saybye"] },
+    App {
+        dll: setup::DEMAND,
+        files: &["DemandLoad13", "DemandLoad12"],
+        commands: &["registermyapp", "unregistermyapp", "vdload", "tkload", "shtload", "prsload", "tdload", "vcload", "netloadall", "aboutst"],
+    },
 ];
 
 fn specs() -> &'static [CommandSpec] {
@@ -62,6 +75,7 @@ fn specs() -> &'static [CommandSpec] {
     SPECS.get_or_init(|| {
         let mut v = Vec::new();
         v.extend(prs::specs());
+        v.extend(setup::specs());
         v.extend(sht::specs());
         v.extend(rts::specs());
         v.extend(td::specs());
@@ -86,25 +100,28 @@ pub fn loaded_specs(s: &Session) -> impl Iterator<Item = &'static CommandSpec> +
     specs().iter().filter(|c| find(s, c.id).is_some())
 }
 
-/// Which app a DLL is: by its file name, and (when its bytes are at hand) that it is a .NET
-/// assembly built against AutoCAD's managed API.
-pub fn identify(path: &str, bytes: Option<&[u8]>) -> Result<&'static App> {
+/// Which app a DLL is and its file name: by its file name, and (when its bytes are at hand) that it
+/// is a .NET assembly built against AutoCAD's managed API (`acmgd` up to AutoCAD 2012, written
+/// `Acmgd` by LPC's CAD12_previous builds; `accoremgd` from 2013).
+pub fn identify(path: &str, bytes: Option<&[u8]>) -> Result<(&'static App, &'static str)> {
     let file = path.trim().trim_matches('"').rsplit(['/', '\\']).next().unwrap_or_default();
-    let stem = file.strip_suffix(".dll").or_else(|| file.strip_suffix(".DLL")).unwrap_or(file);
+    let n = file.len();
+    let stem = if n > 4 && file.is_char_boundary(n - 4) && file[n - 4..].eq_ignore_ascii_case(".dll") { &file[..n - 4] } else { file };
     let unsupported = || {
-        let apps = APPS.iter().map(|a| format!("{}.dll", a.dll)).collect::<Vec<_>>().join(", ");
+        let apps = APPS.iter().flat_map(|a| a.files).map(|f| format!("{f}.dll")).collect::<Vec<_>>().join(", ");
         EngineError::Other(format!(
             "NETLOAD: UbotCAD does not run .NET plug-ins for AutoCAD; {file} is not one of the LPC apps built in ({apps}). Tell the UbotCAD team which of its commands you use."
         ))
     };
-    let app = APPS.iter().find(|a| a.dll.eq_ignore_ascii_case(stem)).ok_or_else(unsupported)?;
+    let (app, name) = APPS.iter().find_map(|a| a.files.iter().find(|f| f.eq_ignore_ascii_case(stem)).map(|f| (a, *f))).ok_or_else(unsupported)?;
     if let Some(b) = bytes {
         let contains = |needle: &[u8]| b.windows(needle.len()).any(|w| w == needle);
-        if !b.starts_with(b"MZ") || !contains(b"BSJB") || !(contains(b"accoremgd") || contains(b"acmgd")) {
+        let contains_any_case = |needle: &[u8]| b.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle));
+        if !b.starts_with(b"MZ") || !contains(b"BSJB") || !(contains_any_case(b"accoremgd") || contains_any_case(b"acmgd")) {
             return Err(unsupported());
         }
     }
-    Ok(app)
+    Ok((app, name))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -128,9 +145,9 @@ fn read(_path: &str) -> Result<Option<Vec<u8>>> {
 pub fn load(s: &mut Session, path: &str) -> Result<Value> {
     identify(path, None)?;
     let bytes = read(path)?;
-    let app = identify(path, bytes.as_deref())?;
+    let (app, name) = identify(path, bytes.as_deref())?;
     s.netlpc.loaded.insert(app.dll);
-    Ok(json!({"dll": format!("{}.dll", app.dll), "commands": app.commands.iter().map(|c| c.to_ascii_uppercase()).collect::<Vec<_>>()}))
+    Ok(json!({"dll": format!("{name}.dll"), "commands": app.commands.iter().map(|c| c.to_ascii_uppercase()).collect::<Vec<_>>()}))
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
@@ -140,7 +157,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
 
 pub(super) fn netload_spec() -> CommandSpec {
     CommandSpec::new("netload", "Load .NET Application", run)
-        .params("{path: one of the LPC apps PRS.dll, SHT.dll, TD.dll, TK.dll, VC.dll, VD.dll} → {dll, commands}")
+        .params("{path: one of the LPC apps PRS.dll, SHT.dll, TD.dll, TK.dll, VC.dll, VD.dll, or Setup_CAD13later.dll / DemandLoad13.dll that install them (or the CAD12 ones)} → {dll, commands}")
         .enabled(crate::cmd::always)
         .noundo()
         .interactive(|_| Ok(Box::new(NetloadM)))

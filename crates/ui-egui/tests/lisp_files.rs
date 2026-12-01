@@ -440,3 +440,53 @@ fn vmc_opens_its_form_and_read_brings_it_back() {
     assert_eq!(app.ui.dialog.as_deref(), Some(cadcraft_ui_egui::vddlg::DIALOG_VMC));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// The guide's install (NETLOAD Setup_CAD13later.dll, SAYHELLO) puts LPC's StructuralApps menu on the
+/// menu bar; its items run the apps' commands; it comes back with UbotCAD until SAYBYE.
+#[test]
+fn sayhello_puts_the_structural_apps_menu_on_the_bar_and_keeps_it() {
+    use cadcraft_ui_egui::menus::{Entry, STRUCTURAL_APPS, tree};
+    let mut app = CadApp::new(Session::new(), Services::default());
+    let dir = std::env::temp_dir().join(format!("ubotcad-setup-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dll = dir.join("Setup_CAD13later.dll");
+    std::fs::write(&dll, b"MZ ... BSJB ... Acmgd ... accoremgd").unwrap();
+    app.session.execute("netload", &serde_json::json!({"path": dll.to_string_lossy()})).unwrap();
+    assert!(!tree(&app).iter().any(|(m, _)| m == STRUCTURAL_APPS));
+    assert_eq!(app.cmdline("SAYHELLO"), None);
+    let menus = tree(&app);
+    let (_, items) = menus.iter().find(|(m, _)| m == STRUCTURAL_APPS).expect("StructuralApps on the bar");
+    let ids = |es: &[Entry]| -> Vec<String> {
+        fn walk(es: &[Entry], out: &mut Vec<String>) {
+            for e in es {
+                match e {
+                    Entry::Item { id, .. } => out.push(id.clone()),
+                    Entry::Sub { children, .. } => walk(children, out),
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(es, &mut out);
+        out
+    };
+    let ids = ids(items);
+    for id in ["vdload", "netloadall", "vd", "mcn", "tkd", "vmc", "tkmc", "vc", "htc", "tktc", "rts", "sht", "shtt", "tks", "tkt", "prs", "aboutst"] {
+        assert!(ids.iter().any(|i| i == id), "{id} missing from {ids:?}");
+    }
+    // Load dầm, then Vẽ dầm VD: VD's form, as VD typed opens it.
+    cadcraft_ui_egui::menus::activate(&mut app, "vdload");
+    assert!(app.session.knows("VD"));
+    cadcraft_ui_egui::menus::activate(&mut app, "vd");
+    assert!(app.ui.dialog.is_some(), "VD from the menu opens its form");
+    // Kept with the preferences: a new UbotCAD has the menu again.
+    let prefs = app.prefs_json();
+    let mut again = CadApp::new(Session::new(), Services::default());
+    again.load_prefs(&prefs);
+    assert!(tree(&again).iter().any(|(m, _)| m == STRUCTURAL_APPS));
+    // Removing it is the install the other way (I.3): NETLOAD the setup, SAYBYE.
+    again.session.execute("netload", &serde_json::json!({"path": dll.to_string_lossy()})).unwrap();
+    assert_eq!(again.cmdline("SAYBYE"), None);
+    assert!(!tree(&again).iter().any(|(m, _)| m == STRUCTURAL_APPS));
+    assert!(!again.prefs_json().contains("structuralApps"));
+    let _ = std::fs::remove_dir_all(dir);
+}

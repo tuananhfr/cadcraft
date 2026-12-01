@@ -2193,11 +2193,28 @@ impl Session {
     pub fn zoom_extents(&mut self) -> Result<()> {
         let space = self.space();
         let ext = self.doc()?.extents(&space);
-        let (w, h) = self.viewport_px;
         let ext = if ext.is_empty() { self.zoom_limits()? } else { ext };
         if navigation::far_extents(self.doc()?, &space, &ext) {
             self.echo("Drawing extents include very distant objects. Review outliers; all visible objects remain included.");
         }
+        self.fit(ext)
+    }
+
+    /// The view a drawing opens in: its main part fitted to the window. As ZOOM Extents, except
+    /// that a few objects lying far from the rest are left out (see [`navigation::main_extents`]):
+    /// fitted whole, such a drawing opens as a dot. ZOOM Extents still shows them.
+    pub fn zoom_opened(&mut self) -> Result<()> {
+        let (main, left_out) = navigation::main_extents(self.doc()?, &self.space());
+        if left_out == 0 || main.is_empty() {
+            return self.zoom_extents();
+        }
+        self.echo(format!("Zoomed to the main drawing; {n} objects far from it are left out of view. ZOOM Extents shows them all.", n = left_out));
+        self.fit(main)
+    }
+
+    /// Fit `ext` to the window with a 5 % margin.
+    fn fit(&mut self, ext: Bounds2) -> Result<()> {
+        let (w, h) = self.viewport_px;
         let st = self.state_mut()?;
         let aspect = st.zoom_aspect(w / h.max(1.0));
         let height = ext.height().max(ext.width() / aspect.max(1e-6)).max(1e-6) * 1.05;

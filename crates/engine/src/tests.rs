@@ -565,6 +565,33 @@ fn zoom_extents_fits_drawing() {
 }
 
 #[test]
+fn a_drawing_opens_fitted_to_its_main_part_without_far_strays() {
+    let mut s = Session::new();
+    s.viewport_px = (1000.0, 500.0);
+    // A 100 × 50 plan of 40 lines, and one stray block-sized square 5 million units away.
+    for i in 0..40 {
+        let y = f64::from(i) * 1.25;
+        s.execute("line", &json!({"points": [[0, y], [100, y]]})).unwrap();
+    }
+    s.execute("rectang", &json!({"p1": [5.0e6, 5.0e6], "p2": [5.0e6 + 10.0, 5.0e6 + 10.0]})).unwrap();
+    s.zoom_opened().unwrap();
+    let v = s.state().unwrap().view();
+    assert!((v.center.x - 50.0).abs() < 1e-6 && (v.center.y - 24.375).abs() < 1e-6, "{v:?}");
+    assert!(v.height < 60.0, "{v:?}");
+    assert!(s.log.iter().any(|l| l.contains("1 objects far")), "{:?}", s.log);
+    // ZOOM Extents still holds it.
+    s.execute("zoom.extents", &json!({})).unwrap();
+    assert!(s.state().unwrap().view().height > 5.0e6);
+    // Without the stray, or with too few objects to tell, the drawing opens as ZOOM Extents shows it.
+    let mut s = Session::new();
+    s.viewport_px = (1000.0, 500.0);
+    s.execute("line", &json!({"points": [[0, 0], [100, 10]]})).unwrap();
+    s.execute("line", &json!({"points": [[5.0e6, 0], [5.0e6 + 10.0, 10]]})).unwrap();
+    s.zoom_opened().unwrap();
+    assert!(s.state().unwrap().view().height > 1.0e6);
+}
+
+#[test]
 fn setvar_point_variables_take_point_objects() {
     let mut s = Session::new();
     for name in ["SNAPBASE", "LIMMIN", "LIMMAX", "INSBASE"] {

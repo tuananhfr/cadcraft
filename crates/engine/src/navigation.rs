@@ -28,6 +28,57 @@ pub(crate) fn far_extents(doc: &cadcraft_doc::Drawing, space: &Space, ext: &cadc
     ext.width().max(ext.height()) / typical > 1e6
 }
 
+/// The extents of the main part of `space` and how many objects lie far outside it, for the view
+/// a drawing opens in. ZOOM Extents keeps every object; this leaves out the few strays a long-lived
+/// drawing gathers far from the rest (a block millions of units away, copies dropped near 0,0),
+/// which shrink the drawing to a dot when it is fitted whole.
+///
+/// The main part: the boxes of the objects whose centres lie within 2–98 % of all centres on each
+/// axis, grown by their own size on every side; every object centred in there counts, whole. The
+/// rest is left out only when the drawing has 20 objects or more and leaving it out at least
+/// halves the size fitted; otherwise the result is the whole extents with nothing left out.
+pub(crate) fn main_extents(doc: &cadcraft_doc::Drawing, space: &Space) -> (cadcraft_geom::Bounds2, usize) {
+    use cadcraft_geom::Bounds2;
+    let mut blocks = cadcraft_doc::BlockBounds::default();
+    let boxes: Vec<Bounds2> = doc
+        .space(space)
+        .map(|store| {
+            store
+                .iter()
+                .filter(|e| doc.is_visible(e))
+                .map(|e| cadcraft_doc::entity_bounds_cached(doc, e, 0, &mut blocks))
+                .filter(|b| !b.is_empty() && b.min.is_finite() && b.max.is_finite())
+                .collect()
+        })
+        .unwrap_or_default();
+    let all = boxes.iter().fold(Bounds2::EMPTY, |a, b| a.union(b));
+    let n = boxes.len();
+    if n < 20 {
+        return (all, 0);
+    }
+    let range = |f: fn(&Bounds2) -> f64| {
+        let mut v: Vec<f64> = boxes.iter().map(f).collect();
+        v.sort_unstable_by(f64::total_cmp);
+        let last = (n - 1) as f64;
+        (v[(last * 0.02).ceil() as usize], v[(last * 0.98).floor() as usize])
+    };
+    let (x0, x1) = range(|b| b.center().x);
+    let (y0, y1) = range(|b| b.center().y);
+    let core_centres = Bounds2::new(Vec2::new(x0, y0), Vec2::new(x1, y1));
+    let core = boxes.iter().filter(|b| core_centres.contains(b.center())).fold(Bounds2::EMPTY, |a, b| a.union(b));
+    let around = core.expand(core.width().max(core.height()));
+    let (mut main, mut kept) = (Bounds2::EMPTY, 0);
+    for b in boxes.iter().filter(|b| around.contains(b.center())) {
+        main = main.union(b);
+        kept += 1;
+    }
+    let size = |b: &Bounds2| b.width().max(b.height());
+    if kept == n || main.is_empty() || size(&main) * 2.0 > size(&all) {
+        return (all, 0);
+    }
+    (main, n - kept)
+}
+
 /// The camera being navigated. A tab owns its history; layouts, model tiles and MVIEWs
 /// within it must not borrow each other's previous views.
 #[derive(Clone, Debug, PartialEq)]

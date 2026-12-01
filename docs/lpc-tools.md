@@ -110,6 +110,15 @@ AutoCAD 2012/2014/2017 64-bit. Các DLL kiểm phiên bản qua `HKCU\STTS` và 
 `StructuralApps.cuix` còn menu `TktNET` (`TKT`, `TKCM`, `ReTKT`, `MB`, `NT`, `THT`, `THKL`, `BTH`,
 `OPTIONTKT`) nạp `tktNET.vlx`/`tktNET.cuix`, hai tệp này không có trong bộ gửi.
 
+Trong UbotCAD các app viết lại sẵn bên trong (`crates/engine/src/cmd/netlpc`); NETLOAD nhận đúng các tệp
+của bộ LPC, bản `CAD13_later` lẫn `CAD12_previous`:
+
+- NETLOAD thẳng `VD.dll`, `TK.dll`… (hộp chọn tệp như "Choose .NET Assembly" của AutoCAD) → có lệnh của app.
+- Theo hướng dẫn: NETLOAD `Setup_CAD13later.dll` (hoặc `Setup_CAD12previous.dll`) → `SAYHELLO` → menu
+  `StructuralApps` lên thanh menu (LoadApps / Dầm / Cột/Vách / Sàn / Khác / About, nhãn như `.cuix`) và
+  được nhớ cho lần mở UbotCAD sau (thay registry `RegisterMyApp`); `SAYBYE` gỡ. NETLOAD thẳng
+  `DemandLoad13.dll` cũng được (mục I.4 của hướng dẫn). `VDLOAD`, `TKLOAD`… không cần tệp DLL cạnh đó.
+
 ## Khả năng làm trong UbotCAD
 
 | Nhu cầu | Có trong bộ LPC | Đã có trong UbotCAD | Làm lại | Ước lượng | Cần thêm |
