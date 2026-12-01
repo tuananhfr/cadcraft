@@ -1241,11 +1241,11 @@ fn entity_parts(b: &mut Builder, ctx: &Ctx, e: &Entity) {
     };
     let tol = b.opts.tolerance / ctx.xf.scale_factor().max(1e-12);
     let lw = if b.opts.lineweights { lw } else { 0.0 };
-    // Stroke a polyline with the entity's linetype.
-    let stroke = |b: &mut Builder, pts: &[Vec2]| match &lt {
+    // Stroke a polyline (an open or a closed run) with the entity's linetype.
+    let stroke_run = |b: &mut Builder, pts: &[Vec2], run: linetype::Run| match &lt {
         Some(lt) => {
             let min = b.opts.linetype_min() / ctx.xf.scale_factor().max(1e-12);
-            for dash in linetype::apply(pts, lt, ltscale, min) {
+            for dash in linetype::apply_run(pts, lt, ltscale, min, run) {
                 if dash.len() == 1 {
                     if let Some(p) = dash.first() {
                         b.point(ctx, rgb, *p);
@@ -1256,13 +1256,14 @@ fn entity_parts(b: &mut Builder, ctx: &Ctx, e: &Entity) {
             }
             // Text and shapes embedded in the linetype (shapes from the SHX files the user added).
             if b.opts.text {
-                for sh in linetype_text::texts(ctx.d, pts, lt, ltscale, min) {
+                for sh in linetype_text::texts(ctx.d, pts, lt, ltscale, min, run) {
                     b.shaped(ctx, rgb, lw, &sh);
                 }
             }
         }
         None => b.polyline(ctx, rgb, lw, pts),
     };
+    let stroke = |b: &mut Builder, pts: &[Vec2]| stroke_run(b, pts, linetype::Run::Open);
     match &e.kind {
         EntityKind::Text(t) => {
             if !b.opts.text {
@@ -1341,8 +1342,21 @@ fn entity_parts(b: &mut Builder, ctx: &Ctx, e: &Entity) {
         }
         EntityKind::LwPolyline(p) => {
             let pl = Polyline { vertices: p.vertices.clone(), closed: p.closed };
-            if p.plinegen || lt.is_none() {
+            if lt.is_none() || (p.plinegen && !p.closed) {
                 stroke(b, &pl.tessellate(tol));
+            } else if p.plinegen {
+                // Closed with PLINEGEN: one closed run from the second vertex, as AutoCAD lays it.
+                let mut segs = pl.segments();
+                let first = 1.min(segs.len());
+                segs.rotate_left(first);
+                let mut pts: Vec<Vec2> = Vec::new();
+                for s in &segs {
+                    let mut sp = Vec::new();
+                    s.tessellate(tol, &mut sp);
+                    let skip = usize::from(pts.last().zip(sp.first()).is_some_and(|(a, b)| a.dist(*b) < 1e-12));
+                    pts.extend(sp.into_iter().skip(skip));
+                }
+                stroke_run(b, &pts, linetype::Run::Closed);
             } else {
                 for s in pl.segments() {
                     let mut pts = Vec::new();
@@ -1509,12 +1523,12 @@ fn entity_parts(b: &mut Builder, ctx: &Ctx, e: &Entity) {
                     Prim::Circle(c) => {
                         let mut pts = Vec::new();
                         c.tessellate(tol, &mut pts);
-                        stroke(b, &pts);
+                        stroke_run(b, &pts, linetype::Run::Closed);
                     }
                     Prim::Ellipse(el) => {
                         let mut pts = Vec::new();
                         el.tessellate(tol, &mut pts);
-                        stroke(b, &pts);
+                        stroke_run(b, &pts, if el.is_full() { linetype::Run::Closed } else { linetype::Run::Open });
                     }
                     Prim::Spline(s) => stroke(b, &s.tessellate(tol)),
                     Prim::Point(p) => b.point(ctx, rgb, p),

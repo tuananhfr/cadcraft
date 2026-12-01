@@ -68,11 +68,17 @@ fn edges(x: &Sample) -> (Vec2, Vec2) {
 
 /// Triangles for the dashes of a wide polyline drawn with `lt` at `scale`, a line across the band
 /// for each dot, and the centre line of each dash. With PLINEGEN the pattern runs along the whole
-/// polyline; otherwise it restarts at every vertex. A pattern shorter than `min_pattern` fills
-/// the whole band.
+/// polyline; otherwise it restarts at every vertex (laid out like [`linetype::layout`]). A run
+/// drawn continuous fills the whole band.
 pub fn dashed(p: &LwPolyline, tol: f64, lt: &Linetype, scale: f64, min_pattern: f64) -> (Vec<Vec2>, Vec<Vec<Vec2>>, Vec<Vec<Vec2>>) {
     let mut runs = segments(p, tol);
+    let mut kind = linetype::Run::Open;
     if p.plinegen && runs.len() > 1 {
+        // A closed one goes round as one closed run from its second vertex, as AutoCAD draws it.
+        if p.closed {
+            runs.rotate_left(1);
+            kind = linetype::Run::Closed;
+        }
         let mut whole: Vec<Sample> = Vec::new();
         for run in runs {
             let base = whole.last().map(|x| x.s).unwrap_or(0.0);
@@ -85,7 +91,7 @@ pub fn dashed(p: &LwPolyline, tol: f64, lt: &Linetype, scale: f64, min_pattern: 
     let mut centres = Vec::new();
     for run in &runs {
         let len = run.last().map(|x| x.s).unwrap_or(0.0);
-        let dashes = linetype::ranges(len, lt, scale, min_pattern).unwrap_or_else(|| vec![(0.0, len)]);
+        let dashes = linetype::ranges(len, lt, scale, min_pattern, kind).unwrap_or_else(|| vec![(0.0, len)]);
         for (a, b) in dashes {
             if b - a <= 1e-12 {
                 if let Some(x) = at(run, a) {

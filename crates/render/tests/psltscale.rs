@@ -43,9 +43,10 @@ fn dash_lengths(d: &Drawing) -> Vec<f64> {
 #[test]
 fn psltscale_on_keeps_paper_dash_length() {
     let dashes = dash_lengths(&drawing(1));
-    // 1000 model units = 10 paper units; 0.75-unit pattern on paper → about 13 dashes of 0.5.
+    // 1000 model units = 10 paper units; 0.75-unit pattern on paper → about 13 dashes of 0.5
+    // (the two at the ends shared out from the rest).
     assert!((12..=15).contains(&dashes.len()), "{} dashes", dashes.len());
-    assert!(dashes.iter().take(dashes.len() - 1).all(|l| (l - 0.5).abs() < 1e-6), "{dashes:?}");
+    assert!(dashes[1..dashes.len() - 1].iter().all(|l| (l - 0.5).abs() < 1e-6), "{dashes:?}");
 }
 
 #[test]
@@ -53,13 +54,14 @@ fn psltscale_off_scales_dashes_with_the_viewport() {
     let dashes = dash_lengths(&drawing(0));
     // Model-space dash length 0.5, shrunk 100x by the viewport.
     assert!(dashes.len() > 1000, "{} dashes", dashes.len());
-    assert!(dashes.iter().take(dashes.len() - 1).all(|l| (l - 0.005).abs() < 1e-6));
+    assert!(dashes[1..dashes.len() - 1].iter().all(|l| (l - 0.005).abs() < 1e-6));
 }
 
 #[test]
 fn model_space_ignores_psltscale() {
     let d = drawing(1);
     let l = build(&d, &Space::Model, &Options::default());
-    let first = l.prims.iter().find(|p| p.kind == Kind::Polyline).map(|p| l.points(p).to_vec()).unwrap();
-    assert!((first[0].dist(first[1]) - 0.5).abs() < 1e-9);
+    // The second dash: the first is (0.5 + 0.25) / 2 (1000 = 1333 × 0.75 + 0.25).
+    let second = l.prims.iter().filter(|p| p.kind == Kind::Polyline).nth(1).map(|p| l.points(p).to_vec()).unwrap();
+    assert!((second[0].dist(second[1]) - 0.5).abs() < 1e-9);
 }

@@ -2,8 +2,8 @@
 //!
 //! A dash element may carry a text (DXF `74` bit 2, `9` string). As in a `.lin` definition,
 //! where the bracketed text follows the dash or gap that carries it, the text is placed where
-//! that element ends, at every repeat of the pattern (laid out from the start of the run like
-//! [`crate::linetype::apply`]):
+//! that element ends, at every repeat of the pattern (laid out along the run like the dashes,
+//! [`crate::linetype::layout`]):
 //! - height: the element's scale (`46`), times the text style's fixed height when it has one,
 //!   times the linetype scale;
 //! - origin: the anchor shifted by the X/Y offsets (`44`/`45`, times the linetype scale) along
@@ -18,6 +18,7 @@
 //! BATTING) are drawn from our own outlines sized like AutoCAD draws them; other shapes draw
 //! nothing and leave their gap empty.
 
+use crate::linetype::Run;
 use cadcraft_doc::{Drawing, Linetype};
 use cadcraft_fonts::{Shaped, TextParams};
 use cadcraft_geom::Vec2;
@@ -27,48 +28,42 @@ const MAX_TEXTS: usize = 10_000;
 
 /// One text element of the pattern, shaped once at the origin.
 struct Element {
-    /// Distance from the start of a pattern repeat to the anchor (where the element ends).
-    at: f64,
+    /// The pattern element carrying it: it is anchored where that element ends.
+    index: usize,
     local: Shaped,
     rotation: f64,
     absolute: bool,
     offset: Vec2,
 }
 
-/// The texts of `lt` along the polyline `pts`, in the coordinates of `pts`. Empty when the
-/// linetype has no text or its scaled pattern is drawn continuous (shorter than `min_pattern`,
-/// or repeating too often).
-pub fn texts(d: &Drawing, pts: &[Vec2], lt: &Linetype, scale: f64, min_pattern: f64) -> Vec<Shaped> {
+/// The texts of `lt` along the polyline `pts` (an open or a closed run), in the coordinates of
+/// `pts`, the pattern laid out like its dashes. Empty when the linetype has no text or the run is
+/// drawn continuous (see [`crate::linetype::layout`]).
+pub fn texts(d: &Drawing, pts: &[Vec2], lt: &Linetype, scale: f64, min_pattern: f64, run: Run) -> Vec<Shaped> {
     let mut out = Vec::new();
     if pts.len() < 2 || !lt.pattern.iter().any(|e| e.shape.is_some() || e.text.as_deref().is_some_and(|t| !t.trim().is_empty())) {
         return out;
     }
     let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
-    let total = lt.pattern_length() * scale;
-    let len: f64 = pts.windows(2).map(|w| w.first().zip(w.get(1)).map(|(a, b)| a.dist(*b)).unwrap_or(0.0)).sum();
-    if !(total.is_finite() && total > 1e-12 && len.is_finite()) || total < min_pattern || len / total > 50_000.0 {
-        return out;
-    }
+    let len = crate::linetype::run_length(pts);
+    let Some(placed) = crate::linetype::layout(len, lt, scale, min_pattern, run) else { return out };
     let elements = elements(d, lt, scale);
     if elements.is_empty() {
         return out;
     }
     let mut walk = Walk { pts, i: 0, start: 0.0 };
-    let mut base = 0.0;
-    'repeats: while base <= len {
-        for el in &elements {
-            let s = base + el.at;
-            if s > len + 1e-9 || out.len() >= MAX_TEXTS {
-                break 'repeats;
+    'placed: for p in &placed {
+        for el in elements.iter().filter(|el| el.index == p.index) {
+            if p.end > len + 1e-9 || out.len() >= MAX_TEXTS {
+                break 'placed;
             }
-            let Some((p, dir)) = walk.at(s) else { break 'repeats };
-            let origin = p + dir * el.offset.x + dir.perp() * el.offset.y;
+            let Some((q, dir)) = walk.at(p.end) else { break 'placed };
+            let origin = q + dir * el.offset.x + dir.perp() * el.offset.y;
             let rot = if el.absolute { el.rotation } else { dir.angle() + el.rotation };
             let mut sh = el.local.clone();
-            sh.map(|q| origin + q.rotate(rot));
+            sh.map(|v| origin + v.rotate(rot));
             out.push(sh);
         }
-        base += total;
     }
     out
 }
@@ -76,17 +71,15 @@ pub fn texts(d: &Drawing, pts: &[Vec2], lt: &Linetype, scale: f64, min_pattern: 
 /// The text and shape elements of `lt`, scaled by `scale`, in pattern order.
 fn elements(d: &Drawing, lt: &Linetype, scale: f64) -> Vec<Element> {
     let mut out = Vec::new();
-    let mut at = 0.0;
     let finite = |v: f64| if v.is_finite() { v } else { 0.0 };
-    for el in &lt.pattern {
-        at += el.length.abs() * scale;
+    for (index, el) in lt.pattern.iter().enumerate() {
         if let (Some(number), Some(file)) = (el.shape, el.style.as_deref()) {
             let k = if el.scale.is_finite() && el.scale > 0.0 { el.scale } else { 1.0 };
             let size = k * scale;
             let shaped = cadcraft_fonts::shape(file, number, size).or_else(|| standard_shape(file, number, size));
             if let Some(local) = shaped.filter(|_| size.is_finite() && size > 0.0) {
                 out.push(Element {
-                    at,
+                    index,
                     local,
                     rotation: finite(el.rotation),
                     absolute: el.absolute,
@@ -113,7 +106,7 @@ fn elements(d: &Drawing, lt: &Linetype, scale: f64) -> Vec<Element> {
         };
         let (local, _) = cadcraft_fonts::place(&font, text, &params);
         out.push(Element {
-            at,
+            index,
             local,
             rotation: finite(el.rotation),
             absolute: el.absolute,
@@ -213,20 +206,20 @@ mod tests {
     #[test]
     fn one_text_per_repeat_at_the_end_of_its_element() {
         let d = Drawing::new_imperial();
-        let t = texts(&d, &[Vec2::ZERO, Vec2::new(2.0, 0.0)], &gas(), 1.0, 0.0);
-        // Pattern 0.95 long: anchors at 0.7 and 1.65.
+        let t = texts(&d, &[Vec2::ZERO, Vec2::new(1.9, 0.0)], &gas(), 1.0, 0.0, Run::Open);
+        // Pattern 0.95 long, twice: half a dash at each end, anchors at 0.45 and 1.4.
         assert_eq!(t.len(), 2);
         let x = starts(&t);
-        assert!(x[0] >= 0.69 && x[0] < 0.75, "{x:?}");
-        assert!(x[1] >= 1.64 && x[1] < 1.70, "{x:?}");
+        assert!(x[0] >= 0.44 && x[0] < 0.5, "{x:?}");
+        assert!(x[1] >= 1.39 && x[1] < 1.45, "{x:?}");
     }
 
     #[test]
     fn no_text_when_drawn_continuous() {
         let d = Drawing::new_imperial();
-        assert!(texts(&d, &[Vec2::ZERO, Vec2::new(2.0, 0.0)], &gas(), 1.0, 5.0).is_empty());
+        assert!(texts(&d, &[Vec2::ZERO, Vec2::new(2.0, 0.0)], &gas(), 1.0, 5.0, Run::Open).is_empty());
         let plain = Linetype::simple("DASHED", "", &[0.5, -0.25]);
-        assert!(texts(&d, &[Vec2::ZERO, Vec2::new(2.0, 0.0)], &plain, 1.0, 0.0).is_empty());
+        assert!(texts(&d, &[Vec2::ZERO, Vec2::new(2.0, 0.0)], &plain, 1.0, 0.0, Run::Open).is_empty());
     }
 
     /// A shape file with shape 1: one unit to the right.
@@ -251,13 +244,14 @@ mod tests {
             ],
         };
         // Without the file the gap stays empty.
-        assert!(texts(&d, &[Vec2::ZERO, Vec2::new(1.0, 0.0)], &lt, 1.0, 0.0).is_empty());
+        assert!(texts(&d, &[Vec2::ZERO, Vec2::new(1.0, 0.0)], &lt, 1.0, 0.0, Run::Open).is_empty());
         cadcraft_fonts::ttf::add_user_font("lt-test-shapes.shx", shape_file()).unwrap();
-        let t = texts(&d, &[Vec2::ZERO, Vec2::new(1.0, 0.0)], &lt, 1.0, 0.0);
+        let t = texts(&d, &[Vec2::ZERO, Vec2::new(1.0, 0.0)], &lt, 1.0, 0.0, Run::Open);
         assert_eq!(t.len(), 1);
         let xs: Vec<f64> = t[0].strokes.iter().flatten().map(|p| p.x).collect();
         let (lo, hi) = xs.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(*x), b.max(*x)));
-        assert!((lo - 0.7).abs() < 1e-6 && (hi - 0.9).abs() < 1e-6, "{xs:?}");
+        // Pattern 0.7 in a run of 1: the first dash 0.4 long, the shape at 0.6.
+        assert!((lo - 0.6).abs() < 1e-6 && (hi - 0.8).abs() < 1e-6, "{xs:?}");
         cadcraft_fonts::ttf::remove_user_font("lt-test-shapes.shx");
     }
 
@@ -292,18 +286,20 @@ mod tests {
             description: String::new(),
             pattern: vec![DashElement::dash(0.25), shape(133, 0.1, -0.1, 0.0, -0.1), DashElement::dash(-0.1), DashElement::dash(1.0)],
         };
-        let (lo, hi) = extent(&texts(&d, &line, &fence, 1.0, 0.0));
-        assert!(near(lo, Vec2::new(0.25, -0.1)) && near(hi, Vec2::new(0.45, 0.1)), "{lo:?} {hi:?}");
+        // One pattern (1.45): the first dash halved.
+        let (lo, hi) = extent(&texts(&d, &[Vec2::ZERO, Vec2::new(1.45, 0.0)], &fence, 1.0, 0.0, Run::Open));
+        assert!(near(lo, Vec2::new(0.125, -0.1)) && near(hi, Vec2::new(0.325, 0.1)), "{lo:?} {hi:?}");
         // TRACKS: ties 0.5 long, 0.3 apart.
         let tracks = Linetype {
             name: "TRACKS".into(),
             description: String::new(),
             pattern: vec![DashElement::dash(0.15), shape(130, 0.25, 0.0, 0.0, 0.0), DashElement::dash(0.15)],
         };
-        let t = texts(&d, &line, &tracks, 1.0, 0.0);
+        let t = texts(&d, &line, &tracks, 1.0, 0.0, Run::Open);
         assert_eq!(t.len(), 3);
         let (lo, hi) = extent(&t[..1]);
-        assert!(near(lo, Vec2::new(0.15, -0.25)) && near(hi, Vec2::new(0.15, 0.25)), "{lo:?} {hi:?}");
+        // 1 = 3 × 0.3 + 0.1: the first dash (0.15 + 0.1) / 2.
+        assert!(near(lo, Vec2::new(0.125, -0.25)) && near(hi, Vec2::new(0.125, 0.25)), "{lo:?} {hi:?}");
         // ZIGZAG: teeth 0.2 high above and below, every 0.8.
         let zigzag = Linetype {
             name: "ZIGZAG".into(),
@@ -315,7 +311,7 @@ mod tests {
                 DashElement::dash(-0.2),
             ],
         };
-        let (lo, hi) = extent(&texts(&d, &[Vec2::ZERO, Vec2::new(0.79, 0.0)], &zigzag, 1.0, 0.0));
+        let (lo, hi) = extent(&texts(&d, &[Vec2::ZERO, Vec2::new(0.8001, 0.0)], &zigzag, 1.0, 0.0, Run::Open));
         assert!(near(lo, Vec2::new(0.0001, -0.2)) && near(hi, Vec2::new(0.8001, 0.2)), "{lo:?} {hi:?}");
         // BATTING: loops 0.4 wide and 0.4 high, their feet 0.2 apart on the line.
         let batting = Linetype {
@@ -323,7 +319,7 @@ mod tests {
             description: String::new(),
             pattern: vec![DashElement::dash(0.0001), shape(134, 0.1, -0.1, 0.0, -0.1), DashElement::dash(-0.2)],
         };
-        let t = texts(&d, &[Vec2::ZERO, Vec2::new(0.25, 0.0)], &batting, 1.0, 0.0);
+        let t = texts(&d, &[Vec2::ZERO, Vec2::new(0.3001, 0.0)], &batting, 1.0, 0.0, Run::Open);
         let (lo, hi) = extent(&t);
         assert!(near(lo, Vec2::new(-0.1, 0.0)) && near(hi, Vec2::new(0.3, 0.4)), "{lo:?} {hi:?}");
         // Other shape files still need the file.
@@ -332,7 +328,7 @@ mod tests {
             description: String::new(),
             pattern: vec![DashElement { style: Some("mine.shx".into()), ..shape(133, 0.1, 0.0, 0.0, -0.1) }],
         };
-        assert!(texts(&d, &line, &other, 1.0, 0.0).is_empty());
+        assert!(texts(&d, &line, &other, 1.0, 0.0, Run::Open).is_empty());
     }
 
     #[test]
@@ -346,7 +342,7 @@ mod tests {
         }
         let pts = [Vec2::ZERO, Vec2::ZERO, Vec2::new(1e6, 0.0), Vec2::new(1e6, 0.0)];
         for scale in [f64::NAN, 0.0, -1.0, 1e-9, 1e300] {
-            let t = texts(&d, &pts, &lt, scale, 0.0);
+            let t = texts(&d, &pts, &lt, scale, 0.0, Run::Open);
             assert!(t.len() <= MAX_TEXTS);
         }
     }

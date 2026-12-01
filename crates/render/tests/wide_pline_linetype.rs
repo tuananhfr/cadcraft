@@ -33,19 +33,20 @@ fn area(t: &[Vec2]) -> f64 {
 fn wide_polyline_dashes_are_filled_bands() {
     let full = tris(&drawing(&[0.0, 3.0], "Continuous", false));
     assert!((area(&full) - 0.6).abs() < 1e-9);
-    // 3.0 long = four 0.5 dashes with 0.25 gaps between.
+    // 3.0 long = four patterns: 0.25 dashes at the ends, three 0.5 dashes between, 0.25 gaps.
     let dashed = tris(&drawing(&[0.0, 3.0], "DASHED", false));
     assert!((area(&dashed) - 0.4).abs() < 1e-9, "{}", area(&dashed));
-    assert!(dashed.iter().all(|q| !(q.x > 0.5 + 1e-9 && q.x < 0.75 - 1e-9)), "the first gap is empty");
+    assert!(dashed.iter().any(|q| (q.x - 0.25).abs() < 1e-9) && dashed.iter().any(|q| (q.x - 0.5).abs() < 1e-9), "the first gap is 0.25..0.5");
+    assert!(dashed.iter().all(|q| !(q.x > 0.25 + 1e-9 && q.x < 0.5 - 1e-9)), "the first gap is empty");
     assert!(dashed.iter().all(|q| (q.y.abs() - 0.1).abs() < 1e-9), "dashes keep the full width");
 }
 
 #[test]
 fn plinegen_runs_the_pattern_along_the_whole_polyline() {
-    // Two 0.6 segments: per segment each gets one 0.5 dash; along the whole 1.2 the pattern
-    // gives 0.5 + 0.45.
+    // Two 0.6 segments: each shorter than the 0.75 pattern, so drawn solid; along the whole 1.2
+    // the pattern fits once: dashes of (0.5 + 0.45) / 2 at both ends.
     let per_segment = area(&tris(&drawing(&[0.0, 0.6, 1.2], "DASHED", false)));
     let whole = area(&tris(&drawing(&[0.0, 0.6, 1.2], "DASHED", true)));
-    assert!((per_segment - 0.2).abs() < 1e-9, "{per_segment}");
+    assert!((per_segment - 0.24).abs() < 1e-9, "{per_segment}");
     assert!((whole - 0.19).abs() < 1e-9, "{whole}");
 }

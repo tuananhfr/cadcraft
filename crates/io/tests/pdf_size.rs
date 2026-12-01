@@ -105,10 +105,11 @@ fn gapless_linetype_plots_as_one_segment() {
 
 #[test]
 fn dense_linetype_on_paper_plots_continuous_and_normal_dashes_stay() {
-    // 2 units per repeat: 2 mm on paper at 1:1 (dashed), 0.02 mm at 1:100 (continuous).
+    // 2 units per repeat: 2 mm on paper at 1:1 (dashed), 0.02 mm at 1:100 (continuous). 50
+    // repeats laid as AutoCAD lays them: half a dash at each end, 49 whole dashes between.
     let mut d = drawing_with(&[("DASHED", &[1.0, -1.0])]);
     line(&mut d, "DASHED", [10.0, 10.0], [110.0, 10.0]);
-    assert_eq!(page_subpaths(&pdf(&d, &Space::Model, &options(1.0)).unwrap()).len(), 50);
+    assert_eq!(page_subpaths(&pdf(&d, &Space::Model, &options(1.0)).unwrap()).len(), 51);
     let mut far = drawing_with(&[("DASHED", &[1.0, -1.0])]);
     line(&mut far, "DASHED", [1000.0, 1000.0], [11000.0, 1000.0]);
     let paths = page_subpaths(&pdf(&far, &Space::Model, &options(0.01)).unwrap());
@@ -116,7 +117,7 @@ fn dense_linetype_on_paper_plots_continuous_and_normal_dashes_stay() {
     // 0.12 mm on paper is above the 0.1 mm threshold: still dashed.
     let mut fine = drawing_with(&[("FINE", &[0.06, -0.06])]);
     line(&mut fine, "FINE", [10.0, 10.0], [22.0, 10.0]);
-    assert_eq!(page_subpaths(&pdf(&fine, &Space::Model, &options(1.0)).unwrap()).len(), 100);
+    assert_eq!(page_subpaths(&pdf(&fine, &Space::Model, &options(1.0)).unwrap()).len(), 101);
 }
 
 fn square(lo: f64, hi: f64, ccw: bool) -> HatchLoop {
