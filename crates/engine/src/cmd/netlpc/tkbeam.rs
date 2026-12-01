@@ -1,5 +1,9 @@
 //! TK.dll's beam schedules: TKD (a beam's elevation: spans, sections, bars, title) and TKMC (one
 //! section). Section blocks are drawn at 2.5 times, hence TK.dll's `/ 2.5`.
+//!
+//! Fixed from TK.dll: a short span (`Nhipngan`, under 3500, whose block has no DAINHIP) counts its
+//! stirrups at its own DAIGOI spacing, the one VD writes on it; TK.dll took the DAINHIP left over
+//! from the span before (a span at a100 counted at a200), and failed on a first short span.
 
 use super::tk::{AM, Blk, DAI, LUOI, MOCTRAI, Row, Schedule, Settings, THANG, instr, left, mid, pa, pg, ri, right, sort_by_mark};
 use super::sht::vb_val;
@@ -126,7 +130,7 @@ pub(super) fn tkd(blks: &[Blk], notes: &mut Vec<String>) -> Result<Schedule> {
                 if mcname.is_empty() || mcref != mcname {
                     continue;
                 }
-                let mut d1 = dia1;
+                let mut d1 = if dia1 == 0 { dia } else { dia1 };
                 if let Some(fi1) = mc.attr("FI1").filter(|v| !v.is_empty()) {
                     d1 = pa(fi1, "TKD")?.0;
                 }
@@ -136,7 +140,8 @@ pub(super) fn tkd(blks: &[Blk], notes: &mut Vec<String>) -> Result<Schedule> {
                 let count = if kind == "Nhipdam" {
                     ri(ri(2.0 * f / need(spg, "TKD", "DAIGOI")? + g / need(spm, "TKD", "DAINHIP")?) as f64)
                 } else {
-                    ri(ri(clear / need(spm, "TKD", "DAINHIP")?) as f64)
+                    let sp = if spm != 0.0 { spm } else { spg };
+                    ri(ri(clear / need(sp, "TKD", "DAINHIP")?) as f64)
                 };
                 let (sh, sh1) = (mc.attr("SH").unwrap_or_default().to_string(), mc.attr("SH1").unwrap_or_default().to_string());
                 stirrups.push(Disp { kind, f, g, au, at, nhanh, sh, sh1, dia, dia1: d1, count, e: 0.0 });

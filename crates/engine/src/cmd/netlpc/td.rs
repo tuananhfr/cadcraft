@@ -160,7 +160,7 @@ impl Interactive for TdM {
             None => Prompt::new("Chọn điểm chèn thống kê", Accept::POINT),
             Some(_) => {
                 let n = self.rows + 1;
-                Prompt::new(format!("Chọn tọa độ thứ {n}"), Accept::POINT)
+                Prompt::tf("Chọn tọa độ thứ {n}", vec![("n", crate::prompt::PromptArg::Text(n.to_string()))], Accept::POINT)
             },
         }
     }

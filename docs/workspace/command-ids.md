@@ -326,7 +326,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `mview` | `cad.other.mview` | Other | paper | available | edit | mv |
 | `mview.polygonal` | `cad.view.mview.polygonal` | View | paper | available | edit |  |
 | `ncopy` | `cad.modify.ncopy` | Modify | model, paper | available | edit |  |
-| `netload` | `cad.other.netload` | Other | model, paper | available | edit |  |
+| `netload` | `cad.other.netload` | Other | model, paper | available | read |  |
 | `new` | `cad.file.new` | File | model, paper | available | file | qnew |
 | `objectscale` | `cad.modify.objectscale` | Modify | model, paper | available | edit | -objectscale |
 | `offset` | `cad.modify.offset` | Modify | model, paper | available | edit | o |

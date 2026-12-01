@@ -109,19 +109,25 @@ fn define_from(s: &mut Session, src: &Drawing, name: &str) -> Result<String> {
         let mut nb = (**b).clone();
         nb.name = to.clone();
         nb.entities = Default::default();
+        let mut handles = std::collections::HashMap::new();
         for e in b.entities.iter() {
-            let e = adopt(&mut d, e, &renames);
-            nb.entities.push(e);
+            let n = adopt(&mut d, e, &renames);
+            handles.insert(e.handle, n.handle);
+            nb.entities.push(n);
         }
         d.blocks.insert(to.clone(), Arc::new(nb));
+        // A dynamic block's parameters and actions, naming the copied objects.
+        cadcraft_doc::dynblock::author::copy(src, from, &mut d, to, &handles);
     }
     let mut b = Block::new(&name);
     b.base = src.header.point("INSBASE").filter(|p| p.x.is_finite() && p.y.is_finite() && p.z.is_finite()).unwrap_or_default();
     let mut ents = Vec::new();
+    let mut pairs = Vec::new();
     for e in src.model.iter() {
-        let e = adopt(&mut d, e, &renames);
-        d.ensure_layer(&e.common.layer);
-        ents.push(e);
+        let n = adopt(&mut d, e, &renames);
+        pairs.push((e.handle, n.handle));
+        d.ensure_layer(&n.common.layer);
+        ents.push(n);
     }
     if references_block(&d, &ents, &name) {
         return Err(bad("insert", format!("Block \"{name}\" references itself.")));
@@ -130,6 +136,11 @@ fn define_from(s: &mut Session, src: &Drawing, name: &str) -> Result<String> {
         b.entities.push(e);
     }
     d.blocks.insert(name.clone(), Arc::new(b));
+    // The dynamic references' values, inside the copied blocks and in the file's model space.
+    crate::cmd::clipboard::copy_block_references(src, &mut d, &renames);
+    for (from, to) in pairs {
+        cadcraft_doc::dynblock::author::copy_reference(src, from, &mut d, to, &renames);
+    }
     *s.doc_mut()? = d;
     Ok(name)
 }

@@ -218,6 +218,42 @@ fn a_dynamic_block_stays_dynamic_when_copied_to_another_drawing() {
     }
 }
 
+/// INSERT of a drawing file brings its blocks in as AutoCAD does: a dynamic block nested in the
+/// file (LPC's Column template.dwg holds Tang, ThepDoc, DaiVong) stays dynamic and its actions
+/// name its own objects.
+#[test]
+fn a_dynamic_block_inside_an_inserted_file_stays_dynamic() {
+    cadcraft_engine::cmd::file::set_io(cadcraft_engine::cmd::file::IoHooks {
+        read: |b, n| cadcraft_io::read(b, n).map_err(|e| e.to_string()),
+        write: |d, n| cadcraft_io::write(d, n).map_err(|e| e.to_string()),
+        plot: None,
+    });
+    let mut s = Session::new();
+    let (leaf, side, _) = door(&mut s);
+    s.execute("bparameter", &json!({ "type": "linear", "base": [0, -4], "end": [30, -4], "label": "Width" })).unwrap();
+    s.execute("baction", &json!({ "type": "stretch", "parameter": "Width", "frame": [[28, -10], [40, 10]], "handles": [leaf.hex(), side.hex()] }))
+        .unwrap();
+    s.execute("bclose", &json!({ "save": true })).unwrap();
+    let r = h(&s.execute("insert", &json!({ "name": "Door", "at": [0, 0] })).unwrap()["handle"]);
+    s.execute("blocks.reference.set", &json!({ "handle": r.hex(), "name": "Width", "value": "40" })).unwrap();
+    let dir = std::env::temp_dir().join(format!("cadcraft-dyn-insert-file-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for ext in ["dxf", "dwg"] {
+        let path = dir.join(format!("Kit.{ext}"));
+        std::fs::write(&path, cadcraft_io::write(s.doc().unwrap(), &format!("Kit.{ext}")).unwrap()).unwrap();
+        let mut t = Session::new();
+        t.execute("insert", &json!({ "name": "Kit", "file": path.to_string_lossy(), "at": [0, 0] })).unwrap();
+        let m = dynamic_block(t.doc().unwrap(), "Door").unwrap_or_else(|| panic!("{ext}: Door is not dynamic"));
+        let ActionKind::Stretch { vertices, .. } = &m.actions[0].kind else { panic!() };
+        let b = t.doc().unwrap().block("Door").unwrap().clone();
+        assert!(vertices.iter().all(|(v, _)| b.entities.get(*v).is_some()), "{ext}: the action names objects of another block");
+        // A new reference to the block brought in stretches like the original.
+        let p = h(&t.execute("insert", &json!({ "name": "Door", "at": [100, 0] })).unwrap()["handle"]);
+        t.execute("blocks.reference.set", &json!({ "handle": p.hex(), "name": "Width", "value": "40" })).unwrap();
+        assert!(shown(&t, p).contains(&[40.0, 0.0, 40.0, 5.0]), "{ext}: {:?}", shown(&t, p));
+    }
+}
+
 #[test]
 fn changed_dynamic_references_keep_values_and_grips_when_pasted() {
     cadcraft_engine::cmd::file::set_io(cadcraft_engine::cmd::file::IoHooks {

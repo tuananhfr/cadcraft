@@ -735,6 +735,19 @@ fn tkd_lists_stirrups_bars_and_side_ties_of_a_beam() {
 }
 
 #[test]
+fn tkd_counts_a_short_spans_stirrups_at_the_spacing_vd_wrote_on_it() {
+    // VD draws a span under 3500 as Nhipngan, whose block (Beam template.dwg) has DAIGOI only:
+    // the beam D3.1 of LPC's house, span 2-3 (3070 between axes, 2850 clear), stirrups a100.
+    let blks = [
+        blk("Nhipngan", "BEAM", [0.0, 0.0], &[("MC", "1"), ("DAIGOI", "%%c8a100")], &[("NhipThongThuy", "2850"), ("DamCao", "1000")]),
+        blk("MC", "SECTION", [0.0, -2000.0], &[("SH", "5"), ("MC", "MC-1")], &[("DamRong", "550"), ("NhanhDai", "2")]),
+        blk("Finish", "DIM", [0.0, 500.0], &[("TENDAM", "D3.1 (SL:2)")], &[]),
+    ];
+    let sch = tkbeam::tkd(&blks, &mut Vec::new()).unwrap();
+    assert_eq!((sch.rows[0].sh.as_str(), sch.rows[0].dia, sch.rows[0].count), ("5", 8, 28));
+}
+
+#[test]
 fn tkmc_lists_a_section_by_bar_position_with_anchors_into_supports() {
     let blks = [
         blk("MC", "SECTION", [0.0, 0.0], &[("SH", "5"), ("FI", "%%c8a150"), ("MC", "D2 (SL:3)"), ("L", "6000"), ("BT", "300"), ("BP", "0")], &[("DamRong", "750"), ("DamCao", "1250"), ("NhanhDai", "2")]),

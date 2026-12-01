@@ -55,6 +55,8 @@ pub const REMOTE_FILE_IDS: &[&str] = &[
     "ai.discard",
     // Pointing the AI at a place is the user's own gesture, taken in the panel.
     "aipick",
+    // Loads an LPC .NET app (a DLL) the user picks.
+    "netload",
 ];
 
 /// UBPLOT commands that only work on the drawing and plans in memory (no path in or out).
