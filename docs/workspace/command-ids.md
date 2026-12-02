@@ -186,6 +186,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `drawing.basis_extract` | `cad.other.drawing.basis_extract` | Other | model, paper | available | read |  |
 | `drawing.check` | `cad.other.drawing.check` | Other | model, paper | available | read |  |
 | `drawing.detect` | `cad.other.drawing.detect` | Other | model, paper | available | read |  |
+| `drawing.goto` | `cad.other.drawing.goto` | Other | model, paper | available | read |  |
 | `drawing.inspect` | `cad.other.drawing.inspect` | Other | model, paper | available | read |  |
 | `drawing.locate` | `cad.other.drawing.locate` | Other | model, paper | available | read |  |
 | `drawing.profile` | `cad.other.drawing.profile` | Other | model, paper | available | read |  |
@@ -401,6 +402,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `selectall` | `cad.edit.selectall` | Edit | model, paper | available | read | ai_selall |
 | `selectioncycling` | `cad.other.selectioncycling` | Other | model, paper | available | read |  |
 | `selectsimilar` | `cad.other.selectsimilar` | Other | model, paper | available | read |  |
+| `session.events` | `cad.other.session.events` | Other | model, paper | available | read |  |
 | `setvar` | `cad.tools.setvar` | Tools | model, paper | available | edit | set |
 | `shapes` | `cad.other.shapes` | Other | model, paper | available | read |  |
 | `share` | `cad.other.share` | Other | model, paper | available | file |  |
@@ -436,6 +438,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `tableexport` | `cad.other.tableexport` | Other | model, paper | available | file |  |
 | `tablestyle` | `cad.format.tablestyle` | Format | model, paper | available | edit | ts |
 | `tablestyle.cellstyle` | `cad.other.tablestyle.cellstyle` | Other | model, paper | available | edit |  |
+| `takeoff.selection` | `cad.other.takeoff.selection` | Other | model, paper | available | read |  |
 | `text` | `cad.draw.text` | Draw | model, paper | available | edit | dt, dtext |
 | `textedit` | `cad.modify.textedit` | Modify | model, paper | available | edit | ed, ddedit |
 | `texts` | `cad.other.texts` | Other | model, paper | available | read |  |

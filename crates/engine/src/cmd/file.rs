@@ -610,6 +610,8 @@ fn save_as(s: &mut Session, cmd: &str, path: &str, opts: &SaveAs) -> Result<(usi
     if s.doc()?.refedit.is_some() {
         return Err(bad(cmd, "A block reference is being edited in place: finish with REFCLOSE (Save or Discard) before saving."));
     }
+    // The file the drawing was read from or last saved to, for the event log (a Save As names both).
+    let from = s.state()?.path.clone();
     // What the file holds depends on the version it is saved as (the data store from 2013).
     let version = opts.version.unwrap_or_else(|| drawing_version(s, path));
     let (bytes, writer) = write_bytes(s, cmd, path, opts)?;
@@ -658,6 +660,9 @@ fn save_as(s: &mut Session, cmd: &str, path: &str, opts: &SaveAs) -> Result<(usi
             let (snapshot, title) = (st.drawing().clone(), file_name(path));
             s.begin_pending_store(uid, id, path, title, snapshot);
         }
+    }
+    if is_drawing_file(path) && !matches!(delivery, Delivery::Pending(_)) {
+        s.events.push("saved", path, from.as_deref(), cmd);
     }
     Ok((n, losses, delivery))
 }

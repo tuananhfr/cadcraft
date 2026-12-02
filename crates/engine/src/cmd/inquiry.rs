@@ -11,6 +11,7 @@ use crate::{Accept, Input, Interactive, Prompt, Result, Session, Step};
 use readable::{Readable, readable, readable_mtext};
 
 pub(crate) mod budget;
+mod goto;
 pub(crate) mod leaves;
 pub(super) mod locate;
 pub(super) mod markup;
@@ -19,6 +20,7 @@ mod query;
 pub(crate) mod readable;
 mod regions;
 mod shapes;
+mod takeoff;
 
 pub fn specs() -> Vec<CommandSpec> {
     let mut v = vec![
@@ -58,6 +60,11 @@ pub fn specs() -> Vec<CommandSpec> {
             .noundo(),
         CommandSpec::new("drawing.query", "Query Drawing", query::run).params(query::PARAMS).noundo(),
         CommandSpec::new("drawing.locate", "Locate in Drawing", locate::run).params(locate::PARAMS).noundo(),
+        CommandSpec::new("drawing.goto", "Go To Objects", goto::run).params(goto::PARAMS).noundo(),
+        CommandSpec::new("session.events", "Session Events", run_events)
+            .params("{after?: seq (default 0)} → {last, events: [{seq, kind: saved, path, from (the file before: a Save As names both), command, at (ms since 1970)}]}: what happened since `after`, oldest first (the last 256 kept)")
+            .noundo(),
+        CommandSpec::new("takeoff.selection", "Take Off Selection", takeoff::run).params(takeoff::PARAMS).noundo(),
         CommandSpec::new("shapes", "Analyze Shapes", shapes::run).params(shapes::PARAMS).noundo(),
         CommandSpec::new("texts", "Query Texts", run_texts)
             .params("{contains?: text (any case), layer?, window?: [[x,y],[x,y]] (by insertion point), limit? (default 200), offset?} → {count (all matches), returned, offset, texts: [{handle, type, layer, text, at, height, rotation (degrees), style, tag? (attributes)}]}: the readable text of TEXT, MTEXT (formatting removed), block attributes and multileaders")
@@ -477,6 +484,16 @@ fn run_entities(s: &mut Session, p: &Value) -> Result<Value> {
     let page: Vec<Value> = matches.iter().skip(offset).take(limit).map(|e| entity_summary(e)).collect();
     // `count` is every match; `returned` is this page of them (`offset`, `limit`).
     Ok(json!({ "count": matches.len(), "returned": page.len(), "offset": offset, "entities": page }))
+}
+
+/// SESSION.EVENTS: the session's event log since `after` (see [`crate::events`]).
+fn run_events(s: &mut Session, p: &Value) -> Result<Value> {
+    let after = match p.get("after").filter(|v| !v.is_null()) {
+        None => 0,
+        Some(v) => v.as_u64().ok_or_else(|| bad("session.events", "`after` must be a whole number, 0 or more"))?,
+    };
+    let events: Vec<&crate::events::Event> = s.events.since(after).collect();
+    Ok(json!({ "last": s.events.last(), "events": events }))
 }
 
 /// TEXTS: the readable text of the space's texts, multiline texts, block attributes and

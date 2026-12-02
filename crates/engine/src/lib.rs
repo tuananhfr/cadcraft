@@ -15,6 +15,7 @@ pub mod autosave;
 pub mod blockedit;
 pub mod cmd;
 pub mod doc_path;
+pub mod events;
 mod finite;
 pub mod grip_dims;
 pub mod grips;
@@ -783,6 +784,8 @@ pub struct Session {
     pub select_single: bool,
     pub(crate) select_remove_once: bool,
     pub untitled_counter: u32,
+    /// What a program driving the session over the control port reads with `session.events`.
+    pub events: events::Log,
     /// The last dimension created (DIMCONTINUE / DIMBASELINE).
     pub last_dim: Option<Handle>,
     /// Options remembered between invocations of interactive commands.
@@ -875,6 +878,7 @@ impl Session {
             select_single: false,
             select_remove_once: false,
             untitled_counter: 0,
+            events: events::Log::default(),
             last_dim: None,
             last_used: LastUsed::default(),
             clipboard_source: None,

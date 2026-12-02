@@ -25,7 +25,7 @@ const VIEW_ONLY_IDS: &[&str] = &[
     "selectioncycling", "osnap", "dsettings", "setvar", "getvar", "sysvars",
     "audit", "recover", "drawingrecovery", "xref", "xopen",
     "options", "aliasedit", "reinit", "fonts", "package.manifest",
-    "dist", "id", "list", "area", "time", "status", "drawing.inspect", "drawing.profile", "drawing.query", "drawing.check", "drawing.basis_extract", "drawing.locate", "drawing.detect", "aipick", "entities", "texts", "countlist", "count", "copyclip", "copybase", "pastespec",
+    "dist", "id", "list", "area", "time", "status", "drawing.inspect", "drawing.profile", "drawing.query", "drawing.check", "drawing.basis_extract", "drawing.locate", "drawing.goto", "takeoff.selection", "session.events", "drawing.detect", "aipick", "entities", "texts", "countlist", "count", "copyclip", "copybase", "pastespec",
     "select", "selectall", "ai_deselect", "qselect", "qselect.info", "compare", "lispaudit", "u", "undo", "redo", "mredo",
     "compare.next", "compare.previous", "compareclose", "kcsplotter", "tableexport", "wblock",
     "measuregeom", "radius.measure", "angle.measure", "massprop", "shapes", "cal", "quickcalc.pick", "properties",

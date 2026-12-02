@@ -6,6 +6,11 @@
 //! closed, so nothing sent after it runs. Every resource a client can hold is bounded
 //! ([`Limits`]): simultaneous connections, request line length, queued requests, and how long a
 //! socket may sit idle or blocked on a write.
+//!
+//! The port is reachable by every program of every user on the machine. A program that starts
+//! UbotCAD for itself (a cost estimate opening its drawings) sets `CADCRAFT_CONTROL_TOKEN` in the
+//! environment it starts it with: then every request must carry that `token`, and one that
+//! doesn't is refused and its connection closed.
 
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -18,7 +23,7 @@ use cadcraft_ui_egui::ControlRequest;
 use serde_json::{Value, json};
 
 /// Resource bounds for the control server.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Limits {
     /// Connections served at once; more get an error line and are closed.
     max_clients: usize,
@@ -32,6 +37,8 @@ struct Limits {
     write_timeout: Duration,
     /// How long a request waits for the app's answer.
     reply_timeout: Duration,
+    /// The `token` every request must carry, when one was given.
+    token: Option<Arc<str>>,
 }
 
 impl Default for Limits {
@@ -44,15 +51,23 @@ impl Default for Limits {
             idle_timeout: Duration::from_secs(600),
             write_timeout: Duration::from_secs(30),
             reply_timeout: Duration::from_secs(60),
+            token: None,
         }
     }
 }
+
+/// The environment variable holding the token requests must carry (see the module docs).
+pub const TOKEN_VAR: &str = "CADCRAFT_CONTROL_TOKEN";
 
 pub fn start(port: u16, ctx: egui::Context) -> Receiver<ControlRequest> {
     match TcpListener::bind(("127.0.0.1", port)) {
         Ok(l) => {
             log::info!("control server listening on 127.0.0.1:{port}");
-            serve_listener(l, Limits::default(), ctx)
+            let token = std::env::var(TOKEN_VAR).ok().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
+            if token.is_some() {
+                log::info!("control server requires the token from {TOKEN_VAR}");
+            }
+            serve_listener(l, Limits { token: token.map(Arc::from), ..Limits::default() }, ctx)
         }
         Err(e) => {
             log::error!("control server failed to bind 127.0.0.1:{port}: {e}");
@@ -64,7 +79,7 @@ pub fn start(port: u16, ctx: egui::Context) -> Receiver<ControlRequest> {
 /// Accept connections on `listener` under `limits`; requests arrive on the returned receiver.
 fn serve_listener(listener: TcpListener, limits: Limits, ctx: egui::Context) -> Receiver<ControlRequest> {
     let (tx, rx) = sync_channel::<ControlRequest>(limits.queue.max(1));
-    std::thread::spawn(move || accept_loop(listener, tx, ctx, limits));
+    std::thread::spawn(move || accept_loop(listener, tx, ctx, &limits));
     rx
 }
 
@@ -78,7 +93,7 @@ impl Drop for Slot {
     }
 }
 
-fn accept_loop(listener: TcpListener, tx: SyncSender<ControlRequest>, ctx: egui::Context, limits: Limits) {
+fn accept_loop(listener: TcpListener, tx: SyncSender<ControlRequest>, ctx: egui::Context, limits: &Limits) {
     let open = Arc::new(AtomicUsize::new(0));
     for mut stream in listener.incoming().flatten() {
         let _ = stream.set_write_timeout(Some(limits.write_timeout));
@@ -90,9 +105,10 @@ fn accept_loop(listener: TcpListener, tx: SyncSender<ControlRequest>, ctx: egui:
         let slot = Slot(Arc::clone(&open));
         let tx = tx.clone();
         let ctx = ctx.clone();
+        let limits = limits.clone();
         let _ = std::thread::Builder::new().spawn(move || {
             let _slot = slot;
-            serve(stream, &tx, &ctx, limits);
+            serve(stream, &tx, &ctx, &limits);
         });
     }
 }
@@ -131,6 +147,7 @@ enum Line {
         id: Value,
         method: String,
         params: Value,
+        token: Option<String>,
     },
     Blank,
     /// Not a request: reply with this error and close the connection.
@@ -162,7 +179,15 @@ fn parse_line(bytes: &[u8]) -> Line {
         id: obj.get("id").cloned().unwrap_or(Value::Null),
         method: method.to_string(),
         params: obj.get("params").cloned().unwrap_or(json!({})),
+        token: obj.get("token").and_then(Value::as_str).map(str::to_owned),
     }
+}
+
+/// `given` is `wanted`, compared in time that doesn't depend on where they differ.
+fn token_matches(wanted: &str, given: Option<&str>) -> bool {
+    let Some(given) = given else { return false };
+    let (a, b) = (wanted.as_bytes(), given.as_bytes());
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 /// An HTTP/1 request line (`POST / HTTP/1.1`) or the HTTP/2 preface (`PRI * HTTP/2.0`).
@@ -172,7 +197,7 @@ fn is_http_request_line(text: &str) -> bool {
         || text.rsplit_once(' ').is_some_and(|(_, version)| version.starts_with("HTTP/"))
 }
 
-fn serve(stream: TcpStream, tx: &SyncSender<ControlRequest>, ctx: &egui::Context, limits: Limits) {
+fn serve(stream: TcpStream, tx: &SyncSender<ControlRequest>, ctx: &egui::Context, limits: &Limits) {
     if stream.set_read_timeout(Some(limits.idle_timeout)).is_err() || stream.set_write_timeout(Some(limits.write_timeout)).is_err() {
         return;
     }
@@ -190,7 +215,10 @@ fn serve(stream: TcpStream, tx: &SyncSender<ControlRequest>, ctx: &egui::Context
             Ok(true) => match parse_line(&buf) {
                 Line::Blank => continue,
                 Line::Reject(e) => e,
-                Line::Request { id, method, params } => {
+                Line::Request { token, .. } if limits.token.as_deref().is_some_and(|t| !token_matches(t, token.as_deref())) => {
+                    "unauthorized: this UbotCAD takes requests only with its `token`; closing the connection".to_string()
+                }
+                Line::Request { id, method, params, .. } => {
                     let (req, pending) = ControlRequest::new(method, params);
                     let mut r = match tx.try_send(req) {
                         Ok(()) => {
@@ -363,6 +391,34 @@ mod tests {
             let v: Value = serde_json::from_str(&line).unwrap();
             assert_eq!((v["id"].as_i64(), v["method"].as_str()), (Some(id), Some(method)), "{line}");
         }
+    }
+
+    #[test]
+    fn with_a_token_only_requests_carrying_it_run() {
+        let (addr, rx) = serve_with(Limits { token: Some(Arc::from("s3cret")), ..Limits::default() });
+        std::thread::spawn(move || {
+            for req in rx {
+                let _ = req.reply.send(json!({"ok": true, "method": req.method}));
+            }
+        });
+        let replies = exchange(
+            addr,
+            b"{\"id\":1,\"method\":\"ping\",\"token\":\"s3cret\"}
+{\"id\":2,\"method\":\"ping\"}
+{\"id\":3,\"method\":\"ping\",\"token\":\"s3cret\"}
+",
+        );
+        assert_eq!(replies.len(), 2, "a request without the token closes the connection: {replies:?}");
+        assert_eq!((replies[0]["id"].as_i64(), replies[0]["ok"].as_bool()), (Some(1), Some(true)));
+        assert_eq!(replies[1]["ok"], false);
+        assert!(replies[1]["error"].as_str().unwrap().starts_with("unauthorized"), "{replies:?}");
+        let wrong = exchange(
+            addr,
+            b"{\"id\":4,\"method\":\"ping\",\"token\":\"s3creT\"}
+",
+        );
+        assert!(wrong[0]["error"].as_str().unwrap().starts_with("unauthorized"), "{wrong:?}");
+        assert!(token_matches("abc", Some("abc")) && !token_matches("abc", Some("ab")) && !token_matches("abc", None));
     }
 
     #[test]

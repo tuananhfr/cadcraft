@@ -9,6 +9,25 @@ Start the desktop app with `--control PORT` (or `CADCRAFT_CONTROL_PORT=PORT`). I
 {"id": 1, "ok": true, "result": {"prompt": "Command:", "output": ["Command: CIRCLE"], ...}}
 ```
 
+When the app was started with `CADCRAFT_CONTROL_TOKEN=<token>` in its environment (a program that
+starts UbotCAD for itself, such as UbotEstimate, picks a random one), every request must carry it
+as a top-level `"token": "<token>"`; a request without it, or with another, is answered
+`{"ok": false, "error": "unauthorized: …"}` and the connection is closed, so nothing sent after it runs.
+Without the variable no token is asked for.
+
+For a program driving the app (a cost estimate checking its quantities), `engine.execute` runs:
+
+- `drawing.goto {handles} | {layer, space?} | {layout} | {window, space?}`: switches to the space
+  that holds the objects (a layout too), selects all of them — no cap — and zooms to them. The
+  reply says `missing` (handles in no space) and `elsewhere` (in another space).
+- `takeoff.selection {handles?} | {layer, space?} | {}` (the current selection): per layer the
+  objects, the length of their curves and the area of what is closed (hatches and regions by their
+  islands), blocks by their own name (dynamic blocks too, arrays by copy), with `units` and `factor`
+  (metres per drawing unit).
+- `session.events {after?}`: what happened since event `after`: so far `saved` with the `path` and
+  `from` (the file before) and the `command` (`save`, `saveas`), so the program learns of a Save As
+  to another file.
+
 Errors come back as `{"id": …, "ok": false, "error": "message"}`. An unknown method's error points
 to `control.methods`, which lists the methods the server answers.
 

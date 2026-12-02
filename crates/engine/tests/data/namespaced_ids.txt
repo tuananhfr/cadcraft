@@ -170,6 +170,7 @@ donut	cad.draw.donut
 drawing.basis_extract	cad.other.drawing.basis_extract
 drawing.check	cad.other.drawing.check
 drawing.detect	cad.other.drawing.detect
+drawing.goto	cad.other.drawing.goto
 drawing.inspect	cad.other.drawing.inspect
 drawing.locate	cad.other.drawing.locate
 drawing.profile	cad.other.drawing.profile
@@ -385,6 +386,7 @@ select	cad.other.select
 selectall	cad.edit.selectall
 selectioncycling	cad.other.selectioncycling
 selectsimilar	cad.other.selectsimilar
+session.events	cad.other.session.events
 setvar	cad.tools.setvar
 shapes	cad.other.shapes
 share	cad.other.share
@@ -420,6 +422,7 @@ tabledit	cad.other.tabledit
 tableexport	cad.other.tableexport
 tablestyle	cad.format.tablestyle
 tablestyle.cellstyle	cad.other.tablestyle.cellstyle
+takeoff.selection	cad.other.takeoff.selection
 text	cad.draw.text
 textedit	cad.modify.textedit
 texts	cad.other.texts

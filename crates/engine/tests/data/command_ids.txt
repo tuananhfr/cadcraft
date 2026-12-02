@@ -170,6 +170,7 @@ donut
 drawing.basis_extract
 drawing.check
 drawing.detect
+drawing.goto
 drawing.inspect
 drawing.locate
 drawing.profile
@@ -385,6 +386,7 @@ select
 selectall
 selectioncycling
 selectsimilar
+session.events
 setvar
 shapes
 share
@@ -420,6 +422,7 @@ tabledit
 tableexport
 tablestyle
 tablestyle.cellstyle
+takeoff.selection
 text
 textedit
 texts
