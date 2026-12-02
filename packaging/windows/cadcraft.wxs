@@ -74,10 +74,20 @@
       <RegistrySearch Id="PreviousDesktopShortcut" Root="HKCU" Key="Software\UbotBuild\UbotCAD"
           Name="DesktopShortcut" Type="raw" />
     </Property>
+    <!-- The choice kept for the whole PC (HKLM, written on every install by the component that keeps InstallFolder):
+         1 or 0. The per-user value above is lost when the update runs as another administrator (a standard user
+         typing an administrator's password at the permission prompt) or after one install without the shortcut; an
+         update then dropped the desktop shortcut for good. An upgrade now keeps the shortcut unless the box was
+         cleared (DESKTOPSHORTCUT=0 or unticked in the wizard, recorded here as 0). -->
+    <Property Id="PREVIOUSDESKTOPCHOICE">
+      <RegistrySearch Id="PreviousDesktopChoice" Root="HKLM" Key="Software\UbotBuild\UbotCAD" Name="DesktopShortcutChoice" Type="raw" />
+    </Property>
     <!-- Only when DESKTOPSHORTCUT wasn't given; "first" runs it once (in the UI sequence when there
          is one), so unticking the box isn't undone by the execute sequence. -->
     <SetProperty Id="DESKTOPSHORTCUT" Value="1" After="AppSearch" Sequence="first"
-        Condition="NOT DESKTOPSHORTCUT AND PREVIOUSDESKTOPSHORTCUT = &quot;1&quot;" />
+        Condition="NOT DESKTOPSHORTCUT AND (PREVIOUSDESKTOPSHORTCUT = &quot;1&quot; OR (WIX_UPGRADE_DETECTED AND NOT PREVIOUSDESKTOPCHOICE = &quot;0&quot;))" />
+    <Property Id="DESKTOPCHOICE" Value="0" />
+    <SetProperty Id="DESKTOPCHOICE" Value="1" Before="InstallInitialize" Sequence="execute" Condition="DESKTOPSHORTCUT = &quot;1&quot;" />
 
     <UIRef Id="UbotUI" />
 
@@ -107,6 +117,7 @@
         <RegistryValue Root="HKLM" Key="Software\Classes\UbotCAD.Drawing" Value="UbotCAD drawing" Type="string" />
         <RegistryValue Root="HKLM" Key="Software\Classes\UbotCAD.Drawing\shell\open\command" Value="&quot;[#CadcraftExe]&quot; &quot;%1&quot;" Type="string" />
         <RegistryValue Root="HKLM" Key="Software\UbotBuild\UbotCAD" Name="InstallFolder" Value="[INSTALLFOLDER]" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\UbotBuild\UbotCAD" Name="DesktopShortcutChoice" Value="[DESKTOPCHOICE]" Type="string" />
       </Component>
 
       <!-- UbotCAD's entry in Settings > Apps and Control Panel (Windows Installer's is hidden, ARPSYSTEMCOMPONENT). Uninstall
