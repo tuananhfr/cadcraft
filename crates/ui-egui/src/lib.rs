@@ -1063,8 +1063,13 @@ impl CadApp {
                 if let Some(w) = v.get("warnings").and_then(Value::as_array).and_then(|w| w.first()).and_then(Value::as_str) {
                     self.set_status(w.to_string());
                 }
-                self.notify_missing_fonts();
-                xref_pick::hint_missing(self);
+                // A drawing can finish opening outside the frame's language scope (a background
+                // read polled before drawing): these notes are worded in the user's language.
+                let language = self.language();
+                i18n::with_language(language, || {
+                    self.notify_missing_fonts();
+                    xref_pick::hint_missing(self);
+                });
                 // A dynamic block's own drawing: ask whether to open it in the Block Editor.
                 if self.session.state().is_ok_and(|st| cadcraft_engine::blockedit::has_authoring_elements(&st.doc)) {
                     self.ui.dialog = Some("authoring".into());

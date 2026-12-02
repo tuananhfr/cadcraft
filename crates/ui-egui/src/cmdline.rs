@@ -590,6 +590,33 @@ fn prompt_galley(painter: &egui::Painter, text: &str, font: &egui::FontId, color
     best
 }
 
+/// One log line laid out to fit `width`: the start says what happened, so a line that does not
+/// fit keeps its start and ends in "…". Returns whether it was cut (the full line goes in a tooltip).
+fn log_galley(painter: &egui::Painter, text: &str, font: &egui::FontId, color: egui::Color32, width: f32) -> (Arc<egui::Galley>, bool) {
+    let layout = |text| painter.layout_no_wrap(text, font.clone(), color);
+    let full = layout(text.to_string());
+    if full.size().x <= width {
+        return (full, false);
+    }
+    // Bound candidate allocations even when a line carries a very long path.
+    let chars: Vec<char> = text.chars().take(512).collect();
+    let (mut low, mut high) = (0, chars.len());
+    let mut best = layout(String::new());
+    while low < high {
+        let keep = low + (high - low).div_ceil(2);
+        let mut candidate: String = chars[..keep].iter().collect::<String>().trim_end().to_string();
+        candidate.push('…');
+        let galley = layout(candidate);
+        if galley.size().x <= width {
+            best = galley;
+            low = keep;
+        } else {
+            high = keep - 1;
+        }
+    }
+    (best, true)
+}
+
 fn show_at(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect, bar: Rect) {
     let t = Tokens::get();
     let (w, h) = (bar.width(), bar.height());
@@ -607,14 +634,19 @@ fn show_at(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect, bar: Rect) {
         let lh = 16.0;
         let hr = Rect::from_min_size(pos2(bar.left(), bar.top() - lh * lines.len() as f32 - 4.0), vec2(w, lh * lines.len() as f32 + 2.0));
         p.rect_filled(hr, 3.0, t.cmd_history);
+        // Long messages (xref paths, missing-font lists) end in "…" inside the box instead of
+        // running past it; hovering a cut line shows all of it.
+        let lp = p.with_clip_rect(hr.intersect(p.clip_rect()));
+        let room = (hr.width() - 16.0).max(0.0);
         for (i, l) in lines.iter().enumerate() {
-            p.text(
-                pos2(hr.left() + 8.0, hr.top() + 1.0 + lh * i as f32),
-                egui::Align2::LEFT_TOP,
-                crate::i18n::echo(l),
-                crate::theme::mono(),
-                t.text_dim,
-            );
+            let text = crate::i18n::echo(l);
+            let (galley, cut) = log_galley(&lp, text.as_ref(), &crate::theme::mono(), t.text_dim, room);
+            let at = pos2(hr.left() + 8.0, hr.top() + 1.0 + lh * i as f32);
+            if cut && !app.focus.active() {
+                let row = Rect::from_min_size(at, vec2(room, lh));
+                ui.interact(row, ui.id().with(("cmdline_log_line", i)), Sense::hover()).on_hover_text(text.as_ref());
+            }
+            lp.galley(at, galley, t.text_dim);
         }
     }
     p.rect_filled(bar, 3.0, t.cmd_bg);
@@ -1013,7 +1045,11 @@ fn history_rows(ui: &mut egui::Ui, app: &CadApp, replay: bool) -> Option<String>
                     let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), LINE_H), sense);
                     let p = ui.painter().with_clip_rect(row.intersect(ui.clip_rect()));
                     let text = crate::i18n::echo(line);
-                    p.text(pos2(row.left(), row.center().y), egui::Align2::LEFT_CENTER, text.as_ref(), crate::theme::mono(), t.text_dim);
+                    let (galley, cut) = log_galley(&p, text.as_ref(), &crate::theme::mono(), t.text_dim, row.width());
+                    p.galley(pos2(row.left(), row.center().y - galley.size().y / 2.0), galley, t.text_dim);
+                    if cut && command.is_none() {
+                        response.clone().on_hover_text(text.as_ref());
+                    }
                     if let Some(command) = command {
                         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), text.as_ref()));
                         if response.double_clicked() {
@@ -1132,6 +1168,45 @@ mod history_translation_tests {
         assert!(!shown.is_empty(), "the history window shows the newest lines");
         for row in shown {
             assert!(row.bottom() <= bar.top(), "history text {row:?} overlaps the input {bar:?}");
+        }
+    }
+
+    #[test]
+    fn a_long_message_ends_in_an_ellipsis_inside_the_history_box() {
+        fn log_text(shape: &egui::Shape, clip: Rect, out: &mut Vec<(String, Rect, Rect)>) {
+            match shape {
+                egui::Shape::Text(text) if text.galley.text().starts_with("Xref ") => {
+                    out.push((text.galley.text().to_string(), text.galley.rect.translate(text.pos.to_vec2()), clip));
+                }
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| log_text(s, clip, out)),
+                _ => {}
+            }
+        }
+        let long = format!("Xref \"2021.02.03. Xref MB khoi lop hoc\" not loaded: C:\\Users\\Eternal\\Desktop\\{}\\MB.dwg", "KHỐI LỚP HỌC- MẦM NON\\".repeat(6));
+        let mut app = CadApp::new(cadcraft_engine::Session::empty(), crate::Services::default());
+        app.session.echo("Xref short line");
+        app.session.echo(long.clone());
+        app.ui.history_lines = 2;
+        let ctx = egui::Context::default();
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 600.0))), ..Default::default() };
+        let canvas = Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 560.0));
+        let bar = Rect::from_min_size(pos2(100.0, 500.0), vec2(620.0, INPUT_HEIGHT));
+        for expanded in [false, true] {
+            app.cmd.expanded = expanded;
+            let mut rows = Vec::new();
+            for _ in 0..3 {
+                let mut output = ctx.run_ui(input.clone(), |ui| show_at(&mut app, ui, canvas, bar));
+                output.textures_delta.clear();
+                rows.clear();
+                for clipped in &output.shapes {
+                    log_text(&clipped.shape, clipped.clip_rect, &mut rows);
+                }
+            }
+            assert!(rows.iter().any(|(text, ..)| text == "Xref short line"), "expanded={expanded}: {rows:?}");
+            let (text, rect, clip) = rows.iter().find(|(text, ..)| text.starts_with("Xref \"2021")).expect("the long line is painted");
+            assert!(text.ends_with('…') && text.len() < long.len(), "expanded={expanded}: {text}");
+            assert!(rect.right() <= bar.right() + 0.5, "expanded={expanded}: {rect:?} runs past the box {bar:?}");
+            assert!(clip.right() <= bar.right() + 0.5, "expanded={expanded}: clip {clip:?}");
         }
     }
 
