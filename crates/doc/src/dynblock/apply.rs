@@ -723,8 +723,16 @@ fn apply(
     // The new anonymous block.
     let name = d.anonymous_block_name("*U");
     // AutoCAD's anonymous copies have no units of their own.
-    let mut b =
-        Block { name: name.clone(), anonymous: true, xref_path: None, array: None, units: 0, entities: crate::EntityStore::new(), ..(*src).clone() };
+    let mut b = Block {
+        name: name.clone(),
+        anonymous: true,
+        xref_path: None,
+        xref_found_at: None,
+        array: None,
+        units: 0,
+        entities: crate::EntityStore::new(),
+        ..(*src).clone()
+    };
     let mut copies: HashMap<Handle, Handle> = HashMap::new();
     for e in src.entities.iter() {
         copies.insert(e.handle, d.new_handle());

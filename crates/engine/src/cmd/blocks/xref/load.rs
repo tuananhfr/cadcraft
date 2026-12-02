@@ -108,12 +108,19 @@ pub(crate) struct Outcome {
     pub status: XrefStatus,
     /// Why it isn't loaded, or the file it was loaded from.
     pub detail: String,
+    /// The saved path, when the file loaded is not at it but was found by its name beside the
+    /// drawing: it may be another project's drawing of the same name.
+    pub found_by_name: Option<String>,
 }
 
 impl Outcome {
     pub fn message(&self) -> String {
-        match self.status {
-            XrefStatus::Loaded => format!("\"{}\" loaded from {}.", self.name, self.detail),
+        match (self.status, &self.found_by_name) {
+            (XrefStatus::Loaded, Some(saved)) => format!(
+                "\"{}\" loaded from {}. Warning: it is not at its saved path {saved}; this file of the same name beside the drawing was used instead, check it is the right drawing.",
+                self.name, self.detail
+            ),
+            (XrefStatus::Loaded, None) => format!("\"{}\" loaded from {}.", self.name, self.detail),
             _ => format!("Xref \"{}\" not loaded: {}.", self.name, self.detail),
         }
     }
@@ -127,8 +134,8 @@ struct Ctx {
     files: usize,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     bytes: u64,
-    /// Messages about nested xrefs.
-    notes: Vec<String>,
+    /// What happened to nested xrefs that is worth reporting.
+    notes: Vec<Outcome>,
 }
 
 /// The folder of the host drawing at `host` (a file path).
@@ -172,22 +179,8 @@ fn canonical(p: &Path) -> PathBuf {
 /// (the refusal is returned); a path the user just `chosen` is used as given.
 fn candidates(path: &str, host: Option<&Path>, chosen: bool) -> (Vec<PathBuf>, Option<Refused>) {
     let path = path.trim();
-    let mut out = Vec::new();
-    let mut refused = None;
-    if chosen {
-        let norm = if cfg!(windows) { path.to_string() } else { path.replace('\\', "/") };
-        let p = PathBuf::from(norm);
-        match folder(host) {
-            Some(d) if !p.is_absolute() => out.push(d.join(&p)),
-            _ => out.push(p),
-        }
-    } else {
-        match doc_path::resolve(path, host) {
-            Ok(p) => out.push(p),
-            Err(Refused::Invalid) => {}
-            Err(r) => refused = Some(r),
-        }
-    }
+    let (first, refused) = direct(path, host, chosen);
+    let mut out: Vec<PathBuf> = first.into_iter().collect();
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
     if host.is_some()
         && !name.is_empty()
@@ -197,6 +190,26 @@ fn candidates(path: &str, host: Option<&Path>, chosen: bool) -> (Vec<PathBuf>, O
         out.push(p);
     }
     (out, refused)
+}
+
+/// The file `path` itself names (a relative one against the host's folder), before any look by
+/// name: a path stored in a drawing goes through [`doc_path::resolve`], a `chosen` one is used as
+/// given.
+fn direct(path: &str, host: Option<&Path>, chosen: bool) -> (Option<PathBuf>, Option<Refused>) {
+    let path = path.trim();
+    if chosen {
+        let norm = if cfg!(windows) { path.to_string() } else { path.replace('\\', "/") };
+        let p = PathBuf::from(norm);
+        return match folder(host) {
+            Some(d) if !p.is_absolute() => (Some(d.join(&p)), None),
+            _ => (Some(p), None),
+        };
+    }
+    match doc_path::resolve(path, host) {
+        Ok(p) => (Some(p), None),
+        Err(Refused::Invalid) => (None, None),
+        Err(r) => (None, Some(r)),
+    }
 }
 
 /// The file a referenced drawing at `path` (saved in the drawing at `host`, or just `chosen` by
@@ -215,6 +228,13 @@ pub(crate) fn find(path: &str, host: Option<&Path>, chosen: bool) -> Result<Path
         None
     };
     found.ok_or(refused.map_or(Missing::NotFound, Missing::Refused))
+}
+
+/// Whether `file`, found for the xref saved as `stored`, is not the file that path names: it was
+/// found by its name beside the host drawing (where AutoCAD also looks), so it may belong to
+/// another project.
+pub(crate) fn found_by_name(stored: &str, file: &Path, host: Option<&Path>, chosen: bool) -> bool {
+    direct(stored, host, chosen).0.is_none_or(|named| canonical(&named) != canonical(file))
 }
 
 /// Read a drawing file through the host's io hooks, counting its bytes against the load's total.
@@ -327,8 +347,9 @@ fn load_with(d: &mut Drawing, name: &str, host: Option<&str>, source: Source, cx
     let host = host.map(Path::new).filter(|p| p.file_name().is_some());
     let (status, detail) = load_in(d, name, host, source, cx, 0);
     let key = d.block(name).map(|b| b.name.clone()).unwrap_or_else(|| name.to_string());
-    let mut out = vec![Outcome { name: key, status, detail }];
-    out.extend(cx.notes.drain(..).map(|n| Outcome { name: String::new(), status: XrefStatus::Unresolved, detail: n }));
+    let found_by_name = d.block(&key).filter(|b| b.xref_found_at.is_some()).and_then(|b| b.xref_path.clone());
+    let mut out = vec![Outcome { name: key, status, detail, found_by_name }];
+    out.append(&mut cx.notes);
     out
 }
 
@@ -337,9 +358,14 @@ fn load_in(d: &mut Drawing, name: &str, host: Option<&Path>, source: Source, cx:
     let key = b.name.clone();
     let Some(path) = b.xref_path.clone() else { return (XrefStatus::Unresolved, "not an xref".into()) };
     clear(d, &key);
+    let mut by_name = None;
     let (status, detail) = match fetch(&path, host, source, cx, depth) {
-        Ok((x, file)) => match import(d, &key, &x, cx) {
-            Ok(()) => (XrefStatus::Loaded, file.to_string_lossy().into_owned()),
+        Ok((x, file, fallback)) => match import(d, &key, &x, cx) {
+            Ok(()) => {
+                let shown = file.to_string_lossy().into_owned();
+                by_name = fallback.then(|| shown.clone());
+                (XrefStatus::Loaded, shown)
+            }
             Err(e) => (XrefStatus::Unresolved, e),
         },
         Err(e) => e,
@@ -349,11 +375,15 @@ fn load_in(d: &mut Drawing, name: &str, host: Option<&Path>, source: Source, cx:
         clear(d, &key);
     }
     set_status(d, &key, status);
+    if let Some(b) = d.blocks.get_mut(&key) {
+        Arc::make_mut(b).xref_found_at = by_name;
+    }
     (status, detail)
 }
 
-/// Read the drawing referenced as `path` and load its own attached xrefs into it.
-fn fetch(path: &str, host: Option<&Path>, source: Source, cx: &mut Ctx, depth: usize) -> Result<(Drawing, PathBuf), (XrefStatus, String)> {
+/// Read the drawing referenced as `path` and load its own attached xrefs into it. The flag says
+/// the file was found by its name beside the host, not at `path` ([`found_by_name`]).
+fn fetch(path: &str, host: Option<&Path>, source: Source, cx: &mut Ctx, depth: usize) -> Result<(Drawing, PathBuf, bool), (XrefStatus, String)> {
     let unresolved = |m: &str| (XrefStatus::Unresolved, m.to_string());
     if depth >= MAX_BLOCK_DEPTH {
         return Err(unresolved("xrefs are nested too deeply"));
@@ -367,12 +397,13 @@ fn fetch(path: &str, host: Option<&Path>, source: Source, cx: &mut Ctx, depth: u
             let nested = x.blocks.values().filter(|b| b.xref_path.is_some() && !b.xref_overlay && !b.name.contains('|'));
             for b in nested {
                 let (n, saved) = (&b.name, b.xref_path.as_deref().unwrap_or_default());
-                cx.notes.push(format!("nested xref \"{n}\" not loaded: {saved}: the xrefs of a picked file are not loaded"));
+                cx.notes.push(note(format!("nested xref \"{n}\" not loaded: {saved}: the xrefs of a picked file are not loaded")));
             }
-            return Ok((x, PathBuf::from(name)));
+            return Ok((x, PathBuf::from(name), false));
         }
     };
     let file = find(path, host, chosen).map_err(|m| m.outcome(path))?;
+    let fallback = found_by_name(path, &file, host, chosen);
     let canon = canonical(&file);
     if cx.chain.contains(&canon) {
         return Err(unresolved("circular reference"));
@@ -388,11 +419,19 @@ fn fetch(path: &str, host: Option<&Path>, source: Source, cx: &mut Ctx, depth: u
     for n in nested {
         let (status, detail) = load_in(&mut x, &n, Some(&file), Source::Disk { chosen: false }, cx, depth + 1);
         if status != XrefStatus::Loaded {
-            cx.notes.push(format!("nested xref \"{n}\" not loaded: {detail}"));
+            cx.notes.push(note(format!("nested xref \"{n}\" not loaded: {detail}")));
+        } else if let Some(b) = x.block(&n).filter(|b| b.xref_found_at.is_some()) {
+            let saved = b.xref_path.clone();
+            cx.notes.push(Outcome { name: format!("nested xref {n}"), status, detail, found_by_name: saved });
         }
     }
     cx.chain.pop();
-    Ok((x, file))
+    Ok((x, file, fallback))
+}
+
+/// A note about a nested xref that did not load (shown as the line under the xref's own).
+fn note(detail: String) -> Outcome {
+    Outcome { name: String::new(), status: XrefStatus::Unresolved, detail, found_by_name: None }
 }
 
 /// Bring referenced drawing `x` into xref `key`: its model space becomes the block's objects, its

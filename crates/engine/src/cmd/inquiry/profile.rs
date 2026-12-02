@@ -138,7 +138,12 @@ fn xref_rows(d: &Drawing) -> Vec<Value> {
     refs.into_iter()
         .filter_map(|(name, references)| {
             let b = d.blocks.get(name)?;
-            Some(json!({ "name": name, "status": b.xref_status.label(), "references": references }))
+            let mut row = json!({ "name": name, "status": b.xref_status.label(), "references": references });
+            // Loaded from a file of the same name, not the saved path: the agent must not take it as the project's sheet.
+            if let (Some(found), Some(o)) = (&b.xref_found_at, row.as_object_mut()) {
+                o.insert("foundByName".into(), json!(found));
+            }
+            Some(row)
         })
         .collect()
 }

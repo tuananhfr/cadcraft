@@ -25,6 +25,9 @@ pub struct LispAudit {
     /// of which is in the drawing (and there is no undo step).
     #[serde(default)]
     pub rolled_back: bool,
+    /// File accesses the sandbox refused during the routine (`open <path>`), oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocked: Vec<String>,
 }
 
 /// Provenance follows the loaded bytes even if their file changes before a command runs.
@@ -46,6 +49,7 @@ impl Source {
 pub(super) struct Pending {
     pub source: Option<Source>,
     pub commands: Vec<String>,
+    pub blocked: Vec<String>,
 }
 
 static SINK: OnceLock<fn(&LispAudit)> = OnceLock::new();
@@ -102,7 +106,7 @@ pub(super) fn record(before: &Drawing, after: &Drawing, pending: Pending, undo_l
             }
         }
     }
-    if created == 0 && modified == 0 && deleted == 0 {
+    if created == 0 && modified == 0 && deleted == 0 && pending.blocked.is_empty() {
         return None;
     }
     let (source, sha256) = pending.source.map(|source| (source.name, Some(source.sha256))).unwrap_or_else(|| ("lisp".into(), None));
@@ -116,6 +120,28 @@ pub(super) fn record(before: &Drawing, after: &Drawing, pending: Pending, undo_l
         commands: pending.commands,
         undo_label,
         rolled_back: false,
+        blocked: pending.blocked,
+    })
+}
+
+/// The record of a routine that changed nothing in the drawing: only refused file accesses are
+/// worth keeping.
+pub(super) fn blocked_only(pending: Pending, undo_label: String) -> Option<LispAudit> {
+    if pending.blocked.is_empty() {
+        return None;
+    }
+    let (source, sha256) = pending.source.map(|source| (source.name, Some(source.sha256))).unwrap_or_else(|| ("lisp".into(), None));
+    Some(LispAudit {
+        at_ms: crate::cmd::ubplot::now_ms(),
+        source,
+        sha256,
+        created: 0,
+        modified: 0,
+        deleted: 0,
+        commands: pending.commands,
+        undo_label,
+        rolled_back: false,
+        blocked: pending.blocked,
     })
 }
 
@@ -134,6 +160,15 @@ impl Session {
     /// Retained records in completion order, oldest first.
     pub fn lisp_audit(&self) -> Vec<LispAudit> {
         self.lisp.audit.iter().cloned().collect()
+    }
+
+    /// Note a file access the sandbox refused, for the running routine's record.
+    pub(crate) fn lisp_audit_blocked(&mut self, what: String) {
+        if let Some(pending) = self.lisp.audit_pending.as_mut()
+            && pending.blocked.len() < MAX_COMMANDS
+        {
+            pending.blocked.push(what);
+        }
     }
 
     pub(crate) fn lisp_audit_command(&mut self, id: &str) {

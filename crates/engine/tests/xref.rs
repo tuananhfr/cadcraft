@@ -504,3 +504,36 @@ fn saved_xref_paths_are_followed_beside_the_host_or_on_this_computer_only() {
     s.execute("-xref", &json!({ "option": "path", "names": "unc", "path": far.to_str().unwrap() })).unwrap();
     assert_eq!(status(&s, "unc"), Some(XrefStatus::Loaded));
 }
+
+#[test]
+fn an_xref_found_only_by_name_beside_the_host_loads_with_a_warning() {
+    hooks();
+    let dir = folder("found-by-name");
+    std::fs::create_dir_all(dir.join("parts")).unwrap();
+    save(&site(), &dir.join("site.dxf"));
+    save(&site(), &dir.join("parts").join("road.dxf"));
+    // "site" is saved at a folder that does not exist; "road" at its real place.
+    let host = dir.join("host.dxf");
+    save(&host_with_paths(&[("site", "other/site.dxf"), ("road", "parts/road.dxf")]), &host);
+    let mut s = Session::new();
+    open(&mut s, &host);
+
+    assert_eq!(status(&s, "site"), Some(XrefStatus::Loaded), "{:?}", s.log);
+    assert_eq!(status(&s, "road"), Some(XrefStatus::Loaded), "{:?}", s.log);
+    let warned = |name: &str| s.log.iter().any(|m| m.contains(&format!("\"{name}\" loaded")) && m.contains("not at its saved path"));
+    assert!(warned("site"), "{:?}", s.log);
+    assert!(!warned("road"), "{:?}", s.log);
+    let doc = s.doc().unwrap();
+    assert!(doc.block("site").unwrap().xref_found_at.as_deref().is_some_and(|f| f.ends_with("site.dxf")));
+    assert_eq!(doc.block("road").unwrap().xref_found_at, None);
+
+    let r = s.execute("-xref", &json!({ "option": "?" })).unwrap();
+    let by_name: Vec<(&str, bool)> =
+        r["xrefs"].as_array().unwrap().iter().map(|x| (x["name"].as_str().unwrap(), x["foundByName"] == json!(true))).collect();
+    assert!(by_name.iter().all(|(n, f)| *f == (*n == "site")), "{by_name:?}");
+
+    // Pointing the reference at the file clears the warning.
+    let file = dir.join("site.dxf");
+    s.execute("-xref", &json!({ "option": "path", "names": "site", "path": file.to_str().unwrap() })).unwrap();
+    assert_eq!(s.doc().unwrap().block("site").unwrap().xref_found_at, None);
+}

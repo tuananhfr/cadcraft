@@ -115,6 +115,20 @@ fn unloaded_xref_warns() {
 }
 
 #[test]
+fn xref_loaded_from_a_same_named_file_warns() {
+    let (mut s, handles) = setup(1);
+    xref(&mut s, "SITE", XrefStatus::Loaded);
+    Arc::make_mut(s.doc_mut().unwrap().blocks.get_mut("SITE").unwrap()).xref_found_at = Some("C:/plans/SITE.dxf".into());
+    place(&mut s, "SITE", [20.0, 30.0], 1.0, 0.0, false, &[]);
+    let plan = typed(&scan(&mut s, &handles));
+    let sheet = &plan.sheets[0];
+    assert_eq!(verdict(sheet), Severity::Warn);
+    let entry = sheet.issues.iter().find(|entry| entry.code == codes::XREF_PATH_FALLBACK).unwrap();
+    assert_eq!(entry.severity, Severity::Warn);
+    assert!(entry.message.contains("missing/SITE.dxf") && entry.message.contains("C:/plans/SITE.dxf"), "{}", entry.message);
+}
+
+#[test]
 fn nested_xref_inside_frame_block_is_essential() {
     let (mut s, _) = setup(0);
     xref(&mut s, "SITE", XrefStatus::NotFound);

@@ -7,6 +7,7 @@ use super::types::{PreflightIssue, Severity};
 
 pub const XREF_MISSING: &str = "XREF_MISSING";
 pub const XREF_UNLOADED: &str = "XREF_UNLOADED";
+pub const XREF_PATH_FALLBACK: &str = "XREF_PATH_FALLBACK";
 pub const XREF_MISSING_OUTSIDE: &str = "XREF_MISSING_OUTSIDE";
 pub const XREF_SCAN_LIMIT: &str = "XREF_SCAN_LIMIT";
 pub const FONT_FALLBACK: &str = "FONT_FALLBACK";

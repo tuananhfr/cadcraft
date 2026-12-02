@@ -975,11 +975,21 @@ fn open(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
     };
     if crate::remote::remote_input() {
         ctx.s.echo(crate::remote::REFUSAL);
+        ctx.s.lisp_audit_blocked(format!("open {path}"));
         return Ok(Flow::Value(Value::Nil));
     }
     let mut f = LispFile { path: path.clone(), writing, append, lines: Default::default(), text: String::new() };
     if !writing {
-        match read_text_file(&path) {
+        let file = match super::sandbox::check_read(&path, &ctx.s.lisp_search_dirs()) {
+            Ok(Some(file)) => file,
+            Ok(None) => return Ok(Flow::Value(Value::Nil)),
+            Err(error) => {
+                ctx.s.echo(error);
+                ctx.s.lisp_audit_blocked(format!("open {path}"));
+                return Ok(Flow::Value(Value::Nil));
+            }
+        };
+        match read_text_file(&file.to_string_lossy()) {
             Some(t) => {
                 charge_bytes(t.len())?;
                 f.lines = t.lines().map(str::to_string).collect();
@@ -992,6 +1002,7 @@ fn open(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
             Ok(false) => return Ok(Flow::Value(Value::Nil)),
             Err(error) => {
                 ctx.s.echo(error);
+                ctx.s.lisp_audit_blocked(format!("open {path} \"{mode}\""));
                 return Ok(Flow::Value(Value::Nil));
             }
         }
@@ -1009,6 +1020,10 @@ fn close(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
     if f.writing
         && let Err(error) = write_text_file(&f.path, &f.text, f.append)
     {
+        // Only refusals are audited; a full disk is not a sandbox event.
+        if error.starts_with("LISP write blocked") || error == crate::remote::REFUSAL {
+            ctx.s.lisp_audit_blocked(format!("close {}", f.path));
+        }
         ctx.s.echo(error);
     }
     Ok(Flow::Value(Value::Nil))

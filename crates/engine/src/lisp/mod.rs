@@ -298,7 +298,7 @@ impl Session {
         let before = Some((st.doc.clone(), st.selection.clone()));
         let uid = st.uid;
         self.lisp.envs.entry(uid).or_default().audit_source = source.clone();
-        self.lisp.audit_pending = Some(audit::Pending { source, commands: Vec::new() });
+        self.lisp.audit_pending = Some(audit::Pending { source, commands: Vec::new(), blocked: Vec::new() });
         self.lisp.run = Some(Box::new(Run {
             machine,
             loaded_file: None,
@@ -541,15 +541,17 @@ impl Session {
             self.lisp_loaded(name);
         }
         let pending = self.lisp.audit_pending.take().unwrap_or_default();
-        let mut record = None;
-        if let Some((doc, sel)) = run.before
+        let record = if let Some((doc, sel)) = run.before
             && let Some(st) = self.docs.iter_mut().find(|d| d.uid == run.uid)
             && !Arc::ptr_eq(&doc, &st.doc)
         {
-            record = audit::record(&doc, &st.doc, pending, run.label.clone());
+            let record = audit::record(&doc, &st.doc, pending, run.label.clone());
             st.push_undo(crate::Snapshot { label: run.label.clone(), doc, selection: sel });
             st.revision += 1;
-        }
+            record
+        } else {
+            audit::blocked_only(pending, run.label.clone())
+        };
         if let Some(record) = record {
             audit::publish(&mut self.lisp.audit, record);
         }
@@ -850,14 +852,28 @@ impl Session {
         if let Some(p) = names.iter().map(std::path::PathBuf::from).find(|p| p.is_file()) {
             return Some(p);
         }
-        let mut dirs: Vec<&std::path::Path> = self.lisp.load_dirs.iter().map(std::path::PathBuf::as_path).collect();
-        dirs.extend(self.lisp_support_dir());
-        dirs.extend(self.state().ok().and_then(|st| st.path.as_deref()).and_then(|p| std::path::Path::new(p).parent()).filter(|d| d.is_absolute()));
+        let dirs = self.lisp_search_dirs();
         names
             .iter()
             .filter(|n| std::path::Path::new(n.as_str()).is_relative())
             .flat_map(|n| dirs.iter().map(move |d| d.join(n)))
             .find(|p| p.is_file())
+    }
+
+    /// The folders a bare LISP file name is looked for in: those of the files loaded (newest
+    /// first), the support folder and the active drawing's folder. A routine may read files there.
+    pub(crate) fn lisp_search_dirs(&self) -> Vec<std::path::PathBuf> {
+        let mut dirs = self.lisp.load_dirs.clone();
+        dirs.extend(self.lisp_support_dir().map(std::path::Path::to_path_buf));
+        dirs.extend(
+            self.state()
+                .ok()
+                .and_then(|st| st.path.as_deref())
+                .and_then(|p| std::path::Path::new(p).parent())
+                .filter(|d| d.is_absolute())
+                .map(std::path::Path::to_path_buf),
+        );
+        dirs
     }
 
     fn lisp_loaded(&mut self, name: &str) {

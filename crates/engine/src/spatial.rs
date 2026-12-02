@@ -294,6 +294,7 @@ mod tests {
         let mut blk = Block {
             xref_overlay: false,
             xref_status: Default::default(),
+            xref_found_at: None,
             name: "B".into(),
             annotative: false,
             base: Vec3::default(),

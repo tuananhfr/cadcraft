@@ -133,6 +133,7 @@ fn describe(d: &Drawing, b: &Block, host: Option<&str>, follow: bool) -> Value {
         "name": b.name,
         "path": b.xref_path,
         "foundAt": found,
+        "foundByName": b.xref_found_at.is_some(),
         "type": if b.xref_overlay { "Overlay" } else { "Attach" },
         "status": status,
         "references": refs,

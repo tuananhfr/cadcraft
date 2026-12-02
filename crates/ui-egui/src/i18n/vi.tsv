@@ -1934,6 +1934,8 @@ menu	Display Mode	Chế độ hiển thị
 	Printer limits apply in the desktop app; the web app plots PDF.	Giới hạn máy in áp dụng trong ứng dụng máy tính; ứng dụng web in ra PDF.
 	XREF_MISSING	Thiếu tham chiếu ngoài
 	XREF_UNLOADED	Tham chiếu ngoài đã tạm gỡ
+	Not at its saved path: the file of the same name beside the drawing was loaded ({path}). Check it is the right drawing.	Không ở đường dẫn đã lưu: đã nạp tệp cùng tên cạnh bản vẽ ({path}). Hãy kiểm tra đúng bản vẽ của dự án.
+	XREF_PATH_FALLBACK	Tham chiếu ngoài lấy tệp cùng tên, không đúng đường dẫn đã lưu
 	SCALE_PAPER_MISMATCH	Tỷ lệ không phù hợp với khổ giấy
 	PAPER_TOO_SMALL	Khổ giấy quá nhỏ
 	DEVICE_LIMIT_EXCEEDED	Vượt giới hạn thiết bị
@@ -4252,6 +4254,9 @@ echo	Sheet {key} was excluded.	Đã loại trừ tờ bản vẽ {key}.
 	window must contain two corners or four vertices	cửa sổ phải chứa hai góc hoặc bốn đỉnh
 	window coordinates must be finite	tọa độ cửa sổ phải hữu hạn
 echo	External reference `{value1}` at `{value2}` is {value3}.	Tham chiếu ngoài `{value1}` tại `{value2}` có trạng thái {value3}.
+echo	External reference `{value1}` is not at its saved path `{value2}`; the file of the same name beside the drawing (`{found}`) was used. Check it is the right drawing.	Tham chiếu ngoài `{value1}` không ở đường dẫn đã lưu `{value2}`; đã dùng tệp cùng tên cạnh bản vẽ (`{found}`). Hãy kiểm tra đúng bản vẽ của dự án.
+echo	"{value1}" loaded from {value2}. Warning: it is not at its saved path {saved}; this file of the same name beside the drawing was used instead, check it is the right drawing.	Đã tải "{value1}" từ {value2}. Cảnh báo: tệp không ở đường dẫn đã lưu {saved}; đã dùng tệp cùng tên cạnh bản vẽ, hãy kiểm tra đúng bản vẽ của dự án.
+echo	LISP read blocked: {path} is outside the allowed folders (the folders of the LISP files loaded, the support folder, the drawing's folder and LISPSANDBOX)	Đã chặn đọc LISP: {path} nằm ngoài các thư mục được phép (thư mục của các tệp LISP đã nạp, thư mục support, thư mục bản vẽ và LISPSANDBOX)
 	Printer devices are only available in the desktop app; plotting to PDF.	Thiết bị in chỉ khả dụng trong ứng dụng máy tính; đang in thành PDF.
 	The requested device is unavailable; plotting to PDF.	Thiết bị được yêu cầu không khả dụng; đang in thành PDF.
 echo	Paper {value1} x {value2} mm exceeds device limits {max_short} x {max_long} mm; approve a split or choose PDF.	Giấy {value1} x {value2} mm vượt giới hạn thiết bị {max_short} x {max_long} mm; hãy chấp nhận chia trang hoặc chọn PDF.
