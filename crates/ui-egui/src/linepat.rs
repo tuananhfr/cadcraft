@@ -5,6 +5,7 @@
 //! makes exactly what a file would. Linetypes live in the drawing; the hatch patterns loaded or
 //! made here are kept in the preferences ([`State::saved`]) and loaded again at the next start.
 
+use crate::popup::Centered as _;
 use cadcraft_doc::library::PatternLine;
 use cadcraft_doc::library::files::{UserPattern, parse_lin};
 use cadcraft_doc::{DashElement, Linetype};
@@ -415,6 +416,7 @@ fn choose_window(app: &mut CadApp, ctx: &egui::Context) {
         .open(&mut open)
         .collapsible(false)
         .default_size(vec2(480.0, 360.0))
+        .centered(ctx)
         .show(ctx, |ui| {
             ui.label(crate::tf!("File: {name}", name = c.source));
             ui.horizontal(|ui| {
@@ -488,102 +490,105 @@ fn linetype_window(app: &mut CadApp, ctx: &egui::Context) {
     let t = Tokens::get();
     let (mut open, mut ok, mut cancel) = (true, false, false);
     let title = if f.editing.is_some() { crate::tl!("Edit Linetype") } else { crate::tl!("New Linetype") };
-    egui::Window::new(title).id(egui::Id::new("cadcraft-linetype-form")).open(&mut open).collapsible(false).default_width(460.0).show(ctx, |ui| {
-        egui::Grid::new("linepat-lt-head").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-            ui.label(crate::tl!("Name"));
-            ui.add_enabled(f.editing.is_none(), egui::TextEdit::singleline(&mut f.name).desired_width(260.0));
-            ui.end_row();
-            ui.label(crate::tl!("Description"));
-            ui.add(egui::TextEdit::singleline(&mut f.description).desired_width(260.0));
-            ui.end_row();
-        });
-        ui.separator();
-        ui.label(RichText::new(crate::tl!("Elements, in order along the line (drawing units at linetype scale 1)")).color(t.text_dim));
-        let mut remove = None;
-        let mut swap = None;
-        egui::ScrollArea::vertical().max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
-            for (i, s) in f.segs.iter_mut().enumerate() {
-                ui.push_id(i, |ui| {
-                    ui.horizontal(|ui| {
-                        egui::ComboBox::from_id_salt("kind").width(78.0).selected_text(seg_label(s.kind)).show_ui(ui, |ui| {
-                            for k in [SegKind::Dash, SegKind::Gap, SegKind::Dot, SegKind::Text] {
-                                ui.selectable_value(&mut s.kind, k, seg_label(k));
+    egui::Window::new(title).id(egui::Id::new("cadcraft-linetype-form")).open(&mut open).collapsible(false).default_width(460.0).centered(ctx).show(
+        ctx,
+        |ui| {
+            egui::Grid::new("linepat-lt-head").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
+                ui.label(crate::tl!("Name"));
+                ui.add_enabled(f.editing.is_none(), egui::TextEdit::singleline(&mut f.name).desired_width(260.0));
+                ui.end_row();
+                ui.label(crate::tl!("Description"));
+                ui.add(egui::TextEdit::singleline(&mut f.description).desired_width(260.0));
+                ui.end_row();
+            });
+            ui.separator();
+            ui.label(RichText::new(crate::tl!("Elements, in order along the line (drawing units at linetype scale 1)")).color(t.text_dim));
+            let mut remove = None;
+            let mut swap = None;
+            egui::ScrollArea::vertical().max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
+                for (i, s) in f.segs.iter_mut().enumerate() {
+                    ui.push_id(i, |ui| {
+                        ui.horizontal(|ui| {
+                            egui::ComboBox::from_id_salt("kind").width(78.0).selected_text(seg_label(s.kind)).show_ui(ui, |ui| {
+                                for k in [SegKind::Dash, SegKind::Gap, SegKind::Dot, SegKind::Text] {
+                                    ui.selectable_value(&mut s.kind, k, seg_label(k));
+                                }
+                            });
+                            match s.kind {
+                                SegKind::Dash | SegKind::Gap => {
+                                    ui.label(crate::tl!("Length"));
+                                    ui.add(egui::DragValue::new(&mut s.length).speed(0.1).range(0.0..=1.0e6));
+                                }
+                                SegKind::Dot => {}
+                                SegKind::Text => {
+                                    ui.add(egui::TextEdit::singleline(&mut s.text).hint_text(crate::tl!("Text")).desired_width(60.0));
+                                    ui.label(crate::tl!("Height"));
+                                    ui.add(egui::DragValue::new(&mut s.height).speed(0.05).range(0.001..=1.0e4));
+                                    ui.label("X");
+                                    ui.add(egui::DragValue::new(&mut s.x).speed(0.05));
+                                    ui.label("Y");
+                                    ui.add(egui::DragValue::new(&mut s.y).speed(0.05));
+                                }
+                            }
+                            if ui.small_button("▲").on_hover_text(crate::tl!("Move up")).clicked() && i > 0 {
+                                swap = Some(i);
+                            }
+                            if ui.small_button("×").on_hover_text(crate::tl!("Remove")).clicked() {
+                                remove = Some(i);
                             }
                         });
-                        match s.kind {
-                            SegKind::Dash | SegKind::Gap => {
-                                ui.label(crate::tl!("Length"));
-                                ui.add(egui::DragValue::new(&mut s.length).speed(0.1).range(0.0..=1.0e6));
-                            }
-                            SegKind::Dot => {}
-                            SegKind::Text => {
-                                ui.add(egui::TextEdit::singleline(&mut s.text).hint_text(crate::tl!("Text")).desired_width(60.0));
-                                ui.label(crate::tl!("Height"));
-                                ui.add(egui::DragValue::new(&mut s.height).speed(0.05).range(0.001..=1.0e4));
-                                ui.label("X");
-                                ui.add(egui::DragValue::new(&mut s.x).speed(0.05));
-                                ui.label("Y");
-                                ui.add(egui::DragValue::new(&mut s.y).speed(0.05));
-                            }
-                        }
-                        if ui.small_button("▲").on_hover_text(crate::tl!("Move up")).clicked() && i > 0 {
-                            swap = Some(i);
-                        }
-                        if ui.small_button("×").on_hover_text(crate::tl!("Remove")).clicked() {
-                            remove = Some(i);
-                        }
                     });
-                });
+                }
+            });
+            if let Some(i) = remove {
+                f.segs.remove(i);
             }
-        });
-        if let Some(i) = remove {
-            f.segs.remove(i);
-        }
-        if let Some(i) = swap {
-            f.segs.swap(i - 1, i);
-        }
-        ui.horizontal(|ui| {
-            ui.label(crate::tl!("Add"));
-            if ui.button(crate::tl!("Dash")).clicked() {
-                f.segs.push(Segment::new(SegKind::Dash, 6.0));
+            if let Some(i) = swap {
+                f.segs.swap(i - 1, i);
             }
-            if ui.button(crate::tl!("Gap")).clicked() {
-                f.segs.push(Segment::new(SegKind::Gap, 3.0));
+            ui.horizontal(|ui| {
+                ui.label(crate::tl!("Add"));
+                if ui.button(crate::tl!("Dash")).clicked() {
+                    f.segs.push(Segment::new(SegKind::Dash, 6.0));
+                }
+                if ui.button(crate::tl!("Gap")).clicked() {
+                    f.segs.push(Segment::new(SegKind::Gap, 3.0));
+                }
+                if ui.button(crate::tl!("Dot")).clicked() {
+                    f.segs.push(Segment::new(SegKind::Dot, 0.0));
+                }
+                if ui.button(crate::tl!("Text")).on_hover_text(crate::tl!("Text in the line, such as N for a water pipe")).clicked() {
+                    f.segs.push(Segment::text("A"));
+                }
+            });
+            ui.add_space(4.0);
+            let preview: Vec<f64> = f
+                .segs
+                .iter()
+                .filter(|s| s.kind != SegKind::Text)
+                .map(|s| match s.kind {
+                    SegKind::Dash => s.length,
+                    SegKind::Gap => -s.length,
+                    _ => 0.0,
+                })
+                .collect();
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().min(420.0), 18.0), Sense::hover());
+            ui.painter().rect_filled(rect, 2.0, t.field);
+            crate::managers::draw_pattern(ui.painter(), rect.shrink2(vec2(6.0, 0.0)), &preview, Stroke::new(1.5, t.text));
+            if let Some(e) = &f.error {
+                ui.colored_label(t.warn, e);
             }
-            if ui.button(crate::tl!("Dot")).clicked() {
-                f.segs.push(Segment::new(SegKind::Dot, 0.0));
-            }
-            if ui.button(crate::tl!("Text")).on_hover_text(crate::tl!("Text in the line, such as N for a water pipe")).clicked() {
-                f.segs.push(Segment::text("A"));
-            }
-        });
-        ui.add_space(4.0);
-        let preview: Vec<f64> = f
-            .segs
-            .iter()
-            .filter(|s| s.kind != SegKind::Text)
-            .map(|s| match s.kind {
-                SegKind::Dash => s.length,
-                SegKind::Gap => -s.length,
-                _ => 0.0,
-            })
-            .collect();
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().min(420.0), 18.0), Sense::hover());
-        ui.painter().rect_filled(rect, 2.0, t.field);
-        crate::managers::draw_pattern(ui.painter(), rect.shrink2(vec2(6.0, 0.0)), &preview, Stroke::new(1.5, t.text));
-        if let Some(e) = &f.error {
-            ui.colored_label(t.warn, e);
-        }
-        ui.separator();
-        ui.horizontal(|ui| {
-            if ui.button(crate::tl!("OK")).clicked() {
-                ok = true;
-            }
-            if ui.button(crate::tl!("Cancel")).clicked() {
-                cancel = true;
-            }
-        });
-    });
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.button(crate::tl!("OK")).clicked() {
+                    ok = true;
+                }
+                if ui.button(crate::tl!("Cancel")).clicked() {
+                    cancel = true;
+                }
+            });
+        },
+    );
     if ok {
         match save_linetype(app, &f) {
             Ok(()) => return,
@@ -626,92 +631,96 @@ fn pattern_window(app: &mut CadApp, ctx: &egui::Context) {
     let t = Tokens::get();
     let (mut open, mut ok, mut cancel) = (true, false, false);
     let title = if f.editing.is_some() { crate::tl!("Edit Hatch Pattern") } else { crate::tl!("New Hatch Pattern") };
-    egui::Window::new(title).id(egui::Id::new("cadcraft-pattern-form")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-        egui::Grid::new("linepat-pat-head").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-            ui.label(crate::tl!("Name"));
-            ui.add_enabled(f.editing.is_none(), egui::TextEdit::singleline(&mut f.name).desired_width(260.0));
-            ui.end_row();
-            ui.label(crate::tl!("Description"));
-            ui.add(egui::TextEdit::singleline(&mut f.description).desired_width(260.0));
-            ui.end_row();
-        });
-        ui.horizontal(|ui| {
-            ui.label(crate::tl!("Start from"));
-            if ui.small_button(crate::tl!("Lines")).clicked() {
-                f.families = vec![Family::lines(45.0, 3.0)];
-            }
-            if ui.small_button(crate::tl!("Grid")).clicked() {
-                f.families = vec![Family::lines(0.0, 3.0), Family::lines(90.0, 3.0)];
-            }
-            if ui.small_button(crate::tl!("Cross")).clicked() {
-                f.families = vec![Family::lines(45.0, 3.0), Family::lines(135.0, 3.0)];
-            }
-            if ui.small_button(crate::tl!("Dashed")).clicked() {
-                f.families = vec![Family { dashes: "3, -1.5".into(), ..Family::lines(0.0, 3.0) }];
-            }
-        });
-        ui.separator();
-        let lines = pattern_lines(&f.families);
-        ui.horizontal_top(|ui| {
-            ui.vertical(|ui| {
-                let mut remove = None;
-                egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
-                    egui::Grid::new("linepat-families").num_columns(7).spacing(vec2(6.0, 4.0)).show(ui, |ui| {
-                        for h in [
-                            crate::tl!("Angle"),
-                            crate::tl!("Origin X"),
-                            crate::tl!("Origin Y"),
-                            crate::tl!("Shift"),
-                            crate::tl!("Spacing"),
-                            crate::tl!("Dashes"),
-                        ] {
-                            ui.label(RichText::new(h).color(t.text_dim));
-                        }
-                        ui.label("");
-                        ui.end_row();
-                        for (i, fam) in f.families.iter_mut().enumerate() {
-                            ui.add(egui::DragValue::new(&mut fam.angle).speed(1.0).range(-360.0..=360.0).suffix("°"));
-                            ui.add(egui::DragValue::new(&mut fam.x).speed(0.05));
-                            ui.add(egui::DragValue::new(&mut fam.y).speed(0.05));
-                            ui.add(egui::DragValue::new(&mut fam.shift).speed(0.05));
-                            ui.add(egui::DragValue::new(&mut fam.spacing).speed(0.05));
-                            ui.add(egui::TextEdit::singleline(&mut fam.dashes).desired_width(110.0))
-                                .on_hover_text(crate::tl!("Dashes are numbers: a dash > 0, a gap < 0, a dot 0"));
-                            if ui.small_button("×").on_hover_text(crate::tl!("Remove")).clicked() {
-                                remove = Some(i);
-                            }
-                            ui.end_row();
-                        }
-                    });
-                });
-                if let Some(i) = remove {
-                    f.families.remove(i);
+    egui::Window::new(title).id(egui::Id::new("cadcraft-pattern-form")).open(&mut open).collapsible(false).resizable(false).centered(ctx).show(
+        ctx,
+        |ui| {
+            egui::Grid::new("linepat-pat-head").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
+                ui.label(crate::tl!("Name"));
+                ui.add_enabled(f.editing.is_none(), egui::TextEdit::singleline(&mut f.name).desired_width(260.0));
+                ui.end_row();
+                ui.label(crate::tl!("Description"));
+                ui.add(egui::TextEdit::singleline(&mut f.description).desired_width(260.0));
+                ui.end_row();
+            });
+            ui.horizontal(|ui| {
+                ui.label(crate::tl!("Start from"));
+                if ui.small_button(crate::tl!("Lines")).clicked() {
+                    f.families = vec![Family::lines(45.0, 3.0)];
                 }
-                if ui.button(crate::tl!("Add line family")).clicked() {
-                    let next = f.families.last().map(|l| Family { angle: l.angle + 90.0, ..l.clone() }).unwrap_or_else(|| Family::lines(0.0, 3.0));
-                    f.families.push(next);
+                if ui.small_button(crate::tl!("Grid")).clicked() {
+                    f.families = vec![Family::lines(0.0, 3.0), Family::lines(90.0, 3.0)];
+                }
+                if ui.small_button(crate::tl!("Cross")).clicked() {
+                    f.families = vec![Family::lines(45.0, 3.0), Family::lines(135.0, 3.0)];
+                }
+                if ui.small_button(crate::tl!("Dashed")).clicked() {
+                    f.families = vec![Family { dashes: "3, -1.5".into(), ..Family::lines(0.0, 3.0) }];
                 }
             });
-            if let Ok(lines) = &lines {
-                crate::palettes::patterns::preview(ui, lines, 96.0);
+            ui.separator();
+            let lines = pattern_lines(&f.families);
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    let mut remove = None;
+                    egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                        egui::Grid::new("linepat-families").num_columns(7).spacing(vec2(6.0, 4.0)).show(ui, |ui| {
+                            for h in [
+                                crate::tl!("Angle"),
+                                crate::tl!("Origin X"),
+                                crate::tl!("Origin Y"),
+                                crate::tl!("Shift"),
+                                crate::tl!("Spacing"),
+                                crate::tl!("Dashes"),
+                            ] {
+                                ui.label(RichText::new(h).color(t.text_dim));
+                            }
+                            ui.label("");
+                            ui.end_row();
+                            for (i, fam) in f.families.iter_mut().enumerate() {
+                                ui.add(egui::DragValue::new(&mut fam.angle).speed(1.0).range(-360.0..=360.0).suffix("°"));
+                                ui.add(egui::DragValue::new(&mut fam.x).speed(0.05));
+                                ui.add(egui::DragValue::new(&mut fam.y).speed(0.05));
+                                ui.add(egui::DragValue::new(&mut fam.shift).speed(0.05));
+                                ui.add(egui::DragValue::new(&mut fam.spacing).speed(0.05));
+                                ui.add(egui::TextEdit::singleline(&mut fam.dashes).desired_width(110.0))
+                                    .on_hover_text(crate::tl!("Dashes are numbers: a dash > 0, a gap < 0, a dot 0"));
+                                if ui.small_button("×").on_hover_text(crate::tl!("Remove")).clicked() {
+                                    remove = Some(i);
+                                }
+                                ui.end_row();
+                            }
+                        });
+                    });
+                    if let Some(i) = remove {
+                        f.families.remove(i);
+                    }
+                    if ui.button(crate::tl!("Add line family")).clicked() {
+                        let next =
+                            f.families.last().map(|l| Family { angle: l.angle + 90.0, ..l.clone() }).unwrap_or_else(|| Family::lines(0.0, 3.0));
+                        f.families.push(next);
+                    }
+                });
+                if let Ok(lines) = &lines {
+                    crate::palettes::patterns::preview(ui, lines, 96.0);
+                }
+            });
+            if let Err(e) = &lines {
+                ui.colored_label(t.warn, e);
             }
-        });
-        if let Err(e) = &lines {
-            ui.colored_label(t.warn, e);
-        }
-        if let Some(e) = &f.error {
-            ui.colored_label(t.warn, e);
-        }
-        ui.separator();
-        ui.horizontal(|ui| {
-            if ui.button(crate::tl!("OK")).clicked() {
-                ok = true;
+            if let Some(e) = &f.error {
+                ui.colored_label(t.warn, e);
             }
-            if ui.button(crate::tl!("Cancel")).clicked() {
-                cancel = true;
-            }
-        });
-    });
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.button(crate::tl!("OK")).clicked() {
+                    ok = true;
+                }
+                if ui.button(crate::tl!("Cancel")).clicked() {
+                    cancel = true;
+                }
+            });
+        },
+    );
     if ok {
         match save_pattern(app, &f) {
             Ok(()) => return,

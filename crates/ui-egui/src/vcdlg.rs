@@ -3,6 +3,7 @@
 //! lines, then shows it again; "Vẽ" hides it and runs VC (the point, then the blocks), and as in
 //! VC.dll the form stays hidden after drawing (VC again brings it back). "Trở lại" hides it.
 
+use crate::popup::Centered as _;
 use egui::{RichText, vec2};
 
 use crate::CadApp;
@@ -61,6 +62,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         .collapsible(false)
         .resizable(false)
         .default_width(460.0)
+        .centered(ctx)
         .show(ctx, |ui| {
             let f = &mut app.session.netlpc.vc;
             ui.horizontal(|ui| {

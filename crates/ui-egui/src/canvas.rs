@@ -134,7 +134,7 @@ pub struct CanvasState {
     /// The right-click that opened the shortcut menu held Shift or Ctrl: it is the object snap
     /// menu ([`crate::context_menu`]).
     pub snap_menu: bool,
-    /// Where the last right-click on the drawing was, in drawing units: the place "Hỏi Trợ lý AI về
+    /// Where the last right-click on the drawing was, in drawing units: the place "Hỏi Pi Cad về
     /// chỗ này" points the assistant at.
     pub menu_point: Option<Vec2>,
     /// Tab was pressed over a snap marker: show the next candidate ([`SnapCycle`]).

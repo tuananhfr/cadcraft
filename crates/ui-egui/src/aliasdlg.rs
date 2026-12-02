@@ -3,6 +3,7 @@
 //! one adds a user alias of the same name, which wins over it. The dialog edits a copy and sends
 //! only the differences to ALIASEDIT, so it never forgets the alias file REINIT reads.
 
+use crate::popup::Centered as _;
 use std::collections::BTreeMap;
 
 use egui::{RichText, vec2};
@@ -158,7 +159,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
     }
     let window = egui::Window::new(crate::tl!("Command Aliases")).id(id).open(open).collapsible(false).resizable(true);
-    window.default_size(vec2(520.0, 560.0)).min_size(vec2(400.0, 360.0)).show(ctx, |ui| {
+    window.default_size(vec2(520.0, 560.0)).min_size(vec2(400.0, 360.0)).centered(ctx).show(ctx, |ui| {
         match &st.file {
             Some(f) => ui.label(crate::tf!("Alias file: {file}", file = f)),
             None => ui.label(crate::tl!("No alias file loaded. REINIT replaces these aliases with a file's.")),

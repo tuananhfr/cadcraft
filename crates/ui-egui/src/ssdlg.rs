@@ -6,6 +6,7 @@
 //!
 //! TK.dll's help window (SUSCONS' contacts) is left out.
 
+use crate::popup::Centered as _;
 use cadcraft_doc::Handle;
 use cadcraft_engine::cmd::netlpc::tk;
 use egui::vec2;
@@ -116,7 +117,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     } else {
         crate::tl!("SS").to_string()
     };
-    egui::Window::new(title).id(egui::Id::new("cadcraft-ss")).collapsible(false).resizable(false).show(ctx, |ui| {
+    egui::Window::new(title).id(egui::Id::new("cadcraft-ss")).collapsible(false).resizable(false).centered(ctx).show(ctx, |ui| {
         let f = &mut app.ss;
         ui.horizontal(|ui| {
             ui.selectable_value(&mut f.settings_tab, false, crate::tl!("Sửa"));

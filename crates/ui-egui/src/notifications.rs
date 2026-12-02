@@ -1,6 +1,7 @@
 //! Dismissible status messages remain available without covering the command line.
 
 use crate::CadApp;
+use crate::popup::Centered as _;
 
 #[derive(Clone, Debug)]
 pub struct Notice {
@@ -41,7 +42,7 @@ impl Center {
 
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let mut close = false;
-    egui::Window::new(crate::tl!("Notifications")).id(egui::Id::new("notifications")).open(open).default_width(520.0).show(ctx, |ui| {
+    egui::Window::new(crate::tl!("Notifications")).id(egui::Id::new("notifications")).open(open).default_width(520.0).centered(ctx).show(ctx, |ui| {
         egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
             if app.notifications.entries.is_empty() {
                 ui.label(crate::tl!("No notifications"));

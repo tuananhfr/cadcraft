@@ -3,6 +3,7 @@
 //! "Thép mẫu" hides it and runs RTS's sample pick; "Tiến hành" hides it and runs RTS (select the
 //! outlines); the form comes back when the command ends. "Trở lại" hides it.
 
+use crate::popup::Centered as _;
 use egui::vec2;
 
 use crate::CadApp;
@@ -43,12 +44,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let mut action: Option<bool> = None;
     let mut hide = false;
     let field = 120.0;
-    egui::Window::new(crate::tl!("RTS"))
-        .id(egui::Id::new("cadcraft-rts-form"))
-        .open(open)
-        .collapsible(false)
-        .resizable(false)
-        .show(ctx, |ui| {
+    egui::Window::new(crate::tl!("RTS")).id(egui::Id::new("cadcraft-rts-form")).open(open).collapsible(false).resizable(false).centered(ctx).show(
+        ctx,
+        |ui| {
             let f = &mut app.session.netlpc.rts;
             let field = crate::fit::edit(ui, "", [f.sample.as_str(), &f.ext_left, &f.ext_right], field);
             egui::Grid::new("rts-form").num_columns(2).spacing(vec2(6.0, 4.0)).show(ui, |ui| {
@@ -89,7 +87,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                 });
                 ui.end_row();
             });
-        });
+        },
+    );
     if hide {
         *open = false;
     }

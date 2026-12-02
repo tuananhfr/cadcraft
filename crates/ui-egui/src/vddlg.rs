@@ -11,6 +11,7 @@
 //! VMC's Form3: "Thông số dầm" and "Thông số chung"; "Vẽ dầm" hides it and asks for the point,
 //! "Lấy thông số dầm" hides it while a section VMC drew is selected and shows it again filled.
 
+use crate::popup::Centered as _;
 use egui::{RichText, vec2};
 
 use crate::CadApp;
@@ -276,43 +277,49 @@ fn cross_window(app: &mut CadApp, ctx: &egui::Context) {
     let mut open = true;
     let mut accept = false;
     let mut quit = false;
-    egui::Window::new(crate::tl!("Khai báo dầm giao")).id(egui::Id::new("cadcraft-vd-cross")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-        ui.label(crate::tf!("Nhịp chính thứ: {n}", n = row + 1));
-        let mut remove = None;
-        let heads = [crate::tl!("ID"), crate::tl!("Dầm rộng"), crate::tl!("Dầm cao"), crate::tl!("Khoảng cách"), crate::tl!("Sàn dày")];
-        let w: Vec<f32> = (0..4).map(|k| crate::fit::edit(ui, heads[k + 1], rows.iter().map(|r| r[k].as_str()), 50.0)).collect();
-        egui::Grid::new("vd-cross").striped(true).spacing(vec2(8.0, 3.0)).show(ui, |ui| {
-            for h in heads {
-                ui.strong(h);
-            }
-            ui.label("");
-            ui.end_row();
-            for (i, r) in rows.iter_mut().enumerate() {
-                ui.label((i + 1).to_string());
-                for (k, c) in r.iter_mut().enumerate() {
-                    cell(ui, c, w[k]);
+    egui::Window::new(crate::tl!("Khai báo dầm giao"))
+        .id(egui::Id::new("cadcraft-vd-cross"))
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .centered(ctx)
+        .show(ctx, |ui| {
+            ui.label(crate::tf!("Nhịp chính thứ: {n}", n = row + 1));
+            let mut remove = None;
+            let heads = [crate::tl!("ID"), crate::tl!("Dầm rộng"), crate::tl!("Dầm cao"), crate::tl!("Khoảng cách"), crate::tl!("Sàn dày")];
+            let w: Vec<f32> = (0..4).map(|k| crate::fit::edit(ui, heads[k + 1], rows.iter().map(|r| r[k].as_str()), 50.0)).collect();
+            egui::Grid::new("vd-cross").striped(true).spacing(vec2(8.0, 3.0)).show(ui, |ui| {
+                for h in heads {
+                    ui.strong(h);
                 }
-                if delete_button(ui).clicked() {
-                    remove = Some(i);
-                }
+                ui.label("");
                 ui.end_row();
+                for (i, r) in rows.iter_mut().enumerate() {
+                    ui.label((i + 1).to_string());
+                    for (k, c) in r.iter_mut().enumerate() {
+                        cell(ui, c, w[k]);
+                    }
+                    if delete_button(ui).clicked() {
+                        remove = Some(i);
+                    }
+                    ui.end_row();
+                }
+            });
+            if let Some(i) = remove {
+                rows.remove(i);
             }
+            if rows.len() < 10 && ui.button(crate::tl!("+ Thêm dầm giao")).clicked() {
+                rows.push(Default::default());
+            }
+            ui.horizontal(|ui| {
+                if ui.button(crate::tl!("Chấp thuận")).clicked() {
+                    accept = true;
+                }
+                if ui.button(crate::tl!("Thoát")).clicked() {
+                    quit = true;
+                }
+            });
         });
-        if let Some(i) = remove {
-            rows.remove(i);
-        }
-        if rows.len() < 10 && ui.button(crate::tl!("+ Thêm dầm giao")).clicked() {
-            rows.push(Default::default());
-        }
-        ui.horizontal(|ui| {
-            if ui.button(crate::tl!("Chấp thuận")).clicked() {
-                accept = true;
-            }
-            if ui.button(crate::tl!("Thoát")).clicked() {
-                quit = true;
-            }
-        });
-    });
     if accept {
         app.session.netlpc.vd.set_cross(row, &rows);
     } else if open && !quit {
@@ -331,10 +338,12 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         .collapsible(false)
         .resizable(true)
         .default_width(880.0)
+        .centered(ctx)
         .show(ctx, |ui| {
             let st = &mut app.vd;
             ui.horizontal(|ui| {
-                for (i, name) in [crate::tl!("Kích thước hình học"), crate::tl!("Bố trí thép"), crate::tl!("Thiết lập chung")].into_iter().enumerate() {
+                for (i, name) in [crate::tl!("Kích thước hình học"), crate::tl!("Bố trí thép"), crate::tl!("Thiết lập chung")].into_iter().enumerate()
+                {
                     ui.selectable_value(&mut st.tab, i, name);
                 }
             });
@@ -363,7 +372,11 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                     if ui.button(crate::tl!("Trở lại")).clicked() {
                         hide = true;
                     }
-                    if ui.button(crate::tl!("Quét đường")).on_hover_text(crate::tl!("Chọn các đoạn COLUMN, BEAM và CENTER_LINE cắt dọc dầm")).clicked() {
+                    if ui
+                        .button(crate::tl!("Quét đường"))
+                        .on_hover_text(crate::tl!("Chọn các đoạn COLUMN, BEAM và CENTER_LINE cắt dọc dầm"))
+                        .clicked()
+                    {
                         scan = true;
                     }
                 });
@@ -435,7 +448,7 @@ pub fn dialog_vmc(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let mut action: Option<bool> = None;
     let mut hide = false;
     let title = format!("{} 19.2.7.0", crate::tl!("VD"));
-    egui::Window::new(title).id(egui::Id::new("cadcraft-vmc-form")).open(open).collapsible(false).resizable(false).show(ctx, |ui| {
+    egui::Window::new(title).id(egui::Id::new("cadcraft-vmc-form")).open(open).collapsible(false).resizable(false).centered(ctx).show(ctx, |ui| {
         let tab = &mut app.vd.vmc_tab;
         ui.horizontal(|ui| {
             ui.selectable_value(tab, 0, crate::tl!("Thông số dầm"));

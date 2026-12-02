@@ -31,6 +31,7 @@ pub mod dispatch;
 pub mod dock_clamp;
 pub mod dock_stack;
 pub mod docking;
+pub mod fit;
 pub mod focus;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fontfolders;
@@ -39,17 +40,16 @@ pub mod fontmgr;
 pub mod fontstore;
 pub mod fullscreen;
 pub mod hatchdlg;
-pub mod prsdlg;
-pub mod rtsdlg;
-pub mod ssdlg;
-pub mod fit;
-pub mod vcdlg;
-pub mod vddlg;
 mod mtext_editor;
 pub mod notifications;
 pub mod pdf_import;
+pub mod prsdlg;
+pub mod rtsdlg;
 pub mod sheetpaste;
 pub mod spacemouse;
+pub mod ssdlg;
+pub mod vcdlg;
+pub mod vddlg;
 // The External References palette.
 pub mod image_attach;
 mod xref_controls;
@@ -78,6 +78,7 @@ pub mod parametric;
 pub mod phone;
 pub mod picore;
 pub mod plotstyles;
+pub mod popup;
 pub mod quick;
 pub mod quick_access;
 pub mod ribbon;
@@ -301,7 +302,7 @@ pub struct Services {
     pub lisp_library: Option<std::rc::Rc<dyn appload::LispLibrary>>,
     /// Live drawing for the user's pi-core assistant; `None` on the web and in builds without it.
     pub picore: Option<std::rc::Rc<dyn picore::PicoreHost>>,
-    /// Chat with the user's pi-core assistant (the "Trợ lý AI" panel); `None` where [`Self::picore`] is.
+    /// Chat with the user's pi-core assistant (the "Pi Cad" panel); `None` where [`Self::picore`] is.
     pub assistant: Option<std::rc::Rc<dyn assistant::AssistantHost>>,
 }
 
@@ -428,7 +429,7 @@ pub struct CadApp {
     pub ai_checks: std::collections::HashMap<u64, AiCheckMarks>,
     /// Discards not yet sent to pi-core; the host empties it each frame.
     pub ai_discards: Vec<AiDiscard>,
-    /// The "Trợ lý AI" panel's draft, chat list and other view state ([`assistant::panel`]).
+    /// The "Pi Cad" panel's draft, chat list and other view state ([`assistant::panel`]).
     pub assistant: assistant::panel::State,
     pub cmd: cmdline::CmdLine,
     pub status: Option<(String, f64)>,

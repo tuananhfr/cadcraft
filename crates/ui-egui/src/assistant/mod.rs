@@ -1,4 +1,4 @@
-//! The "Trợ lý AI" panel: the user chats with their pi-core assistant from inside the app. This
+//! The "Pi Cad" panel: the user chats with their pi-core assistant from inside the app. This
 //! crate makes no network request, so the host ([`AssistantHost`]) holds the chat connection and
 //! hands the panel plain data ([`model`]); [`panel`] draws it.
 

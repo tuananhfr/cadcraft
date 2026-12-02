@@ -1354,7 +1354,7 @@ fn labels_have_vi_and_uk_rows() {
     for key in ["Gửi", "Dừng", "Cho phép", "Luôn cho phép", "Từ chối", "Lưu về máy…", "Đang chờ người duyệt"] {
         assert!(panel.contains(key), "the audit missed {key}");
     }
-    let shell = ["Trợ lý AI", "AI", "AI (pi-core) is drawing in {drawing}…"];
+    let shell = ["Pi Cad", "AI", "AI (pi-core) is drawing in {drawing}…"];
     for language in REQUIRED {
         let catalog = catalog(language).unwrap();
         let missing: Vec<_> = panel.iter().copied().chain(shell).filter(|key| !catalog.contains_key(&("", *key))).collect();

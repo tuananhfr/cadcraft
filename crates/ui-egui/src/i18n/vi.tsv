@@ -5264,10 +5264,10 @@ echo	Zoomed to the main drawing; {n} objects far from it are left out of view. Z
 	Load .ctb or .stb plot style table files; hold Shift or Ctrl to pick several	Nạp tệp bảng kiểu in .ctb hoặc .stb; giữ Shift hoặc Ctrl để chọn nhiều tệp
 	Imported {loaded} of {count} plot style tables	Đã nạp {loaded}/{count} bảng kiểu in
 	Lineweights are shown now; Show/Hide Lineweight on the status bar hides them	Đã bật hiển thị độ dày nét; nút Hiện/Ẩn độ dày nét trên thanh trạng thái để tắt
-	Trợ lý AI	Trợ lý AI
+	Pi Cad	Pi Cad
 	AI	AI
 	AI (pi-core) is drawing in {drawing}…	AI (pi-core) đang vẽ trong {drawing}…
-	Trợ lý AI không có trong bản dựng này.	Trợ lý AI không có trong bản dựng này.
+	Pi Cad không có trong bản dựng này.	Pi Cad không có trong bản dựng này.
 	Máy chủ pi-core chưa hỗ trợ chat trong UbotCAD.	Máy chủ pi-core chưa hỗ trợ chat trong UbotCAD.
 	Chưa kết nối pi-core.	Chưa kết nối pi-core.
 	Kết nối pi-core	Kết nối pi-core
@@ -5483,7 +5483,7 @@ echo	at most {MAX_JSON_PICKS} picks	tối đa {MAX_JSON_PICKS} chỉ trỏ
 	{n} đám mây	{n} đám mây
 	{n} đối tượng	{n} đối tượng
 	Đã chỉ: {parts}	Đã chỉ: {parts}
-	Hỏi Trợ lý AI về chỗ này	Hỏi Trợ lý AI về chỗ này
+	Hỏi Pi Cad về chỗ này	Hỏi Pi Cad về chỗ này
 	Đánh dấu của AI	Đánh dấu của AI
 	`blocks` must be true or false	`blocks` phải là true hoặc false
 	Make Sheet	Tạo tờ bản vẽ
@@ -5531,7 +5531,7 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc
 	Chờ tệp tải lên xong	Chờ tệp tải lên xong
 	Tối đa 10 tệp mỗi tin nhắn.	Tối đa 10 tệp mỗi tin nhắn.
 	Máy chủ pi-core chưa hỗ trợ đính kèm từ UbotCAD.	Máy chủ pi-core chưa hỗ trợ đính kèm từ UbotCAD.
-	Files for the assistant	Tệp gửi Trợ lý AI
+	Files for the assistant	Tệp gửi Pi Cad
 	PDF Import...	Nhập PDF...
 	Đặt làm ảnh nền	Đặt làm ảnh nền
 	Nhập nét PDF	Nhập nét PDF
@@ -5591,7 +5591,7 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc
 	Không tìm thấy biểu mẫu này.	Không tìm thấy biểu mẫu này.
 	pi-core trả lời biểu mẫu không rõ.	pi-core trả lời biểu mẫu không rõ.
 	pi-core không gửi mã tệp.	pi-core không gửi mã tệp.
-	Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.	Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.
+	Pi Cad đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để Pi Cad vẽ tiếp.	Pi Cad đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để Pi Cad vẽ tiếp.
 	Huỷ lệnh của tôi	Huỷ lệnh của tôi
 	Bản vẽ này	Bản vẽ này
 	Dự án	Dự án

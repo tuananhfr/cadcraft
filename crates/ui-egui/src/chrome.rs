@@ -675,8 +675,8 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
                 p.rect_filled(br, 3.0, t.control_hover.gamma_multiply(0.5));
             }
             p.text(br.center(), egui::Align2::CENTER_CENTER, crate::tl!("AI"), crate::theme::small(), t.text);
-            icons::describe_control(ui, &resp, "Trợ lý AI", Some(open), false);
-            if resp.on_hover_text(crate::tl!("Trợ lý AI")).clicked() {
+            icons::describe_control(ui, &resp, "Pi Cad", Some(open), false);
+            if resp.on_hover_text(crate::tl!("Pi Cad")).clicked() {
                 toggle_cmd = Some(crate::assistant::panel::COMMAND);
             }
         }

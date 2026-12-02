@@ -5,6 +5,7 @@
 //! the command. The dialogs read the drawing and change it only through the same commands
 //! (`app.run`), so every change is undoable and scriptable.
 
+use crate::popup::Centered as _;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use egui::{RichText, Sense, Stroke, vec2};
@@ -110,7 +111,7 @@ fn set_temp<T: Clone + Send + Sync + 'static>(ctx: &egui::Context, id: &str, v: 
 }
 
 fn no_drawing(ctx: &egui::Context, title: &str, open: &mut bool) {
-    egui::Window::new(crate::i18n::t(title)).id(egui::Id::new(title)).open(open).collapsible(false).resizable(false).show(ctx, |ui| {
+    egui::Window::new(crate::i18n::t(title)).id(egui::Id::new(title)).open(open).collapsible(false).resizable(false).centered(ctx).show(ctx, |ui| {
         ui.label(crate::tl!("Open a drawing first."));
     });
 }
@@ -143,6 +144,7 @@ fn linetype(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
         .open(open)
         .default_size(vec2(520.0, 360.0))
         .resizable(true)
+        .centered(ctx)
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 egui::ComboBox::from_id_salt("ltmgr_load").selected_text(crate::tl!("Load...")).width(110.0).show_ui(ui, |ui| {
@@ -311,42 +313,45 @@ fn point_style(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action
     let size = if pdsize == 0.0 { 5.0 } else { pdsize.abs() };
     let set = |m: i64, size: f64, rel: bool| Some(("ddptype", json!({ "pdmode": m, "pdsize": if rel { -size } else { size } })));
     let mut action = None;
-    egui::Window::new(crate::tl!("Point Style")).id(egui::Id::new("Point Style")).open(open).collapsible(false).resizable(false).show(ctx, |ui| {
-        egui::Grid::new("ptype_grid").spacing(vec2(6.0, 6.0)).show(ui, |ui| {
-            for (i, v) in PDMODES.iter().enumerate() {
-                let (rect, r) = ui.allocate_exact_size(vec2(44.0, 36.0), Sense::click());
-                let fill = if *v == mode {
-                    t.accent
-                } else if r.hovered() {
-                    t.control_hover
-                } else {
-                    t.control
-                };
-                ui.painter().rect_filled(rect, 3.0, fill);
-                draw_point(ui.painter(), rect.center(), 9.0, *v, Stroke::new(1.5, t.text));
-                if r.on_hover_text(crate::tf!("PDMODE {value}", value = v)).clicked() && *v != mode {
-                    action = set(*v, size, rel);
+    egui::Window::new(crate::tl!("Point Style")).id(egui::Id::new("Point Style")).open(open).collapsible(false).resizable(false).centered(ctx).show(
+        ctx,
+        |ui| {
+            egui::Grid::new("ptype_grid").spacing(vec2(6.0, 6.0)).show(ui, |ui| {
+                for (i, v) in PDMODES.iter().enumerate() {
+                    let (rect, r) = ui.allocate_exact_size(vec2(44.0, 36.0), Sense::click());
+                    let fill = if *v == mode {
+                        t.accent
+                    } else if r.hovered() {
+                        t.control_hover
+                    } else {
+                        t.control
+                    };
+                    ui.painter().rect_filled(rect, 3.0, fill);
+                    draw_point(ui.painter(), rect.center(), 9.0, *v, Stroke::new(1.5, t.text));
+                    if r.on_hover_text(crate::tf!("PDMODE {value}", value = v)).clicked() && *v != mode {
+                        action = set(*v, size, rel);
+                    }
+                    if i % 5 == 4 {
+                        ui.end_row();
+                    }
                 }
-                if i % 5 == 4 {
-                    ui.end_row();
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(crate::tl!("Point Size"));
+                if let Some(v) = num_field(ui, "ptype_size", size).filter(|v| *v > 0.0) {
+                    action = set(mode, v, rel);
                 }
+                ui.label(if rel { "%" } else { crate::tl!("units") });
+            });
+            if ui.radio(rel, crate::tl!("Set Size Relative to Screen")).clicked() && !rel {
+                action = set(mode, size, true);
             }
-        });
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.label(crate::tl!("Point Size"));
-            if let Some(v) = num_field(ui, "ptype_size", size).filter(|v| *v > 0.0) {
-                action = set(mode, v, rel);
+            if ui.radio(!rel, crate::tl!("Set Size in Absolute Units")).clicked() && rel {
+                action = set(mode, size, false);
             }
-            ui.label(if rel { "%" } else { crate::tl!("units") });
-        });
-        if ui.radio(rel, crate::tl!("Set Size Relative to Screen")).clicked() && !rel {
-            action = set(mode, size, true);
-        }
-        if ui.radio(!rel, crate::tl!("Set Size in Absolute Units")).clicked() && rel {
-            action = set(mode, size, false);
-        }
-    });
+        },
+    );
     action
 }
 
@@ -500,48 +505,51 @@ fn purge(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
     let mut nested = temp::<bool>(ctx, "purge_nested").unwrap_or(true);
     let mut degenerate = temp::<bool>(ctx, "purge_degenerate").unwrap_or(false);
     let mut action = None;
-    egui::Window::new(crate::tl!("Purge")).id(egui::Id::new("Purge")).open(open).default_size(vec2(420.0, 420.0)).resizable(true).show(ctx, |ui| {
-        ui.label(RichText::new(crate::tl!("Unused named objects that can be purged:")).strong());
-        egui::ScrollArea::vertical().max_height(300.0).auto_shrink([false, true]).show(ui, |ui| {
-            for (key, label) in PURGE_KINDS {
-                let items = names(key);
-                let mut on = !skip.iter().any(|k| k == key) && !items.is_empty();
-                let title = format!("{} ({})", crate::i18n::t(label), items.len());
-                ui.horizontal(|ui| {
-                    if ui.add_enabled(!items.is_empty(), egui::Checkbox::without_text(&mut on)).changed() {
-                        skip.retain(|k| k != key);
-                        if !on {
-                            skip.push((*key).to_string());
+    egui::Window::new(crate::tl!("Purge")).id(egui::Id::new("Purge")).open(open).default_size(vec2(420.0, 420.0)).resizable(true).centered(ctx).show(
+        ctx,
+        |ui| {
+            ui.label(RichText::new(crate::tl!("Unused named objects that can be purged:")).strong());
+            egui::ScrollArea::vertical().max_height(300.0).auto_shrink([false, true]).show(ui, |ui| {
+                for (key, label) in PURGE_KINDS {
+                    let items = names(key);
+                    let mut on = !skip.iter().any(|k| k == key) && !items.is_empty();
+                    let title = format!("{} ({})", crate::i18n::t(label), items.len());
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(!items.is_empty(), egui::Checkbox::without_text(&mut on)).changed() {
+                            skip.retain(|k| k != key);
+                            if !on {
+                                skip.push((*key).to_string());
+                            }
                         }
-                    }
-                    egui::CollapsingHeader::new(title).id_salt(("purge", *key)).show(ui, |ui| {
-                        for n in items.iter().take(500) {
-                            ui.label(n);
-                        }
+                        egui::CollapsingHeader::new(title).id_salt(("purge", *key)).show(ui, |ui| {
+                            for n in items.iter().take(500) {
+                                ui.label(n);
+                            }
+                        });
                     });
-                });
-            }
-        });
-        ui.separator();
-        ui.checkbox(&mut nested, crate::tl!("Purge nested items"));
-        let zero = list.get("zeroLength").and_then(Value::as_u64).unwrap_or(0);
-        let empty = list.get("emptyText").and_then(Value::as_u64).unwrap_or(0);
-        ui.checkbox(&mut degenerate, crate::tf!("Zero-length geometry and empty text ({count})", count = zero + empty));
-        ui.horizontal(|ui| {
-            let mut kinds: Vec<&str> = PURGE_KINDS.iter().map(|(k, _)| *k).filter(|k| !names(k).is_empty()).collect();
-            let all = kinds.clone();
-            kinds.retain(|k| !skip.iter().any(|s| s == k));
-            let extra: &[&str] = if degenerate { &["zerolength", "emptytext"] } else { &[] };
-            let checked: Vec<&str> = kinds.iter().copied().chain(extra.iter().copied()).collect();
-            if ui.add_enabled(!checked.is_empty(), egui::Button::new(crate::tl!("Purge Checked Items"))).clicked() {
-                action = Some(("purge", json!({ "types": checked, "nested": nested })));
-            }
-            let every: Vec<&str> = all.iter().copied().chain(extra.iter().copied()).collect();
-            if ui.add_enabled(!every.is_empty(), egui::Button::new(crate::tl!("Purge All"))).clicked() {
-                action = Some(("purge", json!({ "types": every, "nested": nested })));
-            }
-        });
-    });
+                }
+            });
+            ui.separator();
+            ui.checkbox(&mut nested, crate::tl!("Purge nested items"));
+            let zero = list.get("zeroLength").and_then(Value::as_u64).unwrap_or(0);
+            let empty = list.get("emptyText").and_then(Value::as_u64).unwrap_or(0);
+            ui.checkbox(&mut degenerate, crate::tf!("Zero-length geometry and empty text ({count})", count = zero + empty));
+            ui.horizontal(|ui| {
+                let mut kinds: Vec<&str> = PURGE_KINDS.iter().map(|(k, _)| *k).filter(|k| !names(k).is_empty()).collect();
+                let all = kinds.clone();
+                kinds.retain(|k| !skip.iter().any(|s| s == k));
+                let extra: &[&str] = if degenerate { &["zerolength", "emptytext"] } else { &[] };
+                let checked: Vec<&str> = kinds.iter().copied().chain(extra.iter().copied()).collect();
+                if ui.add_enabled(!checked.is_empty(), egui::Button::new(crate::tl!("Purge Checked Items"))).clicked() {
+                    action = Some(("purge", json!({ "types": checked, "nested": nested })));
+                }
+                let every: Vec<&str> = all.iter().copied().chain(extra.iter().copied()).collect();
+                if ui.add_enabled(!every.is_empty(), egui::Button::new(crate::tl!("Purge All"))).clicked() {
+                    action = Some(("purge", json!({ "types": every, "nested": nested })));
+                }
+            });
+        },
+    );
     set_temp(ctx, "purge_skip", skip);
     set_temp(ctx, "purge_nested", nested);
     set_temp(ctx, "purge_degenerate", degenerate);
@@ -558,126 +566,129 @@ fn style_manager(ctx: &egui::Context, open: &mut bool, title: &str, cmd: &'stati
     let mut new_name = temp::<String>(ctx, &new_key).unwrap_or_default();
     let mut action = None;
     let mut fonts = false;
-    egui::Window::new(crate::i18n::t(title)).id(egui::Id::new(title)).open(open).default_size(vec2(520.0, 280.0)).resizable(true).show(ctx, |ui| {
-        ui.label(RichText::new(crate::tf!("Current style: {current}", current = current)).color(t.text_dim));
-        ui.separator();
-        ui.columns(2, |cols| {
-            let [left, right] = cols else { return };
-            left.label(RichText::new(crate::tl!("Styles")).strong());
-            egui::ScrollArea::vertical().id_salt((cmd, "list")).max_height(160.0).auto_shrink([false, true]).show(left, |ui| {
-                for s in styles {
-                    let mut label = RichText::new(&s.name);
-                    if s.name.eq_ignore_ascii_case(current) {
-                        label = label.strong();
+    egui::Window::new(crate::i18n::t(title)).id(egui::Id::new(title)).open(open).default_size(vec2(520.0, 280.0)).resizable(true).centered(ctx).show(
+        ctx,
+        |ui| {
+            ui.label(RichText::new(crate::tf!("Current style: {current}", current = current)).color(t.text_dim));
+            ui.separator();
+            ui.columns(2, |cols| {
+                let [left, right] = cols else { return };
+                left.label(RichText::new(crate::tl!("Styles")).strong());
+                egui::ScrollArea::vertical().id_salt((cmd, "list")).max_height(160.0).auto_shrink([false, true]).show(left, |ui| {
+                    for s in styles {
+                        let mut label = RichText::new(&s.name);
+                        if s.name.eq_ignore_ascii_case(current) {
+                            label = label.strong();
+                        }
+                        if ui.selectable_label(s.name == sel, label).clicked() {
+                            sel = s.name.clone();
+                            set_temp(ctx, "style_manager_error", String::new());
+                        }
                     }
-                    if ui.selectable_label(s.name == sel, label).clicked() {
-                        sel = s.name.clone();
-                        set_temp(ctx, "style_manager_error", String::new());
+                });
+                left.horizontal(|ui| {
+                    if ui.add_enabled(!sel.eq_ignore_ascii_case(current), egui::Button::new(crate::tl!("Set Current"))).clicked() {
+                        action = Some((cmd, json!({ "name": sel })));
                     }
+                    // As AutoCAD's Delete: not Standard nor the current style; one in use says so.
+                    if cmd == "style" {
+                        let can = !sel.eq_ignore_ascii_case(current) && !sel.eq_ignore_ascii_case("Standard");
+                        if ui
+                            .add_enabled(can, egui::Button::new(crate::tl!("Delete")))
+                            .on_hover_text(crate::tl!("Delete the selected style (not Standard, the current style or one in use)"))
+                            .clicked()
+                        {
+                            action = Some(("style.delete", json!({ "name": sel })));
+                        }
+                    }
+                });
+                if let Some(e) = temp::<String>(ctx, "style_manager_error").filter(|e| !e.is_empty()) {
+                    left.colored_label(t.warn, e);
                 }
-            });
-            left.horizontal(|ui| {
-                if ui.add_enabled(!sel.eq_ignore_ascii_case(current), egui::Button::new(crate::tl!("Set Current"))).clicked() {
-                    action = Some((cmd, json!({ "name": sel })));
-                }
-                // As AutoCAD's Delete: not Standard nor the current style; one in use says so.
-                if cmd == "style" {
-                    let can = !sel.eq_ignore_ascii_case(current) && !sel.eq_ignore_ascii_case("Standard");
+                left.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut new_name).hint_text(crate::tl!("New style name")).desired_width(120.0));
+                    let name = new_name.trim().to_string();
+                    let ok = !name.is_empty() && !styles.iter().any(|s| s.name.eq_ignore_ascii_case(&name));
                     if ui
-                        .add_enabled(can, egui::Button::new(crate::tl!("Delete")))
-                        .on_hover_text(crate::tl!("Delete the selected style (not Standard, the current style or one in use)"))
+                        .add_enabled(ok, egui::Button::new(crate::tl!("New")))
+                        .on_hover_text(crate::tf!("A new style with the properties of {style}", style = sel))
                         .clicked()
                     {
-                        action = Some(("style.delete", json!({ "name": sel })));
+                        action = Some((cmd, new_style_params(cmd, &name, styles.iter().find(|s| s.name == sel))));
+                        sel = name;
+                        new_name.clear();
                     }
-                }
-            });
-            if let Some(e) = temp::<String>(ctx, "style_manager_error").filter(|e| !e.is_empty()) {
-                left.colored_label(t.warn, e);
-            }
-            left.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut new_name).hint_text(crate::tl!("New style name")).desired_width(120.0));
-                let name = new_name.trim().to_string();
-                let ok = !name.is_empty() && !styles.iter().any(|s| s.name.eq_ignore_ascii_case(&name));
-                if ui
-                    .add_enabled(ok, egui::Button::new(crate::tl!("New")))
-                    .on_hover_text(crate::tf!("A new style with the properties of {style}", style = sel))
-                    .clicked()
-                {
-                    action = Some((cmd, new_style_params(cmd, &name, styles.iter().find(|s| s.name == sel))));
-                    sel = name;
-                    new_name.clear();
-                }
-            });
-            right.label(RichText::new(crate::tf!("Properties of {style}", style = sel)).strong());
-            let Some(style) = styles.iter().find(|s| s.name == sel) else { return };
-            egui::Grid::new((cmd, "props")).num_columns(2).spacing(vec2(10.0, 6.0)).show(right, |ui| {
-                for f in &style.fields {
-                    let change = match f {
-                        Field::Num(key, label, v) => {
-                            ui.label(*label);
-                            num_field(ui, (cmd, &style.name, *key), *v).filter(|v| *v >= 0.0).map(|v| (*key, json!(v)))
-                        }
-                        Field::Bool(key, label, v) => {
-                            ui.label("");
-                            let mut b = *v;
-                            ui.checkbox(&mut b, *label).changed().then(|| (*key, json!(b)))
-                        }
-                        Field::Choice(key, label, v, choices) => {
-                            ui.label(*label);
-                            let mut picked = None;
-                            egui::ComboBox::from_id_salt((cmd, *key)).selected_text(v.as_str()).show_ui(ui, |ui| {
-                                for c in choices {
-                                    if ui.selectable_label(c == v, c).clicked() && c != v {
-                                        picked = Some(c.clone());
-                                    }
-                                }
-                            });
-                            picked.map(|c| (*key, json!(c)))
-                        }
-                        Field::Font(key, label, v) => {
-                            ui.label(*label);
-                            let mut picked = None;
-                            ui.horizontal(|ui| {
-                                ui.menu_button(v.as_str(), |ui| {
-                                    let id = ui.id().with("style-font-filter");
-                                    let mut filter = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_default();
-                                    // Typing goes straight to the filter: "A" lists the fonts that start with A first.
-                                    let field = ui.add(
-                                        egui::TextEdit::singleline(&mut filter).hint_text(crate::tl!("Type to find a font")).desired_width(220.0),
-                                    );
-                                    if !ui.ctx().memory(|m| m.focused().is_some()) {
-                                        field.request_focus();
-                                    }
-                                    let needle = filter.trim().to_lowercase();
-                                    ui.data_mut(|d| d.insert_temp(id, filter));
-                                    egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
-                                        for f in font_matches(style_fonts(), &needle) {
-                                            if ui.selectable_label(f.eq_ignore_ascii_case(v), &f).clicked() {
-                                                if !f.eq_ignore_ascii_case(v) {
-                                                    picked = Some(f);
-                                                }
-                                                ui.close();
-                                            }
+                });
+                right.label(RichText::new(crate::tf!("Properties of {style}", style = sel)).strong());
+                let Some(style) = styles.iter().find(|s| s.name == sel) else { return };
+                egui::Grid::new((cmd, "props")).num_columns(2).spacing(vec2(10.0, 6.0)).show(right, |ui| {
+                    for f in &style.fields {
+                        let change = match f {
+                            Field::Num(key, label, v) => {
+                                ui.label(*label);
+                                num_field(ui, (cmd, &style.name, *key), *v).filter(|v| *v >= 0.0).map(|v| (*key, json!(v)))
+                            }
+                            Field::Bool(key, label, v) => {
+                                ui.label("");
+                                let mut b = *v;
+                                ui.checkbox(&mut b, *label).changed().then(|| (*key, json!(b)))
+                            }
+                            Field::Choice(key, label, v, choices) => {
+                                ui.label(*label);
+                                let mut picked = None;
+                                egui::ComboBox::from_id_salt((cmd, *key)).selected_text(v.as_str()).show_ui(ui, |ui| {
+                                    for c in choices {
+                                        if ui.selectable_label(c == v, c).clicked() && c != v {
+                                            picked = Some(c.clone());
                                         }
-                                    });
+                                    }
                                 });
-                                // Add a font file (.ttf, .otf, .shx) in the Fonts dialog.
-                                if ui.small_button("+").on_hover_text(crate::tl!("Add fonts (Tools > Fonts...)")).clicked() {
-                                    fonts = true;
-                                }
-                            });
-                            picked.map(|c| (*key, json!(c)))
+                                picked.map(|c| (*key, json!(c)))
+                            }
+                            Field::Font(key, label, v) => {
+                                ui.label(*label);
+                                let mut picked = None;
+                                ui.horizontal(|ui| {
+                                    ui.menu_button(v.as_str(), |ui| {
+                                        let id = ui.id().with("style-font-filter");
+                                        let mut filter = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_default();
+                                        // Typing goes straight to the filter: "A" lists the fonts that start with A first.
+                                        let field = ui.add(
+                                            egui::TextEdit::singleline(&mut filter).hint_text(crate::tl!("Type to find a font")).desired_width(220.0),
+                                        );
+                                        if !ui.ctx().memory(|m| m.focused().is_some()) {
+                                            field.request_focus();
+                                        }
+                                        let needle = filter.trim().to_lowercase();
+                                        ui.data_mut(|d| d.insert_temp(id, filter));
+                                        egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+                                            for f in font_matches(style_fonts(), &needle) {
+                                                if ui.selectable_label(f.eq_ignore_ascii_case(v), &f).clicked() {
+                                                    if !f.eq_ignore_ascii_case(v) {
+                                                        picked = Some(f);
+                                                    }
+                                                    ui.close();
+                                                }
+                                            }
+                                        });
+                                    });
+                                    // Add a font file (.ttf, .otf, .shx) in the Fonts dialog.
+                                    if ui.small_button("+").on_hover_text(crate::tl!("Add fonts (Tools > Fonts...)")).clicked() {
+                                        fonts = true;
+                                    }
+                                });
+                                picked.map(|c| (*key, json!(c)))
+                            }
+                        };
+                        if let Some((key, v)) = change {
+                            action = Some((cmd, json!({ "name": style.name, key: v, "current": false })));
                         }
-                    };
-                    if let Some((key, v)) = change {
-                        action = Some((cmd, json!({ "name": style.name, key: v, "current": false })));
+                        ui.end_row();
                     }
-                    ui.end_row();
-                }
+                });
             });
-        });
-    });
+        },
+    );
     set_temp(ctx, &sel_key, sel);
     set_temp(ctx, &new_key, new_name);
     if fonts {
@@ -741,6 +752,7 @@ fn page_setup(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action 
         .open(open)
         .default_size(vec2(560.0, 300.0))
         .resizable(true)
+        .centered(ctx)
         .show(ctx, |ui| {
             if layouts.is_empty() {
                 ui.label(crate::tl!("This drawing has no layouts."));
@@ -1480,6 +1492,7 @@ fn constraint_settings(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -
         .open(open)
         .collapsible(false)
         .resizable(false)
+        .centered(ctx)
         .show(ctx, |ui| {
             ui.heading(crate::tl!("Geometric"));
             let mut infer = s.infer;

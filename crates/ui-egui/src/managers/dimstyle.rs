@@ -3,6 +3,7 @@
 //! Primary Units, Alternate Units, Tolerances). The editor works on a copy of the style and sends
 //! what changed: `dimstyle` for New and Modify, `dimstyle.overrides` for Override.
 
+use crate::popup::Centered as _;
 use cadcraft_color::Color;
 use cadcraft_doc::{DIMVARS, DimStyle};
 use egui::{RichText, vec2};
@@ -420,6 +421,7 @@ pub(super) fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> 
         .open(open)
         .default_size(vec2(560.0, 320.0))
         .resizable(true)
+        .centered(ctx)
         .show(ctx, |ui| {
             ui.label(RichText::new(crate::tf!("Current dimension style: {current}", current = current)).color(t.text_dim));
             ui.separator();
@@ -539,6 +541,7 @@ fn editor(ctx: &egui::Context, st: &mut State, styles: &[(String, Map<String, Va
         .collapsible(false)
         .default_size(vec2(520.0, 460.0))
         .resizable(true)
+        .centered(ctx)
         .show(ctx, |ui| {
             if ed.mode == Mode::New {
                 egui::Grid::new("dimstyle_new").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
@@ -787,6 +790,7 @@ fn compare(ctx: &egui::Context, st: &mut State, styles: &[(String, Map<String, V
         .open(&mut keep_open)
         .default_size(vec2(560.0, 380.0))
         .resizable(true)
+        .centered(ctx)
         .show(ctx, |ui| {
             egui::Grid::new("dimstyle_compare_pick").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
                 for (label, slot) in [(crate::tl!("Compare"), &mut *a), (crate::tl!("With"), &mut *b)] {

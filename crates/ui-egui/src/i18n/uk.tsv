@@ -4538,10 +4538,10 @@ echo	A save to UbotCAD Cloud is still in progress; try again when it finishes.	�
 	Load .ctb or .stb plot style table files; hold Shift or Ctrl to pick several	Завантажити файли таблиць стилів друку .ctb або .stb; утримуйте Shift або Ctrl, щоб вибрати кілька
 	Imported {loaded} of {count} plot style tables	Імпортовано {loaded} з {count} таблиць стилів друку
 	Lineweights are shown now; Show/Hide Lineweight on the status bar hides them	Товщини ліній тепер показано; кнопка Показати/сховати товщину в рядку стану ховає їх
-	Trợ lý AI	ШІ-асистент
+	Pi Cad	Pi Cad
 	AI	ШІ
 	AI (pi-core) is drawing in {drawing}…	ШІ (pi-core) креслить у {drawing}…
-	Trợ lý AI không có trong bản dựng này.	У цій збірці немає ШІ-асистента.
+	Pi Cad không có trong bản dựng này.	У цій збірці немає Pi Cad.
 	Máy chủ pi-core chưa hỗ trợ chat trong UbotCAD.	Сервер pi-core ще не підтримує чат в UbotCAD.
 	Chưa kết nối pi-core.	pi-core не підключено.
 	Kết nối pi-core	Підключити pi-core
@@ -4699,7 +4699,7 @@ echo	there is no plot styles folder that can be written here	тут немає �
 	{n} đám mây	хмарок змін: {n}
 	{n} đối tượng	об'єктів: {n}
 	Đã chỉ: {parts}	Вказано: {parts}
-	Hỏi Trợ lý AI về chỗ này	Запитати ШІ-асистента про це місце
+	Hỏi Pi Cad về chỗ này	Запитати Pi Cad про це місце
 	Đánh dấu của AI	Позначки ШІ
 	Make Sheet	Створити аркуш
 	Pick the first point of a known length	Виберіть першу точку відрізка відомої довжини
@@ -4735,7 +4735,7 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	Chờ tệp tải lên xong	Зачекайте, доки файли вивантажаться
 	Tối đa 10 tệp mỗi tin nhắn.	Не більше 10 файлів в одному повідомленні.
 	Máy chủ pi-core chưa hỗ trợ đính kèm từ UbotCAD.	Сервер pi-core ще не підтримує вкладення з UbotCAD.
-	Files for the assistant	Файли для ШІ-асистента
+	Files for the assistant	Файли для Pi Cad
 	PDF Import...	Імпорт PDF...
 	Đặt làm ảnh nền	Зробити підкладкою
 	Nhập nét PDF	Імпортувати лінії PDF
@@ -4795,7 +4795,7 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	Không tìm thấy biểu mẫu này.	Цю форму не знайдено.
 	pi-core trả lời biểu mẫu không rõ.	pi-core надіслав незрозумілу відповідь на форму.
 	pi-core không gửi mã tệp.	pi-core не надіслав ідентифікатор файлу.
-	Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.	Помічник ШІ чекає, поки ви завершите команду {command}. Завершіть команду або натисніть Esc, щоб помічник креслив далі.
+	Pi Cad đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để Pi Cad vẽ tiếp.	Pi Cad чекає, поки ви завершите команду {command}. Завершіть команду або натисніть Esc, щоб Pi Cad креслив далі.
 	Huỷ lệnh của tôi	Скасувати мою команду
 	Bản vẽ này	Це креслення
 	Dự án	Проєкт

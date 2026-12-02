@@ -1,3 +1,4 @@
+use crate::popup::Centered as _;
 use serde_json::{Value, json};
 
 use crate::CadApp;
@@ -49,6 +50,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         .open(open)
         .collapsible(false)
         .default_size(egui::vec2(520.0, 420.0))
+        .centered(ctx)
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                 ui.heading(crate::tl!("Changes"));

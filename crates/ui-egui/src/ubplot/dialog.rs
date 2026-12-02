@@ -1,3 +1,4 @@
+use crate::popup::Centered as _;
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use cadcraft_doc::{GRAYSCALE_CTB, Handle, MONOCHROME_CTB, no_plot_style_table};
@@ -134,6 +135,7 @@ pub(crate) fn show(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         .default_height(640.0_f32.min(available.y))
         .max_width(available.x.max(260.0))
         .max_height(available.y.max(180.0))
+        .centered(ctx)
         .show(ctx, |ui| {
             // Reserve the footer before scrolling so publishing stays reachable at high zoom.
             let body_height = (ui.available_height() - 104.0).max(40.0);

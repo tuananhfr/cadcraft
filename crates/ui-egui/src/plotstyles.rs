@@ -4,6 +4,7 @@
 //! The dialog reads the drawing and changes it only through STYLESMANAGER and PAGESETUP
 //! (`app.run`), so every edit is undoable and scriptable.
 
+use crate::popup::Centered as _;
 use egui::{RichText, vec2};
 use serde_json::{Value, json};
 
@@ -81,7 +82,7 @@ fn window(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
     let t = Tokens::get();
     let title = crate::tl!("Plot Style Manager");
     let Ok(d) = app.session.doc() else {
-        egui::Window::new(title).open(open).collapsible(false).resizable(false).show(ctx, |ui| {
+        egui::Window::new(title).open(open).collapsible(false).resizable(false).centered(ctx).show(ctx, |ui| {
             ui.label(crate::tl!("Open a drawing first."));
         });
         return None;
@@ -106,225 +107,228 @@ fn window(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
     let mut picked = temp::<Vec<String>>(ctx, "pstyle_picked").unwrap_or_default();
     let mut action: Action = None;
     let set = |table: &str, style: Value| Some(("stylesmanager", json!({ "action": "set", "name": table, "style": style })));
-    egui::Window::new(title).id(egui::Id::new("Plot Style Manager")).open(open).default_size(vec2(760.0, 460.0)).resizable(true).show(ctx, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(crate::tl!("Plot style table"));
-            egui::ComboBox::from_id_salt("pstyle_table").selected_text(sel.as_str()).width(200.0).show_ui(ui, |ui| {
-                for n in &names {
-                    if ui.selectable_label(n.eq_ignore_ascii_case(&sel), n).clicked() {
-                        sel = n.clone();
+    egui::Window::new(title).id(egui::Id::new("Plot Style Manager")).open(open).default_size(vec2(760.0, 460.0)).resizable(true).centered(ctx).show(
+        ctx,
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.label(crate::tl!("Plot style table"));
+                egui::ComboBox::from_id_salt("pstyle_table").selected_text(sel.as_str()).width(200.0).show_ui(ui, |ui| {
+                    for n in &names {
+                        if ui.selectable_label(n.eq_ignore_ascii_case(&sel), n).clicked() {
+                            sel = n.clone();
+                        }
                     }
+                });
+                if ui.button(crate::tl!("Copy")).on_hover_text(crate::tl!("Keep an editable copy of this table in the drawing")).clicked() {
+                    let stem = sel.rsplit_once('.').map(|(s, _)| s).unwrap_or(&sel);
+                    let copy = format!("{stem}-copy");
+                    action = Some(("stylesmanager", json!({ "action": "new", "name": copy, "from": sel })));
                 }
-            });
-            if ui.button(crate::tl!("Copy")).on_hover_text(crate::tl!("Keep an editable copy of this table in the drawing")).clicked() {
-                let stem = sel.rsplit_once('.').map(|(s, _)| s).unwrap_or(&sel);
-                let copy = format!("{stem}-copy");
-                action = Some(("stylesmanager", json!({ "action": "new", "name": copy, "from": sel })));
-            }
-            if ui.button(crate::tl!("New CTB")).clicked() {
-                action = Some(("stylesmanager", json!({ "action": "new", "name": "new.ctb" })));
-            }
-            if ui.button(crate::tl!("New STB")).clicked() {
-                action = Some(("stylesmanager", json!({ "action": "new", "name": "new.stb" })));
-            }
-            let delete = ui.add_enabled(in_drawing || installed, egui::Button::new(crate::tl!("Delete")));
-            let delete = if installed {
-                delete.on_hover_text(crate::tl!("Remove from the Plot Styles folder: no drawing can use it any more"))
-            } else {
-                delete
-            };
-            if delete.clicked() {
-                action = Some(("stylesmanager", json!({ "action": "delete", "name": sel })));
-            }
-            // AutoCAD .ctb/.stb files too, several at once (Shift or Ctrl in the file dialog). The
-            // browser reads the picked files in the background.
-            if (app.services.pick_open_kind.is_some() || app.services.pick_open.is_some())
-                && ui
-                    .button(crate::tl!("Import..."))
-                    .on_hover_text(if folder.is_some() {
-                        crate::tl!("Install .ctb or .stb files once for every drawing; hold Shift or Ctrl to pick several")
-                    } else {
-                        crate::tl!("Load .ctb or .stb plot style table files; hold Shift or Ctrl to pick several")
-                    })
-                    .clicked()
-            {
-                set_temp(ctx, "pstyle_imports", app.services.open_files(&crate::PLOT_STYLE_FILE));
-            }
-        });
-        // The folder every drawing reads its plot styles from, as AutoCAD's Plot Styles folder:
-        // copy .ctb/.stb files into it, then Reload.
-        if let Some(dir) = &folder {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(crate::tf!("Plot Styles folder: {path}", path = dir.display().to_string())).color(t.text_dim));
-                if ui.button(crate::tl!("Open folder")).clicked()
-                    && let Err(e) = crate::folder::open(dir)
-                {
-                    app.set_status(e);
+                if ui.button(crate::tl!("New CTB")).clicked() {
+                    action = Some(("stylesmanager", json!({ "action": "new", "name": "new.ctb" })));
                 }
-                if ui.button(crate::tl!("Reload")).on_hover_text(crate::tl!("Read the folder again after copying files into it")).clicked() {
-                    action = Some(("stylesmanager", json!({ "action": "library", "reload": true })));
+                if ui.button(crate::tl!("New STB")).clicked() {
+                    action = Some(("stylesmanager", json!({ "action": "new", "name": "new.stb" })));
                 }
-            });
-        }
-        // Also read, with no step: AutoCAD's Plot Styles folders on this computer.
-        let others: Vec<std::path::PathBuf> = library_folders().into_iter().filter(|d| folder.as_ref() != Some(d)).collect();
-        for dir in &others {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(crate::tf!("Also read: {path}", path = dir.display().to_string())).color(t.text_faint));
-                if ui.small_button(crate::tl!("Open folder")).clicked()
-                    && let Err(e) = crate::folder::open(dir)
-                {
-                    app.set_status(e);
+                let delete = ui.add_enabled(in_drawing || installed, egui::Button::new(crate::tl!("Delete")));
+                let delete = if installed {
+                    delete.on_hover_text(crate::tl!("Remove from the Plot Styles folder: no drawing can use it any more"))
+                } else {
+                    delete
+                };
+                if delete.clicked() {
+                    action = Some(("stylesmanager", json!({ "action": "delete", "name": sel })));
                 }
-            });
-        }
-        if let Some((name, current, show)) = &layout {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(crate::tf!(
-                        "Layout {name}: {table}",
-                        name = name,
-                        table = if current.is_empty() { crate::tl!("None") } else { current }
-                    ))
-                    .color(t.text_dim),
-                );
-                if ui.add_enabled(!current.eq_ignore_ascii_case(&sel), egui::Button::new(crate::tl!("Use for this layout"))).clicked() {
-                    action = Some(("pagesetup", json!({ "layout": name, "plotStyleTable": sel })));
-                }
-                let mut s = *show;
-                if ui.checkbox(&mut s, crate::tl!("Display plot styles")).changed() {
-                    action = Some(("pagesetup", json!({ "layout": name, "displayPlotStyles": s })));
-                }
-            });
-        }
-        ui.separator();
-        let Some(table) = &table else {
-            ui.label(crate::tl!("No plot style tables."));
-            return;
-        };
-        let named = !table.is_color_dependent();
-        picked.retain(|n| table.styles.iter().any(|st| st.name.eq_ignore_ascii_case(n)));
-        ui.label(RichText::new(&table.description).color(t.text_dim));
-        if installed {
-            ui.label(
-                RichText::new(crate::tl!("Installed for every drawing (Plot Styles folder): editing it keeps an edited copy in this drawing."))
-                    .color(t.text_faint),
-            );
-        } else if !in_drawing {
-            ui.label(RichText::new(crate::tl!("A built-in table: editing it keeps an edited copy in the drawing.")).color(t.text_faint));
-        }
-        if let Some(a) = bulk_row(ui, &table.name, &picked) {
-            action = Some(a);
-        }
-        egui::ScrollArea::vertical().id_salt("pstyle_rows").max_height(300.0).auto_shrink([false, true]).show(ui, |ui| {
-            egui::Grid::new("pstyle_grid").striped(true).num_columns(if named { 8 } else { 7 }).spacing(vec2(12.0, 4.0)).show(ui, |ui| {
-                // Tick every style (or none) for the change above.
-                let mut all = !table.styles.is_empty() && picked.len() == table.styles.len();
-                if ui.checkbox(&mut all, "").on_hover_text(crate::tl!("Select all")).changed() {
-                    picked = if all { table.styles.iter().map(|st| st.name.clone()).collect() } else { Vec::new() };
-                }
-                for h in [
-                    crate::tl!("Plot style"),
-                    crate::tl!("Color"),
-                    crate::tl!("Grayscale"),
-                    crate::tl!("Screening"),
-                    crate::tl!("Linetype"),
-                    crate::tl!("Lineweight"),
-                ] {
-                    ui.label(RichText::new(h).strong());
-                }
-                if named {
-                    ui.label("");
-                }
-                ui.end_row();
-                for st in &table.styles {
-                    let style = |k: &str, v: Value| json!({ "name": st.name, k: v });
-                    let mut on = picked.iter().any(|n| n.eq_ignore_ascii_case(&st.name));
-                    if ui.checkbox(&mut on, "").changed() {
-                        if on {
-                            picked.push(st.name.clone());
+                // AutoCAD .ctb/.stb files too, several at once (Shift or Ctrl in the file dialog). The
+                // browser reads the picked files in the background.
+                if (app.services.pick_open_kind.is_some() || app.services.pick_open.is_some())
+                    && ui
+                        .button(crate::tl!("Import..."))
+                        .on_hover_text(if folder.is_some() {
+                            crate::tl!("Install .ctb or .stb files once for every drawing; hold Shift or Ctrl to pick several")
                         } else {
-                            picked.retain(|n| !n.eq_ignore_ascii_case(&st.name));
-                        }
+                            crate::tl!("Load .ctb or .stb plot style table files; hold Shift or Ctrl to pick several")
+                        })
+                        .clicked()
+                {
+                    set_temp(ctx, "pstyle_imports", app.services.open_files(&crate::PLOT_STYLE_FILE));
+                }
+            });
+            // The folder every drawing reads its plot styles from, as AutoCAD's Plot Styles folder:
+            // copy .ctb/.stb files into it, then Reload.
+            if let Some(dir) = &folder {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(crate::tf!("Plot Styles folder: {path}", path = dir.display().to_string())).color(t.text_dim));
+                    if ui.button(crate::tl!("Open folder")).clicked()
+                        && let Err(e) = crate::folder::open(dir)
+                    {
+                        app.set_status(e);
                     }
-                    ui.horizontal(|ui| {
-                        // Color_N plots objects of colour N: show that colour.
-                        if let Some(n) = st.name.strip_prefix("Color_").and_then(|n| n.parse::<u8>().ok()) {
-                            let c = cadcraft_color::aci_rgb(n);
-                            let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
-                            ui.painter().rect_filled(r, 2.0, egui::Color32::from_rgb(c.0, c.1, c.2));
-                            ui.painter().rect_stroke(r, 2.0, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
-                        }
-                        ui.label(&st.name);
-                    });
-                    ui.horizontal(|ui| {
-                        let mut object = st.color.is_none();
-                        if ui.checkbox(&mut object, crate::tl!("Object")).changed() {
-                            action = set(&table.name, style("color", if object { Value::Null } else { json!("#000000") }));
-                        }
-                        if let Some(c) = st.color {
-                            let mut rgb = [c.0, c.1, c.2];
-                            if ui.color_edit_button_srgb(&mut rgb).changed() {
-                                action = set(&table.name, style("color", json!(cadcraft_color::Rgb(rgb[0], rgb[1], rgb[2]).hex())));
-                            }
-                        }
-                    });
-                    let mut gray = st.grayscale;
-                    if ui.checkbox(&mut gray, "").changed() {
-                        action = set(&table.name, style("grayscale", json!(gray)));
+                    if ui.button(crate::tl!("Reload")).on_hover_text(crate::tl!("Read the folder again after copying files into it")).clicked() {
+                        action = Some(("stylesmanager", json!({ "action": "library", "reload": true })));
                     }
-                    let mut screen = st.screening.min(100);
-                    if ui.add(egui::DragValue::new(&mut screen).range(0..=100).suffix(" %")).changed() {
-                        action = set(&table.name, style("screening", json!(screen)));
+                });
+            }
+            // Also read, with no step: AutoCAD's Plot Styles folders on this computer.
+            let others: Vec<std::path::PathBuf> = library_folders().into_iter().filter(|d| folder.as_ref() != Some(d)).collect();
+            for dir in &others {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(crate::tf!("Also read: {path}", path = dir.display().to_string())).color(t.text_faint));
+                    if ui.small_button(crate::tl!("Open folder")).clicked()
+                        && let Err(e) = crate::folder::open(dir)
+                    {
+                        app.set_status(e);
                     }
-                    let lt = st.linetype.clone().unwrap_or_else(|| crate::tl!("Use object linetype").to_string());
-                    egui::ComboBox::from_id_salt(("pstyle_lt", &st.name)).selected_text(lt).width(140.0).show_ui(ui, |ui| {
-                        if ui.selectable_label(st.linetype.is_none(), crate::tl!("Use object linetype")).clicked() {
-                            action = set(&table.name, style("linetype", Value::Null));
-                        }
-                        for n in &linetypes {
-                            if ui.selectable_label(st.linetype.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(n)), n).clicked() {
-                                action = set(&table.name, style("linetype", json!(n)));
-                            }
-                        }
-                    });
-                    let lw = st
-                        .lineweight
-                        .map(|w| format!("{:.2} mm", f64::from(w) / 100.0))
-                        .unwrap_or_else(|| crate::tl!("Use object lineweight").to_string());
-                    egui::ComboBox::from_id_salt(("pstyle_lw", &st.name)).selected_text(lw).width(140.0).show_ui(ui, |ui| {
-                        if ui.selectable_label(st.lineweight.is_none(), crate::tl!("Use object lineweight")).clicked() {
-                            action = set(&table.name, style("lineweight", Value::Null));
-                        }
-                        for mm in LINEWEIGHTS {
-                            let hundredths = (mm * 100.0).round() as u16;
-                            if ui.selectable_label(st.lineweight == Some(hundredths), format!("{mm:.2} mm")).clicked() {
-                                action = set(&table.name, style("lineweight", json!(mm)));
-                            }
-                        }
-                    });
+                });
+            }
+            if let Some((name, current, show)) = &layout {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(crate::tf!(
+                            "Layout {name}: {table}",
+                            name = name,
+                            table = if current.is_empty() { crate::tl!("None") } else { current }
+                        ))
+                        .color(t.text_dim),
+                    );
+                    if ui.add_enabled(!current.eq_ignore_ascii_case(&sel), egui::Button::new(crate::tl!("Use for this layout"))).clicked() {
+                        action = Some(("pagesetup", json!({ "layout": name, "plotStyleTable": sel })));
+                    }
+                    let mut s = *show;
+                    if ui.checkbox(&mut s, crate::tl!("Display plot styles")).changed() {
+                        action = Some(("pagesetup", json!({ "layout": name, "displayPlotStyles": s })));
+                    }
+                });
+            }
+            ui.separator();
+            let Some(table) = &table else {
+                ui.label(crate::tl!("No plot style tables."));
+                return;
+            };
+            let named = !table.is_color_dependent();
+            picked.retain(|n| table.styles.iter().any(|st| st.name.eq_ignore_ascii_case(n)));
+            ui.label(RichText::new(&table.description).color(t.text_dim));
+            if installed {
+                ui.label(
+                    RichText::new(crate::tl!("Installed for every drawing (Plot Styles folder): editing it keeps an edited copy in this drawing."))
+                        .color(t.text_faint),
+                );
+            } else if !in_drawing {
+                ui.label(RichText::new(crate::tl!("A built-in table: editing it keeps an edited copy in the drawing.")).color(t.text_faint));
+            }
+            if let Some(a) = bulk_row(ui, &table.name, &picked) {
+                action = Some(a);
+            }
+            egui::ScrollArea::vertical().id_salt("pstyle_rows").max_height(300.0).auto_shrink([false, true]).show(ui, |ui| {
+                egui::Grid::new("pstyle_grid").striped(true).num_columns(if named { 8 } else { 7 }).spacing(vec2(12.0, 4.0)).show(ui, |ui| {
+                    // Tick every style (or none) for the change above.
+                    let mut all = !table.styles.is_empty() && picked.len() == table.styles.len();
+                    if ui.checkbox(&mut all, "").on_hover_text(crate::tl!("Select all")).changed() {
+                        picked = if all { table.styles.iter().map(|st| st.name.clone()).collect() } else { Vec::new() };
+                    }
+                    for h in [
+                        crate::tl!("Plot style"),
+                        crate::tl!("Color"),
+                        crate::tl!("Grayscale"),
+                        crate::tl!("Screening"),
+                        crate::tl!("Linetype"),
+                        crate::tl!("Lineweight"),
+                    ] {
+                        ui.label(RichText::new(h).strong());
+                    }
                     if named {
-                        let normal = st.name.eq_ignore_ascii_case(cadcraft_doc::NORMAL_STYLE);
-                        if ui.add_enabled(!normal, egui::Button::new(crate::tl!("Remove"))).clicked() {
-                            action = Some(("stylesmanager", json!({ "action": "set", "name": table.name, "removeStyle": st.name })));
-                        }
+                        ui.label("");
                     }
                     ui.end_row();
-                }
+                    for st in &table.styles {
+                        let style = |k: &str, v: Value| json!({ "name": st.name, k: v });
+                        let mut on = picked.iter().any(|n| n.eq_ignore_ascii_case(&st.name));
+                        if ui.checkbox(&mut on, "").changed() {
+                            if on {
+                                picked.push(st.name.clone());
+                            } else {
+                                picked.retain(|n| !n.eq_ignore_ascii_case(&st.name));
+                            }
+                        }
+                        ui.horizontal(|ui| {
+                            // Color_N plots objects of colour N: show that colour.
+                            if let Some(n) = st.name.strip_prefix("Color_").and_then(|n| n.parse::<u8>().ok()) {
+                                let c = cadcraft_color::aci_rgb(n);
+                                let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
+                                ui.painter().rect_filled(r, 2.0, egui::Color32::from_rgb(c.0, c.1, c.2));
+                                ui.painter().rect_stroke(r, 2.0, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+                            }
+                            ui.label(&st.name);
+                        });
+                        ui.horizontal(|ui| {
+                            let mut object = st.color.is_none();
+                            if ui.checkbox(&mut object, crate::tl!("Object")).changed() {
+                                action = set(&table.name, style("color", if object { Value::Null } else { json!("#000000") }));
+                            }
+                            if let Some(c) = st.color {
+                                let mut rgb = [c.0, c.1, c.2];
+                                if ui.color_edit_button_srgb(&mut rgb).changed() {
+                                    action = set(&table.name, style("color", json!(cadcraft_color::Rgb(rgb[0], rgb[1], rgb[2]).hex())));
+                                }
+                            }
+                        });
+                        let mut gray = st.grayscale;
+                        if ui.checkbox(&mut gray, "").changed() {
+                            action = set(&table.name, style("grayscale", json!(gray)));
+                        }
+                        let mut screen = st.screening.min(100);
+                        if ui.add(egui::DragValue::new(&mut screen).range(0..=100).suffix(" %")).changed() {
+                            action = set(&table.name, style("screening", json!(screen)));
+                        }
+                        let lt = st.linetype.clone().unwrap_or_else(|| crate::tl!("Use object linetype").to_string());
+                        egui::ComboBox::from_id_salt(("pstyle_lt", &st.name)).selected_text(lt).width(140.0).show_ui(ui, |ui| {
+                            if ui.selectable_label(st.linetype.is_none(), crate::tl!("Use object linetype")).clicked() {
+                                action = set(&table.name, style("linetype", Value::Null));
+                            }
+                            for n in &linetypes {
+                                if ui.selectable_label(st.linetype.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(n)), n).clicked() {
+                                    action = set(&table.name, style("linetype", json!(n)));
+                                }
+                            }
+                        });
+                        let lw = st
+                            .lineweight
+                            .map(|w| format!("{:.2} mm", f64::from(w) / 100.0))
+                            .unwrap_or_else(|| crate::tl!("Use object lineweight").to_string());
+                        egui::ComboBox::from_id_salt(("pstyle_lw", &st.name)).selected_text(lw).width(140.0).show_ui(ui, |ui| {
+                            if ui.selectable_label(st.lineweight.is_none(), crate::tl!("Use object lineweight")).clicked() {
+                                action = set(&table.name, style("lineweight", Value::Null));
+                            }
+                            for mm in LINEWEIGHTS {
+                                let hundredths = (mm * 100.0).round() as u16;
+                                if ui.selectable_label(st.lineweight == Some(hundredths), format!("{mm:.2} mm")).clicked() {
+                                    action = set(&table.name, style("lineweight", json!(mm)));
+                                }
+                            }
+                        });
+                        if named {
+                            let normal = st.name.eq_ignore_ascii_case(cadcraft_doc::NORMAL_STYLE);
+                            if ui.add_enabled(!normal, egui::Button::new(crate::tl!("Remove"))).clicked() {
+                                action = Some(("stylesmanager", json!({ "action": "set", "name": table.name, "removeStyle": st.name })));
+                            }
+                        }
+                        ui.end_row();
+                    }
+                });
             });
-        });
-        if named {
-            ui.separator();
-            ui.horizontal(|ui| {
-                ui.label(crate::tl!("New style"));
-                ui.add(egui::TextEdit::singleline(&mut new_style).desired_width(160.0));
-                if ui.add_enabled(!new_style.trim().is_empty(), egui::Button::new(crate::tl!("Add"))).clicked() {
-                    action = set(&table.name, json!({ "name": new_style.trim() }));
-                    new_style.clear();
-                }
-            });
-        }
-    });
+            if named {
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.label(crate::tl!("New style"));
+                    ui.add(egui::TextEdit::singleline(&mut new_style).desired_width(160.0));
+                    if ui.add_enabled(!new_style.trim().is_empty(), egui::Button::new(crate::tl!("Add"))).clicked() {
+                        action = set(&table.name, json!({ "name": new_style.trim() }));
+                        new_style.clear();
+                    }
+                });
+            }
+        },
+    );
     set_temp(ctx, "pstyle_sel", sel);
     set_temp(ctx, "pstyle_new", new_style);
     set_temp(ctx, "pstyle_picked", picked);

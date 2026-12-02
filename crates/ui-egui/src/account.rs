@@ -1,5 +1,6 @@
 //! Account dialog for hosts that gate the app behind a sign-in; the host implements [`AccountHost`].
 
+use crate::popup::Centered as _;
 use std::rc::Rc;
 
 use serde_json::{Value, json};
@@ -155,7 +156,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         return;
     };
     let summary = host.summary();
-    egui::Window::new(crate::tl!("Account")).id(egui::Id::new(DIALOG)).open(open).resizable(false).show(ctx, |ui| {
+    egui::Window::new(crate::tl!("Account")).id(egui::Id::new(DIALOG)).open(open).resizable(false).centered(ctx).show(ctx, |ui| {
         if !summary.signed_in {
             ui.heading(crate::tl!("Connect your UbotBuild account"));
             ui.label(crate::tl!("Your browser opens ubotbuild.com. If you are already signed in there, just confirm UbotCAD."));

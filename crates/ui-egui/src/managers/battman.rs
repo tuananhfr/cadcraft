@@ -2,6 +2,7 @@
 //! synchronize, move and remove them and fields to edit the selected one. Every change runs the
 //! `battman` command (`app.run`), so it is undoable and scriptable.
 
+use crate::popup::Centered as _;
 use cadcraft_doc::EntityKind;
 use egui::{RichText, vec2};
 use serde_json::{Value, json};
@@ -54,6 +55,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Option<
             .open(open)
             .collapsible(false)
             .resizable(false)
+            .centered(ctx)
             .show(ctx, |ui| {
                 ui.label(crate::tl!("Open a drawing first."));
             });
@@ -104,6 +106,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Option<
         .open(open)
         .default_width(460.0)
         .resizable(false)
+        .centered(ctx)
         .show(ctx, |ui| {
             if blocks.is_empty() {
                 ui.label(crate::tl!("This drawing has no blocks with attributes."));

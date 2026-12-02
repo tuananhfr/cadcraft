@@ -3,6 +3,7 @@
 //! VP Color columns. Every change runs an engine command (`layer.*`, `layerstate.*`, `vplayer`,
 //! `linetype`).
 
+use crate::popup::Centered as _;
 use cadcraft_color::{Color, Rgb, aci_rgb};
 use cadcraft_doc::{Handle, Layer, Lineweight};
 use egui::{Color32, Rect, RichText, Sense, Stroke, pos2, vec2};
@@ -302,6 +303,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         .default_size(vec2(1180.0, 440.0))
         .min_width(640.0)
         .resizable(true)
+        .centered(ctx)
         .show(ctx, |ui| {
             // ----- tool row -----
             ui.horizontal(|ui| {
