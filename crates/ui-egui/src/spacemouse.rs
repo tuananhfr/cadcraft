@@ -1,5 +1,6 @@
 //! Host-independent 3D mouse preferences and navigation. Device I/O lives in the desktop app.
 
+use crate::popup::Centered as _;
 use cadcraft_engine::View;
 use cadcraft_geom::Vec2;
 use serde::{Deserialize, Serialize};
@@ -133,7 +134,7 @@ fn navigate(app: &mut CadApp, params: &Value) -> Result<Value, String> {
 }
 
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
-    egui::Window::new(crate::tl!("3D Mouse")).id(egui::Id::new("spacemouse")).open(open).resizable(false).show(ctx, |ui| {
+    egui::Window::new(crate::tl!("3D Mouse")).id(egui::Id::new("spacemouse")).open(open).resizable(false).centered(ctx).show(ctx, |ui| {
         ui.label(crate::i18n::t(app.spacemouse.status.message()));
         if let Some(device) = &app.spacemouse.device {
             ui.label(device);

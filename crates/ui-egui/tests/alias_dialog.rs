@@ -41,7 +41,8 @@ fn fill(h: &mut Harness<'_, CadApp>, alias: &str, command: &str) {
     form.command = command.into();
     h.run_steps(2);
     h.get_by_label("Save alias").click();
-    h.run_steps(2);
+    // The dialog keeps its centre as the form closes: let it settle before the next click.
+    h.run_steps(4);
 }
 
 fn user(h: &Harness<'_, CadApp>) -> Vec<(String, String)> {

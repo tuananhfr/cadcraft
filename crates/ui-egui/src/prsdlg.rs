@@ -11,6 +11,7 @@
 //! The tables are the session's (`netlpc.prs`); "Sao chép" puts the table on the clipboard as
 //! tab-separated text, for Prokon.
 
+use crate::popup::Centered as _;
 use egui::{RichText, vec2};
 use serde_json::json;
 
@@ -76,37 +77,42 @@ fn run(app: &mut CadApp, p: serde_json::Value) {
 fn main(app: &mut CadApp, ctx: &egui::Context) {
     let mut open = true;
     let (mut scan, mut copy, mut import) = (false, false, false);
-    egui::Window::new(crate::tl!("Prokon support")).id(egui::Id::new("cadcraft-prs-main")).open(&mut open).default_size(vec2(300.0, 380.0)).show(ctx, |ui| {
-        ui.horizontal(|ui| {
-            import = ui.button(crate::tl!("Lấy nội lực từ Etabs")).clicked();
-            scan = ui.button(crate::tl!("Quét tiết diện")).clicked();
-            copy = ui.button(crate::tl!("Sao chép")).clicked();
-        });
-        let rows = &mut app.session.netlpc.prs.section;
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            let heads = [crate::tl!("Code"), crate::tl!("X/Radius or Bar dia. (mm)"), crate::tl!("Y (mm) Angle(o)")];
-            let w = [
-                crate::fit::edit(ui, heads[0], rows.iter().map(|r| r.code.as_str()), 40.0),
-                crate::fit::edit(ui, heads[1], rows.iter().map(|r| r.x.as_str()), 110.0),
-                crate::fit::edit(ui, heads[2], rows.iter().map(|r| r.y.as_str()), 90.0),
-            ];
-            egui::Grid::new("prs-section").num_columns(3).striped(true).spacing(vec2(8.0, 3.0)).show(ui, |ui| {
-                for h in heads {
-                    ui.strong(h);
-                }
-                ui.end_row();
-                for r in rows.iter_mut() {
-                    ui.add(egui::TextEdit::singleline(&mut r.code).desired_width(w[0]).min_size(egui::vec2(w[0], 0.0)));
-                    ui.add(egui::TextEdit::singleline(&mut r.x).desired_width(w[1]).min_size(egui::vec2(w[1], 0.0)));
-                    ui.add(egui::TextEdit::singleline(&mut r.y).desired_width(w[2]).min_size(egui::vec2(w[2], 0.0)));
+    egui::Window::new(crate::tl!("Prokon support"))
+        .id(egui::Id::new("cadcraft-prs-main"))
+        .open(&mut open)
+        .default_size(vec2(300.0, 380.0))
+        .centered(ctx)
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                import = ui.button(crate::tl!("Lấy nội lực từ Etabs")).clicked();
+                scan = ui.button(crate::tl!("Quét tiết diện")).clicked();
+                copy = ui.button(crate::tl!("Sao chép")).clicked();
+            });
+            let rows = &mut app.session.netlpc.prs.section;
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                let heads = [crate::tl!("Code"), crate::tl!("X/Radius or Bar dia. (mm)"), crate::tl!("Y (mm) Angle(o)")];
+                let w = [
+                    crate::fit::edit(ui, heads[0], rows.iter().map(|r| r.code.as_str()), 40.0),
+                    crate::fit::edit(ui, heads[1], rows.iter().map(|r| r.x.as_str()), 110.0),
+                    crate::fit::edit(ui, heads[2], rows.iter().map(|r| r.y.as_str()), 90.0),
+                ];
+                egui::Grid::new("prs-section").num_columns(3).striped(true).spacing(vec2(8.0, 3.0)).show(ui, |ui| {
+                    for h in heads {
+                        ui.strong(h);
+                    }
                     ui.end_row();
+                    for r in rows.iter_mut() {
+                        ui.add(egui::TextEdit::singleline(&mut r.code).desired_width(w[0]).min_size(egui::vec2(w[0], 0.0)));
+                        ui.add(egui::TextEdit::singleline(&mut r.x).desired_width(w[1]).min_size(egui::vec2(w[1], 0.0)));
+                        ui.add(egui::TextEdit::singleline(&mut r.y).desired_width(w[2]).min_size(egui::vec2(w[2], 0.0)));
+                        ui.end_row();
+                    }
+                });
+                if ui.small_button(crate::tl!("+ Add row")).clicked() {
+                    rows.push(Default::default());
                 }
             });
-            if ui.small_button(crate::tl!("+ Add row")).clicked() {
-                rows.push(Default::default());
-            }
         });
-    });
     app.prs.main = open;
     if import {
         app.prs.import = true;
@@ -125,49 +131,64 @@ fn import(app: &mut CadApp, ctx: &egui::Context) {
     let (mut load, mut rec, mut general, mut help) = (false, false, false, false);
     let mut tab = app.prs.tab;
     let notice = app.prs.notice.clone();
-    egui::Window::new(crate::tl!("Import Etabs Access/XML Data")).id(egui::Id::new("cadcraft-prs-import")).open(&mut open).default_size(vec2(650.0, 340.0)).show(ctx, |ui| {
-        let etabs = app.session.netlpc.prs.etabs.as_ref();
-        ui.horizontal_wrapped(|ui| {
-            for (i, name) in ["Column Forces", "Frame Section Assignments", "Frame Section Properties", "Control Parameters", "Pier Forces", "Pier Section Properties"].iter().enumerate() {
-                ui.selectable_value(&mut tab, i, *name);
-            }
-        });
-        ui.separator();
-        let table = etabs.and_then(|e| cadcraft_engine::cmd::netlpc::prs::tabs(e)[tab].1);
-        egui::ScrollArea::both().max_height(240.0).auto_shrink([false, false]).show(ui, |ui| {
-            if let Some(t) = table {
-                egui::Grid::new(("prs-table", tab)).striped(true).show(ui, |ui| {
-                    for f in &t.fields {
-                        ui.strong(f);
-                    }
-                    ui.end_row();
-                    // A long table shows its first rows; all of them are used.
-                    for r in t.rows.iter().take(2000) {
-                        for v in r {
-                            ui.label(v);
+    egui::Window::new(crate::tl!("Import Etabs Access/XML Data"))
+        .id(egui::Id::new("cadcraft-prs-import"))
+        .open(&mut open)
+        .default_size(vec2(650.0, 340.0))
+        .centered(ctx)
+        .show(ctx, |ui| {
+            let etabs = app.session.netlpc.prs.etabs.as_ref();
+            ui.horizontal_wrapped(|ui| {
+                for (i, name) in [
+                    "Column Forces",
+                    "Frame Section Assignments",
+                    "Frame Section Properties",
+                    "Control Parameters",
+                    "Pier Forces",
+                    "Pier Section Properties",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    ui.selectable_value(&mut tab, i, *name);
+                }
+            });
+            ui.separator();
+            let table = etabs.and_then(|e| cadcraft_engine::cmd::netlpc::prs::tabs(e)[tab].1);
+            egui::ScrollArea::both().max_height(240.0).auto_shrink([false, false]).show(ui, |ui| {
+                if let Some(t) = table {
+                    egui::Grid::new(("prs-table", tab)).striped(true).show(ui, |ui| {
+                        for f in &t.fields {
+                            ui.strong(f);
                         }
                         ui.end_row();
+                        // A long table shows its first rows; all of them are used.
+                        for r in t.rows.iter().take(2000) {
+                            for v in r {
+                                ui.label(v);
+                            }
+                            ui.end_row();
+                        }
+                    });
+                    if t.rows.len() > 2000 {
+                        ui.label(crate::tf!("{n} rows in all", n = t.rows.len()));
                     }
-                });
-                if t.rows.len() > 2000 {
-                    ui.label(crate::tf!("{n} rows in all", n = t.rows.len()));
                 }
+            });
+            if let Some(n) = &notice {
+                ui.label(RichText::new(n.as_str()).color(crate::theme::Tokens::get().warn));
             }
+            ui.horizontal(|ui| {
+                load = ui.button(crate::tl!("Lấy dữ liệu")).clicked();
+                rec = ui.button(crate::tl!("Rec/Cir Column")).clicked();
+                general = ui.button(crate::tl!("General Column")).clicked();
+                ui.label(crate::tl!("Phiên bản ETABS:"));
+                ui.label(etabs.map_or("---", |e| e.version.as_str()));
+                ui.label(crate::tl!("Đơn vị:"));
+                ui.label(etabs.map_or("---", |e| e.units.as_str()));
+                help = ui.button(crate::tl!("Hướng dẫn")).clicked();
+            });
         });
-        if let Some(n) = &notice {
-            ui.label(RichText::new(n.as_str()).color(crate::theme::Tokens::get().warn));
-        }
-        ui.horizontal(|ui| {
-            load = ui.button(crate::tl!("Lấy dữ liệu")).clicked();
-            rec = ui.button(crate::tl!("Rec/Cir Column")).clicked();
-            general = ui.button(crate::tl!("General Column")).clicked();
-            ui.label(crate::tl!("Phiên bản ETABS:"));
-            ui.label(etabs.map_or("---", |e| e.version.as_str()));
-            ui.label(crate::tl!("Đơn vị:"));
-            ui.label(etabs.map_or("---", |e| e.units.as_str()));
-            help = ui.button(crate::tl!("Hướng dẫn")).clicked();
-        });
-    });
     app.prs.tab = tab;
     app.prs.import = open;
     if help {
@@ -176,7 +197,10 @@ fn import(app: &mut CadApp, ctx: &egui::Context) {
     if load && let Some(path) = app.services.open_file(&crate::ETABS_FILE) {
         app.prs.notice = None;
         match app.run("prs", json!({"load": path})) {
-            Ok(_) => app.prs.notice = Some(crate::tl!("Dữ liệu sẵn sàng, chọn Rec/Cir Column hoặc General Column để xuất dữ liệu dạng tương ứng").to_string()),
+            Ok(_) => {
+                app.prs.notice =
+                    Some(crate::tl!("Dữ liệu sẵn sàng, chọn Rec/Cir Column hoặc General Column để xuất dữ liệu dạng tương ứng").to_string())
+            }
             Err(e) => {
                 app.session.echo(e.clone());
                 app.prs.notice = Some(e);
@@ -195,47 +219,52 @@ fn forces(app: &mut CadApp, ctx: &egui::Context) {
     let mut open = true;
     let (mut filter, mut copy) = (false, false);
     let mut filters = app.prs.filters.clone();
-    egui::Window::new(crate::tl!("Prokon data forces")).id(egui::Id::new("cadcraft-prs-forces")).open(&mut open).default_size(vec2(730.0, 340.0)).show(ctx, |ui| {
-        let Some(f) = app.session.netlpc.prs.forces.as_ref() else { return };
-        let choices = f.choices();
-        ui.horizontal(|ui| {
-            let labels = [crate::tl!("Tiết diện:"), crate::tl!("Tên cột:"), crate::tl!("Tầng:"), crate::tl!("Tổ hợp:")];
-            for (i, label) in labels.into_iter().enumerate() {
-                ui.label(label);
-                crate::fit::line(ui, &mut filters[i], 80.0);
-                egui::ComboBox::from_id_salt(("prs-filter", i)).width(16.0).selected_text("").show_ui(ui, |ui| {
-                    for c in std::iter::once(cadcraft_engine::cmd::netlpc::prs::ALL).chain(choices[i].iter().map(String::as_str)) {
-                        if ui.selectable_label(filters[i] == c, c).clicked() {
-                            filters[i] = c.to_string();
+    egui::Window::new(crate::tl!("Prokon data forces"))
+        .id(egui::Id::new("cadcraft-prs-forces"))
+        .open(&mut open)
+        .default_size(vec2(730.0, 340.0))
+        .centered(ctx)
+        .show(ctx, |ui| {
+            let Some(f) = app.session.netlpc.prs.forces.as_ref() else { return };
+            let choices = f.choices();
+            ui.horizontal(|ui| {
+                let labels = [crate::tl!("Tiết diện:"), crate::tl!("Tên cột:"), crate::tl!("Tầng:"), crate::tl!("Tổ hợp:")];
+                for (i, label) in labels.into_iter().enumerate() {
+                    ui.label(label);
+                    crate::fit::line(ui, &mut filters[i], 80.0);
+                    egui::ComboBox::from_id_salt(("prs-filter", i)).width(16.0).selected_text("").show_ui(ui, |ui| {
+                        for c in std::iter::once(cadcraft_engine::cmd::netlpc::prs::ALL).chain(choices[i].iter().map(String::as_str)) {
+                            if ui.selectable_label(filters[i] == c, c).clicked() {
+                                filters[i] = c.to_string();
+                            }
                         }
-                    }
-                });
-            }
-            filter = ui.button(crate::tl!("Lọc")).clicked();
-            copy = ui.button(crate::tl!("Sao chép")).clicked();
-        });
-        let shown = f.visible();
-        let heads = [crate::tl!("Trường hợp"), crate::tl!("Mô tả"), "P", "MXtop", "MYtop", "MXbot", "MYbot"];
-        egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-            egui::Grid::new("prs-forces").striped(true).show(ui, |ui| {
-                ui.label("");
-                for h in heads {
-                    ui.strong(h);
+                    });
                 }
-                ui.end_row();
-                for (n, &i) in shown.iter().enumerate() {
-                    let (a, b, head) = f.columns(i, n);
-                    ui.label(head);
-                    ui.label(a);
-                    ui.label(b);
-                    for v in f.rows[i].values {
-                        ui.label(cadcraft_engine::cmd::netlpc::number_text(v));
+                filter = ui.button(crate::tl!("Lọc")).clicked();
+                copy = ui.button(crate::tl!("Sao chép")).clicked();
+            });
+            let shown = f.visible();
+            let heads = [crate::tl!("Trường hợp"), crate::tl!("Mô tả"), "P", "MXtop", "MYtop", "MXbot", "MYbot"];
+            egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+                egui::Grid::new("prs-forces").striped(true).show(ui, |ui| {
+                    ui.label("");
+                    for h in heads {
+                        ui.strong(h);
                     }
                     ui.end_row();
-                }
+                    for (n, &i) in shown.iter().enumerate() {
+                        let (a, b, head) = f.columns(i, n);
+                        ui.label(head);
+                        ui.label(a);
+                        ui.label(b);
+                        for v in f.rows[i].values {
+                            ui.label(cadcraft_engine::cmd::netlpc::number_text(v));
+                        }
+                        ui.end_row();
+                    }
+                });
             });
         });
-    });
     app.prs.filters = filters.clone();
     app.prs.forces = open;
     if filter && let Some(f) = app.session.netlpc.prs.forces.as_mut() {
@@ -250,19 +279,24 @@ fn help(app: &mut CadApp, ctx: &egui::Context) {
     let mut open = true;
     let id = egui::Id::new("cadcraft-prs-help-tab");
     let mut tab = ctx.data(|d| d.get_temp::<usize>(id)).unwrap_or(1);
-    egui::Window::new(crate::tl!("Hướng dẫn")).id(egui::Id::new("cadcraft-prs-help")).open(&mut open).default_size(vec2(600.0, 260.0)).show(ctx, |ui| {
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut tab, 0, crate::tl!("Etabs 9.7.4"));
-            ui.selectable_value(&mut tab, 1, crate::tl!("Etabs 2016"));
+    egui::Window::new(crate::tl!("Hướng dẫn"))
+        .id(egui::Id::new("cadcraft-prs-help"))
+        .open(&mut open)
+        .default_size(vec2(600.0, 260.0))
+        .centered(ctx)
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut tab, 0, crate::tl!("Etabs 9.7.4"));
+                ui.selectable_value(&mut tab, 1, crate::tl!("Etabs 2016"));
+            });
+            ui.separator();
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.label(RichText::new(if tab == 0 { HELP_9 } else { HELP_2016 }).size(14.0));
+                if tab == 0 {
+                    ui.label(crate::tl!("UbotCAD reads the XML export only: export the same tables as XML."));
+                }
+            });
         });
-        ui.separator();
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.label(RichText::new(if tab == 0 { HELP_9 } else { HELP_2016 }).size(14.0));
-            if tab == 0 {
-                ui.label(crate::tl!("UbotCAD reads the XML export only: export the same tables as XML."));
-            }
-        });
-    });
     ctx.data_mut(|d| d.insert_temp(id, tab));
     app.prs.help = open;
 }

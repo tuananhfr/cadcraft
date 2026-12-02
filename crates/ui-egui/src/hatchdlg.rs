@@ -2,6 +2,7 @@
 //! dialog (HATCHEDIT, double-click): one window in two modes. It never edits the drawing itself:
 //! picks go through HATCHPICK, and OK runs one HATCH, GRADIENT or HATCHEDIT call.
 
+use crate::popup::Centered as _;
 use cadcraft_color::Color;
 use cadcraft_doc::{Drawing, EntityKind, Handle, Space};
 use cadcraft_engine::{HatchPicks, PickMode};
@@ -487,7 +488,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     }
     let title = if st.edit.is_empty() { crate::tl!("Hatch and Gradient") } else { crate::tl!("Hatch Edit") };
     let mut action = Action::None;
-    egui::Window::new(title).id(egui::Id::new("hatch_dialog")).open(open).collapsible(false).resizable(false).show(ctx, |ui| {
+    egui::Window::new(title).id(egui::Id::new("hatch_dialog")).open(open).collapsible(false).resizable(false).centered(ctx).show(ctx, |ui| {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
                 ui.set_width(340.0);

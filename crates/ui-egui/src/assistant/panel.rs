@@ -1,4 +1,4 @@
-//! The "Trợ lý AI" panel (View ▸ Trợ lý AI, or the status bar's AI button): the chat list, the open
+//! The "Pi Cad" panel (View ▸ Pi Cad, or the status bar's AI button): the chat list, the open
 //! chat with its tool steps, files and approval cards, and the input. Everything it shows comes
 //! from the host each frame; what the user does goes back to the host, which answers later.
 
@@ -64,7 +64,7 @@ pub struct State {
     parsed: HashMap<u64, Rc<Vec<Block>>>,
     pub(crate) pointing: pointing::Pointing,
     pub(super) review: review::Review,
-    /// The input takes the keys the next time the panel draws (after "Hỏi Trợ lý AI về chỗ này").
+    /// The input takes the keys the next time the panel draws (after "Hỏi Pi Cad về chỗ này").
     pub(super) focus_input: bool,
     /// Files added to the next message, in the order added.
     drafts: Vec<DraftFile>,
@@ -338,7 +338,7 @@ fn viewer_window(ctx: &egui::Context, app: &mut CadApp, state: &mut State, host:
 
 pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     let Some(host) = app.services.assistant.clone() else {
-        ui.add(egui::Label::new(crate::tl!("Trợ lý AI không có trong bản dựng này.")).wrap());
+        ui.add(egui::Label::new(crate::tl!("Pi Cad không có trong bản dựng này.")).wrap());
         return;
     };
     keep_draft_with_tab(app);

@@ -104,7 +104,7 @@ pub fn entries(app: &CadApp) -> Vec<Vec<Entry>> {
     push(&mut groups, first);
     let in_model = app.session.state().is_ok_and(|st| st.space == Space::Model);
     if in_model && crate::assistant::panel::connected(app) {
-        let label = crate::tl!("Hỏi Trợ lý AI về chỗ này").to_string();
+        let label = crate::tl!("Hỏi Pi Cad về chỗ này").to_string();
         groups.push(vec![Entry::Item { label, id: ASK_AI.into(), shortcut: None, enabled: true }]);
     }
     // In the Block Editor: save the block or go back to the drawing.
@@ -377,7 +377,7 @@ mod tests {
     use crate::assistant::panel::tests::{app_with_drawing, online};
 
     fn asks_ai(app: &CadApp) -> bool {
-        entries(app).iter().flatten().any(|e| matches!(e, Entry::Item { id, label, .. } if id == ASK_AI && label == "Hỏi Trợ lý AI về chỗ này"))
+        entries(app).iter().flatten().any(|e| matches!(e, Entry::Item { id, label, .. } if id == ASK_AI && label == "Hỏi Pi Cad về chỗ này"))
     }
 
     #[test]

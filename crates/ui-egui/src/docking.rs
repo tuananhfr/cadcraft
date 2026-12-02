@@ -55,7 +55,7 @@ impl Panel {
             Self::Lisp => crate::tl!("LISP"),
             Self::Blocks => crate::tl!("Blocks"),
             Self::History => crate::tl!("Command History"),
-            Self::Assistant => crate::tl!("Trợ lý AI"),
+            Self::Assistant => crate::tl!("Pi Cad"),
         }
     }
     fn default_side(self) -> Zone {

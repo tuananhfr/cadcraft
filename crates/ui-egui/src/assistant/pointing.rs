@@ -1,4 +1,4 @@
-//! What the user points the AI at from the "Trợ lý AI" panel: the points and regions AIPICK picked
+//! What the user points the AI at from the "Pi Cad" panel: the points and regions AIPICK picked
 //! on the drawing in view and that drawing's selection, shown as chips above the input.
 
 use cadcraft_engine::doc::{Handle, Space};
@@ -92,7 +92,7 @@ pub(super) fn resume(app: &mut CadApp) {
     }
 }
 
-/// The canvas menu's "Hỏi Trợ lý AI về chỗ này": the right-clicked point `at` becomes a chip (the
+/// The canvas menu's "Hỏi Pi Cad về chỗ này": the right-clicked point `at` becomes a chip (the
 /// selection chip already covers the selected objects), and the panel opens with the input focused.
 pub fn ask_about(app: &mut CadApp, at: Option<Vec2>) {
     let tab = app.session.state().ok().map(|st| st.uid);

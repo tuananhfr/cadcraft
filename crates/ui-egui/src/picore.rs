@@ -1,6 +1,7 @@
 //! Help ▸ Connect to pi-core…: the user's pi-core assistant draws in a tab of this app. The host
 //! pairs and holds the connection ([`PicoreHost`]); the portable UI never makes network requests.
 
+use crate::popup::Centered as _;
 use serde_json::{Value, json};
 
 use crate::CadApp;
@@ -92,7 +93,7 @@ pub fn drawing(app: &mut CadApp, tab: Option<u64>) {
 }
 
 fn waiting_text(command: &str) -> String {
-    crate::tf!("Trợ lý AI đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.", command = command)
+    crate::tf!("Pi Cad đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để Pi Cad vẽ tiếp.", command = command)
 }
 
 /// pi-core's request was refused because the user's `command` (or `LISP`) is in progress: the
@@ -147,20 +148,26 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let status = host.status();
     let linked = linked(&status);
     let address = app.picore.address.get_or_insert_with(|| host.server());
-    egui::Window::new(crate::tl!("pi-core Assistant")).id(egui::Id::new(DIALOG)).open(open).default_width(420.0).collapsible(false).show(ctx, |ui| {
-        ui.label(crate::tl!("Your pi-core assistant can draw in a tab of UbotCAD. Your browser opens pi-core to confirm this computer."));
-        ui.label(crate::tl!("Server address"));
-        ui.add_enabled(!linked, egui::TextEdit::singleline(address).desired_width(f32::INFINITY));
-        ui.label(status_text(&status));
-        ui.separator();
-        if linked {
-            if ui.button(crate::tl!("Disconnect")).clicked() {
-                host.disconnect();
+    egui::Window::new(crate::tl!("pi-core Assistant"))
+        .id(egui::Id::new(DIALOG))
+        .open(open)
+        .default_width(420.0)
+        .collapsible(false)
+        .centered(ctx)
+        .show(ctx, |ui| {
+            ui.label(crate::tl!("Your pi-core assistant can draw in a tab of UbotCAD. Your browser opens pi-core to confirm this computer."));
+            ui.label(crate::tl!("Server address"));
+            ui.add_enabled(!linked, egui::TextEdit::singleline(address).desired_width(f32::INFINITY));
+            ui.label(status_text(&status));
+            ui.separator();
+            if linked {
+                if ui.button(crate::tl!("Disconnect")).clicked() {
+                    host.disconnect();
+                }
+            } else if ui.add_enabled(!address.trim().is_empty(), egui::Button::new(crate::tl!("Connect"))).clicked() {
+                host.connect(address.trim());
             }
-        } else if ui.add_enabled(!address.trim().is_empty(), egui::Button::new(crate::tl!("Connect"))).clicked() {
-            host.connect(address.trim());
-        }
-    });
+        });
 }
 
 #[cfg(test)]
@@ -292,7 +299,7 @@ mod tests {
         assert_eq!(vietnamese, "AI (pi-core) đang vẽ trong A.dwg…");
     }
 
-    const WAITING_LINE: &str = "Trợ lý AI đang chờ bạn xong lệnh LINE. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.";
+    const WAITING_LINE: &str = "Pi Cad đang chờ bạn xong lệnh LINE. Làm xong lệnh hoặc nhấn Esc để Pi Cad vẽ tiếp.";
 
     /// A drawing with the user's LINE waiting for a point.
     fn user_in_line() -> CadApp {

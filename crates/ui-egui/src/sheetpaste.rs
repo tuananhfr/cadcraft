@@ -4,6 +4,7 @@
 //! table of the text only — and how large. The choice is remembered per user and device (the
 //! host's preferences); PASTESPEC asks again and pastes the last cells the new way.
 
+use crate::popup::Centered as _;
 use cadcraft_engine::cmd::clipboard::rich::{PasteAs, PastePrefs, PasteScale};
 use egui::RichText;
 use serde_json::json;
@@ -41,6 +42,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         .open(open)
         .resizable(false)
         .collapsible(false)
+        .centered(ctx)
         .show(ctx, |ui| {
             if let Some((text, _)) = &app.session.sheet_source {
                 let rows = text.lines().count();

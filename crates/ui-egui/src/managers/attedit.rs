@@ -1,6 +1,7 @@
 //! The Enhanced Attribute Editor (EATTEDIT, ATTEDIT, double-click): one block reference's
 //! attribute values in a table, applied with ATTEDIT so the change is one undo step.
 
+use crate::popup::Centered as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use cadcraft_engine::doc::{EntityKind, Handle};
@@ -61,6 +62,7 @@ pub(super) fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> 
         .open(open)
         .default_size(vec2(460.0, 320.0))
         .resizable(true)
+        .centered(ctx)
         .show(ctx, |ui| {
             ui.label(RichText::new(crate::tf!("Block: {name}", name = block)).strong());
             ui.separator();

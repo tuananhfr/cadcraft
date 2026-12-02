@@ -195,7 +195,7 @@ fn assistant_panel_is_on_demand_and_docks_right() {
     assert_eq!(Panel::Assistant.id(), "assistant");
     assert_eq!(Panel::parse("assistant"), Ok(Panel::Assistant));
     assert_eq!(serde_json::from_value::<Panel>(json!("assistant")).ok(), Some(Panel::Assistant));
-    assert_eq!(Panel::Assistant.label(), "Trợ lý AI");
+    assert_eq!(Panel::Assistant.label(), "Pi Cad");
     assert!(Panel::ON_DEMAND.contains(&Panel::Assistant));
     assert!(!Panel::ALL.contains(&Panel::Assistant));
     assert!(!view_item(&CadApp::new(Session::empty(), Services::default())), "the web and builds without pi-core have no item");
@@ -224,14 +224,14 @@ fn the_status_bar_button_shows_the_panel() {
     let mut h =
         Harness::builder().with_size(vec2(1366.0, 200.0)).build_ui_state(|ui, app: &mut CadApp| crate::chrome::status_bar(app, ui), app_with(&fake));
     h.run_steps(2);
-    h.get_by_label("Trợ lý AI").click();
+    h.get_by_label("Pi Cad").click();
     h.run_steps(2);
     assert!(h.state().ui.docking.layout.contains(&Panel::Assistant));
     let mut plain = Harness::builder()
         .with_size(vec2(1366.0, 200.0))
         .build_ui_state(|ui, app: &mut CadApp| crate::chrome::status_bar(app, ui), CadApp::new(Session::empty(), Services::default()));
     plain.run_steps(2);
-    assert!(plain.query_by_label("Trợ lý AI").is_none());
+    assert!(plain.query_by_label("Pi Cad").is_none());
 }
 
 #[test]
@@ -1766,7 +1766,7 @@ fn the_banner_cancels_the_users_command() {
     assert!(app.cmdline("line").is_none());
     crate::picore::waiting(&mut app, "LINE");
     let mut h = harness(app, 400.0);
-    assert!(h.query_by_label("Trợ lý AI đang chờ bạn xong lệnh LINE. Làm xong lệnh hoặc nhấn Esc để trợ lý vẽ tiếp.").is_some());
+    assert!(h.query_by_label("Pi Cad đang chờ bạn xong lệnh LINE. Làm xong lệnh hoặc nhấn Esc để Pi Cad vẽ tiếp.").is_some());
     h.get_by_label("Huỷ lệnh của tôi").click();
     h.run_steps(2);
     assert!(!h.state().session.prompting());

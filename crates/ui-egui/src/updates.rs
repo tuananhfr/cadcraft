@@ -1,4 +1,5 @@
 //! Update checks are host services; the portable UI never performs network requests.
+use crate::popup::Centered as _;
 use serde_json::{Value, json};
 
 use crate::CadApp;
@@ -153,38 +154,44 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         return;
     };
     let status = host.status();
-    egui::Window::new(crate::tl!("Software Updates")).id(egui::Id::new(DIALOG)).open(open).default_width(440.0).collapsible(false).show(ctx, |ui| {
-        ui.label(crate::tf!("Version {version}", version = env!("CARGO_PKG_VERSION")));
-        match &status {
-            Status::Idle => {}
-            Status::Checking => {
-                ui.spinner();
-                ui.label(crate::tl!("Checking for updates..."));
-            }
-            Status::Current => {
-                ui.label(crate::tl!("You're up to date."));
-            }
-            Status::Unpublished => {
-                ui.label(crate::tl!("No desktop update has been published yet."));
-            }
-            Status::Failed => {
-                ui.label(crate::tl!("Could not check for updates. Please try again."));
-            }
-            Status::Available(release) => {
-                // Only the versions: release notes and download size are left out on purpose.
-                ui.label(crate::tf!("Version {version} is available.", version = release.version));
-                if host.can_install() {
-                    install_controls(app, ui, host.as_ref(), release);
-                } else {
-                    ui.hyperlink_to(crate::tl!("Download Update"), &release.url);
-                    ui.label(crate::tl!("Save your drawings before running the installer."));
+    egui::Window::new(crate::tl!("Software Updates"))
+        .id(egui::Id::new(DIALOG))
+        .open(open)
+        .default_width(440.0)
+        .collapsible(false)
+        .centered(ctx)
+        .show(ctx, |ui| {
+            ui.label(crate::tf!("Version {version}", version = env!("CARGO_PKG_VERSION")));
+            match &status {
+                Status::Idle => {}
+                Status::Checking => {
+                    ui.spinner();
+                    ui.label(crate::tl!("Checking for updates..."));
+                }
+                Status::Current => {
+                    ui.label(crate::tl!("You're up to date."));
+                }
+                Status::Unpublished => {
+                    ui.label(crate::tl!("No desktop update has been published yet."));
+                }
+                Status::Failed => {
+                    ui.label(crate::tl!("Could not check for updates. Please try again."));
+                }
+                Status::Available(release) => {
+                    // Only the versions: release notes and download size are left out on purpose.
+                    ui.label(crate::tf!("Version {version} is available.", version = release.version));
+                    if host.can_install() {
+                        install_controls(app, ui, host.as_ref(), release);
+                    } else {
+                        ui.hyperlink_to(crate::tl!("Download Update"), &release.url);
+                        ui.label(crate::tl!("Save your drawings before running the installer."));
+                    }
                 }
             }
-        }
-        if ui.add_enabled(status != Status::Checking, egui::Button::new(crate::tl!("Check for Updates"))).clicked() {
-            host.check();
-        }
-    });
+            if ui.add_enabled(status != Status::Checking, egui::Button::new(crate::tl!("Check for Updates"))).clicked() {
+                host.check();
+            }
+        });
 }
 
 #[cfg(test)]

@@ -1,3 +1,4 @@
+use crate::popup::Centered as _;
 use std::collections::BTreeSet;
 
 use serde_json::Value;
@@ -101,6 +102,7 @@ pub fn show_conflict_dialog(ctx: &egui::Context, app: &mut CadApp) {
         .id(egui::Id::new("workspace_sync_conflict"))
         .collapsible(false)
         .default_width(560.0)
+        .centered(ctx)
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                 egui::Grid::new("workspace_conflicting_fields").striped(true).show(ui, |ui| {

@@ -6,6 +6,7 @@
 //! Every edit runs an engine command (`parameters {name, expr}` / `{delete}`); this module only
 //! draws and collects input.
 
+use crate::popup::Centered as _;
 use cadcraft_doc::{ConstraintKind, DistAxis, Drawing, EntityKind, GeomRef, Handle, Sub};
 use cadcraft_geom::Vec2;
 use egui::{Color32, Pos2, Rect, Sense, Shape, Stroke, pos2, vec2};
@@ -582,6 +583,7 @@ pub fn parameters_dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool)
         .open(open)
         .default_size(vec2(560.0, 300.0))
         .resizable(true)
+        .centered(ctx)
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 if ui.button(crate::tl!("ƒx  New User Parameter")).on_hover_text(crate::tl!("Creates a user parameter")).clicked() {

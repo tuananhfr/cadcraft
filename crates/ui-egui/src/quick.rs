@@ -1,6 +1,7 @@
 //! Quick Select (QSELECT dialog → the engine `qselect` command) and the Quick Properties
 //! palette shown near the cursor while objects are selected and QPMODE is on.
 
+use crate::popup::Centered as _;
 use cadcraft_doc::{EntityKind, Handle};
 use egui::{Pos2, RichText, vec2};
 use serde_json::{Value, json};
@@ -92,6 +93,7 @@ pub fn qselect_dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         .collapsible(false)
         .resizable(false)
         .default_width(380.0)
+        .centered(ctx)
         .show(ctx, |ui| {
             egui::Grid::new("qs_grid").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
                 ui.label(crate::tl!("Apply to:"));

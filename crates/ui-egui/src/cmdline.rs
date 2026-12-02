@@ -1182,7 +1182,10 @@ mod history_translation_tests {
                 _ => {}
             }
         }
-        let long = format!("Xref \"2021.02.03. Xref MB khoi lop hoc\" not loaded: C:\\Users\\Eternal\\Desktop\\{}\\MB.dwg", "KHỐI LỚP HỌC- MẦM NON\\".repeat(6));
+        let long = format!(
+            "Xref \"2021.02.03. Xref MB khoi lop hoc\" not loaded: C:\\Users\\Eternal\\Desktop\\{}\\MB.dwg",
+            "KHỐI LỚP HỌC- MẦM NON\\".repeat(6)
+        );
         let mut app = CadApp::new(cadcraft_engine::Session::empty(), crate::Services::default());
         app.session.echo("Xref short line");
         app.session.echo(long.clone());

@@ -1,6 +1,7 @@
 //! A chat picture in its own window: wheel zoom about the cursor, drag to pan, "Vừa khung",
 //! "Lưu ảnh…" and "Đặt làm ảnh nền".
 
+use crate::popup::Centered as _;
 use egui::{Color32, Pos2, Rect, Sense, Vec2, vec2};
 
 const MIN_ZOOM: f32 = 0.1;
@@ -62,6 +63,7 @@ pub(super) fn show(ctx: &egui::Context, viewer: &mut Viewer, texture: Option<&eg
         .default_size(vec2(640.0, 480.0))
         .resizable(true)
         .collapsible(false)
+        .centered(ctx)
         .show(ctx, |ui| {
             let mut refit = false;
             ui.horizontal_wrapped(|ui| {
