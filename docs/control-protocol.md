@@ -17,13 +17,15 @@ Without the variable no token is asked for.
 
 For a program driving the app (a cost estimate checking its quantities), `engine.execute` runs:
 
-- `drawing.goto {handles} | {layer, space?} | {layout} | {window, space?}`: switches to the space
+- `drawing.goto {handles} | {layer, window?, space?} | {layout} | {window, space?}`: switches to the space
   that holds the objects (a layout too), selects all of them — no cap — and zooms to them. The
-  reply says `missing` (handles in no space) and `elsewhere` (in another space).
+  reply says `missing` (handles in no space) and `elsewhere` (in another space). A layer with a
+  `window` takes only its objects crossing it (a quantity line's floor band).
 - `takeoff.selection {handles?} | {layer, space?} | {}` (the current selection): per layer the
   objects, the length of their curves and the area of what is closed (hatches and regions by their
   islands), blocks by their own name (dynamic blocks too, arrays by copy), with `units` and `factor`
-  (metres per drawing unit).
+  (metres per drawing unit). `objects: true` adds `handles`, every object measured, for the line's
+  evidence.
 - `session.events {after?}`: what happened since event `after`: so far `saved` with the `path` and
   `from` (the file before) and the `command` (`save`, `saveas`), so the program learns of a Save As
   to another file.

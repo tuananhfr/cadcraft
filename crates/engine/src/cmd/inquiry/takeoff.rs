@@ -15,7 +15,8 @@ use crate::cmd::curves::Chain;
 use crate::{Result, Session};
 
 const CMD: &str = "takeoff.selection";
-pub(super) const PARAMS: &str = "{handles?: [hex]} | {layer, space?: current (default) | model | <layout>} | {} (the current selection) → \
+pub(super) const PARAMS: &str = "{handles?: [hex]} | {layer, space?: current (default) | model | <layout>} | {} (the current selection), objects?: bool (default false: \
+                                 also `handles`, every object measured) → \
                                  {units, factor (metres per drawing unit; null when the unit is unknown), objects, layers: [{layer, objects, \
                                  length, area, closed}], total: {objects, length, area, closed}, blocks: [{name, count}] (dynamic blocks by \
                                  their own name; arrays count each copy), unmeasured: [{type, count}], missing: [hex]}: lengths and areas in \
@@ -84,6 +85,7 @@ pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let layer = text("layer")?;
     let space = text("space")?;
+    let listed = given("objects").map_or(Ok(false), |v| v.as_bool().ok_or_else(|| bad(CMD, "`objects` must be true or false")))?;
     if layer.is_some() && given("handles").is_some() {
         return Err(bad(CMD, "give `handles` or `layer`, not both"));
     }
@@ -144,7 +146,7 @@ pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let mut blocks: Vec<(String, u64)> = blocks.into_iter().collect();
     blocks.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let units = super::profile::units_name(d);
-    Ok(json!({
+    let mut reply = json!({
         "units": units,
         "factor": metres_per_unit(units),
         "objects": total.objects,
@@ -153,7 +155,12 @@ pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
         "blocks": blocks.into_iter().map(|(name, count)| json!({ "name": name, "count": count })).collect::<Vec<_>>(),
         "unmeasured": unmeasured.into_iter().map(|(ty, count)| json!({ "type": ty, "count": count })).collect::<Vec<_>>(),
         "missing": missing,
-    }))
+    });
+    if listed {
+        // The objects measured, for a quantity line's evidence: which ones this figure is.
+        reply["handles"] = json!(objects.iter().map(|e| e.handle.hex()).collect::<Vec<_>>());
+    }
+    Ok(reply)
 }
 
 #[cfg(test)]
@@ -184,6 +191,9 @@ mod tests {
         let r = s.execute("takeoff.selection", &json!({ "handles": hex })).unwrap();
         assert_eq!(r["objects"], 3);
         assert_eq!(r["missing"], json!(["FFFFF"]));
+        assert!(r.get("handles").is_none());
+        let r = s.execute("takeoff.selection", &json!({ "layer": "tuong", "objects": true })).unwrap();
+        assert_eq!(r["handles"].as_array().map(Vec::len), Some(2), "{r}");
         // A new drawing is in inches until INSUNITS says otherwise.
         assert_eq!(r["units"], "in");
         assert_eq!(r["factor"], 0.0254);

@@ -10,8 +10,9 @@ use crate::cmd::{bad, find_command, point_value};
 use crate::{Result, Session};
 
 const CMD: &str = "drawing.goto";
-pub(super) const PARAMS: &str = "{handles: [hex]} | {layer, space?: current (default; when the layer has nothing there, the first space that has) | \
-                                 model | <layout>} | {layout: name} | {window: [[x,y],[x,y]], space?} (exactly one), select?: bool (default true) \
+pub(super) const PARAMS: &str = "{handles: [hex]} | {layer, window?: [[x,y],[x,y]] (only what crosses it), space?: current (default; when the layer \
+                                 has nothing there, the first space that has) | model | <layout>} | {layout: name} | {window: [[x,y],[x,y]], space?} \
+                                 (exactly one, a layer with its window), select?: bool (default true) \
                                  → {space: \"Model\" | layout, selected, missing: [hex] (handles in no space), elsewhere: [hex] (handles in \
                                  another space than the one shown)}: switches to the space holding the objects, selects all of them and zooms \
                                  to them";
@@ -40,9 +41,25 @@ fn spaces(d: &Drawing) -> Vec<Space> {
     std::iter::once(Space::Model).chain(d.layouts.iter().map(|l| Space::Paper(l.name.clone()))).collect()
 }
 
-/// The objects of `space` on `layer` (any case).
-fn on_layer(d: &Drawing, space: &Space, layer: &str) -> Vec<Handle> {
-    d.space(space).map(|st| st.iter().filter(|e| e.common.layer.eq_ignore_ascii_case(layer)).map(|e| e.handle).collect()).unwrap_or_default()
+/// The objects of `space` on `layer` (any case), only those crossing `window` when one is given.
+fn on_layer(d: &Drawing, space: &Space, layer: &str, window: Option<Bounds2>) -> Vec<Handle> {
+    match window {
+        Some(bx) => crate::select::select_window(d, space, bx, true)
+            .into_iter()
+            .filter(|h| d.entity(*h).is_some_and(|e| e.common.layer.eq_ignore_ascii_case(layer)))
+            .collect(),
+        None => d
+            .space(space)
+            .map(|st| st.iter().filter(|e| e.common.layer.eq_ignore_ascii_case(layer)).map(|e| e.handle).collect())
+            .unwrap_or_default(),
+    }
+}
+
+/// `window` as a box: two corner points.
+fn window_of(v: &Value) -> Result<Bounds2> {
+    let corners: Option<Vec<Vec2>> = v.as_array().filter(|a| a.len() == 2).and_then(|a| a.iter().map(point_value).collect());
+    let Some([a, b]) = corners.as_deref() else { return Err(bad(CMD, "`window` must be two corner points [[x0, y0], [x1, y1]]")) };
+    Ok(Bounds2::new(*a, *b))
 }
 
 /// Switch to `space` (as `layout.set`, which also clears the selection) unless it is current.
@@ -71,7 +88,9 @@ fn zoom_mode(s: &mut Session, mode: Value) -> Result<()> {
 pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let given = |k: &str| p.get(k).filter(|v| !v.is_null());
     let select = given("select").map_or(Ok(true), |v| v.as_bool().ok_or_else(|| bad(CMD, "`select` must be true or false")))?;
-    let asked = ["handles", "layer", "layout", "window"].iter().filter(|k| given(k).is_some()).count();
+    // A layer's window narrows the layer; it is not a second thing asked for.
+    let asked = ["handles", "layer", "layout", "window"].iter().filter(|k| given(k).is_some()).count()
+        - usize::from(given("layer").is_some() && given("window").is_some());
     if asked != 1 {
         return Err(bad(CMD, "give exactly one of `handles`, `layer`, `layout` or `window`"));
     }
@@ -104,6 +123,8 @@ pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
         elsewhere = by_space.into_iter().flat_map(|(_, v)| v).map(|h| h.hex()).collect();
         (space, picked)
     } else if let Some(layer) = text("layer")? {
+        let window = given("window").map(window_of).transpose()?;
+        let on_layer = |d: &Drawing, sp: &Space, layer: &str| on_layer(d, sp, layer, window);
         let d = s.doc()?;
         let wanted = space_param.as_deref().map(|n| named_space(d, n)).transpose()?.flatten();
         match wanted {
@@ -134,17 +155,15 @@ pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
         zoom_mode(s, json!({ "mode": "extents" }))?;
         return Ok(json!({ "space": space_name(&sp), "selected": 0, "missing": missing, "elsewhere": elsewhere }));
     } else {
-        let corners: Option<Vec<Vec2>> =
-            given("window").and_then(Value::as_array).filter(|a| a.len() == 2).and_then(|a| a.iter().map(point_value).collect());
-        let Some([a, b]) = corners.as_deref() else { return Err(bad(CMD, "`window` must be two corner points [[x0, y0], [x1, y1]]")) };
-        let (a, b) = (*a, *b);
+        let bx = window_of(given("window").unwrap_or(&Value::Null))?;
+        let (a, b) = (bx.min, bx.max);
         let sp = match space_param.as_deref() {
             Some(n) => named_space(s.doc()?, n)?.unwrap_or_else(|| s.space()),
             None => s.space(),
         };
         show(s, &sp)?;
         zoom_mode(s, json!({ "mode": "window", "p1": [a.x, a.y], "p2": [b.x, b.y] }))?;
-        let hs = if select { crate::select::select_window(s.doc()?, &sp, Bounds2::new(a, b), true) } else { Vec::new() };
+        let hs = if select { crate::select::select_window(s.doc()?, &sp, bx, true) } else { Vec::new() };
         let n = hs.len();
         if select {
             s.set_selection(hs);
@@ -201,5 +220,19 @@ mod tests {
         assert_eq!(r["selected"], 5100);
         assert_eq!(s.selection().len(), 5100);
         assert!(s.execute("drawing.goto", &json!({ "layer": "A", "layout": "B" })).is_err());
+    }
+
+    #[test]
+    fn a_layer_in_a_window_selects_only_what_crosses_it() {
+        let mut s = Session::new();
+        for i in 0..10 {
+            line(&mut s, "TUONG", f64::from(i) * 100.0);
+        }
+        line(&mut s, "COT", 0.0);
+        // Lines start at 0, 100, … 900, each 10 long: the window [-5, 205] crosses the first three.
+        let r = s.execute("drawing.goto", &json!({ "layer": "tuong", "window": [[-5, -5], [205, 5]], "space": "model" })).unwrap();
+        assert_eq!(r["found"], 3, "{r}");
+        assert_eq!(s.selection().len(), 3);
+        assert!(s.execute("drawing.goto", &json!({ "layer": "tuong", "window": [[0, 0]] })).is_err());
     }
 }
