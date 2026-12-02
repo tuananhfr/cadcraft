@@ -848,6 +848,7 @@ mod tests {
             commands: vec!["line".into()],
             undo_label: "LISP".into(),
             rolled_back: false,
+            blocked: Vec::new(),
         };
         append_lisp_audit(&dir, &record).unwrap();
         assert_eq!(std::fs::metadata(dir.join("lisp-audit.jsonl.1")).unwrap().len(), 5 * 1024 * 1024);

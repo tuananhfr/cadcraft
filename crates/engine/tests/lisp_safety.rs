@@ -111,10 +111,8 @@ fn sandbox_allows_writes_inside_roots() {
     assert_eq!(check_write(&path.to_string_lossy()).unwrap(), path);
     assert_eq!(check_write(&sandbox.root.to_string_lossy()).unwrap(), sandbox.root);
 
-    let outside = sandbox.base.join("read-only.txt");
-    std::fs::write(&outside, "read outside roots\n").unwrap();
-    let code = format!(r#"(progn (setq f (open {} "r")) (setq line (read-line f)) (close f) line)"#, quoted(&outside));
-    assert_eq!(eval(&mut session, &code)["value"], literal("read outside roots"));
+    let code = format!(r#"(progn (setq f (open {} "r")) (setq line (read-line f)) (close f) line)"#, quoted(&path));
+    assert_eq!(eval(&mut session, &code)["value"], literal("first"));
 
     let revoked = sandbox.root.join("revoked.txt");
     let result = eval(&mut session, &format!(r#"(setq f (open {} "w"))"#, quoted(&revoked)));
@@ -123,6 +121,73 @@ fn sandbox_allows_writes_inside_roots() {
     let result = eval(&mut session, r#"(progn (write-line "blocked at close" f) (close f))"#);
     assert!(result["output"].as_array().unwrap().iter().any(|line| line.as_str() == Some(refusal(&revoked).as_str())), "{result}");
     assert!(!revoked.exists());
+}
+
+fn read_refusal(path: &Path) -> String {
+    format!(
+        "LISP read blocked: {} is outside the allowed folders (the folders of the LISP files loaded, the support folder, the drawing's folder and LISPSANDBOX)",
+        path.display()
+    )
+}
+
+fn read_first_line(session: &mut Session, path: &Path) -> Value {
+    let code = format!(r#"(progn (setq f (open {} "r")) (if f (progn (setq line (read-line f)) (close f) line)))"#, quoted(path));
+    eval(session, &code)
+}
+
+#[test]
+fn sandbox_blocks_reads_outside_the_lisp_folders_and_audits_them() {
+    let sandbox = Sandbox::new("reads");
+    let mut session = setup();
+
+    // A routine reads data beside its own file (as LPC's tools do) and in the write folders.
+    let app = sandbox.base.join("app");
+    std::fs::create_dir(&app).unwrap();
+    std::fs::write(app.join("data.txt"), "beside the routine\n").unwrap();
+    let routine = "(defun c:readdata () (princ))";
+    let sha = cadcraft_engine::lisp::trust::source_sha(routine);
+    let was_approved = cadcraft_engine::lisp::trust::is_approved(&sha);
+    assert!(cadcraft_engine::lisp::trust::approve(&sha));
+    let loaded = session.lisp_load(&app.join("app.lsp").to_string_lossy(), routine, true);
+    if !was_approved {
+        cadcraft_engine::lisp::trust::revoke(&sha);
+    }
+    assert!(matches!(loaded, Ok(Some(Ok(_)))), "{loaded:?}");
+    assert_eq!(read_first_line(&mut session, &app.join("data.txt"))["value"], literal("beside the routine"));
+    std::fs::write(sandbox.root.join("in-root.txt"), "in a write folder\n").unwrap();
+    assert_eq!(read_first_line(&mut session, &sandbox.root.join("in-root.txt"))["value"], literal("in a write folder"));
+    // A missing file is still plain nil, with nothing to audit.
+    let audited = session.lisp_audit().len();
+    assert_eq!(read_first_line(&mut session, &app.join("absent.txt"))["value"], "nil");
+    assert_eq!(session.lisp_audit().len(), audited);
+
+    // Anything else on the disk is refused, reported and audited, and its contents never reach LISP.
+    let secret = sandbox.base.join("secret.txt");
+    std::fs::write(&secret, "do not read\n").unwrap();
+    let traversal = app.join("../secret.txt");
+    for path in [&secret, &traversal] {
+        let result = read_first_line(&mut session, path);
+        assert_eq!(result["value"], "nil", "{result}");
+        assert!(result["output"].as_array().unwrap().iter().any(|line| line.as_str() == Some(read_refusal(path).as_str())), "{result}");
+        let record = session.lisp_audit().pop().unwrap();
+        assert_eq!(record.blocked, vec![format!("open {}", path.display())]);
+        assert_eq!((record.created, record.modified, record.deleted), (0, 0, 0));
+    }
+    assert!(cadcraft_engine::lisp::sandbox::check_read(&secret.to_string_lossy(), std::slice::from_ref(&app)).is_err());
+    assert_eq!(
+        cadcraft_engine::lisp::sandbox::check_read(&app.join("data.txt").to_string_lossy(), std::slice::from_ref(&app)).unwrap(),
+        Some(app.join("data.txt"))
+    );
+}
+
+#[test]
+fn blocked_writes_are_audited() {
+    let sandbox = Sandbox::new("audit-writes");
+    let mut session = setup();
+    let outside = sandbox.base.join("out.txt");
+    blocked_open(&mut session, &outside, "w");
+    let record = session.lisp_audit().pop().unwrap();
+    assert_eq!(record.blocked, vec![format!("open {} \"w\"", outside.display())]);
 }
 
 #[cfg(unix)]

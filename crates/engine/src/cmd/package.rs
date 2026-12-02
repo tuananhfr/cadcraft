@@ -285,8 +285,7 @@ fn check_found(w: &mut Walk, subject: &str, stored: &str, found: &Path, host: Op
             format!("{stored}: the file is named {real}; a case-sensitive server would not find it"),
         ));
     }
-    let direct = crate::doc_path::resolve(stored.trim(), host).ok();
-    if direct.as_deref().is_some_and(|d| canonical(d) != canonical(found)) || direct.is_none() {
+    if load::found_by_name(stored, found, host, false) {
         w.issues.push(Issue::new(
             "XREF_PATH_FALLBACK",
             "warn",

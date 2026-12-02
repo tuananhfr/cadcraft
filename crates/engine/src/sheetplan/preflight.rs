@@ -91,9 +91,17 @@ pub fn preflight(d: &Drawing, plan: &mut SheetPlan, ctx: &PreflightContext<'_>) 
             let (severity, code) = match reference.status {
                 XrefStatus::NotFound | XrefStatus::Unresolved | XrefStatus::NotLoaded => (Severity::Block, codes::XREF_MISSING),
                 XrefStatus::Unloaded => (Severity::Warn, codes::XREF_UNLOADED),
+                // Found by its name beside the drawing: it may be another project's sheet.
+                XrefStatus::Loaded if reference.found_at.is_some() => (Severity::Warn, codes::XREF_PATH_FALLBACK),
                 XrefStatus::Loaded => continue,
             };
-            let mut message = format!("External reference `{}` at `{}` is {}.", reference.name, reference.path, reference.status.label());
+            let mut message = match &reference.found_at {
+                Some(found) if code == codes::XREF_PATH_FALLBACK => format!(
+                    "External reference `{}` is not at its saved path `{}`; the file of the same name beside the drawing (`{found}`) was used. Check it is the right drawing.",
+                    reference.name, reference.path
+                ),
+                _ => format!("External reference `{}` at `{}` is {}.", reference.name, reference.path, reference.status.label()),
+            };
             if ctx.web && severity == Severity::Block {
                 message.push_str(" external references are not loaded on the web.");
             }
@@ -358,6 +366,7 @@ struct Reference {
     name: String,
     path: String,
     status: XrefStatus,
+    found_at: Option<String>,
 }
 
 #[derive(Default)]
@@ -398,7 +407,14 @@ impl Xrefs {
             } else {
                 Bounds2::from_points(bounds.corners().map(|point| parent.apply(point)))
             };
-            self.references.push(Reference { space: space.clone(), bounds, name: block.name.clone(), path: path.clone(), status: block.xref_status });
+            self.references.push(Reference {
+                space: space.clone(),
+                bounds,
+                name: block.name.clone(),
+                path: path.clone(),
+                status: block.xref_status,
+                found_at: block.xref_found_at.clone(),
+            });
             if block.xref_status != XrefStatus::Loaded {
                 return;
             }

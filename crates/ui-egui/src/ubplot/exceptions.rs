@@ -236,6 +236,7 @@ pub(super) fn issue_label(code: &str) -> &str {
         "FRAME_NONUNIFORM" => crate::tl!("FRAME_NONUNIFORM"),
         "XREF_MISSING" => crate::tl!("XREF_MISSING"),
         "XREF_UNLOADED" => crate::tl!("XREF_UNLOADED"),
+        "XREF_PATH_FALLBACK" => crate::tl!("XREF_PATH_FALLBACK"),
         "SCALE_PAPER_MISMATCH" => crate::tl!("SCALE_PAPER_MISMATCH"),
         "PAPER_TOO_SMALL" => crate::tl!("PAPER_TOO_SMALL"),
         "DEVICE_LIMIT_EXCEEDED" => crate::tl!("DEVICE_LIMIT_EXCEEDED"),

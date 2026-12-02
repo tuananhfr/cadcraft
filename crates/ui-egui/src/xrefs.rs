@@ -90,6 +90,8 @@ struct Row {
     overlay: bool,
     path: String,
     references: usize,
+    /// The file loaded instead of the saved path, found by its name beside the drawing.
+    found_by_name: Option<String>,
 }
 
 /// The xrefs of the active drawing (cached per drawing revision: counting references walks it).
@@ -131,6 +133,7 @@ fn rows(app: &CadApp, ui: &egui::Ui) -> Vec<Row> {
                 overlay: b.xref_overlay,
                 path: b.xref_path.clone().unwrap_or_default(),
                 references,
+                found_by_name: b.xref_found_at.clone(),
             }
         })
         .collect();
@@ -228,8 +231,14 @@ pub fn section(app: &mut CadApp, ui: &mut egui::Ui) {
                         selected = Some(r.name.clone());
                         ui.data_mut(|d| d.remove::<String>(path_id));
                     }
-                    let bad = matches!(r.status.as_str(), "Not Found" | "Unresolved");
-                    ui.label(RichText::new(crate::i18n::t(&r.status)).color(if bad { t.warn } else { t.text }));
+                    let bad = matches!(r.status.as_str(), "Not Found" | "Unresolved") || r.found_by_name.is_some();
+                    let status = ui.label(RichText::new(crate::i18n::t(&r.status)).color(if bad { t.warn } else { t.text }));
+                    if let Some(found) = &r.found_by_name {
+                        status.on_hover_text(crate::tf!(
+                            "Not at its saved path: the file of the same name beside the drawing was loaded ({path}). Check it is the right drawing.",
+                            path = found
+                        ));
+                    }
                     ui.label(crate::i18n::t(if r.overlay { "Overlay" } else { "Attach" }));
                     ui.label(&r.path).on_hover_text(crate::tf!("References: {n}", n = r.references));
                     ui.end_row();

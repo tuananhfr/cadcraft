@@ -682,6 +682,10 @@ pub struct Block {
     /// Whether an xref's objects are loaded, and why not (session state; not saved).
     #[serde(default)]
     pub xref_status: XrefStatus,
+    /// The file a loaded xref came from when it was not at `xref_path` but found by its name
+    /// beside the host drawing: possibly another project's drawing (session state; not saved).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xref_found_at: Option<String>,
     /// Anonymous (`*D12`, `*U3`…) blocks are generated geometry.
     #[serde(default)]
     pub anonymous: bool,
@@ -734,6 +738,7 @@ impl Block {
             entities: EntityStore::new(),
             xref_overlay: false,
             xref_status: XrefStatus::NotLoaded,
+            xref_found_at: None,
             description: String::new(),
             anonymous: name.starts_with('*'),
             xref_path: None,

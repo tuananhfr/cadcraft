@@ -1,4 +1,5 @@
-//! Desktop write permissions shared by LISP file streams and output commands.
+//! Desktop file permissions shared by LISP file streams and output commands: writes stay inside
+//! the LISPSANDBOX folders, reads inside those and the folders LISP files are looked for in.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -80,6 +81,32 @@ pub fn check_write(path: &str) -> Result<PathBuf, String> {
         return Err(refuse());
     }
     Ok(existing.unwrap_or_else(|| parent.join(name)))
+}
+
+pub fn read_blocked(path: &str) -> String {
+    format!(
+        "LISP read blocked: {path} is outside the allowed folders (the folders of the LISP files loaded, the support folder, the drawing's folder and LISPSANDBOX)"
+    )
+}
+
+/// The file a routine may read at `path`: inside the write roots or one of `search` (the folders
+/// LISP files are looked for in). `Ok(None)` when there is no such file, so `open` returns nil as
+/// before; `Err` when the file exists outside them, which the caller reports and audits.
+pub fn check_read(path: &str, search: &[PathBuf]) -> Result<Option<PathBuf>, String> {
+    if crate::remote::remote_input() {
+        return Err(crate::remote::REFUSAL.into());
+    }
+    if path.is_empty() || path.len() > 4096 {
+        return Ok(None);
+    }
+    // Canonical paths keep `..` and links from stepping out of an allowed folder.
+    let Ok(target) = Path::new(path).canonicalize() else { return Ok(None) };
+    if !target.is_file() {
+        return Ok(None);
+    }
+    let search: Vec<PathBuf> = search.iter().filter_map(|dir| dir.canonicalize().ok()).collect();
+    let allowed = write_roots().iter().chain(search.iter()).any(|root| under(&target, root));
+    if allowed { Ok(Some(target)) } else { Err(read_blocked(path)) }
 }
 
 pub(crate) fn check_command(session: &crate::Session, id: &str, params: &Value) -> crate::Result<()> {
