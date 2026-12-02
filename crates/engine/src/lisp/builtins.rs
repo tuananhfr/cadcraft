@@ -980,7 +980,7 @@ fn open(ctx: &mut Ctx<'_>, a: Vec<Value>) -> Result<Flow, LispError> {
     }
     let mut f = LispFile { path: path.clone(), writing, append, lines: Default::default(), text: String::new() };
     if !writing {
-        let file = match super::sandbox::check_read(&path, &ctx.s.lisp_search_dirs()) {
+        let file = match can_read(&path, &ctx.s.lisp_search_dirs()) {
             Ok(Some(file)) => file,
             Ok(None) => return Ok(Flow::Value(Value::Nil)),
             Err(error) => {
@@ -1089,6 +1089,15 @@ pub fn read_source_file(path: &str) -> Option<String> {
 #[cfg(target_arch = "wasm32")]
 pub fn read_source_file(_path: &str) -> Option<String> {
     None
+}
+/// The file a routine may read at `path` ([`super::sandbox::check_read`]); none on the web.
+#[cfg(not(target_arch = "wasm32"))]
+fn can_read(path: &str, search: &[std::path::PathBuf]) -> Result<Option<std::path::PathBuf>, String> {
+    super::sandbox::check_read(path, search)
+}
+#[cfg(target_arch = "wasm32")]
+fn can_read(_path: &str, _search: &[std::path::PathBuf]) -> Result<Option<std::path::PathBuf>, String> {
+    Ok(None)
 }
 #[cfg(not(target_arch = "wasm32"))]
 fn can_write(path: &str) -> Result<bool, String> {
