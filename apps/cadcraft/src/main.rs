@@ -571,6 +571,11 @@ fn main() -> eframe::Result {
     if !own_window && config_dir().is_some_and(|d| single_instance::forward(&d, &files)) {
         return Ok(());
     }
+    // The taskbar's and Start's pins and the desktop shortcuts copied from the old Start menu shortcut (an "advertised" one,
+    // naming the version an update removed: "The parameter is incorrect") become plain shortcuts to this program, in the
+    // background; the installer's own shortcuts are plain ones now (packaging/windows/cadcraft.wxs).
+    #[cfg(target_os = "windows")]
+    ubot_shell_links::mend_in_background();
     // The log file lives under the settings directory; opened after the arguments, so `--version`
     // leaves no file behind. Records logged until now are written to it first.
     if let Some(logger) = logger {

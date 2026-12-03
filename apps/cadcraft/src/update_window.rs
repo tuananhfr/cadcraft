@@ -108,7 +108,7 @@ pub fn run(brand: &'static Brand, finish: Finish) {
     let icon = eframe::icon_data::from_png_bytes(brand.icon_png).ok();
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(format!("Cập nhật {}", brand.name))
-        .with_inner_size([500.0, 330.0])
+        .with_inner_size([WIDTH, MIN_HEIGHT])
         .with_resizable(false)
         .with_maximize_button(false)
         .with_decorations(false);
@@ -137,6 +137,7 @@ pub fn run(brand: &'static Brand, finish: Finish) {
             let ctx = cc.egui_ctx.clone();
             // egui's own fonts lack most Vietnamese letters (ạ, ầ, ơ…) and "→": the main window's fonts.
             cadcraft_ui_egui::theme::install_fonts(&ctx, "vi");
+            steady(&ctx);
             if !app_shared.start(&app_finish, &ctx, true) {
                 return Err("no thread for the update".into());
             }
@@ -295,7 +296,8 @@ pub fn heading(ui: &mut egui::Ui, title: &str, icon: Option<(Color32, &str)>, p:
             ui.painter().circle_filled(rect.center(), 11.0, color);
             ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, mark, FontId::proportional(13.0), Color32::WHITE);
         }
-        ui.label(RichText::new(title).font(FontId::proportional(18.0)).strong().color(p.text));
+        // A long title (a long product name, a large text size) goes on to a second line instead of out of the window.
+        ui.add(egui::Label::new(RichText::new(title).font(FontId::proportional(18.0)).strong().color(p.text)).wrap());
     });
 }
 
@@ -330,6 +332,79 @@ pub fn button(label: &str, primary: bool, p: &Palette) -> egui::Button<'static> 
         .stroke(Stroke::new(1.0, if primary { p.primary } else { p.line }))
         .corner_radius(CornerRadius::same(8))
         .min_size(Vec2::new(96.0, 36.0))
+}
+
+/// The window's width, and the least height it keeps: the page grows it when its text needs more (a long message, a large
+/// text size), up to the screen, past which the page scrolls. It used to be 500 × 330 whatever the page: the permission page
+/// and a failure's message needed more, and their foot (the line not to turn the PC off, the buttons) was cut off.
+pub const WIDTH: f32 = 500.0;
+pub const MIN_HEIGHT: f32 = 330.0;
+/// What the window leaves free of the screen around it (the taskbar and a margin), in points.
+const SCREEN_ROOM: (f32, f32) = (24.0, 72.0);
+
+/// The window's inner size for a page `needed` points high on a screen `screen` points large (none when Windows does not
+/// say): [`WIDTH`] wide and [`MIN_HEIGHT`] high at least, taller as the page needs, never larger than the screen.
+pub fn window_size(needed: f32, screen: Option<Vec2>) -> Vec2 {
+    let size = Vec2::new(WIDTH, needed.max(MIN_HEIGHT).ceil());
+    match screen {
+        Some(screen) if screen.x > 0.0 && screen.y > 0.0 => {
+            size.min(Vec2::new((screen.x - SCREEN_ROOM.0).max(320.0), (screen.y - SCREEN_ROOM.1).max(240.0)))
+        }
+        _ => size,
+    }
+}
+
+/// The window at the size its page needs (`needed` points high, [`flow`]), on the screen it is on; not while minimised.
+pub fn fit(ctx: &egui::Context, needed: f32) {
+    let (inner, screen, minimized) = ctx.input(|i| (i.viewport().inner_rect, i.viewport().monitor_size, i.viewport().minimized.unwrap_or(false)));
+    if minimized {
+        return;
+    }
+    let want = window_size(needed, screen);
+    if inner.is_none_or(|r| (r.size() - want).abs().max_elem() > 1.0) {
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(want));
+    }
+}
+
+/// Text at the size it was drawn for: egui's Ctrl+plus/minus zoom is not this window's.
+pub fn steady(ctx: &egui::Context) {
+    ctx.options_mut(|o| o.zoom_with_keyboard = false);
+    ctx.set_zoom_factor(1.0);
+}
+
+/// Lays out a page under the title bar: `body` flows from the top and `foot` (the buttons, or the line that says not to turn
+/// the PC off) sits at the bottom when there is room and under the body when not (it used to be pinned to the bottom of a
+/// window of fixed height, and a long page ran under it, or past the window's edge); a window the screen cannot hold whole
+/// scrolls. The height the window needs for the whole page, for [`fit`].
+pub fn flow(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui), foot: impl FnOnce(&mut egui::Ui)) -> f32 {
+    const MARGIN: Margin = Margin { left: 32, right: 32, top: 6, bottom: 20 };
+    /// The least space between the body and the foot.
+    const GAP: f32 = 16.0;
+    let ctx = ui.ctx().clone();
+    let above = ui.cursor().top() - ui.max_rect().top();
+    let room = ui.available_height();
+    // The foot's height, from the frame before: where it goes depends on it.
+    let foot_id = ui.id().with("foot-height");
+    let foot_was = ctx.data(|d| d.get_temp::<f32>(foot_id)).unwrap_or(0.0);
+    let mut needed = MIN_HEIGHT;
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        let mut spaced = GAP;
+        let framed = egui::Frame::new().inner_margin(MARGIN).show(ui, |ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+            body(ui);
+            let margins = f32::from(MARGIN.top) + f32::from(MARGIN.bottom);
+            spaced = (room - margins - ui.min_rect().height() - foot_was).max(GAP);
+            ui.add_space(spaced);
+            let drawn = ui.scope(foot);
+            let height = drawn.response.rect.height();
+            if (height - foot_was).abs() > 0.5 {
+                ctx.data_mut(|d| d.insert_temp(foot_id, height));
+                ctx.request_discard("the foot's height changed");
+            }
+        });
+        needed = above + framed.response.rect.height() - spaced + GAP;
+    });
+    needed
 }
 
 impl Window {
@@ -367,101 +442,192 @@ impl eframe::App for Window {
         let p = palette(self.brand, dark);
         let frame = egui::Frame::new().fill(p.bg).stroke(Stroke::new(1.0, p.line)).inner_margin(Margin::ZERO);
         let mut action = None;
+        let mut needed = MIN_HEIGHT;
         egui::CentralPanel::default().frame(frame).show(root, |ui| {
             // The title bar: drag to move; minimize; close only when nothing is under way.
             if title_bar(ui, &format!("Cập nhật {}", self.brand.name), &p, failure.is_some()) {
                 action = Some("open-old");
             }
-
-            egui::Frame::new().inner_margin(Margin { left: 32, right: 32, top: 6, bottom: 20 }).show(ui, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
-                word_mark(ui, self.brand, self.logo.as_ref(), &p);
-                ui.add_space(10.0);
-                let name = self.brand.name;
-                let (title, step, busy, icon): (String, String, bool, Option<Color32>) = match &stage {
-                    Stage::Closing => (format!("Đang cập nhật {name}"), format!("Đang đóng {name}…"), true, None),
-                    Stage::Checking => (format!("Đang cập nhật {name}"), "Đang kiểm tra gói cập nhật…".into(), true, None),
-                    Stage::Permission => ("Cho phép cài đặt".into(), "Đang chờ Windows cho phép…".into(), true, Some(p.primary)),
-                    Stage::Installing { step, .. } => (format!("Đang cài đặt {name}"), step.label().into(), false, None),
-                    Stage::Done => ("Đã cập nhật xong".into(), format!("Đang mở lại {name}…"), false, Some(p.ok)),
-                    Stage::Failed(_) => ("Chưa cập nhật được".into(), String::new(), false, Some(p.warn)),
-                };
-                let mark = match &stage {
-                    Stage::Done => "✔",
-                    Stage::Failed(_) => "!",
-                    _ => "i",
-                };
-                heading(ui, &title, icon.map(|color| (color, mark)), &p);
-                // From which version to which.
-                let to = version_of(&self.finish.msi).unwrap_or_else(|| "bản mới".into());
-                egui::Frame::new().fill(p.soft).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(10, 3)).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(self.brand.version).size(13.0).color(p.muted));
-                        ui.label(RichText::new("→").size(13.0).color(p.muted));
-                        ui.label(RichText::new(to).size(13.0).strong().color(p.text));
-                    });
-                });
-                match &failure {
-                    Some(failure) => {
-                        ui.add_space(10.0);
-                        egui::Frame::new()
-                            .fill(p.soft)
-                            .corner_radius(CornerRadius::same(8))
-                            .stroke(Stroke::new(0.0, p.warn))
-                            .inner_margin(Margin::symmetric(12, 10))
-                            .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.label(RichText::new(failure.message(name, self.brand.version)).size(13.5).color(p.text));
-                            });
-                        ui.add_space(12.0);
-                        ui.horizontal(|ui| {
-                            if failure.retryable() && ui.add(button("Thử lại", true, &p)).clicked() {
-                                action = Some("retry");
-                            }
-                            if ui.add(button(&format!("Mở lại {name}"), !failure.retryable(), &p)).clicked() {
-                                action = Some("open-old");
-                            }
-                        });
-                    }
-                    None => {
-                        ui.add_space(14.0);
-                        let color = if stage == Stage::Done { p.ok } else { p.primary };
-                        let fraction = match &stage {
-                            _ if busy => None,
-                            Stage::Installing { percent, .. } => Some(f32::from(*percent) / 100.0),
-                            _ => Some(1.0),
-                        };
-                        progress_bar(ui, &p, color, fraction);
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(step).size(13.0).color(p.muted));
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                let percent = match &stage {
-                                    Stage::Installing { percent, .. } => format!("{percent}%"),
-                                    Stage::Done => "100%".into(),
-                                    _ => String::new(),
-                                };
-                                ui.label(RichText::new(percent).size(13.0).strong().color(p.text));
-                            });
-                        });
-                        if stage == Stage::Permission {
-                            ui.add_space(6.0);
-                            ui.label(RichText::new("Windows sẽ hỏi quyền cho “UbotCAD”. Chọn “Có” (Yes) để cài bản mới.").size(13.5).color(p.muted));
-                        }
-                        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                            ui.label(
-                                RichText::new("Không tắt máy trong lúc cập nhật. Tệp, bản vẽ và dữ liệu của bạn được giữ nguyên.")
-                                    .size(12.5)
-                                    .color(p.muted),
-                            );
-                        });
-                    }
-                }
-            });
+            needed = page(ui, self.brand, self.logo.as_ref(), &self.finish.msi, &stage, &p, &mut action);
         });
+        fit(ctx, needed);
         match (action, &failure) {
             (Some("retry"), _) => self.retry(ctx),
             (Some("open-old"), Some(failure)) => self.leave_failed(ctx, failure),
             _ => {}
+        }
+    }
+}
+
+/// The update window's page at `stage` (under the title bar), for an update to the installer `msi`, with what was clicked in
+/// `action` ("retry", "open-old"); the height the window needs ([`flow`]).
+fn page(
+    ui: &mut egui::Ui,
+    brand: &Brand,
+    logo: Option<&egui::TextureHandle>,
+    msi: &std::path::Path,
+    stage: &Stage,
+    p: &Palette,
+    action: &mut Option<&'static str>,
+) -> f32 {
+    let name = brand.name;
+    let failure = match stage {
+        Stage::Failed(failure) => Some(failure),
+        _ => None,
+    };
+    let (title, step, busy, icon): (String, String, bool, Option<Color32>) = match stage {
+        Stage::Closing => (format!("Đang cập nhật {name}"), format!("Đang đóng {name}…"), true, None),
+        Stage::Checking => (format!("Đang cập nhật {name}"), "Đang kiểm tra gói cập nhật…".into(), true, None),
+        Stage::Permission => ("Cho phép cài đặt".into(), "Đang chờ Windows cho phép…".into(), true, Some(p.primary)),
+        Stage::Installing { step, .. } => (format!("Đang cài đặt {name}"), step.label().into(), false, None),
+        Stage::Done => ("Đã cập nhật xong".into(), format!("Đang mở lại {name}…"), false, Some(p.ok)),
+        Stage::Failed(_) => ("Chưa cập nhật được".into(), String::new(), false, Some(p.warn)),
+    };
+    let mark = match stage {
+        Stage::Done => "✔",
+        Stage::Failed(_) => "!",
+        _ => "i",
+    };
+    flow(
+        ui,
+        |ui| {
+            word_mark(ui, brand, logo, p);
+            ui.add_space(10.0);
+            heading(ui, &title, icon.map(|color| (color, mark)), p);
+            // From which version to which.
+            let to = version_of(msi).unwrap_or_else(|| "bản mới".into());
+            egui::Frame::new().fill(p.soft).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(10, 3)).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(brand.version).size(13.0).color(p.muted));
+                    ui.label(RichText::new("→").size(13.0).color(p.muted));
+                    ui.label(RichText::new(to).size(13.0).strong().color(p.text));
+                });
+            });
+            match failure {
+                Some(failure) => {
+                    ui.add_space(10.0);
+                    egui::Frame::new()
+                        .fill(p.soft)
+                        .corner_radius(CornerRadius::same(8))
+                        .stroke(Stroke::new(0.0, p.warn))
+                        .inner_margin(Margin::symmetric(12, 10))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(RichText::new(failure.message(name, brand.version)).size(13.5).color(p.text));
+                        });
+                }
+                None => {
+                    ui.add_space(14.0);
+                    let color = if *stage == Stage::Done { p.ok } else { p.primary };
+                    let fraction = match stage {
+                        _ if busy => None,
+                        Stage::Installing { percent, .. } => Some(f32::from(*percent) / 100.0),
+                        _ => Some(1.0),
+                    };
+                    progress_bar(ui, p, color, fraction);
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Label::new(RichText::new(&step).size(13.0).color(p.muted)).wrap());
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let percent = match stage {
+                                Stage::Installing { percent, .. } => format!("{percent}%"),
+                                Stage::Done => "100%".into(),
+                                _ => String::new(),
+                            };
+                            ui.label(RichText::new(percent).size(13.0).strong().color(p.text));
+                        });
+                    });
+                    if *stage == Stage::Permission {
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new(format!("Windows sẽ hỏi quyền cho “{name}”. Chọn “Có” (Yes) để cài bản mới.")).size(13.5).color(p.muted),
+                        );
+                    }
+                }
+            }
+        },
+        |ui| match failure {
+            Some(failure) => {
+                ui.horizontal_wrapped(|ui| {
+                    if failure.retryable() && ui.add(button("Thử lại", true, p)).clicked() {
+                        *action = Some("retry");
+                    }
+                    if ui.add(button(&format!("Mở lại {name}"), !failure.retryable(), p)).clicked() {
+                        *action = Some("open-old");
+                    }
+                });
+            }
+            None => {
+                ui.label(RichText::new(UPDATE_FOOT).size(12.5).color(p.muted));
+            }
+        },
+    )
+}
+
+/// The foot of the update window's pages while it works: what not to do meanwhile.
+pub const UPDATE_FOOT: &str = "Không tắt máy trong lúc cập nhật. Tệp, bản vẽ và dữ liệu của bạn được giữ nguyên.";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::update_progress::Step;
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    #[test]
+    fn the_window_is_as_tall_as_its_page_and_never_larger_than_the_screen() {
+        assert_eq!(window_size(200.0, None), Vec2::new(WIDTH, MIN_HEIGHT), "never under 500 × 330");
+        assert_eq!(window_size(401.3, None), Vec2::new(WIDTH, 402.0), "as tall as the page needs");
+        let laptop = Vec2::new(1366.0, 728.0) / 1.5;
+        let fitted = window_size(900.0, Some(laptop));
+        assert!(fitted.y <= laptop.y - 72.0 && fitted.x <= WIDTH, "a short screen: the page scrolls instead");
+        assert_eq!(window_size(300.0, Some(Vec2::ZERO)), Vec2::new(WIDTH, MIN_HEIGHT), "a screen Windows did not size");
+    }
+
+    /// Every page of the update window, drawn as the window does: at 500 × 330, then at the size it asks for. At that size the
+    /// whole page is on screen, its foot (the line not to turn the PC off, or the buttons) inside the window: the 02/12 report
+    /// of a window cut off, the permission page's foot under the edge of the old 500 × 330.
+    #[test]
+    fn every_page_is_on_screen_whole_at_the_size_it_asks_for() {
+        let msi = std::path::Path::new(r"C:\Temp\ubotcad-update\UbotCAD-0.10.54.msi");
+        let retry = |f: Failure| (Stage::Failed(f), "Thử lại");
+        let pages = [
+            (Stage::Closing, UPDATE_FOOT),
+            (Stage::Checking, UPDATE_FOOT),
+            (Stage::Permission, UPDATE_FOOT),
+            (Stage::Installing { percent: 42, step: Step::CopyingFiles }, UPDATE_FOOT),
+            (Stage::Done, UPDATE_FOOT),
+            retry(Failure::Declined),
+            retry(Failure::NotStarted("không tạo được luồng cài đặt".into())),
+            (Stage::Failed(Failure::Invalid), "Mở lại UbotCAD"),
+        ];
+        for (stage, last) in pages {
+            let needed = std::rc::Rc::new(std::cell::Cell::new(MIN_HEIGHT));
+            let draw = |size: Vec2| {
+                let (stage, needed) = (stage.clone(), std::rc::Rc::clone(&needed));
+                let mut logo = None;
+                let mut h = Harness::builder().with_size(size).build_ui(move |ui| {
+                    let p = palette(&UBOTCAD, false);
+                    let logo = logo.get_or_insert_with(|| {
+                        let icon = eframe::icon_data::from_png_bytes(UBOTCAD.icon_png).ok()?;
+                        let image = egui::ColorImage::from_rgba_unmultiplied([icon.width as usize, icon.height as usize], &icon.rgba);
+                        Some(ui.ctx().load_texture("brand", image, egui::TextureOptions::LINEAR))
+                    });
+                    let frame = egui::Frame::new().fill(p.bg).stroke(Stroke::new(1.0, p.line)).inner_margin(Margin::ZERO);
+                    egui::CentralPanel::default().frame(frame).show(ui, |ui| {
+                        title_bar(ui, "Cập nhật UbotCAD", &p, false);
+                        needed.set(page(ui, &UBOTCAD, logo.as_ref(), msi, &stage, &p, &mut None));
+                    });
+                });
+                cadcraft_ui_egui::theme::install_fonts(&h.ctx, "vi");
+                h.run_steps(4);
+                h
+            };
+            drop(draw(Vec2::new(WIDTH, MIN_HEIGHT)));
+            let size = window_size(needed.get(), None);
+            let h = draw(size);
+            assert!((window_size(needed.get(), None) - size).length() < 1.0, "{stage:?}: settles at its size");
+            let rect = h.get_by_label(last).rect();
+            eprintln!("{:<40} needs {:>5.1} points", format!("{stage:?}"), needed.get());
+            assert!(rect.bottom() <= size.y && rect.right() <= size.x, "{stage:?}: the foot ends at {rect:?} in a window {size:?}");
         }
     }
 }

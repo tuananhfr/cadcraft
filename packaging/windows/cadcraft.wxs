@@ -100,11 +100,7 @@
     <ComponentGroup Id="CadcraftFiles" Directory="INSTALLFOLDER">
       <!-- A new GUID since the program file became UbotCAD.exe (it was cadcraft.exe up to 0.10.16). -->
       <Component Id="CadcraftApp" Guid="B0DD78CE-394B-46F1-A366-7E12C56C0451">
-        <File Id="CadcraftExe" Source="$(var.BinDir)\UbotCAD.exe" KeyPath="yes">
-          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="UbotCAD"
-              Description="!(loc.UbShortcutDescription)" WorkingDirectory="INSTALLFOLDER" Advertise="yes"
-              Icon="CadcraftIcon.ico" IconIndex="0" />
-        </File>
+        <File Id="CadcraftExe" Source="$(var.BinDir)\UbotCAD.exe" KeyPath="yes" />
 
         <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\UbotCAD.exe" Value="[#CadcraftExe]" Type="string" />
         <!-- A web link requests connection only. Never interpolate an untrusted URI into CLI arguments. -->
@@ -151,6 +147,18 @@
         <CreateFolder>
           <PermissionEx Sddl="D:AI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;BU)" />
         </CreateFolder>
+      </Component>
+
+      <!-- The Start menu shortcut: a plain one, to the program's path, which every version keeps. It was an "advertised" one,
+           which names the installed version (its ProductCode): an update installs a new version and removes the old one, so a
+           copy of it (pinned to the taskbar or Start, dragged to the desktop) answered "The parameter is incorrect", and pinning
+           again added a second, "(2)" one. The copies an earlier version left are mended by the program at start-up
+           (crates/shell-links). Not advertised, it needs a registry key path, under HKCU (ICE43, ICE57), as the desktop one. -->
+      <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder" Guid="3E8A5C1D-7B2F-4E64-9C0A-5D17F2B84E93">
+        <Shortcut Id="StartMenuShortcut" Name="UbotCAD" Description="!(loc.UbShortcutDescription)"
+            Target="[INSTALLFOLDER]UbotCAD.exe" WorkingDirectory="INSTALLFOLDER" Icon="CadcraftIcon.ico" IconIndex="0" />
+        <RegistryValue Root="HKCU" Key="Software\UbotBuild\UbotCAD" Name="StartMenuShortcut"
+            Value="1" Type="string" KeyPath="yes" />
       </Component>
 
       <!-- Optional desktop shortcut, removed on uninstall. A non-advertised shortcut needs a registry

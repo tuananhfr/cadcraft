@@ -9,8 +9,8 @@
 
 use crate::uninstall::{self, CANCELLED, Failure, Work};
 use crate::update_progress::{self, LogProgress, Step};
-use crate::update_window::{Brand, Palette, button, heading, palette, progress_bar, title_bar, word_mark};
-use eframe::egui::{self, Align, CornerRadius, Layout, Margin, RichText, Stroke, Vec2, ViewportCommand};
+use crate::update_window::{Brand, MIN_HEIGHT, Palette, WIDTH, button, fit, flow, heading, palette, progress_bar, steady, title_bar, word_mark};
+use eframe::egui::{self, Align, CornerRadius, Layout, Margin, RichText, Stroke, ViewportCommand};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -127,7 +127,7 @@ pub fn run(brand: &'static Brand, code: &str, work: &Work) -> Option<i32> {
     let title = title(brand);
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(title.clone())
-        .with_inner_size([500.0, 330.0])
+        .with_inner_size([WIDTH, MIN_HEIGHT])
         .with_resizable(false)
         .with_maximize_button(false)
         .with_decorations(false);
@@ -155,6 +155,7 @@ pub fn run(brand: &'static Brand, code: &str, work: &Work) -> Option<i32> {
             let ctx = cc.egui_ctx.clone();
             // egui's own fonts lack most Vietnamese letters: the main window's fonts.
             cadcraft_ui_egui::theme::install_fonts(&ctx, "vi");
+            steady(&ctx);
             let logo = logo(&ctx, brand);
             app_shared.shown.store(true, Ordering::SeqCst);
             Ok(Box::new(Window { brand, shared: app_shared, code: code_owned, log, logo }))
@@ -207,9 +208,11 @@ impl eframe::App for Window {
         let p = palette(self.brand, ctx.theme() == egui::Theme::Dark);
         let frame = egui::Frame::new().fill(p.bg).stroke(Stroke::new(1.0, p.line)).inner_margin(Margin::ZERO);
         let mut action = None;
+        let mut needed = MIN_HEIGHT;
         egui::CentralPanel::default().frame(frame).show(root, |ui| {
-            action = page(ui, self.brand, self.logo.as_ref(), &stage, &p);
+            (action, needed) = page(ui, self.brand, self.logo.as_ref(), &stage, &p);
         });
+        fit(&ctx, needed);
         match action {
             Some(Action::Uninstall) if !stage.busy() => {
                 self.shared.start(&self.code, self.log.clone(), &ctx);
@@ -220,119 +223,158 @@ impl eframe::App for Window {
     }
 }
 
-/// The window's page at `stage`, and what was clicked.
-pub fn page(ui: &mut egui::Ui, brand: &Brand, logo: Option<&egui::TextureHandle>, stage: &Stage, p: &Palette) -> Option<Action> {
+/// The window's page at `stage`, and what was clicked; the height the window needs ([`flow`]).
+pub fn page(ui: &mut egui::Ui, brand: &Brand, logo: Option<&egui::TextureHandle>, stage: &Stage, p: &Palette) -> (Option<Action>, f32) {
     let mut action = None;
     let name = brand.name;
     if title_bar(ui, &title(brand), p, !stage.busy()) {
         action = Some(Action::Close);
     }
-    egui::Frame::new().inner_margin(Margin { left: 32, right: 32, top: 6, bottom: 20 }).show(ui, |ui| {
-        ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
-        word_mark(ui, brand, logo, p);
+    let (title, icon) = match stage {
+        Stage::Confirm => (format!("Gỡ cài đặt {name}"), None),
+        Stage::Permission => ("Cho phép gỡ cài đặt".into(), Some((p.primary, "i"))),
+        Stage::Removing { .. } => (format!("Đang gỡ cài đặt {name}"), None),
+        Stage::Done { .. } => ("Đã gỡ cài đặt xong".into(), Some((p.ok, "✔"))),
+        Stage::Failed(_) => (format!("Chưa gỡ được {name}"), Some((p.warn, "!"))),
+    };
+    let note = |ui: &mut egui::Ui, text: &str| {
         ui.add_space(10.0);
-        let (title, icon) = match stage {
-            Stage::Confirm => (format!("Gỡ cài đặt {name}"), None),
-            Stage::Permission => ("Cho phép gỡ cài đặt".into(), Some((p.primary, "i"))),
-            Stage::Removing { .. } => (format!("Đang gỡ cài đặt {name}"), None),
-            Stage::Done { .. } => ("Đã gỡ cài đặt xong".into(), Some((p.ok, "✔"))),
-            Stage::Failed(_) => (format!("Chưa gỡ được {name}"), Some((p.warn, "!"))),
-        };
-        heading(ui, &title, icon, p);
-        // The version being removed.
-        egui::Frame::new().fill(p.soft).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(10, 3)).show(ui, |ui| {
-            ui.label(RichText::new(format!("Phiên bản {}", brand.version)).size(13.0).color(p.muted));
+        egui::Frame::new().fill(p.soft).corner_radius(CornerRadius::same(8)).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(text).size(13.5).color(p.text));
         });
-        let note = |ui: &mut egui::Ui, text: &str| {
+    };
+    let needed = flow(
+        ui,
+        |ui| {
+            word_mark(ui, brand, logo, p);
             ui.add_space(10.0);
-            egui::Frame::new().fill(p.soft).corner_radius(CornerRadius::same(8)).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(RichText::new(text).size(13.5).color(p.text));
+            heading(ui, &title, icon, p);
+            // The version being removed.
+            egui::Frame::new().fill(p.soft).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(10, 3)).show(ui, |ui| {
+                ui.label(RichText::new(format!("Phiên bản {}", brand.version)).size(13.0).color(p.muted));
             });
-            ui.add_space(12.0);
-        };
-        match stage {
-            Stage::Confirm => {
-                note(ui, &format!("{name} sẽ được gỡ khỏi máy này. Các bản vẽ và tệp của bạn không bị xoá."));
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 10.0;
-                    if ui.add(button("Gỡ cài đặt", true, p).fill(DANGER).stroke(Stroke::new(1.0, DANGER))).clicked() {
-                        action = Some(Action::Uninstall);
-                    }
-                    if ui.add(button("Huỷ", false, p)).clicked() {
-                        action = Some(Action::Close);
-                    }
-                });
-            }
-            Stage::Done { restart } => {
-                note(ui, &uninstall::done_message(name, *restart));
-                if ui.add(button("Đóng", true, p)).clicked() {
-                    action = Some(Action::Close);
-                }
-            }
-            Stage::Failed(failure) => {
-                note(ui, &failure.message(name));
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 10.0;
-                    if ui.add(button("Thử lại", true, p)).clicked() {
-                        action = Some(Action::Uninstall);
-                    }
-                    if ui.add(button("Đóng", false, p)).clicked() {
-                        action = Some(Action::Close);
-                    }
-                });
-            }
-            Stage::Permission | Stage::Removing { .. } => {
-                ui.add_space(14.0);
-                let (fraction, step, percent) = match stage {
-                    Stage::Removing { percent, step } => (Some(f32::from(*percent) / 100.0), step.label(), format!("{percent}%")),
-                    _ => (None, "Windows đang hỏi quyền gỡ cài đặt…", String::new()),
-                };
-                progress_bar(ui, p, p.primary, fraction);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(step).size(13.0).color(p.muted));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(RichText::new(percent).size(13.0).strong().color(p.text));
+            match stage {
+                Stage::Confirm => note(ui, &format!("{name} sẽ được gỡ khỏi máy này. Các bản vẽ và tệp của bạn không bị xoá.")),
+                Stage::Done { restart } => note(ui, &uninstall::done_message(name, *restart)),
+                Stage::Failed(failure) => note(ui, &failure.message(name)),
+                Stage::Permission | Stage::Removing { .. } => {
+                    ui.add_space(14.0);
+                    let (fraction, step, percent) = match stage {
+                        Stage::Removing { percent, step } => (Some(f32::from(*percent) / 100.0), step.label(), format!("{percent}%")),
+                        _ => (None, "Windows đang hỏi quyền gỡ cài đặt…", String::new()),
+                    };
+                    progress_bar(ui, p, p.primary, fraction);
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Label::new(RichText::new(step).size(13.0).color(p.muted)).wrap());
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(RichText::new(percent).size(13.0).strong().color(p.text));
+                        });
                     });
-                });
-                if *stage == Stage::Permission {
-                    ui.add_space(6.0);
-                    ui.label(RichText::new(format!("Windows sẽ hỏi quyền cho “{name}”. Chọn “Có” (Yes) để gỡ {name}.")).size(13.5).color(p.muted));
+                    if *stage == Stage::Permission {
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new(format!("Windows sẽ hỏi quyền cho “{name}”. Chọn “Có” (Yes) để gỡ {name}.")).size(13.5).color(p.muted),
+                        );
+                    }
                 }
-                ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                    ui.label(RichText::new("Không tắt máy trong lúc gỡ cài đặt. Các bản vẽ và tệp của bạn không bị xoá.").size(12.5).color(p.muted));
-                });
             }
-        }
-    });
-    action
+        },
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            match stage {
+                Stage::Confirm => {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add(button("Gỡ cài đặt", true, p).fill(DANGER).stroke(Stroke::new(1.0, DANGER))).clicked() {
+                            action = Some(Action::Uninstall);
+                        }
+                        if ui.add(button("Huỷ", false, p)).clicked() {
+                            action = Some(Action::Close);
+                        }
+                    });
+                }
+                Stage::Done { .. } => {
+                    if ui.add(button("Đóng", true, p)).clicked() {
+                        action = Some(Action::Close);
+                    }
+                }
+                Stage::Failed(_) => {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add(button("Thử lại", true, p)).clicked() {
+                            action = Some(Action::Uninstall);
+                        }
+                        if ui.add(button("Đóng", false, p)).clicked() {
+                            action = Some(Action::Close);
+                        }
+                    });
+                }
+                Stage::Permission | Stage::Removing { .. } => {
+                    ui.label(RichText::new(UNINSTALL_FOOT).size(12.5).color(p.muted));
+                }
+            }
+        },
+    );
+    (action, needed)
 }
+
+/// The foot of the uninstall window's pages while it works: what not to do meanwhile.
+pub const UNINSTALL_FOOT: &str = "Không tắt máy trong lúc gỡ cài đặt. Các bản vẽ và tệp của bạn không bị xoá.";
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::update_window::UBOTCAD;
+    use eframe::egui::Vec2;
     use egui_kittest::{Harness, kittest::Queryable};
 
-    /// The window's page at `stage`, laid out at the window's size, and what a click there asked for.
+    /// The window's page at `stage`, laid out at the size the window takes for it ([`fit`]: drawn once at 500 × 330 to
+    /// measure it), and what a click there asked for.
     fn harness(stage: Stage) -> Harness<'static, Option<Action>> {
-        let mut texture = None;
-        let mut h = Harness::builder().with_size(Vec2::new(500.0, 330.0)).build_ui_state(
-            move |ui, clicked: &mut Option<Action>| {
-                let p = palette(&UBOTCAD, false);
-                let frame = egui::Frame::new().fill(p.bg).stroke(Stroke::new(1.0, p.line)).inner_margin(Margin::ZERO);
-                let texture = texture.get_or_insert_with(|| logo(ui.ctx(), &UBOTCAD));
-                egui::CentralPanel::default().frame(frame).show(ui, |ui| {
-                    if let Some(action) = page(ui, &UBOTCAD, texture.as_ref(), &stage, &p) {
-                        *clicked = Some(action);
-                    }
-                });
-            },
-            None,
-        );
-        cadcraft_ui_egui::theme::install_fonts(&h.ctx, "vi");
-        h.run_steps(3);
-        h
+        let needed = std::rc::Rc::new(std::cell::Cell::new(MIN_HEIGHT));
+        let draw = |size: Vec2| {
+            let (stage, needed) = (stage.clone(), std::rc::Rc::clone(&needed));
+            let mut texture = None;
+            let mut h = Harness::builder().with_size(size).build_ui_state(
+                move |ui, clicked: &mut Option<Action>| {
+                    let p = palette(&UBOTCAD, false);
+                    let frame = egui::Frame::new().fill(p.bg).stroke(Stroke::new(1.0, p.line)).inner_margin(Margin::ZERO);
+                    let texture = texture.get_or_insert_with(|| logo(ui.ctx(), &UBOTCAD));
+                    egui::CentralPanel::default().frame(frame).show(ui, |ui| {
+                        let (action, height) = page(ui, &UBOTCAD, texture.as_ref(), &stage, &p);
+                        needed.set(height);
+                        if let Some(action) = action {
+                            *clicked = Some(action);
+                        }
+                    });
+                },
+                None,
+            );
+            cadcraft_ui_egui::theme::install_fonts(&h.ctx, "vi");
+            h.run_steps(3);
+            h
+        };
+        drop(draw(Vec2::new(WIDTH, MIN_HEIGHT)));
+        draw(crate::update_window::window_size(needed.get(), None))
+    }
+
+    /// Every page, at the size the window takes for it, has its foot (the buttons, or the line not to turn the PC off) whole
+    /// inside the window (the 02/12 report: the window cut off).
+    #[test]
+    fn every_page_is_on_screen_whole_at_the_size_it_asks_for() {
+        let pages = [
+            (Stage::Confirm, "Huỷ"),
+            (Stage::Permission, UNINSTALL_FOOT),
+            (Stage::Removing { percent: 47, step: Step::DeletingFiles }, UNINSTALL_FOOT),
+            (Stage::Done { restart: true }, "Đóng"),
+            (Stage::Failed(Failure::Installer(1603)), "Đóng"),
+        ];
+        for (stage, last) in pages {
+            let h = harness(stage.clone());
+            let size = h.ctx.content_rect().size();
+            let rect = h.get_by_label(last).rect();
+            eprintln!("{stage:?}: window {size:?}, foot ends at {}", rect.bottom());
+            assert!(rect.bottom() <= size.y && rect.right() <= size.x, "{stage:?}: the foot ends at {rect:?} in a window {size:?}");
+        }
     }
 
     /// With `UBOTCAD_UNINSTALL_SHOTS` set to a folder, each page is saved there as a PNG, to look at. Run those with

@@ -90,6 +90,8 @@ windows = { version = "0.62", features = ["UI_ViewManagement"] }
 # fragment, without the style sheet where Excel defines its cell formats. Already in Cargo.lock
 # through arboard (MIT OR BSL-1.0).
 clipboard-win = "5.4"
+# Mends the pins and desktop shortcuts an earlier update left dead ("The parameter is incorrect"): crates/shell-links.
+ubot-shell-links = { path = "../../crates/shell-links" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 hidapi = { version = "2.6.7", default-features = false, features = ["linux-native-basic-udev"] }

@@ -1,0 +1,29 @@
+[package]
+name = "ubot-shell-links"
+description = "Mends the shortcuts an update left dead: copies (a taskbar or Start pin, one on the desktop) of the old Windows Installer 'advertised' Start menu shortcut, which named the removed version and answered 'The parameter is incorrect'"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+# Not the workspace's lints: those forbid unsafe code outright, and this crate is the small, reviewed wrapper around the COM
+# and Windows Installer calls a shortcut needs (IShellLinkW, IShellLinkDataList, IPersistFile, MsiQueryProductStateW,
+# MsiLocateComponentW, SHGetKnownFolderPath). Everything else stays as strict.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+# The version ubot-elevate builds on: import libraries, no dlltool, so the GNU toolchain builds it as well as MSVC. The three
+# COM interfaces are declared here (windows-sys has no COM), by their vtables.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_System_ApplicationInstallationAndServicing",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+] }
