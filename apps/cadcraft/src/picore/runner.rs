@@ -5,7 +5,8 @@
 //! ([`CadApp::ai_turns`]); from protocol 4 the turn is the user's chat's (`req.turn`), so its
 //! delegates share it, and a request may carry the user's approval to erase (`req.confirm`). From
 //! protocol 5 a request may name its drawing by key ([`target`]), and a request of an independent
-//! check (`req.check`) only reads, outside any turn, and its marks are the check's.
+//! check (`req.check`) only reads, outside any turn, and its marks are the check's. From protocol 6
+//! an edit runs only while its drawing is at the revision the session last saw ([`revision`]).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -21,7 +22,8 @@ use unicode_normalization::UnicodeNormalization;
 use super::backend::AppBackend;
 use super::protocol::{
     AMBIGUOUS_DRAWING_MESSAGE, BACKGROUND_PROMPT_MESSAGE, BUSY_MESSAGE, CHECK_READS_ONLY_MESSAGE, DRAWING_CLOSED_MESSAGE, ErrorCode,
-    NO_DRAWING_MESSAGE, PROTOCOL_1, PROTOCOL_2, PROTOCOL_3, PROTOCOL_4, PROTOCOL_5, Reply, Request, SavedFile, TurnStatus,
+    NO_DRAWING_MESSAGE, PROTOCOL_1, PROTOCOL_2, PROTOCOL_3, PROTOCOL_4, PROTOCOL_5, PROTOCOL_6, Reply, Request, SavedFile, TurnStatus,
+    revision_conflict_message,
 };
 use parked::Parked;
 use reopen::OpenedFiles;
@@ -29,6 +31,7 @@ use reopen::OpenedFiles;
 mod marks;
 mod parked;
 mod reopen;
+mod revision;
 mod target;
 mod turn;
 
@@ -78,6 +81,8 @@ pub struct Runner {
     own_lisp: Option<u64>,
     /// The files `open` put in tabs, so opening one again goes back to its tab.
     opened: OpenedFiles,
+    /// Protocol 6: each tab's drawing revision as pi-core sees it.
+    revisions: revision::Revisions,
 }
 
 /// The active tab and the command waiting in it, if any.
@@ -172,11 +177,14 @@ pub struct Answer {
     pub render: Option<RenderJob>,
     /// Protocol 5: the request may edit and the tab's drawing is another one after it; `None` below.
     pub edited: Option<bool>,
+    /// Protocol 6: the revision of the tab's drawing after the request, or now on a
+    /// `revision_conflict`; `None` below and on other refusals.
+    pub revision: Option<u64>,
 }
 
 impl Answer {
     fn untargeted(reply: Reply) -> Self {
-        Answer { reply, drawing: None, render: None, edited: None }
+        Answer { reply, drawing: None, render: None, edited: None, revision: None }
     }
 }
 
@@ -249,14 +257,23 @@ impl Runner {
     pub fn run(&mut self, app: &mut CadApp, ctx: &egui::Context, protocol: u32, request: &Request) -> Answer {
         if protocol < PROTOCOL_2 {
             let (reply, render) = self.run_v1(app, ctx, &request.session, &request.tool, &request.arguments);
-            return Answer { reply, drawing: None, render, edited: None };
+            return Answer { reply, drawing: None, render, edited: None, revision: None };
         }
         let answer = self.run_v2(app, ctx, protocol, request);
         let mut answer = match answer.reply {
             Reply::Done { .. } => answer,
-            Reply::Refused { .. } => Answer::untargeted(answer.reply),
+            Reply::Refused { .. } => {
+                let revision = answer.revision;
+                Answer { revision, ..Answer::untargeted(answer.reply) }
+            }
         };
         answer.edited = (protocol >= PROTOCOL_5).then(|| answer.edited.unwrap_or(false));
+        if protocol >= PROTOCOL_6
+            && answer.revision.is_none()
+            && let Some(uid) = answer.drawing
+        {
+            answer.revision = self.revisions.of(app, uid);
+        }
         answer
     }
 
@@ -336,7 +353,7 @@ impl Runner {
                 return Answer::untargeted(Reply::refused(ErrorCode::Busy, BUSY_MESSAGE));
             }
             let (reply, created, _) = self.on_active_tab(app, ctx, protocol, tool, args);
-            return Answer { reply: hide_reply_paths(app, reply), drawing: created, render: None, edited: None };
+            return Answer { reply: hide_reply_paths(app, reply), drawing: created, render: None, edited: None, revision: None };
         }
         let key = request.drawing_key.as_deref().filter(|_| protocol >= PROTOCOL_5);
         let check = request.check.as_deref().filter(|_| protocol >= PROTOCOL_5);
@@ -362,11 +379,22 @@ impl Runner {
                 None => MarkOwner::Turn { root, from_turn: from_turn.is_some() },
             };
             let reply = mark(app, index, owner, args);
-            return Answer { reply, drawing: Some(uid), render: None, edited: None };
+            return Answer { reply, drawing: Some(uid), render: None, edited: None, revision: None };
         }
         let edits = may_edit(tool, args);
         if check.is_some() && edits {
             return Answer::untargeted(bad_request(CHECK_READS_ONLY_MESSAGE));
+        }
+        // Checked before anything runs: another worker or the user changed the drawing since this
+        // session read it, so its edit would be planned on what is no longer there.
+        if protocol >= PROTOCOL_6
+            && edits
+            && let Some(expected) = request.expected_revision
+            && let Some(now) = self.revisions.of(app, uid)
+            && now != expected
+        {
+            let reply = Reply::refused(ErrorCode::RevisionConflict, revision_conflict_message(expected, now));
+            return Answer { revision: Some(now), ..Answer::untargeted(reply) };
         }
         let group = (protocol >= PROTOCOL_3 && edits).then_some(root);
         let before = edits.then(|| app.session.docs.get(index).map(|doc| doc.doc.clone())).flatten();
@@ -397,7 +425,7 @@ impl Runner {
             turn::record_edit(app, uid, root, before, now);
         }
         let edited = before.is_some_and(|before| app.session.docs.iter().any(|doc| doc.uid == uid && !Arc::ptr_eq(&before, &doc.doc)));
-        Answer { reply: hide_reply_paths(app, reply), drawing: Some(uid), render, edited: Some(edited) }
+        Answer { reply: hide_reply_paths(app, reply), drawing: Some(uid), render, edited: Some(edited), revision: None }
     }
 
     /// A command or routine of the user's waits in the active tab; pi-core's own does not count.
@@ -532,7 +560,7 @@ fn open_in_background(app: &mut CadApp, ctx: &egui::Context, opened: &mut Opened
         app.session.active = home;
         parked.restore(&mut app.session);
     }
-    Answer { reply: hide_reply_paths(app, reply), drawing: created, render: None, edited: None }
+    Answer { reply: hide_reply_paths(app, reply), drawing: created, render: None, edited: None, revision: None }
 }
 
 /// `open {name, data}`: a new tab without a path, or the open tab already holding that file made

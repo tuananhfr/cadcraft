@@ -238,17 +238,18 @@ impl Picore {
                     let tab = answer.drawing;
                     let drawing = tab.map(|uid| uid.to_string());
                     let edited = answer.edited;
+                    let revision = answer.revision;
                     let id = request.id.clone();
                     match answer.render {
                         Some(job) => {
                             let to_socket = link.to_socket.clone();
                             job.spawn(move |result| {
                                 let reply = protocol::Reply::Done { result: cadcraft_mcp::render_content(result), file: None };
-                                let _ = to_socket.send(socket::ToSocket::Reply { id, reply, drawing, edited });
+                                let _ = to_socket.send(socket::ToSocket::Reply { id, reply, drawing, edited, revision });
                             });
                         }
                         None => {
-                            let _ = link.to_socket.send(socket::ToSocket::Reply { id, reply: answer.reply, drawing, edited });
+                            let _ = link.to_socket.send(socket::ToSocket::Reply { id, reply: answer.reply, drawing, edited, revision });
                         }
                     }
                     // A refused call drew nothing: the user hears what the AI waits for instead.

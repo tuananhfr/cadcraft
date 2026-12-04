@@ -14,7 +14,7 @@ fn app() -> CadApp {
     app
 }
 
-use crate::picore::protocol::{PROTOCOL_1, PROTOCOL_2, PROTOCOL_3, PROTOCOL_4, PROTOCOL_5, TurnStatus};
+use crate::picore::protocol::{PROTOCOL_1, PROTOCOL_2, PROTOCOL_3, PROTOCOL_4, PROTOCOL_5, PROTOCOL_6, TurnStatus};
 use cadcraft_ui_egui::{AiDiscard, AiTurnStatus};
 
 fn request(session: &str, tool: &str, args: Value, drawing: Option<String>) -> Request {
@@ -29,6 +29,7 @@ fn request(session: &str, tool: &str, args: Value, drawing: Option<String>) -> R
         confirm: Vec::new(),
         drawing_key: None,
         check: None,
+        expected_revision: None,
     }
 }
 
@@ -1562,4 +1563,79 @@ fn an_approved_delete_in_a_region_erases() {
     let text = answer_text(&approved.reply);
     assert!(!text.contains("ERASE_GUARD"), "{text}");
     assert!(walls.is_disjoint(&model(&app, 1)), "{text}");
+}
+
+/// A protocol-6 request of `session` in the drawing of tab `index`, expecting `expected`.
+fn req6(app: &CadApp, session: &str, tool: &str, args: Value, index: usize, expected: Option<u64>) -> Request {
+    Request { drawing_key: Some(key_of(app, index)), expected_revision: expected, ..request(session, tool, args, None) }
+}
+
+fn run6(runner: &mut Runner, app: &mut CadApp, request: &Request) -> Answer {
+    runner.run(app, &egui::Context::default(), PROTOCOL_6, request)
+}
+
+/// Builds the request from the app as it is, then runs it.
+fn go6(runner: &mut Runner, app: &mut CadApp, request: impl FnOnce(&CadApp) -> Request) -> Answer {
+    let request = request(app);
+    run6(runner, app, &request)
+}
+
+#[test]
+fn protocol_6_refuses_an_edit_on_a_drawing_another_worker_changed() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    two_tabs(&mut app);
+    let read = |app: &CadApp, expected| req6(app, "s1", "query_entities", json!({}), 1, expected);
+    let edit = |app: &CadApp, session, expected| req6(app, session, "execute", line_args(), 1, expected);
+
+    let first = go6(&mut runner, &mut app, |app| edit(app, "s1", None));
+    done(&first.reply);
+    let seen = first.revision.expect("a revision after the edit");
+    let after_read = go6(&mut runner, &mut app, |app| read(app, None));
+    assert_eq!(after_read.revision, Some(seen), "a read leaves the revision");
+    let second = go6(&mut runner, &mut app, |app| edit(app, "s1", Some(seen)));
+    done(&second.reply);
+    let seen = second.revision.unwrap();
+    assert!(seen > first.revision.unwrap());
+
+    // Another worker draws in the same drawing.
+    let other = go6(&mut runner, &mut app, |app| edit(app, "s2", None));
+    let now = other.revision.unwrap();
+    assert!(now > seen);
+    let stale = go6(&mut runner, &mut app, |app| edit(app, "s1", Some(seen)));
+    assert_eq!(refused(&stale.reply), (ErrorCode::RevisionConflict, revision_conflict_message(seen, now)));
+    assert_eq!((stale.drawing, stale.edited, stale.revision), (None, Some(false), Some(now)));
+    assert_eq!(entities(&app, 1), 3, "the stale edit drew nothing");
+
+    // A read is never refused and brings the session up to date.
+    let reread = go6(&mut runner, &mut app, |app| read(app, Some(seen)));
+    done(&reread.reply);
+    assert_eq!(reread.revision, Some(now));
+    done(&go6(&mut runner, &mut app, |app| edit(app, "s1", Some(now))).reply);
+    assert_eq!(entities(&app, 1), 4);
+}
+
+#[test]
+fn protocol_6_revision_moves_with_the_drawing_only() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    two_tabs(&mut app);
+    let read = |app: &CadApp| req6(app, "s1", "query_entities", json!({}), 0, None);
+    let seen = go6(&mut runner, &mut app, |app| read(app)).revision.unwrap();
+    // A zoom or a setting that only redraws moves `DocState::revision`, not the drawing's.
+    let redraws = app.session.docs[0].revision;
+    app.session.touch();
+    assert!(app.session.docs[0].revision > redraws);
+    let edit = req6(&app, "s1", "execute", line_args(), 0, Some(seen));
+    let answer = run6(&mut runner, &mut app, &edit);
+    done(&answer.reply);
+    assert!(answer.revision.unwrap() > seen, "the edit moved it");
+}
+
+#[test]
+fn protocol_5_ignores_expected_revision_and_says_none() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    two_tabs(&mut app);
+    let stale = Request { expected_revision: Some(1), ..req5("execute", line_args(), None) };
+    let answer = run5(&mut runner, &mut app, &stale);
+    done(&answer.reply);
+    assert_eq!(answer.revision, None);
 }

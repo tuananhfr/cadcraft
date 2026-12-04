@@ -1,7 +1,7 @@
 //! The pi-core WebSocket, on its own thread: connects with the device token, says hello, hands
 //! each `req` to the egui thread and sends back its reply, or `timeout` once the reply limit has
 //! passed (the request runs on the egui thread, so it cannot be interrupted; its late result is
-//! dropped). Reconnects with backoff until stopped, revoked or replaced. Speaks protocol 5 until a
+//! dropped). Reconnects with backoff until stopped, revoked or replaced. Speaks protocol 6 until a
 //! server that predates it refuses the hello, then one protocol lower each time, for the life of
 //! the [`Config::protocol`]. Every connection says hello with the same window id.
 
@@ -23,7 +23,7 @@ use tungstenite::{Error, HandshakeError, Message, Utf8Bytes, WebSocket};
 
 use super::PicoreStatus;
 use super::protocol::{
-    self, ErrorCode, PROTOCOL_1, PROTOCOL_2, PROTOCOL_4, PROTOCOL_5, PROTOCOL_LATEST, Reply, Request, ServerFrame, TurnStatus, View,
+    self, ErrorCode, PROTOCOL_1, PROTOCOL_2, PROTOCOL_4, PROTOCOL_5, PROTOCOL_6, PROTOCOL_LATEST, Reply, Request, ServerFrame, TurnStatus, View,
 };
 
 /// Largest WebSocket message either way: a 50 MiB file in base64 plus the frame around it.
@@ -101,12 +101,13 @@ pub enum ToApp {
 
 pub enum ToSocket {
     /// `drawing`: the tab the request ran on, sent from protocol 2; `edited`: whether it changed
-    /// the drawing, sent from protocol 5.
+    /// the drawing, sent from protocol 5; `revision`: the drawing's revision, sent from protocol 6.
     Reply {
         id: String,
         reply: Reply,
         drawing: Option<String>,
         edited: Option<bool>,
+        revision: Option<u64>,
     },
     State {
         can_edit: bool,
@@ -379,11 +380,12 @@ fn serve(
                     send(socket, &mut sent, Message::text(protocol::state(greeting.protocol, can_edit, active, view.as_ref())))?;
                 }
                 // A reply after its timeout was already answered.
-                Ok(ToSocket::Reply { id, reply, drawing, edited }) => {
+                Ok(ToSocket::Reply { id, reply, drawing, edited, revision }) => {
                     if pending.remove(&id).is_some() {
                         let drawing = drawing.as_deref().filter(|_| greeting.protocol >= PROTOCOL_2);
                         let edited = edited.filter(|_| greeting.protocol >= PROTOCOL_5);
-                        send(socket, &mut sent, Message::text(protocol::res(&id, &reply, drawing, edited)))?;
+                        let revision = revision.filter(|_| greeting.protocol >= PROTOCOL_6);
+                        send(socket, &mut sent, Message::text(protocol::res(&id, &reply, drawing, edited, revision)))?;
                     }
                 }
                 // An older pi-core refuses frames it does not know.
@@ -401,7 +403,7 @@ fn serve(
             if let Some((_, state)) = pending.remove(&id) {
                 state.store(DROPPED, Ordering::Release);
                 let timeout = Reply::refused(ErrorCode::Timeout, protocol::TIMEOUT_MESSAGE);
-                send(socket, &mut sent, Message::text(protocol::res(&id, &timeout, None, None)))?;
+                send(socket, &mut sent, Message::text(protocol::res(&id, &timeout, None, None, None)))?;
             }
         }
         if now.duration_since(received) >= timing.idle {
@@ -426,7 +428,7 @@ fn serve(
                 ServerFrame::Request(request) if !pending.contains_key(&request.id) => {
                     if pending.len() >= MAX_PENDING {
                         let busy = Reply::refused(ErrorCode::Busy, protocol::TOO_MANY_MESSAGE);
-                        send(socket, &mut sent, Message::text(protocol::res(&request.id, &busy, None, None)))?;
+                        send(socket, &mut sent, Message::text(protocol::res(&request.id, &busy, None, None, None)))?;
                         continue;
                     }
                     let state = Arc::new(AtomicU8::new(QUEUED));
@@ -437,7 +439,7 @@ fn serve(
                     wake();
                 }
                 ServerFrame::BadRequest { id, message } => {
-                    send(socket, &mut sent, Message::text(protocol::res(&id, &Reply::refused(ErrorCode::BadRequest, message), None, None)))?;
+                    send(socket, &mut sent, Message::text(protocol::res(&id, &Reply::refused(ErrorCode::BadRequest, message), None, None, None)))?;
                 }
                 ServerFrame::Bye { replaced } => return Err(if replaced { End::Replaced } else { End::Revoked }),
                 ServerFrame::TurnEnd { session, status } => {

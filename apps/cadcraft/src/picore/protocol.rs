@@ -1,4 +1,4 @@
-//! Frames of the pi-core device protocol (`picore: 1` to `picore: 5`): one JSON object per
+//! Frames of the pi-core device protocol (`picore: 1` to `picore: 6`): one JSON object per
 //! WebSocket text frame. Protocol 2 adds the tab in view (`state.view`), a target tab per request
 //! (`req.drawing`), the tab a request ran on (`res.drawing`) and the `list_drawings` tool.
 //! Protocol 3 adds `turn_end` (an agent turn ended) and tabs opened in the background
@@ -8,7 +8,9 @@
 //! (`req.confirm`), how a turn ended (`turn_end.status`), and the user's discard of an AI turn
 //! (`discarded`). Protocol 5 names the drawing a request must run in by its key (`req.drawingKey`),
 //! the independent check a request belongs to (`req.check`), and whether a request edited the
-//! drawing (`res.edited`).
+//! drawing (`res.edited`). Protocol 6 has an edit run only while its drawing is at the revision the
+//! session last saw (`req.expectedRevision`, else `revision_conflict`), and says the drawing's
+//! revision after each request (`res.revision`).
 
 use cadcraft_ui_egui::AiDiscard;
 use serde::{Deserialize, Serialize};
@@ -19,7 +21,8 @@ pub const PROTOCOL_2: u32 = 2;
 pub const PROTOCOL_3: u32 = 3;
 pub const PROTOCOL_4: u32 = 4;
 pub const PROTOCOL_5: u32 = 5;
-pub const PROTOCOL_LATEST: u32 = PROTOCOL_5;
+pub const PROTOCOL_6: u32 = 6;
+pub const PROTOCOL_LATEST: u32 = PROTOCOL_6;
 
 /// Exact model-facing texts of the pi-core contract.
 pub const TIMEOUT_MESSAGE: &str = "The command took longer than 60 s; it may or may not have been applied. Inspect the drawing first.";
@@ -31,6 +34,11 @@ pub const BACKGROUND_PROMPT_MESSAGE: &str =
 pub const DRAWING_CLOSED_MESSAGE: &str = "No open tab of this window holds this chat's drawing.";
 pub const AMBIGUOUS_DRAWING_MESSAGE: &str = "Several open tabs of this window hold this chat's drawing.";
 pub const CHECK_READS_ONLY_MESSAGE: &str = "A check only reads the drawing.";
+
+/// Protocol 6: the refusal of an edit whose drawing moved past the revision the session last saw.
+pub fn revision_conflict_message(expected: u64, now: u64) -> String {
+    format!("The drawing changed since revision {expected} (now {now}), so the edit was not applied. Read the drawing again before editing.")
+}
 
 /// The tab the user is looking at: its `DocState::uid` in decimal and its title; from protocol 4
 /// also its drawing and what AI drew in it.
@@ -81,6 +89,8 @@ pub enum ErrorCode {
     DrawingClosed,
     /// Protocol 5: several open tabs hold the request's `drawingKey`, none of them the one it names.
     AmbiguousDrawing,
+    /// Protocol 6: the drawing is no longer at the request's `expectedRevision`.
+    RevisionConflict,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -148,6 +158,9 @@ enum AppFrame<'a> {
         /// Protocol 5 only.
         #[serde(skip_serializing_if = "Option::is_none")]
         edited: Option<bool>,
+        /// Protocol 6 only.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        revision: Option<u64>,
     },
     /// Protocol 4 only.
     Discarded { session: &'a str, drawing: &'a str, objects: usize, partial: bool },
@@ -171,14 +184,15 @@ pub fn state(protocol: u32, can_edit: bool, active: bool, view: Option<&View>) -
 }
 
 /// `drawing` is the tab the request ran on; only an `ok` reply carries it. `edited` (protocol 5):
-/// whether the request changed the drawing.
-pub fn res(id: &str, reply: &Reply, drawing: Option<&str>, edited: Option<bool>) -> String {
+/// whether the request changed the drawing. `revision` (protocol 6): the drawing's revision after
+/// the request, or now on a `revision_conflict`.
+pub fn res(id: &str, reply: &Reply, drawing: Option<&str>, edited: Option<bool>, revision: Option<u64>) -> String {
     encode(&match reply {
         Reply::Done { result, file } => {
-            AppFrame::Res { id, ok: true, result: Some(result), file: file.as_ref(), error: None, message: None, drawing, edited }
+            AppFrame::Res { id, ok: true, result: Some(result), file: file.as_ref(), error: None, message: None, drawing, edited, revision }
         }
         Reply::Refused { error, message } => {
-            AppFrame::Res { id, ok: false, result: None, file: None, error: Some(*error), message: Some(message), drawing: None, edited }
+            AppFrame::Res { id, ok: false, result: None, file: None, error: Some(*error), message: Some(message), drawing: None, edited, revision }
         }
     })
 }
@@ -221,6 +235,8 @@ pub struct Request {
     pub drawing_key: Option<String>,
     /// Protocol 5: the independent check this request belongs to.
     pub check: Option<String>,
+    /// Protocol 6: an edit runs only while its drawing is at this revision.
+    pub expected_revision: Option<u64>,
 }
 
 /// What a server frame asks for.
@@ -304,7 +320,13 @@ pub fn parse(text: &str) -> ServerFrame {
                 Some(Value::String(check)) if (1..=CHECK_CHARS).contains(&check.chars().count()) => Some(check.clone()),
                 Some(_) => return ServerFrame::BadRequest { id, message: "`check` must be a string of 1 to 128 characters.".into() },
             };
-            ServerFrame::Request(Request { id, session, tool, arguments, drawing, background, turn, confirm, drawing_key, check })
+            // Parsed whatever the protocol; the runner ignores it below protocol 6.
+            let expected_revision = match frame.get("expectedRevision") {
+                None | Some(Value::Null) => None,
+                Some(Value::Number(number)) if number.as_u64().is_some() => number.as_u64(),
+                Some(_) => return ServerFrame::BadRequest { id, message: "`expectedRevision` must be a non-negative integer.".into() },
+            };
+            ServerFrame::Request(Request { id, session, tool, arguments, drawing, background, turn, confirm, drawing_key, check, expected_revision })
         }
         _ => ServerFrame::Ignored,
     }
@@ -327,13 +349,13 @@ mod tests {
         );
         assert_eq!(value(&state(1, false, false, None)), json!({"t": "state", "canEdit": false}));
         let done = Reply::Done { result: json!({"content": []}), file: None };
-        assert_eq!(value(&res("a", &done, None, None)), json!({"t": "res", "id": "a", "ok": true, "result": {"content": []}}));
+        assert_eq!(value(&res("a", &done, None, None, None)), json!({"t": "res", "id": "a", "ok": true, "result": {"content": []}}));
         let saved = Reply::Done { result: json!({"content": []}), file: Some(SavedFile { name: "a.pdf".into(), data: "QQ==".into() }) };
-        assert_eq!(value(&res("b", &saved, None, None))["file"], json!({"name": "a.pdf", "data": "QQ=="}));
+        assert_eq!(value(&res("b", &saved, None, None, None))["file"], json!({"name": "a.pdf", "data": "QQ=="}));
         let refused = Reply::refused(ErrorCode::OtherTab, "m");
-        assert_eq!(value(&res("c", &refused, None, None)), json!({"t": "res", "id": "c", "ok": false, "error": "other_tab", "message": "m"}));
-        assert_eq!(value(&res("d", &Reply::refused(ErrorCode::NoDrawing, ""), None, None))["error"], "no_drawing");
-        assert_eq!(value(&res("e", &Reply::refused(ErrorCode::BadRequest, ""), None, None))["error"], "bad_request");
+        assert_eq!(value(&res("c", &refused, None, None, None)), json!({"t": "res", "id": "c", "ok": false, "error": "other_tab", "message": "m"}));
+        assert_eq!(value(&res("d", &Reply::refused(ErrorCode::NoDrawing, ""), None, None, None))["error"], "no_drawing");
+        assert_eq!(value(&res("e", &Reply::refused(ErrorCode::BadRequest, ""), None, None, None))["error"], "bad_request");
     }
 
     fn plain_view(id: &str, title: &str) -> View {
@@ -342,7 +364,7 @@ mod tests {
 
     #[test]
     fn hello_says_the_latest_protocol() {
-        assert_eq!(PROTOCOL_LATEST, 5);
+        assert_eq!(PROTOCOL_LATEST, 6);
         let hello = value(&hello(PROTOCOL_3, "0.10.21", false, "PC", None));
         assert_eq!(hello, json!({"t": "hello", "protocol": 3, "app": "0.10.21", "canEdit": false, "name": "PC"}));
         let view = plain_view("7", "A");
@@ -459,11 +481,37 @@ mod tests {
     #[test]
     fn res_5_carries_edited() {
         let done = Reply::Done { result: json!({"content": []}), file: None };
-        assert_eq!(value(&res("a", &done, Some("7"), Some(true)))["edited"], true);
-        assert_eq!(value(&res("a", &done, Some("7"), Some(false)))["edited"], false);
-        assert!(value(&res("a", &done, Some("7"), None)).get("edited").is_none());
-        assert_eq!(value(&res("b", &Reply::refused(ErrorCode::DrawingClosed, "m"), None, Some(false)))["error"], "drawing_closed");
-        assert_eq!(value(&res("c", &Reply::refused(ErrorCode::AmbiguousDrawing, "m"), None, None))["error"], "ambiguous_drawing");
+        assert_eq!(value(&res("a", &done, Some("7"), Some(true), None))["edited"], true);
+        assert_eq!(value(&res("a", &done, Some("7"), Some(false), None))["edited"], false);
+        assert!(value(&res("a", &done, Some("7"), None, None)).get("edited").is_none());
+        assert_eq!(value(&res("b", &Reply::refused(ErrorCode::DrawingClosed, "m"), None, Some(false), None))["error"], "drawing_closed");
+        assert_eq!(value(&res("c", &Reply::refused(ErrorCode::AmbiguousDrawing, "m"), None, None, None))["error"], "ambiguous_drawing");
+    }
+
+    #[test]
+    fn protocol_6_reads_expected_revision_and_says_the_revision() {
+        let ServerFrame::Request(request) = parse(&format!(r#"{REQ},"expectedRevision":1796359245586}}"#)) else { panic!("not a request") };
+        assert_eq!(request.expected_revision, Some(1_796_359_245_586));
+        let ServerFrame::Request(request) = parse(&format!(r#"{REQ},"expectedRevision":null}}"#)) else { panic!("not a request") };
+        assert_eq!(request.expected_revision, None);
+        for bad in [json!(-1), json!(1.5), json!("4"), json!(true)] {
+            let frame = json!({"t": "req", "id": "1", "session": "s", "tool": "t", "expectedRevision": bad}).to_string();
+            assert_eq!(
+                parse(&frame),
+                ServerFrame::BadRequest { id: "1".into(), message: "`expectedRevision` must be a non-negative integer.".into() },
+                "{bad}"
+            );
+        }
+        let done = Reply::Done { result: json!({"content": []}), file: None };
+        assert_eq!(value(&res("a", &done, Some("7"), Some(true), Some(9)))["revision"], 9);
+        assert!(value(&res("a", &done, Some("7"), Some(true), None)).get("revision").is_none());
+        let conflict = Reply::refused(ErrorCode::RevisionConflict, revision_conflict_message(4, 9));
+        assert_eq!(
+            value(&res("b", &conflict, None, Some(false), Some(9))),
+            json!({"t": "res", "id": "b", "ok": false, "error": "revision_conflict",
+                   "message": "The drawing changed since revision 4 (now 9), so the edit was not applied. Read the drawing again before editing.",
+                   "edited": false, "revision": 9})
+        );
     }
 
     #[test]
@@ -511,9 +559,12 @@ mod tests {
     #[test]
     fn res_carries_the_tab_it_ran_on() {
         let done = Reply::Done { result: json!({"content": []}), file: None };
-        assert_eq!(value(&res("a", &done, Some("7"), None)), json!({"t": "res", "id": "a", "ok": true, "result": {"content": []}, "drawing": "7"}));
+        assert_eq!(
+            value(&res("a", &done, Some("7"), None, None)),
+            json!({"t": "res", "id": "a", "ok": true, "result": {"content": []}, "drawing": "7"})
+        );
         let refused = Reply::refused(ErrorCode::Busy, "m");
-        assert!(value(&res("b", &refused, Some("7"), None)).get("drawing").is_none(), "only an ok reply names its tab");
+        assert!(value(&res("b", &refused, Some("7"), None, None)).get("drawing").is_none(), "only an ok reply names its tab");
     }
 
     #[test]
@@ -544,7 +595,8 @@ mod tests {
                 turn: None,
                 confirm: Vec::new(),
                 drawing_key: None,
-                check: None
+                check: None,
+                expected_revision: None
             })
         );
         assert!(matches!(parse(r#"{"t":"req","id":"1","session":"s","tool":"t"}"#), ServerFrame::Request(r) if r.arguments == json!({})));
