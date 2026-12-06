@@ -1,6 +1,7 @@
 //! DATAEXTRACTION / EATTEXT: block references and their attribute values as rows — counted by
 //! block name and values, or one row per reference with its handle, layer, position and
-//! rotation — returned, written to a CSV file and/or inserted as a table. Tags match in any case.
+//! rotation — returned, written to an Excel workbook (.xlsx, opens straight in Bảng tính / Excel)
+//! or a CSV file and/or inserted as a table. Tags match in any case.
 
 use std::collections::BTreeMap;
 
@@ -8,6 +9,7 @@ use cadcraft_doc::{EntityKind, Insert};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
+use crate::cmd::clipboard::xlsx_write;
 use crate::cmd::curves::KW;
 use crate::cmd::qselect::wildcard;
 use crate::cmd::table::make_table;
@@ -20,7 +22,7 @@ const MAX_TABLE_COLS: usize = 200;
 /// Attribute columns kept at most.
 const MAX_TAGS: usize = 190;
 
-const PARAMS: &str = "{blocks?: \"A*,B\" (block names, wildcards, default *), tags?: attribute tags to include (wildcards, default *), handles? (default: the block references in model space and every layout), combine?: bool (default true: identical rows once, with a Count column; false: one row per reference with handle, layer, position and rotation), file?: path (.csv; .txt is tab-separated), at?: [x,y] (insert a table there), title?: table title} → {columns, rows, file?, table?}";
+const PARAMS: &str = "{blocks?: \"A*,B\" (block names, wildcards, default *), tags?: attribute tags to include (wildcards, default *), handles? (default: the block references in model space and every layout), combine?: bool (default true: identical rows once, with a Count column; false: one row per reference with handle, layer, position and rotation), file?: path (.xlsx: an Excel workbook; .csv; .txt is tab-separated), at?: [x,y] (insert a table there), title?: table title} → {columns, rows, file?, table?}";
 
 pub(super) fn dataextraction_spec() -> CommandSpec {
     CommandSpec::new("dataextraction", "Data Extraction...", run)
@@ -49,6 +51,14 @@ impl Cell {
             Cell::Count(n) => json!(n),
             Cell::Num(v) => json!(v),
             Cell::Text(t) => json!(t),
+        }
+    }
+    /// The cell in a workbook: counts and numbers stay numbers.
+    fn out(&self) -> xlsx_write::Out {
+        match self {
+            Cell::Count(n) => xlsx_write::Out::Num(*n as f64),
+            Cell::Num(v) => xlsx_write::Out::Num(*v),
+            Cell::Text(t) => xlsx_write::Out::Text(t.clone()),
         }
     }
     fn text(&self) -> String {
@@ -200,14 +210,14 @@ fn csv(columns: &[String], rows: &[Vec<Cell>], sep: char) -> String {
     out
 }
 
-fn write_file(path: &str, text: &str) -> Result<()> {
+fn write_file(path: &str, bytes: &[u8]) -> Result<()> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        std::fs::write(path, text).map_err(|e| EngineError::Other(format!("{path}: {e}")))
+        std::fs::write(path, bytes).map_err(|e| EngineError::Other(format!("{path}: {e}")))
     }
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = text;
+        let _ = bytes;
         Err(EngineError::Other(format!("{path}: files can't be written in the browser")))
     }
 }
@@ -246,8 +256,15 @@ fn extract(s: &mut Session, p: &Value, o: &Options, file: Option<&str>, at: Opti
         return Err(EngineError::Other(format!("Too much data for a table ({} rows, {} columns).", rows.len(), columns.len())));
     }
     if let Some(path) = file {
-        let tab = std::path::Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("txt"));
-        write_file(path, &csv(&columns, &rows, if tab { '\t' } else { ',' }))?;
+        let ext = std::path::Path::new(path).extension().map(|e| e.to_string_lossy().to_ascii_lowercase());
+        match ext.as_deref() {
+            Some("xlsx") => {
+                let rows: Vec<Vec<xlsx_write::Out>> = rows.iter().map(|r| r.iter().map(Cell::out).collect()).collect();
+                write_file(path, &xlsx_write::workbook("Data Extraction", &columns, &rows))?;
+            }
+            Some("txt") => write_file(path, csv(&columns, &rows, '\t').as_bytes())?,
+            _ => write_file(path, csv(&columns, &rows, ',').as_bytes())?,
+        }
         r["file"] = json!(path);
     }
     if let Some(at) = at {
@@ -298,11 +315,12 @@ impl ExtractM {
         Options { blocks: self.blocks.clone().unwrap_or_else(|| "*".into()), tags: "*".into(), combine: self.combine }
     }
 
-    /// The default file name: the drawing's, with a .csv extension.
+    /// The default file name: the drawing's, with a .xlsx extension (an Excel workbook, which opens
+    /// straight in the office suite; typing a .csv or .txt name still writes that).
     fn default_file(s: &Session) -> String {
-        let Ok(st) = s.state() else { return "extraction.csv".into() };
+        let Ok(st) = s.state() else { return "extraction.xlsx".into() };
         let base = st.path.clone().unwrap_or_else(|| st.title.clone());
-        std::path::Path::new(&base).with_extension("csv").to_string_lossy().into_owned()
+        std::path::Path::new(&base).with_extension("xlsx").to_string_lossy().into_owned()
     }
 
     fn finish(&mut self, s: &mut Session, file: Option<&str>) -> Result<Step> {

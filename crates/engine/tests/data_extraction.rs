@@ -1,4 +1,4 @@
-//! DATAEXTRACTION / EATTEXT: block and attribute data as rows, a CSV file and a table.
+//! DATAEXTRACTION / EATTEXT: block and attribute data as rows, an Excel workbook, a CSV file and a table.
 
 use cadcraft_doc::EntityKind;
 use cadcraft_engine::Session;
@@ -82,6 +82,24 @@ fn constant_attributes_come_from_the_definition() {
         .unwrap();
     let r = s.execute("dataextraction", &json!({"blocks": "PUMP"})).unwrap();
     assert_eq!(r["rows"], json!([[1, "PUMP", "FIXED"]]));
+}
+
+#[test]
+fn writes_an_excel_workbook_that_opens_with_the_same_rows() {
+    let mut s = drawing();
+    let dir = std::env::temp_dir().join(format!("cc-dx-xlsx-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("valves.xlsx");
+    let r = s.execute("dataextraction", &json!({"blocks": "VALVE", "file": path.to_str().unwrap()})).unwrap();
+    assert_eq!(r["file"], path.to_str().unwrap());
+    let bytes = std::fs::read(&path).unwrap();
+    let opened = cadcraft_engine::cmd::clipboard::xlsx::read(&bytes, None, None).unwrap();
+    let shown: Vec<Vec<String>> = opened.table.cells.iter().map(|r| r.iter().map(|c| c.display.clone()).collect()).collect();
+    // The same table as the CSV: the header, then the counted rows, the count a number.
+    assert_eq!(shown[0], vec!["Count", "Name", "PART", "QTY"]);
+    assert_eq!(shown[1], vec!["2", "VALVE", "V-1", "2"]);
+    assert_eq!(shown[2][..3], ["1", "VALVE", "V-2, large"]);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
