@@ -29,6 +29,7 @@ use parked::Parked;
 use reopen::OpenedFiles;
 
 mod marks;
+mod office;
 mod parked;
 mod reopen;
 mod revision;
@@ -37,7 +38,7 @@ mod turn;
 
 /// Largest drawing file, decoded, in either direction.
 pub const MAX_FILE_BYTES: usize = 50 * 1024 * 1024;
-const SAVE_FORMATS: &[&str] = &["dwg", "dxf", "pdf", "png", "svg"];
+const SAVE_FORMATS: &[&str] = &["dwg", "dxf", "pdf", "png", "svg", "xlsx", "docx"];
 const DEFAULT_STEM: &str = "Bản vẽ";
 const STEM_MAX_CHARS: usize = 100;
 const OPEN_NAME_MAX_CHARS: usize = 255;
@@ -600,11 +601,12 @@ fn open(app: &mut CadApp, ctx: &egui::Context, opened: &mut OpenedFiles, args: &
     }
 }
 
-/// `save`: the bound tab's bytes in `format`, or from protocol 4 its `layout` printed to PDF. The
-/// tab keeps its own path and title, so the user's Ctrl+S still saves where it did.
+/// `save`: the bound tab's bytes in `format`, or from protocol 4 its `layout` printed to PDF, or an
+/// Excel workbook or Word document of a table ([`office`]). The tab keeps its own path and title,
+/// so the user's Ctrl+S still saves where it did.
 fn save(app: &mut CadApp, ctx: &egui::Context, protocol: u32, args: &Value) -> Reply {
     let Some(format) = args.get("format").and_then(Value::as_str).filter(|format| SAVE_FORMATS.contains(format)) else {
-        return bad_request("`format` must be one of dwg, dxf, pdf, png, svg.");
+        return bad_request("`format` must be one of dwg, dxf, pdf, png, svg, xlsx, docx.");
     };
     // pi-core sends `layout` only to a protocol-4 app, so an older request keeps saving as before.
     let layout = match args.get("layout").filter(|_| protocol >= PROTOCOL_4) {
@@ -626,6 +628,12 @@ fn save(app: &mut CadApp, ctx: &egui::Context, protocol: u32, args: &Value) -> R
             return bad_request("The name may contain only letters, digits, spaces and - _ . ( ), 1 to 100 characters, not starting with a dot.");
         }
     };
+    if office::FORMATS.contains(&format) {
+        return office::save(app, ctx, format, args, &stem);
+    }
+    if office::has_content(args) {
+        return bad_request("`title`, `text`, `columns` and `rows` need format xlsx or docx.");
+    }
     let command = match layout {
         Some(layout) => json!({"command": "plot", "params": {"layout": layout}}),
         None => json!({"command": "document.bytes", "params": {"format": format}}),

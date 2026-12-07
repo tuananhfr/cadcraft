@@ -75,6 +75,12 @@ fn damaged() -> String {
     "the workbook is damaged (its ZIP directory can't be read)".into()
 }
 
+/// The text of part `name` of a ZIP package: the writers' tests read their parts back with it.
+#[cfg(test)]
+pub(crate) fn part_text(data: &[u8], name: &str) -> Option<String> {
+    Zip::open(data).ok()?.text(name).ok()?
+}
+
 impl<'a> Zip<'a> {
     fn open(data: &'a [u8]) -> Result<Zip<'a>, String> {
         if data.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {

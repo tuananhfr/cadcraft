@@ -80,12 +80,12 @@ fn sheet_name(name: &str) -> String {
 }
 
 /// A number as the XML value: Rust's shortest round-trip form (`2.5`, `1e-7`), never `-0`.
-fn number(v: f64) -> String {
+pub(crate) fn number(v: f64) -> String {
     if v == 0.0 { "0".into() } else { format!("{v}") }
 }
 
 /// Text for XML: the five escapes, and the control characters XML 1.0 can't hold dropped.
-fn escape(t: &str) -> String {
+pub(crate) fn escape(t: &str) -> String {
     let mut out = String::with_capacity(t.len());
     for ch in t.chars() {
         match ch {
@@ -116,7 +116,7 @@ fn crc32(bytes: &[u8]) -> u32 {
 
 /// A ZIP of stored (uncompressed) parts with UTF-8 names, dated 1980-01-01 so the same rows give
 /// the same bytes.
-fn zip_stored(parts: &[(&str, &str)]) -> Vec<u8> {
+pub(crate) fn zip_stored(parts: &[(&str, &str)]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut central = Vec::new();
     let le16 = |v: &mut Vec<u8>, n: u16| v.extend_from_slice(&n.to_le_bytes());

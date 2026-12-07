@@ -39,8 +39,6 @@ pub const REMOTE_FILE_IDS: &[&str] = &[
     "plottermanager",
     "layout.import",
     "ubplot.templates",
-    "dataextraction",
-    "eattext",
     "tableexport",
     "pdfbook",
     "datalink",
@@ -126,6 +124,8 @@ pub fn refusal(command_id: &str, params: &Value) -> Option<String> {
         "plot" => given(params, "path"),
         // A block already in the drawing; a file is refused here and when typed at the prompt.
         "insert" => given(params, "file"),
+        // The rows come back in the reply (the agent saves them as xlsx/docx); a file is refused.
+        "dataextraction" | "eattext" => given(params, "file"),
         id if REMOTE_UBPLOT_IDS.contains(&id) => false,
         // Its file access is refused inside LISP itself, so drawing routines still run.
         "lisp" => false,

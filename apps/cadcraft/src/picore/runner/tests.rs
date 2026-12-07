@@ -267,6 +267,81 @@ fn save_rejects_bad_stem() {
     assert!(valid_stem(&"ă".repeat(100)));
 }
 
+/// The saved file of a successful reply: its name and bytes.
+fn saved(reply: &Reply) -> (String, Vec<u8>) {
+    done(reply);
+    let Reply::Done { file: Some(file), .. } = reply else { panic!("no file: {reply:?}") };
+    (file.name.clone(), base64_decode(&file.data).unwrap())
+}
+
+#[test]
+fn save_as_xlsx_returns_the_table_the_agent_gave() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    bound(&mut runner, &mut app);
+    let args = json!({
+        "format": "xlsx",
+        "name": "Thống kê cửa",
+        "title": "Cửa",
+        "columns": ["Loại", "Số lượng", "Diện tích (m2)", "Có kính"],
+        "rows": [["D1 900×2100", 3, 1.89, true], ["Cửa sổ S1", 2, null, false]],
+    });
+    let (name, bytes) = saved(&run(&mut runner, &mut app, "s1", "save", args));
+    assert_eq!(name, "Thống kê cửa.xlsx");
+    let opened = cadcraft_engine::cmd::clipboard::xlsx::read(&bytes, None, None).unwrap();
+    assert_eq!(opened.sheets, vec!["Cửa".to_string()]);
+    let shown: Vec<Vec<String>> = opened.table.cells.iter().map(|r| r.iter().map(|c| c.display.clone()).collect()).collect();
+    assert_eq!(shown[0], ["Loại", "Số lượng", "Diện tích (m2)", "Có kính"]);
+    assert_eq!(shown[1], ["D1 900×2100", "3", "1.89", "Có"]);
+    assert_eq!(shown[2][..2], ["Cửa sổ S1", "2"]);
+}
+
+#[test]
+fn save_as_docx_without_content_reports_the_drawings_blocks() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    bound(&mut runner, &mut app);
+    // An empty drawing has nothing to report: the agent is told to give the rows itself.
+    let reply = run(&mut runner, &mut app, "s1", "save", json!({"format": "docx"}));
+    let Reply::Done { result, file: None } = &reply else { panic!("{reply:?}") };
+    assert!(is_error(result) && texts(result).contains("columns and rows"), "{result}");
+    let s = &mut app.session;
+    s.execute("attdef", &json!({"tag": "LOAI", "default": "", "at": [0, 0], "height": 0.5})).unwrap();
+    s.execute("circle", &json!({"center": [0, 0], "radius": 1})).unwrap();
+    let handles: Vec<String> = s.doc().unwrap().model.iter().map(|e| e.handle.hex()).collect();
+    s.execute("block", &json!({"name": "CUA", "base": [0, 0], "handles": handles, "keep": "delete"})).unwrap();
+    for x in [0.0, 10.0] {
+        s.execute("insert", &json!({"name": "CUA", "at": [x, 0], "attribs": {"LOAI": "D1"}})).unwrap();
+    }
+    let (name, bytes) = saved(&run(&mut runner, &mut app, "s1", "save", json!({"format": "docx", "name": "Bao cao"})));
+    assert_eq!(name, "Bao cao.docx");
+    assert!(bytes.starts_with(b"PK"));
+    // The parts are stored, not compressed: the text reads straight from the bytes.
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.contains("word/document.xml") && text.contains("Thống kê khối và thuộc tính"), "{text}");
+    assert!(text.contains(">CUA<") && text.contains(">D1<") && text.contains(">2<"), "{text}");
+    assert!(app.session.docs[app.session.active].path.is_none(), "nothing written for the tab");
+}
+
+#[test]
+fn office_content_is_checked() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    bound(&mut runner, &mut app);
+    for args in [
+        json!({"format": "dxf", "rows": [[1]]}),
+        json!({"format": "xlsx", "text": "ghi chú", "rows": [[1]]}),
+        json!({"format": "xlsx", "title": "Chỉ có tên"}),
+        json!({"format": "xlsx", "rows": [[{"a": 1}]]}),
+        json!({"format": "docx", "columns": "A,B"}),
+        json!({"format": "docx", "rows": [1, 2]}),
+    ] {
+        let (error, _) = refused(&run(&mut runner, &mut app, "s1", "save", args.clone()));
+        assert_eq!(error, ErrorCode::BadRequest, "{args}");
+    }
+    // A Word document of text alone is fine.
+    let (name, bytes) = saved(&run(&mut runner, &mut app, "s1", "save", json!({"format": "docx", "title": "Ghi chú", "text": ["Một", "Hai"]})));
+    assert!(name.ends_with(".docx"));
+    assert!(String::from_utf8_lossy(&bytes).contains(">Hai<"));
+}
+
 /// A `save` on the active tab at `protocol`.
 fn save_at(runner: &mut Runner, app: &mut CadApp, protocol: u32, args: Value) -> Reply {
     runner.run(app, &egui::Context::default(), protocol, &request("s1", "save", args, None)).reply

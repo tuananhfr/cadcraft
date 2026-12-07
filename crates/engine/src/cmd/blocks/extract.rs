@@ -211,6 +211,11 @@ fn csv(columns: &[String], rows: &[Vec<Cell>], sep: char) -> String {
 }
 
 fn write_file(path: &str, bytes: &[u8]) -> Result<()> {
+    // A pi-core request gets the rows back instead (its `save` makes the workbook), also when
+    // the file name was typed at the prompt.
+    if crate::remote::remote_input() {
+        return Err(EngineError::Other(crate::remote::REFUSAL.into()));
+    }
     #[cfg(not(target_arch = "wasm32"))]
     {
         std::fs::write(path, bytes).map_err(|e| EngineError::Other(format!("{path}: {e}")))

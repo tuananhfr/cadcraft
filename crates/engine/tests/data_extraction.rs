@@ -184,3 +184,26 @@ fn eattext_at_the_command_line_writes_a_file() {
     assert_eq!(text.lines().count(), 4);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_pi_core_request_gets_the_rows_but_never_writes_a_file() {
+    use cadcraft_engine::remote::with_remote_input;
+    let mut s = drawing();
+    let r = with_remote_input(|| s.execute("dataextraction", &json!({}))).unwrap();
+    assert_eq!(r["rows"].as_array().map(Vec::len), Some(4));
+    let path = std::env::temp_dir().join(format!("cc-dx-remote-{}.xlsx", std::process::id()));
+    let file = path.to_string_lossy().into_owned();
+    let error = with_remote_input(|| s.execute("dataextraction", &json!({"file": file}))).unwrap_err().to_string();
+    assert!(error.contains("pi-core"), "{error}");
+    // Typed at the prompt, the file name is refused too.
+    let typed = with_remote_input(|| {
+        s.cmdline("dataextraction")?;
+        s.cmdline("")?;
+        s.cmdline("")?;
+        s.cmdline("f")?;
+        s.cmdline(&file)
+    });
+    // The refusal is echoed and the prompt asks again, as for any refused input.
+    assert!(typed.is_err() || s.log.iter().any(|l| l.contains("pi-core")), "{typed:?} {:?}", s.log);
+    assert!(!path.exists());
+}
