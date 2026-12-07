@@ -226,3 +226,36 @@ fn a_delegated_task_keeps_its_last_50_steps() {
     assert_eq!(steps.len(), 50);
     assert_eq!((steps[0].0.as_str(), steps[49].0.as_str()), ("tool10", "tool59"), "the oldest go");
 }
+
+/// The methods of the requests waiting to be sent.
+fn asked_methods(store: &mut Store) -> Vec<String> {
+    store.take_outbox().iter().map(|frame| serde_json::from_str::<Value>(frame).unwrap()["method"].as_str().unwrap_or_default().to_owned()).collect()
+}
+
+#[test]
+fn opening_the_panel_asks_the_agents_again_once_a_minute() {
+    let mut store = online();
+    let now = std::time::Instant::now();
+    store.reload_agents(now);
+    assert!(asked_methods(&mut store).is_empty(), "the list from the connection is still fresh");
+    let later = now + std::time::Duration::from_secs(61);
+    store.reload_agents(later);
+    let asked: Vec<Value> = store.take_outbox().iter().map(|frame| serde_json::from_str::<Value>(frame).unwrap()).collect();
+    assert_eq!(asked.iter().map(|frame| frame["method"].as_str().unwrap()).collect::<Vec<_>>(), ["agents.cad"]);
+    store.reload_agents(later + std::time::Duration::from_secs(120));
+    assert!(asked_methods(&mut store).is_empty(), "not while the last ask is unanswered");
+    let id = asked[0]["id"].as_str().unwrap().to_owned();
+    store.on_frame(Incoming::Res { id, outcome: Ok(json!({"agents": [{"id": "a1", "name": "PI CAD mới"}], "defaultId": "a1"})) });
+    assert_eq!(store.agents().agents[0].name, "PI CAD mới", "the new name replaces the old");
+    assert_eq!(store.agents().selected.as_deref(), Some("a1"));
+    store.reload_agents(later + std::time::Duration::from_secs(30));
+    assert!(asked_methods(&mut store).is_empty(), "fresh again");
+}
+
+#[test]
+fn the_agents_are_not_asked_again_offline() {
+    let mut store = online();
+    store.lost();
+    store.reload_agents(std::time::Instant::now() + std::time::Duration::from_secs(600));
+    assert!(asked_methods(&mut store).is_empty());
+}

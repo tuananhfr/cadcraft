@@ -172,6 +172,10 @@ pub struct UiState {
     /// Options ▸ Open and Save ([`save_to_file`]). Kept in the prefs, not in workspaces.
     #[serde(skip)]
     pub save_to_file_minutes: u32,
+    /// The name pi-core last gave the assistant's agent ([`assistant::name`]): shown after a
+    /// restart until pi-core answers again. Kept in the prefs, not in workspaces.
+    #[serde(skip)]
+    pub picore_agent_name: String,
     /// Drawings (by [`cadcraft_engine::DocState::uid`]) whose last save was a browser download.
     /// Not kept across runs: uids are per run.
     #[serde(skip)]
@@ -259,6 +263,7 @@ impl Default for UiState {
             recent_lisp: Vec::new(),
             lisp_startup: Vec::new(),
             save_to_file_minutes: 0,
+            picore_agent_name: String::new(),
             downloaded: std::collections::BTreeSet::new(),
             layout_selection: Vec::new(),
         }
@@ -829,6 +834,9 @@ impl CadApp {
         if self.ui.save_to_file_minutes > 0 {
             prefs["saveToFileMinutes"] = json!(self.ui.save_to_file_minutes);
         }
+        if !self.ui.picore_agent_name.is_empty() {
+            prefs["picoreAgentName"] = json!(self.ui.picore_agent_name);
+        }
         if self.session.sheet_paste != cadcraft_engine::cmd::clipboard::rich::PastePrefs::default() {
             prefs["sheetPaste"] = json!(self.session.sheet_paste);
         }
@@ -893,6 +901,9 @@ impl CadApp {
         }
         if let Some(text) = v.get("userPatterns").and_then(Value::as_str) {
             linepat::restore(self, text);
+        }
+        if let Some(name) = v.get("picoreAgentName").and_then(Value::as_str).map(str::trim).filter(|name| !name.is_empty()) {
+            self.ui.picore_agent_name = name.to_string();
         }
         if v.get("structuralApps").and_then(Value::as_bool) == Some(true) {
             cadcraft_engine::cmd::netlpc::setup::restore(&mut self.session);
@@ -1215,6 +1226,7 @@ impl CadApp {
         self.command_context = ui.ctx().clone();
         let t0 = now_ms();
         control::begin_frame(ui.ctx());
+        assistant::name::refresh(self);
         phone::begin_frame(self, ui.ctx());
         let phone = self.phone.active;
         let t = theme::Tokens::get();

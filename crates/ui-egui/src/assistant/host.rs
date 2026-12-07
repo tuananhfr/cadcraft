@@ -38,6 +38,9 @@ pub trait AssistantHost {
     fn approve(&self, approval_id: &str, decision: ApprovalDecision);
     /// The agents with the UbotCAD tools and the one new chats use.
     fn agents(&self) -> AgentChoice;
+    /// Asks for the agents again when the panel opens, so a name changed on pi-core shows; a host
+    /// may skip it while its last list is recent. [`Self::agents`] keeps the last list until the answer.
+    fn reload_agents(&self) {}
     /// Uses agent `id` for new chats; an id not in [`Self::agents`] is ignored.
     fn select_agent(&self, id: &str);
     /// The CAD projects new chats can belong to and the one they use.

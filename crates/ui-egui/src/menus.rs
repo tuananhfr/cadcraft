@@ -34,7 +34,8 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.panel.lisp", "LISP", &[], None),
     ("ui.panel.blocks", "Blocks", &["Window", "Blocks"], None),
     ("ui.panel.history", "Command History", &[], None),
-    ("ui.panel.assistant", "Pi Cad", &["View", "Pi Cad"], Some("Cmd+2")),
+    // The menu and the status bar show pi-core's name for the agent instead ([`crate::assistant::name`]).
+    ("ui.panel.assistant", "PI CAD", &["View", "PI CAD"], Some("Cmd+2")),
     ("ui.pdfimport", "PDF Import...", &["Insert", "PDF Import..."], None),
     ("ui.panel.toolsets", "Tool Sets", &[], None),
     ("ui.panel.externalreferences", "External References", &[], None),
@@ -580,6 +581,7 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
             let (menu, theme, interface_language, save_format) = (app.ui.in_window_menu, app.ui.theme, app.ui.interface_language, app.ui.save_format);
             let (animations, save_version) = (app.ui.animations, std::mem::take(&mut app.ui.save_version));
             let downloaded = std::mem::take(&mut app.ui.downloaded);
+            let picore_agent_name = std::mem::take(&mut app.ui.picore_agent_name);
             app.ui = crate::UiState {
                 in_window_menu: menu,
                 theme,
@@ -588,6 +590,7 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
                 save_format,
                 save_version,
                 downloaded,
+                picore_agent_name,
                 ..Default::default()
             };
             Ok(Value::Null)
@@ -851,7 +854,16 @@ pub fn tree(app: &CadApp) -> Vec<(String, Vec<Entry>)> {
             && (*id != crate::assistant::panel::COMMAND || crate::assistant::panel::enabled(app))
             && (*id != crate::pdf_import::COMMAND || crate::pdf_import::enabled())
         {
-            add(menu, label, id, *sc, true);
+            if *id == crate::assistant::panel::COMMAND
+                && let Some((_, parents)) = menu.split_last()
+            {
+                // Named as pi-core names the agent, so a rename there shows here.
+                let name = crate::assistant::name::name(app);
+                let path: Vec<&str> = parents.iter().copied().chain([name.as_str()]).collect();
+                add(path.as_slice(), name.as_str(), id, *sc, true);
+            } else {
+                add(menu, label, id, *sc, true);
+            }
         }
     }
     if let Some((_, window)) = out.iter_mut().find(|(m, _)| m == "Window") {

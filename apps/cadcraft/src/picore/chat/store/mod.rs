@@ -10,6 +10,7 @@ mod send;
 mod uploads;
 
 use std::collections::{HashMap, VecDeque};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -21,6 +22,8 @@ pub use conversation::Entry;
 pub use list::TabRef;
 
 const OFFLINE: &str = "Mất kết nối pi-core.";
+/// How old the agent list may be when the panel opens before `agents.cad` is asked again.
+const AGENTS_FRESH: Duration = Duration::from_secs(60);
 
 /// What a request in flight was for. Chat requests carry the chat's generation, so the answer
 /// to a chat the user has since left is dropped.
@@ -83,6 +86,8 @@ pub struct Store {
     /// The chat list (one project's chats).
     rows: Vec<ChatRow>,
     agents: AgentChoice,
+    /// When `agents.cad` was last asked on this connection.
+    agents_asked: Option<Instant>,
     /// `selected` is the project new chats start in; `locked` is worked out from the chat in view when read.
     projects: ProjectChoice,
     /// One conversation per tab, by tab uid; `None` while no drawing is open.
@@ -124,6 +129,7 @@ impl Store {
             outbox: Vec::new(),
             rows: Vec::new(),
             agents: AgentChoice::default(),
+            agents_asked: None,
             projects: ProjectChoice::default(),
             chats: HashMap::new(),
             view: None,
@@ -212,7 +218,7 @@ impl Store {
         self.fail_in_flight();
         self.files.retain(|_, fetch| *fetch != FileFetch::Pending);
         self.ask_list();
-        self.ask(Asked::Agents, "agents.cad", json!({}));
+        self.ask_agents(Instant::now());
         self.ask(Asked::Projects, "projects.cad", json!({}));
         self.save_unsupported = false;
         let mut reload = Vec::new();
@@ -235,6 +241,21 @@ impl Store {
         reload.sort();
         for (generation, id) in reload {
             self.ask(Asked::History { generation, refresh: false }, "sessions.history", json!({"sessionId": id}));
+        }
+    }
+
+    fn ask_agents(&mut self, now: Instant) {
+        self.agents_asked = Some(now);
+        self.ask(Asked::Agents, "agents.cad", json!({}));
+    }
+
+    /// The panel opened: `agents.cad` is asked again when the last list is over [`AGENTS_FRESH`]
+    /// old, so an agent renamed on pi-core shows its new name without a restart.
+    pub fn reload_agents(&mut self, now: Instant) {
+        let stale = self.agents_asked.is_none_or(|at| now.saturating_duration_since(at) >= AGENTS_FRESH);
+        let asking = self.asked.values().any(|asked| matches!(asked, Asked::Agents));
+        if self.online() && stale && !asking {
+            self.ask_agents(now);
         }
     }
 }

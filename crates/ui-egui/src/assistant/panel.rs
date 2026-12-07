@@ -132,6 +132,10 @@ pub fn route(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value,
     if params.is_null() && crate::docking::showing(&app.ui.docking.layout, Panel::Assistant) {
         return Some(crate::docking::command(app, false, &json!({"operation": "close", "panel": panel})));
     }
+    // A rename of the agent on pi-core shows without a restart.
+    if let Some(host) = &app.services.assistant {
+        host.reload_agents();
+    }
     Some(crate::docking::command(app, false, &json!({"operation": "open", "panel": panel})))
 }
 
@@ -338,7 +342,8 @@ fn viewer_window(ctx: &egui::Context, app: &mut CadApp, state: &mut State, host:
 
 pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     let Some(host) = app.services.assistant.clone() else {
-        ui.add(egui::Label::new(crate::tl!("Pi Cad không có trong bản dựng này.")).wrap());
+        let name = super::name::name(app);
+        ui.add(egui::Label::new(crate::tf!("{agent} không có trong bản dựng này.", agent = name)).wrap());
         return;
     };
     keep_draft_with_tab(app);

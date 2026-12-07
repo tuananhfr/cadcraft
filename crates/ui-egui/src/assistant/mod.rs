@@ -11,6 +11,7 @@ mod form;
 pub mod host;
 pub mod markdown;
 pub mod model;
+pub mod name;
 pub mod panel;
 pub mod pointing;
 mod review;

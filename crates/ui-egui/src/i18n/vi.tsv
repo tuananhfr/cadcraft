@@ -4912,8 +4912,7 @@ echo	Enter positive distances separated by commas.	Nhập các khoảng cách d�
 	Download Update	Tải bản cập nhật
 	Save your drawings before running the installer.	Hãy lưu các bản vẽ trước khi chạy bộ cài.
 	Connect to pi-core…	Kết nối pi-core…
-	pi-core Assistant	Trợ lý pi-core
-	Your pi-core assistant can draw in a tab of UbotCAD. Your browser opens pi-core to confirm this computer.	Trợ lý pi-core của bạn có thể vẽ trong một thẻ của UbotCAD. Trình duyệt sẽ mở pi-core để bạn xác nhận máy tính này.
+	{agent} can draw in a tab of UbotCAD. Your browser opens pi-core to confirm this computer.	{agent} có thể vẽ trong một thẻ của UbotCAD. Trình duyệt sẽ mở pi-core để bạn xác nhận máy tính này.
 	Server address	Địa chỉ máy chủ
 	Connect	Kết nối
 	Disconnect	Ngắt kết nối
@@ -5264,10 +5263,10 @@ echo	Zoomed to the main drawing; {n} objects far from it are left out of view. Z
 	Load .ctb or .stb plot style table files; hold Shift or Ctrl to pick several	Nạp tệp bảng kiểu in .ctb hoặc .stb; giữ Shift hoặc Ctrl để chọn nhiều tệp
 	Imported {loaded} of {count} plot style tables	Đã nạp {loaded}/{count} bảng kiểu in
 	Lineweights are shown now; Show/Hide Lineweight on the status bar hides them	Đã bật hiển thị độ dày nét; nút Hiện/Ẩn độ dày nét trên thanh trạng thái để tắt
-	Pi Cad	Pi Cad
+	PI CAD	PI CAD
 	AI	AI
 	AI (pi-core) is drawing in {drawing}…	AI (pi-core) đang vẽ trong {drawing}…
-	Pi Cad không có trong bản dựng này.	Pi Cad không có trong bản dựng này.
+	{agent} không có trong bản dựng này.	{agent} không có trong bản dựng này.
 	Máy chủ pi-core chưa hỗ trợ chat trong UbotCAD.	Máy chủ pi-core chưa hỗ trợ chat trong UbotCAD.
 	Chưa kết nối pi-core.	Chưa kết nối pi-core.
 	Kết nối pi-core	Kết nối pi-core
@@ -5483,7 +5482,7 @@ echo	at most {MAX_JSON_PICKS} picks	tối đa {MAX_JSON_PICKS} chỉ trỏ
 	{n} đám mây	{n} đám mây
 	{n} đối tượng	{n} đối tượng
 	Đã chỉ: {parts}	Đã chỉ: {parts}
-	Hỏi Pi Cad về chỗ này	Hỏi Pi Cad về chỗ này
+	Hỏi {agent} về chỗ này	Hỏi {agent} về chỗ này
 	Đánh dấu của AI	Đánh dấu của AI
 	`blocks` must be true or false	`blocks` phải là true hoặc false
 	Make Sheet	Tạo tờ bản vẽ
@@ -5531,7 +5530,7 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc
 	Chờ tệp tải lên xong	Chờ tệp tải lên xong
 	Tối đa 10 tệp mỗi tin nhắn.	Tối đa 10 tệp mỗi tin nhắn.
 	Máy chủ pi-core chưa hỗ trợ đính kèm từ UbotCAD.	Máy chủ pi-core chưa hỗ trợ đính kèm từ UbotCAD.
-	Files for the assistant	Tệp gửi Pi Cad
+	Files for the assistant	Tệp gửi trợ lý
 	PDF Import...	Nhập PDF...
 	Đặt làm ảnh nền	Đặt làm ảnh nền
 	Nhập nét PDF	Nhập nét PDF
@@ -5591,7 +5590,7 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc
 	Không tìm thấy biểu mẫu này.	Không tìm thấy biểu mẫu này.
 	pi-core trả lời biểu mẫu không rõ.	pi-core trả lời biểu mẫu không rõ.
 	pi-core không gửi mã tệp.	pi-core không gửi mã tệp.
-	Pi Cad đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để Pi Cad vẽ tiếp.	Pi Cad đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để Pi Cad vẽ tiếp.
+	{agent} đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để {agent} vẽ tiếp.	{agent} đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để {agent} vẽ tiếp.
 	Huỷ lệnh của tôi	Huỷ lệnh của tôi
 	Bản vẽ này	Bản vẽ này
 	Dự án	Dự án

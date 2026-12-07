@@ -58,7 +58,8 @@ impl SearchIndex {
                 entries.push(Entry {
                     id,
                     namespaced_id: id.into(),
-                    label_en: label,
+                    // The assistant goes by pi-core's name for its agent.
+                    label_en: if id == crate::assistant::panel::COMMAND { crate::assistant::name::current() } else { label },
                     aliases: Vec::new(),
                     shortcut: shortcuts.get(id).filter(|keys| !keys.is_empty()).cloned(),
                     icon: crate::toolbars::resolve(id).icon,

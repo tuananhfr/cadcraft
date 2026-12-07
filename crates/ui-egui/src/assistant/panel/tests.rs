@@ -195,7 +195,7 @@ fn assistant_panel_is_on_demand_and_docks_right() {
     assert_eq!(Panel::Assistant.id(), "assistant");
     assert_eq!(Panel::parse("assistant"), Ok(Panel::Assistant));
     assert_eq!(serde_json::from_value::<Panel>(json!("assistant")).ok(), Some(Panel::Assistant));
-    assert_eq!(Panel::Assistant.label(), "Pi Cad");
+    assert_eq!(Panel::Assistant.label(), "PI CAD", "pi-core's default name before a frame has read the agent's");
     assert!(Panel::ON_DEMAND.contains(&Panel::Assistant));
     assert!(!Panel::ALL.contains(&Panel::Assistant));
     assert!(!view_item(&CadApp::new(Session::empty(), Services::default())), "the web and builds without pi-core have no item");
@@ -219,19 +219,54 @@ fn assistant_panel_is_on_demand_and_docks_right() {
 }
 
 #[test]
+fn pi_cores_name_for_the_agent_names_the_panel_and_stays_in_the_prefs() {
+    use crate::assistant::name;
+    let fake = online();
+    let mut app = app_with(&fake);
+    assert_eq!(name::name(&app), "Kiến trúc");
+    name::refresh(&mut app);
+    assert_eq!(Panel::Assistant.label(), "Kiến trúc", "the dock tab");
+    let view = crate::menus::tree(&app).into_iter().find(|(menu, _)| menu == "View").map(|(_, entries)| entries).unwrap_or_default();
+    assert!(view.iter().any(|entry| matches!(entry, Entry::Item { id, label, .. } if id == COMMAND && label == "Kiến trúc")), "View ▸ Kiến trúc");
+
+    // After a restart, before pi-core answers: the name it gave last time.
+    let prefs = app.prefs_json();
+    let mut restarted = app_with(&Rc::new(Fake::default()));
+    assert_eq!(name::name(&restarted), name::DEFAULT_NAME);
+    restarted.load_prefs(&prefs);
+    assert_eq!(name::name(&restarted), "Kiến trúc");
+
+    // Renamed on pi-core: the new name shows and is kept.
+    fake.agents.borrow_mut().agents[0].name = "  PI CAD Kiến trúc ".into();
+    name::refresh(&mut app);
+    assert_eq!(app.ui.picore_agent_name, "PI CAD Kiến trúc");
+    assert_eq!(Panel::Assistant.label(), "PI CAD Kiến trúc");
+
+    // A blank name on pi-core keeps the saved one.
+    fake.agents.borrow_mut().agents[0].name = " ".into();
+    name::refresh(&mut app);
+    assert_eq!(name::name(&app), "PI CAD Kiến trúc");
+
+    let mut plain = CadApp::new(Session::empty(), Services::default());
+    assert_eq!(name::name(&plain), "PI CAD", "pi-core's default for UbotCAD");
+    name::refresh(&mut plain);
+    assert_eq!(Panel::Assistant.label(), "PI CAD");
+}
+
+#[test]
 fn the_status_bar_button_shows_the_panel() {
     let fake = online();
     let mut h =
         Harness::builder().with_size(vec2(1366.0, 200.0)).build_ui_state(|ui, app: &mut CadApp| crate::chrome::status_bar(app, ui), app_with(&fake));
     h.run_steps(2);
-    h.get_by_label("Pi Cad").click();
+    h.get_by_label("Kiến trúc").click();
     h.run_steps(2);
     assert!(h.state().ui.docking.layout.contains(&Panel::Assistant));
     let mut plain = Harness::builder()
         .with_size(vec2(1366.0, 200.0))
         .build_ui_state(|ui, app: &mut CadApp| crate::chrome::status_bar(app, ui), CadApp::new(Session::empty(), Services::default()));
     plain.run_steps(2);
-    assert!(plain.query_by_label("Pi Cad").is_none());
+    assert!(plain.query_by_label("PI CAD").is_none());
 }
 
 #[test]
@@ -1766,7 +1801,7 @@ fn the_banner_cancels_the_users_command() {
     assert!(app.cmdline("line").is_none());
     crate::picore::waiting(&mut app, "LINE");
     let mut h = harness(app, 400.0);
-    assert!(h.query_by_label("Pi Cad đang chờ bạn xong lệnh LINE. Làm xong lệnh hoặc nhấn Esc để Pi Cad vẽ tiếp.").is_some());
+    assert!(h.query_by_label("Kiến trúc đang chờ bạn xong lệnh LINE. Làm xong lệnh hoặc nhấn Esc để Kiến trúc vẽ tiếp.").is_some());
     h.get_by_label("Huỷ lệnh của tôi").click();
     h.run_steps(2);
     assert!(!h.state().session.prompting());

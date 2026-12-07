@@ -164,6 +164,7 @@ pub fn resolve(id: &str) -> Command {
     if crate::wsprofile::apply::command_known(id) {
         let label = cadcraft_engine::find_command(id)
             .map(|spec| spec.label.to_string())
+            .or_else(|| (id == crate::assistant::panel::COMMAND).then(|| crate::assistant::name::current().to_string()))
             .or_else(|| crate::menus::UI_COMMANDS.iter().find(|entry| entry.0 == id).map(|entry| entry.1.to_string()))
             .filter(|label| !label.is_empty())
             .unwrap_or_else(|| title_of(id));

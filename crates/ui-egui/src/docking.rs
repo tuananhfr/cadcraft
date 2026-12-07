@@ -55,7 +55,8 @@ impl Panel {
             Self::Lisp => crate::tl!("LISP"),
             Self::Blocks => crate::tl!("Blocks"),
             Self::History => crate::tl!("Command History"),
-            Self::Assistant => crate::tl!("Pi Cad"),
+            // pi-core's name for the agent ([`crate::assistant::name`]), never translated.
+            Self::Assistant => crate::assistant::name::current(),
         }
     }
     fn default_side(self) -> Zone {

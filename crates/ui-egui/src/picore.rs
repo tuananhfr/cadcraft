@@ -92,15 +92,16 @@ pub fn drawing(app: &mut CadApp, tab: Option<u64>) {
     app.set_status(text);
 }
 
-fn waiting_text(command: &str) -> String {
-    crate::tf!("Pi Cad đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để Pi Cad vẽ tiếp.", command = command)
+fn waiting_text(agent: &str, command: &str) -> String {
+    crate::tf!("{agent} đang chờ bạn xong lệnh {command}. Làm xong lệnh hoặc nhấn Esc để {agent} vẽ tiếp.", agent = agent, command = command)
 }
 
 /// pi-core's request was refused because the user's `command` (or `LISP`) is in progress: the
 /// status bar says so, and the assistant panel while the refusals go on ([`waiting_banner`]).
 pub fn waiting(app: &mut CadApp, command: &str) {
     app.picore.waiting = Some((command.to_owned(), crate::now_ms()));
-    let text = crate::i18n::with_language(app.language(), || waiting_text(command));
+    let agent = crate::assistant::name::name(app);
+    let text = crate::i18n::with_language(app.language(), || waiting_text(&agent, command));
     app.set_status(text);
 }
 
@@ -109,7 +110,7 @@ pub fn waiting(app: &mut CadApp, command: &str) {
 pub fn waiting_banner(app: &CadApp, now_ms: f64) -> Option<String> {
     let (command, at) = app.picore.waiting.as_ref()?;
     let users_work = app.session.prompting() || app.session.lisp_running();
-    (users_work && now_ms - at < WAITING_MS).then(|| waiting_text(command))
+    (users_work && now_ms - at < WAITING_MS).then(|| waiting_text(&crate::assistant::name::name(app), command))
 }
 
 /// How long the banner of [`waiting_banner`] still shows from `now_ms`, to redraw when it goes.
@@ -147,15 +148,17 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     };
     let status = host.status();
     let linked = linked(&status);
+    // Named as pi-core names the agent ([`crate::assistant::name`]).
+    let agent = crate::assistant::name::name(app);
     let address = app.picore.address.get_or_insert_with(|| host.server());
-    egui::Window::new(crate::tl!("pi-core Assistant"))
+    egui::Window::new(agent.as_str())
         .id(egui::Id::new(DIALOG))
         .open(open)
         .default_width(420.0)
         .collapsible(false)
         .centered(ctx)
         .show(ctx, |ui| {
-            ui.label(crate::tl!("Your pi-core assistant can draw in a tab of UbotCAD. Your browser opens pi-core to confirm this computer."));
+            ui.label(crate::tf!("{agent} can draw in a tab of UbotCAD. Your browser opens pi-core to confirm this computer.", agent = agent));
             ui.label(crate::tl!("Server address"));
             ui.add_enabled(!linked, egui::TextEdit::singleline(address).desired_width(f32::INFINITY));
             ui.label(status_text(&status));
@@ -299,7 +302,7 @@ mod tests {
         assert_eq!(vietnamese, "AI (pi-core) đang vẽ trong A.dwg…");
     }
 
-    const WAITING_LINE: &str = "Pi Cad đang chờ bạn xong lệnh LINE. Làm xong lệnh hoặc nhấn Esc để Pi Cad vẽ tiếp.";
+    const WAITING_LINE: &str = "PI CAD đang chờ bạn xong lệnh LINE. Làm xong lệnh hoặc nhấn Esc để PI CAD vẽ tiếp.";
 
     /// A drawing with the user's LINE waiting for a point.
     fn user_in_line() -> CadApp {

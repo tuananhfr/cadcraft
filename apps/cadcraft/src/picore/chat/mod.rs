@@ -265,6 +265,10 @@ impl AssistantHost for DesktopAssistant {
         self.inner.try_borrow().map(|inner| inner.store.agents()).unwrap_or_default()
     }
 
+    fn reload_agents(&self) {
+        self.with_store((), |store| store.reload_agents(std::time::Instant::now()));
+    }
+
     fn select_agent(&self, id: &str) {
         self.with_store((), |store| store.select_agent(id));
     }
