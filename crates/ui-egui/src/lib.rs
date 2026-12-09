@@ -924,6 +924,11 @@ impl CadApp {
         if image_attach::is_image_name(path) {
             return self.attach_image_path(path);
         }
+        // A PDF (dropped on the window): one of its pages comes in with PDFIMPORT (PIH V06: it said
+        // "unsupported file type pdf").
+        if pdf_import::is_pdf_name(path) {
+            return pdf_import::import_path(self, path);
+        }
         // A LISP or DCL file (dropped on the window): loaded as APPLOAD loads it.
         if is_lisp_file(path) || is_dcl_file(path) {
             match cadcraft_engine::lisp::builtins::read_source_file(path) {
