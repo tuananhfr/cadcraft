@@ -4714,6 +4714,8 @@ echo	there is no plot styles folder that can be written here	тут немає �
 	PDF Import	Імпорт PDF
 	PDF import is not available in this build.	Імпорт PDF недоступний у цій збірці.
 	This page has no vector lines (a scanned PDF); place a picture of it as an underlay instead.	На цій сторінці немає векторних ліній (сканований PDF); натомість розмістіть її зображення як підкладку.
+	This page has no vector lines, and its text is in a font that can't be read back; nothing was imported.	На цій сторінці немає векторних ліній, а її текст набрано шрифтом, який не вдається прочитати; нічого не імпортовано.
+	This page is blank: it has no lines, text or pictures to import.	Ця сторінка порожня: на ній немає ліній, тексту чи зображень для імпорту.
 	`data` (a base64 PDF) is required	потрібен `data` (PDF у base64)
 	`page` must be a page number from 1	`page` має бути номером сторінки від 1
 	Enter a page number from 1 to {pages}.	Введіть номер сторінки від 1 до {pages}.
@@ -4723,7 +4725,7 @@ echo	there is no plot styles folder that can be written here	тут немає �
 	PDF page is too large to import	Сторінка PDF завелика для імпорту
 	the PDF has {count} page(s); there is no page {page}	PDF має сторінок: {count}; сторінки {page} немає
 	the PDF cannot be read: {e}	не вдалося прочитати PDF: {e}
-echo	PDF: {n} paths imported; {t} text blocks and {i} images skipped.	PDF: імпортовано ліній: {n}; пропущено текстових блоків: {t} і зображень: {i}.
+echo	PDF: {n} paths and {x} texts imported; {t} text blocks and {i} images skipped.	PDF: імпортовано ліній: {n}, текстів: {x}; пропущено текстових блоків: {t} і зображень: {i}.
 echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдалося прочитати {path}: виберіть файл через Insert > PDF Import...
 	Đính kèm…	Вкласти…
 	Đính kèm ảnh, PDF hoặc bản vẽ (Ctrl+V để dán ảnh)	Вкласти зображення, PDF або креслення (Ctrl+V вставляє зображення)

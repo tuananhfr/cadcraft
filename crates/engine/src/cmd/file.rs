@@ -65,6 +65,9 @@ pub(crate) fn merge_pdf() -> Option<MergePdfHook> {
 pub struct PdfPaths {
     pub pages: u32,
     pub paths: Vec<(Vec<cadcraft_geom::Vec2>, bool)>,
+    /// Runs of text: the text, where its baseline starts, its height (points) and its angle
+    /// (radians, counter-clockwise).
+    pub texts: Vec<(String, cadcraft_geom::Vec2, f64, f64)>,
     pub skipped_text: usize,
     pub skipped_images: usize,
 }

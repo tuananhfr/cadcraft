@@ -1281,6 +1281,7 @@ fn install_pdf_reader() {
             .map(|p| cadcraft_engine::cmd::file::PdfPaths {
                 pages: p.pages,
                 paths: p.paths.into_iter().map(|q| (q.points, q.closed)).collect(),
+                texts: p.texts.into_iter().map(|t| (t.value, t.at, t.height, t.rotation)).collect(),
                 skipped_text: p.skipped_text,
                 skipped_images: p.skipped_images,
             })

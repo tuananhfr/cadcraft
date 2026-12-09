@@ -1,9 +1,10 @@
-//! PDFIMPORT: the vector paths of a PDF page (a plan exported from CAD) as lines and polylines on
-//! their own layer, placed and scaled, then calibrated with two points of a known length.
+//! PDFIMPORT: the vector paths and the text of a PDF page (a plan exported from CAD) as lines,
+//! polylines and text on their own layer, placed and scaled, then calibrated with two points of a
+//! known length.
 
 use std::sync::Arc;
 
-use cadcraft_doc::{EntityKind, Handle, Line, LwPolyline};
+use cadcraft_doc::{EntityKind, HAlign, Handle, Line, LwPolyline, VAlign};
 use cadcraft_geom::{PolyVertex, Vec2};
 use serde_json::{Value, json};
 
@@ -21,7 +22,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("pdfimport", "PDF Import", run_pdfimport)
             .params(
                 "{data: base64 (a PDF file), page? (1-based, default 1), at?: [x,y] (where the page's lower-left corner goes; default 0,0), \
-                 scale? (drawing units per PDF millimetre; default 1)} → {handles, page, pages, paths, skipped: {text, images}}",
+                 scale? (drawing units per PDF millimetre; default 1)} → {handles, page, pages, paths, texts, skipped: {text, images}}",
             )
             .interactive(|_| Ok(Box::new(PdfImportM::default()))),
     ]
@@ -35,16 +36,30 @@ pub(crate) fn read_page(bytes: &[u8], page: u32) -> Result<PdfPaths> {
     read(bytes, page).map_err(|e| bad("pdfimport", e))
 }
 
-fn no_lines() -> EngineError {
-    EngineError::Other("This page has no vector lines (a scanned PDF); place a picture of it as an underlay instead.".into())
+/// Why a page with no lines and no text gives nothing to import.
+fn nothing_to_import(page: &PdfPaths) -> EngineError {
+    if page.skipped_images > 0 {
+        EngineError::Other("This page has no vector lines (a scanned PDF); place a picture of it as an underlay instead.".into())
+    } else if page.skipped_text > 0 {
+        EngineError::Other("This page has no vector lines, and its text is in a font that can't be read back; nothing was imported.".into())
+    } else {
+        EngineError::Other("This page is blank: it has no lines, text or pictures to import.".into())
+    }
 }
 
-/// Draw `page`'s paths with the page's lower-left corner at `at`, `scale` drawing units per PDF
-/// millimetre, on [`PDF_IMPORT_LAYER`] (made when missing with colour 7).
+/// Draw `page`'s paths and text with the page's lower-left corner at `at`, `scale` drawing units
+/// per PDF millimetre, on [`PDF_IMPORT_LAYER`] (made when missing with colour 7).
 fn draw(s: &mut Session, page: &PdfPaths, at: Vec2, scale: f64) -> Result<Vec<Handle>> {
-    if page.paths.is_empty() {
-        return Err(no_lines());
+    if page.paths.is_empty() && page.texts.is_empty() {
+        return Err(nothing_to_import(page));
     }
+    let k = MM_PER_PT * scale;
+    let place = |p: &Vec2| at + *p * k;
+    let texts: Vec<EntityKind> = page
+        .texts
+        .iter()
+        .map(|(value, p, height, rotation)| super::draw::make_text(s, place(p), value, height * k, *rotation, (HAlign::Left, VAlign::Baseline)))
+        .collect();
     let space = s.space();
     let common = cadcraft_doc::Common { layer: PDF_IMPORT_LAYER.to_string(), ..s.current_common() };
     let d = s.doc_mut()?;
@@ -53,9 +68,7 @@ fn draw(s: &mut Session, page: &PdfPaths, at: Vec2, scale: f64) -> Result<Vec<Ha
     {
         l.color = cadcraft_color::Color::Index(7);
     }
-    let k = MM_PER_PT * scale;
-    let place = |p: &Vec2| at + *p * k;
-    let mut handles = Vec::with_capacity(page.paths.len());
+    let mut handles = Vec::with_capacity(page.paths.len() + texts.len());
     for (points, closed) in &page.paths {
         let kind = match (points.as_slice(), closed) {
             ([a, b], false) => EntityKind::Line(Line { a: place(a).to3(0.0), b: place(b).to3(0.0) }),
@@ -69,12 +82,15 @@ fn draw(s: &mut Session, page: &PdfPaths, at: Vec2, scale: f64) -> Result<Vec<Ha
         };
         handles.push(d.add(&space, common.clone(), kind)?);
     }
+    for kind in texts {
+        handles.push(d.add(&space, common.clone(), kind)?);
+    }
     Ok(handles)
 }
 
-fn status(s: &mut Session, n: usize, page: &PdfPaths) {
-    let (t, i) = (page.skipped_text, page.skipped_images);
-    s.echo(format!("PDF: {n} paths imported; {t} text blocks and {i} images skipped."));
+fn status(s: &mut Session, page: &PdfPaths) {
+    let (n, x, t, i) = (page.paths.len(), page.texts.len(), page.skipped_text, page.skipped_images);
+    s.echo(format!("PDF: {n} paths and {x} texts imported; {t} text blocks and {i} images skipped."));
 }
 
 fn run_pdfimport(s: &mut Session, p: &Value) -> Result<Value> {
@@ -99,7 +115,8 @@ fn run_pdfimport(s: &mut Session, p: &Value) -> Result<Value> {
         "handles": handles.iter().map(|h| h.hex()).collect::<Vec<_>>(),
         "page": page,
         "pages": read.pages,
-        "paths": handles.len(),
+        "paths": read.paths.len(),
+        "texts": read.texts.len(),
         "skipped": { "text": read.skipped_text, "images": read.skipped_images },
     }))
 }
@@ -213,7 +230,7 @@ impl Interactive for PdfImportM {
                 return Ok(Step::Done);
             }
         };
-        status(s, handles.len(), &page);
+        status(s, &page);
         self.steps = Some(CalibrateSteps::new(handles));
         Ok(Step::Continue)
     }

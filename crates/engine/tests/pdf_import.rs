@@ -15,6 +15,7 @@ fn install_reader() {
             .map(|p| PdfPaths {
                 pages: p.pages,
                 paths: p.paths.into_iter().map(|q| (q.points, q.closed)).collect(),
+                texts: p.texts.into_iter().map(|t| (t.value, t.at, t.height, t.rotation)).collect(),
                 skipped_text: p.skipped_text,
                 skipped_images: p.skipped_images,
             })
@@ -24,10 +25,18 @@ fn install_reader() {
 
 /// A one-page 595×842 PDF with an uncompressed content stream and a classic xref table.
 fn pdf(content: &str) -> Vec<u8> {
+    pdf_with(content, "")
+}
+
+/// Helvetica as `/F1`, written in the page's resources.
+const HELVETICA: &str = "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>";
+
+/// [`pdf`] with `resources` written in the page's resource dictionary.
+fn pdf_with(content: &str, resources: &str) -> Vec<u8> {
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
         "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 595 842] >>".to_string(),
-        "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << >> >>".to_string(),
+        format!("<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << {resources} >> >>"),
         format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
     ];
     let mut out = b"%PDF-1.4\n".to_vec();
@@ -104,11 +113,51 @@ fn pdfimport_at_moves_the_page_origin() {
 }
 
 #[test]
-fn pdfimport_of_a_page_without_lines_is_refused() {
+fn pdfimport_of_a_page_whose_text_cannot_be_read_says_so() {
     let mut s = metric();
     let e = import(&mut s, "BT /F1 12 Tf (A) Tj ET", json!({})).unwrap_err().to_string();
-    assert!(e.contains("no vector lines"), "{e}");
+    assert!(e.contains("font that can't be read back"), "{e}");
     assert_eq!(s.doc().unwrap().model.iter().count(), 0, "nothing drawn");
+}
+
+#[test]
+fn pdfimport_of_a_blank_page_says_it_is_blank() {
+    let mut s = metric();
+    let e = import(&mut s, "q Q", json!({})).unwrap_err().to_string();
+    assert!(e.contains("blank"), "{e}");
+}
+
+#[test]
+fn pdfimport_of_a_scanned_page_says_it_is_scanned() {
+    let mut s = metric();
+    let e = import(&mut s, "BI /W 1 /H 1 /CS /G /BPC 8 ID A EI", json!({})).unwrap_err().to_string();
+    assert!(e.contains("a scanned PDF"), "{e}");
+}
+
+#[test]
+fn pdfimport_makes_text_where_the_page_shows_it() {
+    let mut s = metric();
+    let p = json!({ "data": base64_encode(&pdf_with("BT /F1 72 Tf 72 144 Td (Room 1) Tj ET 0 0 m 72 0 l S", HELVETICA)), "scale": 10 });
+    let r = s.execute("pdfimport", &p).unwrap();
+    assert_eq!(r["paths"], 1, "{r}");
+    assert_eq!(r["texts"], 1, "{r}");
+    let texts: Vec<_> = on_layer(&s).into_iter().filter_map(|e| if let EntityKind::Text(t) = e.kind { Some(t) } else { None }).collect();
+    assert_eq!(texts.len(), 1);
+    let t = &texts[0];
+    assert_eq!(t.value, "Room 1");
+    // 72 pt is 25.4 mm, at ten drawing units per PDF millimetre.
+    assert!((t.height - 254.0).abs() < 1e-6, "{t:?}");
+    assert!(t.insert.xy().near(Vec2::new(254.0, 508.0), 1e-6), "{t:?}");
+    assert!(t.rotation.abs() < 1e-9, "{t:?}");
+}
+
+#[test]
+fn pdfimport_of_a_page_with_only_text_imports_the_text() {
+    let mut s = metric();
+    let p = json!({ "data": base64_encode(&pdf_with("BT /F1 10 Tf 10 10 Td (Notes) Tj ET", HELVETICA)) });
+    let r = s.execute("pdfimport", &p).unwrap();
+    assert_eq!(r["paths"], 0, "{r}");
+    assert_eq!(r["texts"], 1, "{r}");
 }
 
 #[test]

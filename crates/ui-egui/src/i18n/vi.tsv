@@ -5510,6 +5510,8 @@ echo	at most {MAX_JSON_PICKS} picks	tối đa {MAX_JSON_PICKS} chỉ trỏ
 	PDF Import	Nhập PDF
 	PDF import is not available in this build.	Không nhập được PDF trong bản dựng này.
 	This page has no vector lines (a scanned PDF); place a picture of it as an underlay instead.	Trang này không có nét vẽ (PDF scan); hãy đặt ảnh chụp trang làm ảnh nền.
+	This page has no vector lines, and its text is in a font that can't be read back; nothing was imported.	Trang này không có nét vẽ, còn chữ thì dùng phông không đọc ngược ra được; không nhập được gì.
+	This page is blank: it has no lines, text or pictures to import.	Trang này trống: không có nét, chữ hay ảnh nào để nhập.
 	`data` (a base64 PDF) is required	cần `data` (tệp PDF dạng base64)
 	`page` must be a page number from 1	`page` phải là số trang từ 1 trở lên
 	Enter a page number from 1 to {pages}.	Nhập số trang từ 1 đến {pages}.
@@ -5519,7 +5521,7 @@ echo	at most {MAX_JSON_PICKS} picks	tối đa {MAX_JSON_PICKS} chỉ trỏ
 	PDF page is too large to import	Trang PDF quá lớn để nhập
 	the PDF has {count} page(s); there is no page {page}	tệp PDF có {count} trang; không có trang {page}
 	the PDF cannot be read: {e}	không đọc được tệp PDF: {e}
-echo	PDF: {n} paths imported; {t} text blocks and {i} images skipped.	PDF: đã nhập {n} nét; bỏ qua {t} khối chữ và {i} ảnh.
+echo	PDF: {n} paths and {x} texts imported; {t} text blocks and {i} images skipped.	PDF: đã nhập {n} nét và {x} chữ; bỏ qua {t} khối chữ và {i} ảnh.
 echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc được {path}: chọn tệp bằng Insert > Nhập PDF...
 	Đính kèm…	Đính kèm…
 	Đính kèm ảnh, PDF hoặc bản vẽ (Ctrl+V để dán ảnh)	Đính kèm ảnh, PDF hoặc bản vẽ (Ctrl+V để dán ảnh)
