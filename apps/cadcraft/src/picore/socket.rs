@@ -3,7 +3,9 @@
 //! passed (the request runs on the egui thread, so it cannot be interrupted; its late result is
 //! dropped). Reconnects with backoff until stopped, revoked or replaced. Speaks protocol 6 until a
 //! server that predates it refuses the hello, then one protocol lower each time, for the life of
-//! the [`Config::protocol`]. Every connection says hello with the same window id.
+//! the [`Config::protocol`]. Every connection says hello with the same window id. What became of
+//! each request goes in the window's [`Ledger`], which this thread reads to answer `receipt` frames
+//! at once, even while the egui thread is busy.
 
 use std::collections::HashMap;
 use std::convert::Infallible;
@@ -25,6 +27,7 @@ use super::PicoreStatus;
 use super::protocol::{
     self, ErrorCode, PROTOCOL_1, PROTOCOL_2, PROTOCOL_4, PROTOCOL_5, PROTOCOL_6, PROTOCOL_LATEST, Reply, Request, ServerFrame, TurnStatus, View,
 };
+use super::receipts::{Ledger, Outcome};
 
 /// Largest WebSocket message either way: a 50 MiB file in base64 plus the frame around it.
 pub const MAX_MESSAGE_BYTES: usize = 72 * 1024 * 1024;
@@ -83,6 +86,11 @@ impl Job {
     pub fn begin(&self) -> bool {
         self.state.compare_exchange(QUEUED, STARTED, Ordering::AcqRel, Ordering::Acquire).is_ok()
     }
+}
+
+/// Keeps a request that has not started from ever running; false when it already started.
+fn drop_queued(state: &AtomicU8) -> bool {
+    state.compare_exchange(QUEUED, DROPPED, Ordering::AcqRel, Ordering::Acquire).is_ok()
 }
 
 pub enum ToApp {
@@ -157,6 +165,8 @@ pub struct Config {
     pub protocol: Arc<AtomicU32>,
     /// This window's id (protocol 4): pi-core replaces only a socket of the same window.
     pub window: String,
+    /// The window's, kept across connections.
+    pub ledger: Arc<Ledger>,
 }
 
 /// The WebSocket URL of a pi-core server address. Plain `ws://` only to this computer (dev and tests).
@@ -330,14 +340,18 @@ fn connection(config: &Config, shared: &Shared, to_app: &Sender<ToApp>, from_app
     }
     wake();
     let mut pending = Pending::new();
-    let end = match serve(&mut socket, &mut pending, &config.timing, greeting, to_app, from_app, wake) {
+    let end = match serve(&mut socket, &mut pending, config, greeting, to_app, from_app, wake) {
         Err(end) => end,
         Ok(never) => match never {},
     };
     // pi-core gave up on these with the connection: running one now could change the drawing
-    // after the model was told the call failed, and its retry would apply it twice.
-    for (_, state) in pending.into_values() {
-        state.store(DROPPED, Ordering::Release);
+    // after the model was told the call failed, and its retry would apply it twice. One that
+    // already started settles in the ledger when it ends.
+    let now = Instant::now();
+    for (id, (_, state)) in pending {
+        if drop_queued(&state) {
+            config.ledger.settle(&id, Outcome::Refused, now);
+        }
     }
     end
 }
@@ -361,12 +375,13 @@ fn send(socket: &mut Socket, sent: &mut Instant, message: Message) -> Result<(),
 fn serve(
     socket: &mut Socket,
     pending: &mut Pending,
-    timing: &Timing,
+    config: &Config,
     greeting: Greeting,
     to_app: &Sender<ToApp>,
     from_app: &Receiver<ToSocket>,
     wake: &(dyn Fn() + Send + Sync),
 ) -> Result<Infallible, End> {
+    let (timing, ledger) = (&config.timing, config.ledger.as_ref());
     let (mut received, mut sent) = (Instant::now(), Instant::now());
     loop {
         loop {
@@ -401,7 +416,9 @@ fn serve(
         let expired: Vec<String> = pending.iter().filter(|(_, (deadline, _))| *deadline <= now).map(|(id, _)| id.clone()).collect();
         for id in expired {
             if let Some((_, state)) = pending.remove(&id) {
-                state.store(DROPPED, Ordering::Release);
+                if drop_queued(&state) {
+                    ledger.settle(&id, Outcome::Refused, now);
+                }
                 let timeout = Reply::refused(ErrorCode::Timeout, protocol::TIMEOUT_MESSAGE);
                 send(socket, &mut sent, Message::text(protocol::res(&id, &timeout, None, None, None)))?;
             }
@@ -426,11 +443,19 @@ fn serve(
         match frame {
             Message::Text(text) => match protocol::parse(text.as_str()) {
                 ServerFrame::Request(request) if !pending.contains_key(&request.id) => {
+                    // Received on an earlier connection: running it again could apply it twice.
+                    if ledger.knows(&request.id) {
+                        let duplicate = Reply::refused(ErrorCode::BadRequest, protocol::DUPLICATE_MESSAGE);
+                        send(socket, &mut sent, Message::text(protocol::res(&request.id, &duplicate, None, None, None)))?;
+                        continue;
+                    }
                     if pending.len() >= MAX_PENDING {
+                        ledger.settle(&request.id, Outcome::Refused, now);
                         let busy = Reply::refused(ErrorCode::Busy, protocol::TOO_MANY_MESSAGE);
                         send(socket, &mut sent, Message::text(protocol::res(&request.id, &busy, None, None, None)))?;
                         continue;
                     }
+                    ledger.received(&request.id, now);
                     let state = Arc::new(AtomicU8::new(QUEUED));
                     pending.insert(request.id.clone(), (now + timing.reply, state.clone()));
                     if to_app.send(ToApp::Job(Box::new(Job { request, protocol: greeting.protocol, state }))).is_err() {
@@ -440,6 +465,9 @@ fn serve(
                 }
                 ServerFrame::BadRequest { id, message } => {
                     send(socket, &mut sent, Message::text(protocol::res(&id, &Reply::refused(ErrorCode::BadRequest, message), None, None, None)))?;
+                }
+                ServerFrame::Receipt { id, of } => {
+                    send(socket, &mut sent, Message::text(protocol::receipt_res(&id, &of, ledger.outcome(&of))))?;
                 }
                 ServerFrame::Bye { replaced } => return Err(if replaced { End::Replaced } else { End::Revoked }),
                 ServerFrame::TurnEnd { session, status } => {
