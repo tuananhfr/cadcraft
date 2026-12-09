@@ -650,6 +650,30 @@ fn standard_rules_need_a_standard() {
     }
 }
 
+/// PIH STD-20: a compliance report tells a rule that passed from one that found something, one
+/// with nothing to judge against and one never run.
+#[test]
+fn each_rule_says_pass_fail_warn_na_or_not_tested() {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([
+            closed_wall(),
+            partition_to(500.0),
+            raw("text", json!({"at": [1000, 1000], "text": "A", "height": 250})),
+            raw("text", json!({"at": [1000, 1000], "text": "B", "height": 250})),
+        ]),
+    );
+    let r = check(&mut s, json!({"rules": ["WALL_GAP", "TEXT_OVERLAP", "DIM_MISMATCH", "LAYER_PROPS"]}));
+    let rules = r["rules"].as_object().unwrap_or_else(|| panic!("no rules in {r}"));
+    assert_eq!(rules.len(), 25, "{r}");
+    assert_eq!(rules["WALL_GAP"], "fail", "{r}");
+    assert_eq!(rules["TEXT_OVERLAP"], "warn", "{r}");
+    assert_eq!(rules["DIM_MISMATCH"], "pass", "{r}");
+    assert_eq!(rules["LAYER_PROPS"], "na", "{r}");
+    assert_eq!(rules["ROOM_TOO_SMALL"], "not_tested", "{r}");
+}
+
 #[test]
 fn rules_accept_the_standard_codes() {
     let mut s = metric();
