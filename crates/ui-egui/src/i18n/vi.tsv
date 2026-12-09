@@ -6140,3 +6140,4 @@ echo	`at` (where the sections go) is required	cần `at` (điểm chèn mặt c�
 echo	VMC: select a section VMC drew	VMC: chọn một mặt cắt do VMC vẽ
 echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triển khai thủ công!	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triển khai thủ công!
 	Chọn các đoạn COLUMN, BEAM và CENTER_LINE cắt dọc dầm	Chọn các đoạn COLUMN, BEAM và CENTER_LINE cắt dọc dầm
+	No font here draws these characters: {chars}. Add a font that has them with Tools > Fonts... > Add font file.	Không phông chữ nào ở máy này vẽ được các ký tự: {chars}. Thêm phông có các ký tự đó bằng Công cụ > Phông chữ... > Thêm tệp phông chữ...

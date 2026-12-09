@@ -33,7 +33,7 @@ use cadcraft_geom::{Bounds2, Vec2};
 pub use legacy_vi::LegacyVi;
 pub use missing_bigfont::MissingBigFont;
 pub use shx::{STANDARD_SHX, is_standard_shx};
-pub use substitution::{FontInfo, FontState, font_info, font_map, replacement, set_font_map};
+pub use substitution::{FontInfo, FontState, font_info, font_map, lost_chars, replacement, set_font_map};
 
 pub use mtext::para::{DEFAULT_TAB, ListStyle, MTextColumnSpec, ParaAlign, ParaProps, Paragraphs, TabKind, list_contents};
 pub use mtext::{MTextColor, MTextLayout, MTextParams, MTextPiece, bgr_swap, layout_mtext, layout_mtext_with, plain_mtext};

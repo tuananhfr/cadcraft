@@ -5043,3 +5043,4 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	Lấy thông số dầm	Зчитати параметри балки
 	Vẽ dầm	Накреслити балку
 	Chọn các đoạn COLUMN, BEAM và CENTER_LINE cắt dọc dầm	Виберіть відрізки COLUMN, BEAM і CENTER_LINE уздовж балки
+	No font here draws these characters: {chars}. Add a font that has them with Tools > Fonts... > Add font file.	Жоден шрифт на цьому комп'ютері не відображає символи: {chars}. Додайте шрифт, що їх містить, через Інструменти > Шрифти... > Додати файл шрифту...

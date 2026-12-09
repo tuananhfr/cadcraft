@@ -172,6 +172,38 @@ pub fn font_info(font: &str, family: &str) -> FontInfo {
     resolve(font, family).info
 }
 
+/// Distinct characters [`lost_chars`] lists; a drawing that loses more is told the first.
+const MAX_LOST: usize = 16;
+
+/// The characters of `text` (`%%` codes decoded; an MTEXT already made plain) that a style with a missing font cannot
+/// show: neither what is drawn instead nor any fallback font has them, so they come out as a box or nothing. None for
+/// a font that is here: its own file draws its own symbols.
+pub fn lost_chars(font: &str, family: &str, text: &str) -> Vec<char> {
+    let r = resolve(font, family);
+    if r.info.state == FontState::Found {
+        return Vec::new();
+    }
+    let text = match r.info.legacy {
+        Some(legacy) => legacy.decode(text),
+        None => std::borrow::Cow::Borrowed(text),
+    };
+    let drawn = |c: char| match &r.face {
+        Some(face) => face.has_glyph(c),
+        None => crate::stroke::glyph(c).is_some(),
+    };
+    let mut lost = Vec::new();
+    for (c, ..) in crate::decode_controls(&text) {
+        if c.is_whitespace() || c.is_control() || lost.contains(&c) || drawn(c) || ttf::fallback_for(c).is_some() {
+            continue;
+        }
+        lost.push(c);
+        if lost.len() == MAX_LOST {
+            break;
+        }
+    }
+    lost
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,6 +226,20 @@ mod tests {
         let gone = font_info("gone-140.ttf", "");
         assert_eq!((gone.with, gone.mapped), (latin(), false));
         set_font_map([]);
+    }
+
+    /// V21-106: a missing SHX font's text is drawn with the stroke font; only what no font has is lost.
+    #[test]
+    fn only_characters_no_font_draws_are_lost() {
+        let _serial = ttf::test_lock();
+        set_font_map([]);
+        ttf::set_font_alt("");
+        let rare = '\u{10FFFD}';
+        assert!(lost_chars("vhtime-106.shx", "", "Cột C1, dầm D2 200x400").is_empty());
+        assert_eq!(lost_chars("vhtime-106.shx", "", &format!("a{rare} b{rare}")), [rare]);
+        assert!(lost_chars("vhtime-106.shx", "", "%%065").is_empty(), "a %%nnn code is decoded");
+        let many: String = (0xF0000..0xF0040).filter_map(char::from_u32).collect();
+        assert_eq!(lost_chars("vhtime-106.shx", "", &many).len(), MAX_LOST);
     }
 
     /// The Latin outline face a missing TrueType font is drawn with here, if any.
