@@ -99,15 +99,23 @@ pub fn report(s: &Session) -> Value {
     let mut missing = 0;
     if let Ok(doc) = s.doc() {
         let objects = style_objects(doc);
+        let texts = style_texts(doc);
         let in_use = super::props::text_styles_in_use(doc);
         let current = doc.header.str("TEXTSTYLE", "Standard");
         for (st, info) in style_infos(doc) {
             let refs = objects.get(&st.name.to_ascii_lowercase());
             let used = st.name.eq_ignore_ascii_case(&current) || in_use.iter().any(|n| n.eq_ignore_ascii_case(&st.name));
+            let lost: Vec<String> = match texts.get(&st.name.to_ascii_lowercase()) {
+                Some(text) if info.state == FontState::Missing => {
+                    cadcraft_fonts::lost_chars(&st.font, &st.family, text).into_iter().map(String::from).collect()
+                }
+                _ => Vec::new(),
+            };
             if used && info.state == FontState::Missing {
                 missing += 1;
             }
             styles.push(json!({
+                "lost": lost,
                 "style": st.name,
                 "font": st.font,
                 "used": used,
@@ -141,6 +149,35 @@ pub fn report(s: &Session) -> Value {
         "alt": ttf::font_alt(),
         "fallback": ttf::fallback_fonts(),
     })
+}
+
+/// Characters of a style's text read for [`cadcraft_fonts::lost_chars`]: a drawing's symbols repeat, so a sample finds
+/// them without reading every note of a large drawing.
+const MAX_TEXT_SCAN: usize = 20_000;
+
+/// Each style's text (lower-case style name), MTEXT made plain, up to [`MAX_TEXT_SCAN`] bytes, from the model, the
+/// layouts and the blocks. Dimension text is left out: it is mostly numbers the stroke font draws.
+fn style_texts(d: &Drawing) -> std::collections::BTreeMap<String, String> {
+    let mut out = std::collections::BTreeMap::<String, String>::new();
+    let mut add = |style: &str, text: &str| {
+        let kept = out.entry(style.to_ascii_lowercase()).or_default();
+        if kept.len() < MAX_TEXT_SCAN {
+            kept.push_str(text);
+            kept.push(' ');
+        }
+    };
+    let stores = std::iter::once(&d.model).chain(d.layouts.iter().map(|l| &l.entities)).chain(d.blocks.values().map(|b| &b.entities));
+    for entity in stores.flat_map(|store| store.iter()) {
+        match &entity.kind {
+            EntityKind::Text(t) => add(&t.style, &t.value),
+            EntityKind::MText(t) => add(&t.style, &cadcraft_fonts::plain_mtext(&t.contents)),
+            EntityKind::AttDef(a) => add(&a.text.style, &a.text.value),
+            EntityKind::Insert(i) => i.attribs.iter().for_each(|a| add(&a.text.style, &a.text.value)),
+            EntityKind::MLeader(m) => m.text.iter().for_each(|t| add(&t.style, &cadcraft_fonts::plain_mtext(&t.contents))),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// A bounded sample plus an exact count, including text inside block definitions. No entity
