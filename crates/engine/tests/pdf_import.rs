@@ -1,7 +1,7 @@
 //! PDFIMPORT turns the vector paths of a PDF page into lines and polylines on layer `PDF-IMPORT`,
 //! placed and scaled, then calibrated as an underlay is.
 
-use cadcraft_engine::cmd::file::{PdfPaths, base64_encode, set_pdf_paths};
+use cadcraft_engine::cmd::file::{PdfPaths, PdfRun, PdfShape, base64_encode, set_pdf_paths};
 use cadcraft_engine::doc::{Entity, EntityKind};
 use cadcraft_engine::geom::Vec2;
 use cadcraft_engine::remote::{REFUSAL, refusal};
@@ -14,8 +14,26 @@ fn install_reader() {
         cadcraft_io::pdf_read::read_paths(bytes, page)
             .map(|p| PdfPaths {
                 pages: p.pages,
-                paths: p.paths.into_iter().map(|q| (q.points, q.closed)).collect(),
-                texts: p.texts.into_iter().map(|t| (t.value, t.at, t.height, t.rotation)).collect(),
+                paths: p
+                    .paths
+                    .into_iter()
+                    .map(|q| PdfShape {
+                        circle: q.circle(),
+                        arc: q.arc(),
+                        points: q.points,
+                        bulges: q.bulges,
+                        closed: q.closed,
+                        color: q.style.color,
+                        width: q.style.width,
+                        dash: q.style.dash,
+                        layer: q.style.layer,
+                    })
+                    .collect(),
+                texts: p
+                    .texts
+                    .into_iter()
+                    .map(|t| PdfRun { value: t.value, at: t.at, height: t.height, rotation: t.rotation, color: t.color, layer: t.layer })
+                    .collect(),
                 skipped_text: p.skipped_text,
                 skipped_images: p.skipped_images,
             })
@@ -184,4 +202,84 @@ fn pdfimport_interactive_places_then_calibrates() {
     assert!(s.running.is_none());
     let (a, b) = the_line(&s);
     assert!((a.dist(b) - 1000.0).abs() < 1e-6, "{a:?} {b:?}");
+}
+
+/// A circle of radius `r` about (`x`, `y`) as four Bézier curves, as CAD programs write one.
+fn circle_curves(x: f64, y: f64, r: f64) -> String {
+    let k = 0.552_284_749_8 * r;
+    let (l, rt, b, t) = (x - r, x + r, y - r, y + r);
+    format!(
+        "{rt} {y} m {rt} {} {} {t} {x} {t} c {} {t} {l} {} {l} {y} c {l} {} {} {b} {x} {b} c {} {b} {rt} {} {rt} {y} c",
+        y + k,
+        x + k,
+        x - k,
+        y + k,
+        y - k,
+        x - k,
+        x + k,
+        y - k
+    )
+}
+
+#[test]
+fn pdfimport_makes_circles_and_arcs() {
+    let mut s = metric();
+    let k = 0.552_284_749_8 * 36.0;
+    let content = format!("{} S 0 0 m 0 0 m 36 0 m 36 {k} {k} 36 0 36 c S", circle_curves(350.0, 500.0, 50.0));
+    let r = import(&mut s, &content, json!({})).unwrap();
+    assert_eq!((r["circles"].as_u64(), r["arcs"].as_u64()), (Some(1), Some(1)), "{r}");
+    let mm = 25.4 / 72.0;
+    let entities = on_layer(&s);
+    let circle = entities.iter().find_map(|e| if let EntityKind::Circle(c) = &e.kind { Some(c.clone()) } else { None }).expect("a circle");
+    assert!((circle.radius - 50.0 * mm).abs() < 1e-6, "{circle:?}");
+    assert!((circle.center.xy() - Vec2::new(350.0 * mm, 500.0 * mm)).len() < 1e-6, "{circle:?}");
+    let arc = entities.iter().find_map(|e| if let EntityKind::Arc(a) = &e.kind { Some(a.clone()) } else { None }).expect("an arc");
+    assert!((arc.radius - 36.0 * mm).abs() < 1e-6 && arc.start.abs() < 1e-9 && (arc.end - std::f64::consts::FRAC_PI_2).abs() < 1e-9, "{arc:?}");
+}
+
+#[test]
+fn pdfimport_keeps_a_rounded_corner_as_a_bulge() {
+    let mut s = metric();
+    let k = 0.552_284_749_8 * 10.0;
+    import(&mut s, &format!("0 0 m 50 0 l {} 0 60 {} 60 10 c 60 40 l S", 50.0 + k, 10.0 - k), json!({})).unwrap();
+    let poly = on_layer(&s).into_iter().find_map(|e| if let EntityKind::LwPolyline(p) = e.kind { Some(p) } else { None }).expect("a polyline");
+    let bulges: Vec<f64> = poly.vertices.iter().map(|v| v.bulge).collect();
+    assert_eq!(bulges.len(), 4, "{poly:?}");
+    assert!(bulges[0] == 0.0 && (bulges[1] - (std::f64::consts::FRAC_PI_8).tan()).abs() < 1e-9 && bulges[2] == 0.0, "{bulges:?}");
+}
+
+#[test]
+fn pdfimport_keeps_colour_lineweight_and_dashes() {
+    use cadcraft_engine::doc::Lineweight;
+    let mut s = metric();
+    // The fixture of PIH V06's acceptance: a red line 2 pt wide, a blue one 0.25 pt with dashes.
+    import(&mut s, "2 w 1 0 0 RG 100 100 m 300 100 l S 0.25 w 0 0 1 RG [3 2] 0 d 100 200 m 300 200 l S [] 0 d 0 G 0 0 m 1 0 l S", json!({})).unwrap();
+    let lines: Vec<Entity> = on_layer(&s);
+    assert_eq!(lines.len(), 3);
+    let (red, blue, black) = (&lines[0].common, &lines[1].common, &lines[2].common);
+    assert_eq!((red.color, red.lineweight), (cadcraft_color::Color::Index(1), Lineweight::Mm100(70)), "{red:?}");
+    assert_eq!((blue.color, blue.lineweight), (cadcraft_color::Color::Index(5), Lineweight::Mm100(9)), "{blue:?}");
+    assert_eq!(blue.linetype, "PDF-DASH-1.06-0.71");
+    let lt = s.doc().unwrap().linetype("PDF-DASH-1.06-0.71").expect("the linetype").clone();
+    let mm = 25.4 / 72.0;
+    assert!((lt.pattern[0].length - 3.0 * mm).abs() < 1e-9 && (lt.pattern[1].length + 2.0 * mm).abs() < 1e-9, "{lt:?}");
+    assert_eq!(black.color, cadcraft_color::Color::ByLayer);
+    assert_ne!(black.linetype, "PDF-DASH-1.06-0.71");
+    // An off colour keeps its RGB.
+    let mut s = metric();
+    import(&mut s, "0.2 0.4 0.6 RG 0 0 m 1 0 l S", json!({})).unwrap();
+    assert_eq!(on_layer(&s)[0].common.color, cadcraft_color::Color::True(cadcraft_color::Rgb(51, 102, 153)));
+}
+
+#[test]
+fn pdfimport_puts_what_a_pdf_layer_holds_on_that_layer() {
+    let mut s = metric();
+    let resources = format!("{HELVETICA} /Properties << /L1 << /Type /OCG /Name (A-WALL) >> /L2 << /Type /OCG /Name (bad:name) >> >>");
+    let content = "/OC /L1 BDC 0 0 m 10 0 l S BT /F1 10 Tf 10 10 Td (A) Tj ET EMC /OC /L2 BDC 0 5 m 10 5 l S EMC 0 9 m 10 9 l S";
+    let p = json!({ "data": base64_encode(&pdf_with(content, &resources)) });
+    s.execute("pdfimport", &p).unwrap();
+    let doc = s.doc().unwrap();
+    let layers: Vec<(&str, &str)> = doc.model.iter().map(|e| (e.common.layer.as_str(), e.kind.type_name())).collect();
+    assert_eq!(layers, vec![("A-WALL", "Line"), ("bad_name", "Line"), (PDF_IMPORT_LAYER, "Line"), ("A-WALL", "Text")], "{layers:?}");
+    assert_eq!(doc.layer("A-WALL").unwrap().color, cadcraft_color::Color::Index(7));
 }

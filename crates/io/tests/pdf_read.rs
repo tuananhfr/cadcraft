@@ -313,3 +313,177 @@ fn a_page_with_only_text_has_text_and_no_paths() {
     assert!(page.paths.is_empty());
     assert_eq!(page.texts.len(), 1);
 }
+
+/// A circle of radius `r` about (`x`, `y`) as four Bézier curves, counter-clockwise from its
+/// right-hand point, as CAD programs write one.
+fn circle_curves(x: f64, y: f64, r: f64) -> String {
+    let k = 0.552_284_749_8 * r;
+    format!(
+        "{} {y} m {} {} {} {} {x} {} c {} {} {} {} {} {y} c {} {} {} {} {x} {} c {} {} {} {} {} {y} c",
+        x + r,
+        x + r,
+        y + k,
+        x + k,
+        y + r,
+        y + r,
+        x - k,
+        y + r,
+        x - r,
+        y + k,
+        x - r,
+        x - r,
+        y - k,
+        x - k,
+        y - r,
+        y - r,
+        x + k,
+        y - r,
+        x + r,
+        y - k,
+        x + r
+    )
+}
+
+#[test]
+fn a_circle_of_curves_reads_as_a_circle() {
+    let page = read(&format!("{} S", circle_curves(350.0, 500.0, 50.0)));
+    assert_eq!(page.paths.len(), 1, "{:?}", page.paths);
+    let path = &page.paths[0];
+    assert!(path.closed);
+    assert_eq!(path.points.len(), 4, "one point per curve: {:?}", path.points);
+    let (c, r) = path.circle().expect("a circle");
+    assert!(close(c, (350.0, 500.0)), "{c:?}");
+    assert!((r - 50.0).abs() < 1e-6, "{r}");
+    assert!(path.arc().is_none());
+}
+
+#[test]
+fn a_quarter_curve_reads_as_an_arc_either_way_round() {
+    let k = 0.552_284_749_8 * 10.0;
+    let page = read(&format!("10 0 m 10 {k} {k} 10 0 10 c S"));
+    let (c, r, a, b) = page.paths[0].arc().expect("an arc");
+    assert!(close(c, (0.0, 0.0)) && (r - 10.0).abs() < 1e-6, "{c:?} {r}");
+    assert!(a.abs() < 1e-9 && (b - std::f64::consts::FRAC_PI_2).abs() < 1e-9, "{a} {b}");
+    assert!(page.paths[0].bulges[0] > 0.0);
+    // Drawn clockwise, the same arc: its angles still go counter-clockwise.
+    let page = read(&format!("0 10 m {k} 10 10 {k} 10 0 c S"));
+    let (_, _, a, b) = page.paths[0].arc().expect("an arc");
+    assert!(a.abs() < 1e-9 && (b - std::f64::consts::FRAC_PI_2).abs() < 1e-9, "{a} {b}");
+    assert!(page.paths[0].bulges[0] < 0.0);
+}
+
+#[test]
+fn a_stretched_circle_and_other_curves_are_flattened() {
+    // Squashed by the transformation: an ellipse, not a circle.
+    let page = read(&format!("2 0 0 1 0 0 cm {} S", circle_curves(100.0, 100.0, 50.0)));
+    let path = &page.paths[0];
+    assert!(path.circle().is_none());
+    assert!(path.points.len() > 8 && path.bulges.iter().all(|b| *b == 0.0), "{path:?}");
+    // A curve that is not an arc of a circle.
+    let page = read("0 0 m 30 40 60 -40 100 0 c S");
+    assert!(page.paths[0].arc().is_none() && page.paths[0].bulges.iter().all(|b| *b == 0.0));
+}
+
+#[test]
+fn a_rounded_rectangle_keeps_its_corners_as_arcs() {
+    let k = 0.552_284_749_8 * 5.0;
+    let page = read(&format!(
+        "5 0 m 95 0 l {} 0 100 {} 100 5 c 100 45 l 100 {} {} 50 95 50 c 5 50 l {} 50 0 {} 0 45 c 0 5 l 0 {} {} 0 5 0 c S",
+        95.0 + k,
+        5.0 - k,
+        45.0 + k,
+        95.0 + k,
+        5.0 - k,
+        45.0 + k,
+        5.0 - k,
+        5.0 - k
+    ));
+    let path = &page.paths[0];
+    assert!(path.closed);
+    assert_eq!(path.bulges.iter().filter(|b| **b != 0.0).count(), 4, "{path:?}");
+    assert!(path.circle().is_none() && path.arc().is_none());
+}
+
+#[test]
+fn a_clipped_circle_is_cut_into_chords() {
+    let page = read(&format!("0 0 100 50 re W n {} S", circle_curves(50.0, 50.0, 20.0)));
+    assert!(!page.paths.is_empty());
+    for p in &page.paths {
+        assert!(p.bulges.iter().all(|b| *b == 0.0), "{p:?}");
+        assert!(p.points.iter().all(|q| q.y <= 50.0 + 1e-9), "{p:?}");
+        assert!(p.points.len() > 4, "{p:?}");
+    }
+}
+
+#[test]
+fn width_colour_and_dash_are_kept() {
+    let page = read("2 w 1 0 0 RG 100 100 m 300 100 l S 0.25 w 0 0 1 RG [3 2] 0 d 100 200 m 300 200 l S");
+    let (a, b) = (&page.paths[0].style, &page.paths[1].style);
+    assert_eq!((a.color, a.width, a.dash.is_empty()), ([255, 0, 0], 2.0, true));
+    assert_eq!((b.color, b.width, b.dash.clone()), ([0, 0, 255], 0.25, vec![3.0, 2.0]));
+    // Width and dash scale with the transformation they are painted under; q/Q restores them.
+    let page = read("q 2 0 0 2 0 0 cm 1 w [3 2] 0 d 0 0 m 10 0 l S Q 0 5 m 10 5 l S");
+    assert_eq!((page.paths[0].style.width, page.paths[0].style.dash.clone()), (2.0, vec![6.0, 4.0]));
+    assert_eq!((page.paths[1].style.width, page.paths[1].style.dash.is_empty()), (1.0, true));
+}
+
+#[test]
+fn colour_spaces_read_as_rgb() {
+    // A fill only: the fill colour, no width.
+    let page = read("0 1 0 rg 0 0 10 10 re f");
+    assert_eq!((page.paths[0].style.color, page.paths[0].style.width), ([0, 255, 0], 0.0));
+    let page = read("0.5 G 0 0 m 1 0 l S 0 1 1 0 K 0 2 m 1 2 l S /DeviceRGB CS 0 0 1 SC 0 3 m 1 3 l S /Separation CS 1 SCN 0 4 m 1 4 l S");
+    let colors: Vec<[u8; 3]> = page.paths.iter().map(|p| p.style.color).collect();
+    assert_eq!(colors, vec![[128, 128, 128], [255, 0, 0], [0, 0, 255], [0, 0, 0]]);
+    // An ICC-based space of three components is RGB.
+    let bytes = page_with("/CS0 CS 1 1 0 SC 0 0 m 1 0 l S", dictionary! {}, |doc| {
+        let icc = doc.add_object(Stream::new(dictionary! { "N" => 3 }, Vec::new()));
+        dictionary! { "ColorSpace" => dictionary! { "CS0" => vec![Object::Name(b"ICCBased".to_vec()), icc.into()] } }
+    });
+    assert_eq!(read_paths(&bytes, 1).unwrap().paths[0].style.color, [255, 255, 0]);
+}
+
+#[test]
+fn text_keeps_its_fill_colour() {
+    let page = read_paths(&page_with("1 0 0 rg BT /F1 10 Tf 10 10 Td (A) Tj ET", dictionary! {}, helvetica), 1).unwrap();
+    assert_eq!(page.texts[0].color, [255, 0, 0]);
+}
+
+#[test]
+fn pdf_layers_are_read() {
+    let bytes = page_with(
+        "/OC /L1 BDC 0 0 m 10 0 l S BT /F1 10 Tf 10 10 Td (A) Tj ET /Span BMC 0 1 m 10 1 l S EMC EMC 0 2 m 10 2 l S /OC /L2 BDC /X1 Do EMC",
+        dictionary! {},
+        |doc| {
+            // "Tường" as UTF-16 with its byte order mark.
+            let mut name = vec![0xFE, 0xFF];
+            name.extend("Tường".encode_utf16().flat_map(u16::to_be_bytes));
+            let wall = doc.add_object(dictionary! { "Type" => "OCG", "Name" => Object::String(name, lopdf::StringFormat::Hexadecimal) });
+            let doors = doc.add_object(dictionary! { "Type" => "OCG", "Name" => Object::string_literal("A-DOOR") });
+            let member = doc.add_object(dictionary! { "Type" => "OCMD", "OCGs" => vec![doors.into()] });
+            let mut fonts = helvetica(doc);
+            let x1 = doc.add_object(form("0 3 m 10 3 l S"));
+            fonts.set("Properties", dictionary! { "L1" => wall, "L2" => member });
+            fonts.set("XObject", dictionary! { "X1" => x1 });
+            fonts
+        },
+    );
+    let page = read_paths(&bytes, 1).unwrap();
+    let layers: Vec<Option<&str>> = page.paths.iter().map(|p| p.style.layer.as_deref()).collect();
+    assert_eq!(layers, vec![Some("Tường"), Some("Tường"), None, Some("A-DOOR")]);
+    assert_eq!(page.texts[0].layer.as_deref(), Some("Tường"));
+}
+
+#[test]
+fn a_form_in_a_layer_draws_in_it() {
+    let bytes = page_with("/X1 Do 0 9 m 10 9 l S", dictionary! {}, |doc| {
+        let group = doc.add_object(dictionary! { "Type" => "OCG", "Name" => Object::string_literal("E-LIGHT") });
+        let mut stream = form("0 3 m 10 3 l S");
+        stream.dict.set("OC", group);
+        let x1 = doc.add_object(stream);
+        dictionary! { "XObject" => dictionary! { "X1" => x1 } }
+    });
+    let page = read_paths(&bytes, 1).unwrap();
+    assert_eq!(page.paths[0].style.layer.as_deref(), Some("E-LIGHT"));
+    assert_eq!(page.paths[1].style.layer, None);
+}

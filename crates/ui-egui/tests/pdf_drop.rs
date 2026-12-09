@@ -2,7 +2,7 @@
 //! (PIH V06: it said "unsupported file type pdf").
 
 use cadcraft_engine::Session;
-use cadcraft_engine::cmd::file::{PdfPaths, set_pdf_paths};
+use cadcraft_engine::cmd::file::{PdfPaths, PdfRun, PdfShape, set_pdf_paths};
 use cadcraft_ui_egui::{CadApp, Services};
 
 fn install_reader() {
@@ -10,8 +10,26 @@ fn install_reader() {
         cadcraft_io::pdf_read::read_paths(bytes, page)
             .map(|p| PdfPaths {
                 pages: p.pages,
-                paths: p.paths.into_iter().map(|q| (q.points, q.closed)).collect(),
-                texts: p.texts.into_iter().map(|t| (t.value, t.at, t.height, t.rotation)).collect(),
+                paths: p
+                    .paths
+                    .into_iter()
+                    .map(|q| PdfShape {
+                        circle: q.circle(),
+                        arc: q.arc(),
+                        points: q.points,
+                        bulges: q.bulges,
+                        closed: q.closed,
+                        color: q.style.color,
+                        width: q.style.width,
+                        dash: q.style.dash,
+                        layer: q.style.layer,
+                    })
+                    .collect(),
+                texts: p
+                    .texts
+                    .into_iter()
+                    .map(|t| PdfRun { value: t.value, at: t.at, height: t.height, rotation: t.rotation, color: t.color, layer: t.layer })
+                    .collect(),
                 skipped_text: p.skipped_text,
                 skipped_images: p.skipped_images,
             })
