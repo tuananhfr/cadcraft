@@ -12,6 +12,7 @@ mod drawing_ref;
 mod host;
 mod pairing;
 mod protocol;
+mod receipts;
 mod runner;
 mod socket;
 mod token_store;
@@ -73,6 +74,8 @@ pub struct Picore {
     shared: Arc<socket::Shared>,
     link: Option<Link>,
     runner: runner::Runner,
+    /// What became of each request, for pi-core's `receipt` frames; outlives every connection.
+    ledger: Arc<receipts::Ledger>,
     /// The state last sent on this connection.
     sent_state: Option<State>,
     /// The device token of the latest connect: a revoke names this token.
@@ -110,6 +113,7 @@ impl Picore {
             shared: Arc::new(socket::Shared::new(PicoreStatus::Off)),
             link: None,
             runner: runner::Runner::default(),
+            ledger: Arc::default(),
             sent_state: None,
             token: String::new(),
             window,
@@ -137,8 +141,15 @@ impl Picore {
         let (to_socket, socket_rx) = std::sync::mpsc::channel();
         let (socket_tx, from_socket) = std::sync::mpsc::channel();
         let ctx = self.ctx.clone();
-        let config =
-            socket::Config { url, token: token.to_owned(), name, timing: self.timing, protocol: self.protocol.clone(), window: self.window.clone() };
+        let config = socket::Config {
+            url,
+            token: token.to_owned(),
+            name,
+            timing: self.timing,
+            protocol: self.protocol.clone(),
+            window: self.window.clone(),
+            ledger: self.ledger.clone(),
+        };
         socket::start(config, shared.clone(), socket_tx, socket_rx, Arc::new(move || ctx.request_repaint()));
         self.shared = shared;
         self.link = Some(Link { to_socket, from_socket });
@@ -243,12 +254,16 @@ impl Picore {
                     match answer.render {
                         Some(job) => {
                             let to_socket = link.to_socket.clone();
+                            let ledger = self.ledger.clone();
                             job.spawn(move |result| {
                                 let reply = protocol::Reply::Done { result: cadcraft_mcp::render_content(result), file: None };
+                                ledger.settle(&id, runner::outcome_of(&reply, edited), std::time::Instant::now());
                                 let _ = to_socket.send(socket::ToSocket::Reply { id, reply, drawing, edited, revision });
                             });
                         }
                         None => {
+                            // Settled before the reply goes out, so a receipt asked after a lost reply finds it.
+                            self.ledger.settle(&id, runner::outcome_of(&answer.reply, edited), std::time::Instant::now());
                             let _ = link.to_socket.send(socket::ToSocket::Reply { id, reply: answer.reply, drawing, edited, revision });
                         }
                     }
