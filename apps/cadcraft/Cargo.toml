@@ -49,6 +49,9 @@ base64 = "0.23"
 ed25519-dalek = { version = "2.2", features = ["pem"] }
 sha2 = { workspace = true }
 rfd = { workspace = true }
+# The window a file dialog belongs to while the app runs a frame (`owned_dialog` in main.rs), so the
+# dialog stays above it instead of getting lost behind it (PIH V06 R7). Already in Cargo.lock.
+scoped-tls = "1.0.1"
 sys-locale = "0.3"
 ureq = { version = "3.4", default-features = false, features = ["rustls"] }
 open = { version = "5.4", optional = true }
