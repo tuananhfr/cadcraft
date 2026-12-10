@@ -100,8 +100,64 @@ fn follow_desktop(raw: &mut egui::RawInput, desktop: Option<egui::Theme>) {
     }
 }
 
+// The window the frame being run draws in: the owner of a file dialog opened meanwhile.
+scoped_tls::scoped_thread_local!(static FRAME: eframe::Frame);
+
+/// A file dialog that belongs to the app's window when one is running a frame: it stays above the
+/// window and comes back with it, instead of getting lost behind it while the window waits for it
+/// (PIH V06 R7).
+fn owned_dialog() -> rfd::FileDialog {
+    let dialog = rfd::FileDialog::new();
+    if FRAME.is_set() { FRAME.with(|frame| dialog.set_parent(frame)) } else { dialog }
+}
+
 impl eframe::App for App {
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        // A dialog opened meanwhile (a file handed over, the assistant's request) belongs to this
+        // window.
+        FRAME.set(frame, || self.logic_in_frame(ctx));
+    }
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        follow_desktop(raw, self.desktop_theme.current());
+        self.cad.raw_input_hook(raw);
+        #[cfg(not(target_arch = "wasm32"))]
+        paste_image::hook(&mut self.cad, ctx, raw);
+        cadcraft_ui_egui::cmdline::capture_tab(ctx, raw);
+    }
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // A dialog the drawing opens meanwhile belongs to this window.
+        FRAME.set(frame, || self.cad.ui(ui));
+        self.persist_fonts();
+    }
+    /// A normal exit: the workspace is saved, and this run's autosave files are not needed (a
+    /// crash leaves them for recovery).
+    fn on_exit(&mut self) {
+        self.flush_workspace();
+        self.cad.shutdown_autosave();
+        // Last: an update asked for by "Restart and Update" installs once this process is gone.
+        if let Some(updates) = &self.cad.services.updates {
+            updates.on_exit();
+        }
+    }
+    /// Preferences (the interface theme) survive restarts; window and egui state are not kept.
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        storage.set_string(cadcraft_ui_egui::options::PROFILE_KEY, self.cad.profile_json());
+        storage.set_string(cadcraft_ui_egui::PREFS_KEY, self.cad.prefs_json());
+        storage.set_string(cadcraft_ui_egui::autosave::PREFS_KEY, cadcraft_ui_egui::autosave::prefs_json());
+        #[cfg(all(feature = "picore", not(target_arch = "wasm32")))]
+        if let Some(picore) = &self.picore {
+            use cadcraft_ui_egui::picore::PicoreHost;
+            storage.set_string(picore::SERVER_KEY, picore.server());
+        }
+    }
+    fn persist_egui_memory(&self) -> bool {
+        false
+    }
+}
+
+impl App {
+    /// The work of [`eframe::App::logic`].
+    fn logic_in_frame(&mut self, ctx: &egui::Context) {
         #[cfg(target_os = "macos")]
         {
             if self.native_menu.is_none() && std::env::var_os("CADCRAFT_NO_NATIVE_MENU").is_none() {
@@ -142,41 +198,6 @@ impl eframe::App for App {
         if std::mem::take(&mut self.cad.quit_requested) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-    }
-    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
-        follow_desktop(raw, self.desktop_theme.current());
-        self.cad.raw_input_hook(raw);
-        #[cfg(not(target_arch = "wasm32"))]
-        paste_image::hook(&mut self.cad, ctx, raw);
-        cadcraft_ui_egui::cmdline::capture_tab(ctx, raw);
-    }
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.cad.ui(ui);
-        self.persist_fonts();
-    }
-    /// A normal exit: the workspace is saved, and this run's autosave files are not needed (a
-    /// crash leaves them for recovery).
-    fn on_exit(&mut self) {
-        self.flush_workspace();
-        self.cad.shutdown_autosave();
-        // Last: an update asked for by "Restart and Update" installs once this process is gone.
-        if let Some(updates) = &self.cad.services.updates {
-            updates.on_exit();
-        }
-    }
-    /// Preferences (the interface theme) survive restarts; window and egui state are not kept.
-    fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        storage.set_string(cadcraft_ui_egui::options::PROFILE_KEY, self.cad.profile_json());
-        storage.set_string(cadcraft_ui_egui::PREFS_KEY, self.cad.prefs_json());
-        storage.set_string(cadcraft_ui_egui::autosave::PREFS_KEY, cadcraft_ui_egui::autosave::prefs_json());
-        #[cfg(all(feature = "picore", not(target_arch = "wasm32")))]
-        if let Some(picore) = &self.picore {
-            use cadcraft_ui_egui::picore::PicoreHost;
-            storage.set_string(picore::SERVER_KEY, picore.server());
-        }
-    }
-    fn persist_egui_memory(&self) -> bool {
-        false
     }
 }
 
@@ -311,7 +332,7 @@ pub fn install_io() {
 
 /// Add Font...: a font file chosen in the system dialog, with its contents.
 fn pick_font() -> cadcraft_ui_egui::fontmgr::PickFontResult {
-    let Some(path) = rfd::FileDialog::new()
+    let Some(path) = owned_dialog()
         .add_filter("Fonts (TTF, OTF, TTC, SHX)", &["ttf", "otf", "ttc", "otc", "shx"])
         .add_filter(i18n::t("All files"), &["*"])
         .pick_file()
@@ -324,7 +345,7 @@ fn pick_font() -> cadcraft_ui_egui::fontmgr::PickFontResult {
 }
 
 fn pick_font_folder() -> Result<Vec<(String, Vec<u8>)>, String> {
-    let Some(folder) = rfd::FileDialog::new().pick_folder() else { return Ok(Vec::new()) };
+    let Some(folder) = owned_dialog().pick_folder() else { return Ok(Vec::new()) };
     let mut files = Vec::new();
     let mut budget = cadcraft_ui_egui::fontmgr::FolderBudget::default();
     for (index, entry) in std::fs::read_dir(folder).map_err(|e| e.to_string())?.enumerate() {
@@ -359,7 +380,7 @@ fn services() -> Services {
     Services {
         fullscreen: None,
         pick_open: Some(Box::new(|| {
-            rfd::FileDialog::new()
+            owned_dialog()
                 .add_filter(i18n::t("Drawings (DWG, DXF)"), &["dwg", "dxf", "dwt"])
                 .add_filter(i18n::t("SVG drawings (SVG, SVGZ)"), &["svg", "svgz"])
                 .add_filter(i18n::t("All files"), &["*"])
@@ -377,14 +398,14 @@ fn services() -> Services {
         pick_open_kind: Some(Box::new(|kind| {
             filters_for_kind(kind, true)
                 .iter()
-                .fold(rfd::FileDialog::new(), |d, (label, exts)| d.add_filter(i18n::t(label), exts))
+                .fold(owned_dialog(), |d, (label, exts)| d.add_filter(i18n::t(label), exts))
                 .pick_file()
                 .map(|p| p.to_string_lossy().to_string())
         })),
         pick_open_many: Some(Box::new(|kind| {
             filters_for_kind(kind, true)
                 .iter()
-                .fold(rfd::FileDialog::new(), |d, (label, exts)| d.add_filter(i18n::t(label), exts))
+                .fold(owned_dialog(), |d, (label, exts)| d.add_filter(i18n::t(label), exts))
                 .pick_files()
                 .unwrap_or_default()
                 .into_iter()
@@ -394,11 +415,11 @@ fn services() -> Services {
         pick_save_kind: Some(Box::new(|name, kind| {
             filters_for_kind(kind, false)
                 .iter()
-                .fold(rfd::FileDialog::new().set_file_name(name), |d, (label, exts)| d.add_filter(i18n::t(label), exts))
+                .fold(owned_dialog().set_file_name(name), |d, (label, exts)| d.add_filter(i18n::t(label), exts))
                 .save_file()
                 .map(|p| p.to_string_lossy().to_string())
         })),
-        pick_folder: Some(Box::new(|| rfd::FileDialog::new().pick_folder().map(|p| p.to_string_lossy().to_string()))),
+        pick_folder: Some(Box::new(|| owned_dialog().pick_folder().map(|p| p.to_string_lossy().to_string()))),
         // Saved xref paths are followed on disk.
         pick_xref_file: None,
         account: None,
@@ -412,7 +433,7 @@ fn services() -> Services {
 fn save_dialog(name: &str) -> (rfd::FileDialog, String) {
     let path = std::path::Path::new(name);
     let file = path.file_name().map_or_else(|| name.to_string(), |f| f.to_string_lossy().into_owned());
-    let mut dialog = rfd::FileDialog::new().set_file_name(&file);
+    let mut dialog = owned_dialog().set_file_name(&file);
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty() && d.is_dir()) {
         dialog = dialog.set_directory(dir);
     }
@@ -758,7 +779,7 @@ fn main() -> eframe::Result {
             }
             app.fontmgr.pick_file = Some(Box::new(pick_font));
             app.fontmgr.pick_folder = Some(Box::new(pick_font_folder));
-            app.fontmgr.pick_search_folder = Some(Box::new(|| rfd::FileDialog::new().pick_folder()));
+            app.fontmgr.pick_search_folder = Some(Box::new(|| owned_dialog().pick_folder()));
             let fonts = config_dir().map(|d| cadcraft_ui_egui::fontstore::FontStore::new(d.join("fonts")));
             // Shown in Tools > Fonts: font files copied into it are added at start-up or with Reload.
             app.fontmgr.folder = config_dir().map(|d| d.join("fonts"));
