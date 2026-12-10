@@ -45,6 +45,7 @@ pub fn route(app: &mut CadApp, id: &str) -> Result<Value, String> {
             let done = app.run("wblock", json!({ "path": path, "handles": handles }));
             if let Ok(v) = &done {
                 app.session.echo(format!("WBLOCK: {}", v.get("path").and_then(Value::as_str).unwrap_or_default()));
+                app.saved_file(&path);
             }
             done
         }
@@ -53,18 +54,32 @@ pub fn route(app: &mut CadApp, id: &str) -> Result<Value, String> {
                 return no_picker(app, &id.to_ascii_uppercase(), &format!("{id} {{}}"));
             };
             match pick(&app.plot_file_name(&format!("{stem}.pdf"))) {
-                Some(path) => app.run(id, json!({ "path": path })),
+                Some(path) => {
+                    let result = app.run(id, json!({ "path": path }));
+                    saved(app, result, &path)
+                }
                 None => Ok(Value::Null),
             }
         }
         _ => {
             let Some(pick) = app.services.pick_save.as_ref() else { return no_picker(app, "EXPORT", r#"export {"format": "svg"}"#) };
             match pick(&format!("{stem}.svg")) {
-                Some(path) => app.run("export", json!({ "path": path })),
+                Some(path) => {
+                    let result = app.run("export", json!({ "path": path }));
+                    saved(app, result, &path)
+                }
                 None => Ok(Value::Null),
             }
         }
     }
+}
+
+/// The card offering to open `path` once the command wrote it.
+fn saved(app: &mut CadApp, result: Result<Value, String>, path: &str) -> Result<Value, String> {
+    if result.is_ok() {
+        app.saved_file(path);
+    }
+    result
 }
 
 fn no_picker(app: &mut CadApp, name: &str, example: &str) -> Result<Value, String> {

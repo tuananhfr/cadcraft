@@ -27,7 +27,9 @@ pub const COMMAND: &str = "ui.panel.assistant";
 /// What the "Đính kèm…" picker offers.
 pub const ATTACH_KIND: FileKind = FileKind {
     label: "Files for the assistant",
-    extensions: &["pdf", "docx", "xlsx", "csv", "txt", "md", "dwg", "dxf", "ifc", "png", "jpg", "jpeg", "webp"],
+    extensions: &[
+        "pdf", "docx", "xlsx", "doc", "xls", "ppt", "pptx", "csv", "txt", "md", "dwg", "dxf", "ifc", "zip", "rar", "7z", "png", "jpg", "jpeg", "webp",
+    ],
 };
 /// pi-core takes at most this many attachments with one message.
 const MAX_DRAFTS: usize = 10;
@@ -45,6 +47,8 @@ const PICKER_WIDTH: f32 = 140.0;
 /// What the panel keeps between frames; the conversation itself is the host's.
 #[derive(Default)]
 pub struct State {
+    /// A file from the chat just saved where the user chose; the app's card offers to open it.
+    saved_path: Option<String>,
     /// What is typed for the next message, on [`Self::draft_tab`].
     draft: String,
     /// The tab (`DocState::uid`, `None` with no drawing open) `draft` belongs to; `None` before the first frame.
@@ -150,13 +154,20 @@ pub fn paste_image(app: &mut CadApp, png: Vec<u8>) {
     add_draft(&mut app.assistant, host.as_ref(), "clipboard.png", png.into());
 }
 
+/// The panel's chat when files let go now would go to the next message: the panel is shown, has
+/// an assistant, and the pointer is over it.
+pub fn drop_target(app: &CadApp, ctx: &egui::Context) -> Option<egui::Rect> {
+    app.services.assistant.as_ref()?;
+    let pointer = ctx.input(|i| i.pointer.latest_pos())?;
+    let rect = app.assistant.rect.filter(|rect| rect.contains(pointer))?;
+    crate::docking::showing(&app.ui.docking.layout, Panel::Assistant).then_some(rect)
+}
+
 /// Before the app opens this frame's dropped files: those dropped on the panel's chat go to the
 /// next message instead.
 pub fn take_drops(app: &mut CadApp, ctx: &egui::Context) {
     let Some(host) = app.services.assistant.clone() else { return };
-    let pointer = ctx.input(|i| i.pointer.latest_pos());
-    let over_chat = app.assistant.rect.zip(pointer).is_some_and(|(rect, at)| rect.contains(at));
-    if !over_chat || !crate::docking::showing(&app.ui.docking.layout, Panel::Assistant) {
+    if drop_target(app, ctx).is_none() {
         return;
     }
     for file in ctx.input_mut(|i| std::mem::take(&mut i.raw.dropped_files)) {
@@ -422,6 +433,9 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         check::apply(app, action);
     }
     viewer_window(ui.ctx(), app, &mut state, host.as_ref());
+    if let Some(path) = state.saved_path.take() {
+        app.saved_file(&path);
+    }
     app.assistant = state;
 }
 
@@ -849,7 +863,10 @@ fn save(app: &CadApp, state: &mut State, host: &dyn AssistantHost, id: &str, nam
     let suggested = std::path::Path::new(name).file_name().map_or_else(|| name.to_owned(), |file| file.to_string_lossy().into_owned());
     let Some(path) = app.services.pick_save.as_ref().and_then(|pick| pick(&suggested)) else { return };
     match cadcraft_engine::cmd::file::store_file(COMMAND, &path, &bytes) {
-        Ok(()) => state.notify(crate::tf!("Đã lưu {name}.", name = suggested)),
+        Ok(()) => {
+            state.notify(crate::tf!("Đã lưu {name}.", name = suggested));
+            state.saved_path = Some(path);
+        }
         Err(error) => state.notify(crate::tf!("Không lưu được {name}: {error}", name = suggested, error = error)),
     }
 }
@@ -924,9 +941,9 @@ fn input(ui: &mut egui::Ui, app: &mut CadApp, state: &mut State, host: &dyn Assi
     let has_text = !state.draft.trim().is_empty();
     let files: Vec<String> =
         statuses.iter().filter_map(|status| if let Some(UploadStatus::Ready(id)) = status { Some(id.clone()) } else { None }).collect();
-    let all_ready = files.len() == state.drafts.len();
     let uploading = statuses.iter().any(|status| matches!(status, None | Some(UploadStatus::Uploading | UploadStatus::Processing)));
-    let sendable = can_send && (has_text || !files.is_empty()) && all_ready;
+    // A file that failed is left out of the message and says so on its chip; it never holds the rest back.
+    let sendable = can_send && !uploading && (has_text || !files.is_empty());
     let row = vec2(ui.available_width(), ui.spacing().interact_size.y);
     let mut send = enter && sendable;
     let mut attach = false;

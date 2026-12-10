@@ -31,6 +31,7 @@ pub mod dispatch;
 pub mod dock_clamp;
 pub mod dock_stack;
 pub mod docking;
+pub mod drop_zone;
 pub mod fit;
 pub mod focus;
 #[cfg(not(target_arch = "wasm32"))]
@@ -83,6 +84,7 @@ pub mod quick;
 pub mod quick_access;
 pub mod ribbon;
 pub mod save_to_file;
+pub mod saved_file;
 pub mod shortcut_menus;
 pub mod shortcuts;
 pub mod theme;
@@ -439,6 +441,8 @@ pub struct CadApp {
     pub cmd: cmdline::CmdLine,
     pub status: Option<(String, f64)>,
     pub notifications: notifications::Center,
+    /// The file last written where the user chose, offered to open ([`saved_file`]).
+    pub saved: Option<saved_file::Saved>,
     /// Drawings being read on worker threads ([`opening`]).
     pub opening: opening::Opening,
     pub integrated_titlebar: bool,
@@ -547,6 +551,7 @@ impl CadApp {
             cmd: cmdline::CmdLine::default(),
             status: None,
             notifications: notifications::Center::default(),
+            saved: None,
             opening: opening::Opening::default(),
             integrated_titlebar: false,
             window_frame: chrome::window_frame::State::default(),
@@ -1311,6 +1316,8 @@ impl CadApp {
         closing::prompt(self, ui.ctx());
         autosave::show(self, ui.ctx());
         autosave::gpu_notice(self, ui.ctx());
+        saved_file::show(self, ui.ctx());
+        drop_zone::show(self, ui.ctx());
         chrome::window_frame::overlay(self, ui.ctx());
         self.frame_ms = now_ms() - t0;
     }

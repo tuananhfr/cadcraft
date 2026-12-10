@@ -6142,3 +6142,9 @@ echo	`at` (where the sections go) is required	cần `at` (điểm chèn mặt c�
 echo	VMC: select a section VMC drew	VMC: chọn một mặt cắt do VMC vẽ
 echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triển khai thủ công!	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triển khai thủ công!
 	Chọn các đoạn COLUMN, BEAM và CENTER_LINE cắt dọc dầm	Chọn các đoạn COLUMN, BEAM và CENTER_LINE cắt dọc dầm
+	Đã lưu {name}	Đã lưu {name}
+	Mở file	Mở file
+	Không mở được: {error}	Không mở được: {error}
+	Không gửi kèm tệp này	Không gửi kèm tệp này
+	Thả để mở bản vẽ hoặc nhập nét PDF	Thả để mở bản vẽ hoặc nhập nét PDF
+	Thả vào đây để đính kèm cho trợ lý	Thả vào đây để đính kèm cho trợ lý

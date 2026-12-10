@@ -1125,9 +1125,63 @@ fn a_failed_upload_shows_why() {
     let mut app = app_with(&fake);
     let key = attach_pdf(&mut app);
     upload_status(&fake, key, UploadStatus::Failed("Tệp lớn hơn 50 MB.".into()));
-    let h = harness(app, 400.0);
-    assert!(h.query_by_label("Lỗi: Tệp lớn hơn 50 MB.").is_some());
-    assert!(disabled(&h, "Gửi"), "a failed file must be removed before sending");
+    let mut h = harness(app, 400.0);
+    assert!(h.query_by_label("Lỗi: Tệp lớn hơn 50 MB. · Không gửi kèm tệp này").is_some());
+    assert!(disabled(&h, "Gửi"), "nothing to send yet");
+    // PIH V06 G15: the failed file is left out; the rest of the message goes.
+    h.get_by_role(Role::MultilineTextInput).focus();
+    h.run_steps(2);
+    h.get_by_role(Role::MultilineTextInput).type_text("vẽ");
+    h.run_steps(1);
+    assert!(!disabled(&h, "Gửi"), "a failed file does not hold the message");
+    h.get_by_label("Gửi").click();
+    h.run_steps(2);
+    assert_eq!(*fake.sent.borrow(), ["vẽ"]);
+    assert_eq!(*fake.sent_files.borrow(), [Vec::<String>::new()]);
+    assert!(h.state().assistant.drafts.is_empty(), "the failed chip goes with the message");
+}
+
+#[test]
+fn a_ready_file_goes_without_the_failed_one() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    let failed = attach_pdf(&mut app);
+    let ready = attach_pdf(&mut app);
+    upload_status(&fake, failed, UploadStatus::Failed("Tệp lớn hơn 50 MB.".into()));
+    upload_status(&fake, ready, UploadStatus::Ready("f2".into()));
+    let mut h = harness(app, 400.0);
+    assert!(!disabled(&h, "Gửi"));
+    let send = h.get_by_label("Gửi").rect();
+    for button in h.get_all_by_label("Nhập nét PDF") {
+        assert!(button.rect().right() <= 400.0, "each chip keeps its buttons in the panel: {:?}", button.rect());
+    }
+    assert!(send.right() <= 400.0, "a long failure line never pushes Gửi out of the panel: {send:?}");
+    h.get_by_label("Gửi").click();
+    h.run_steps(2);
+    assert_eq!(*fake.sent_files.borrow(), [vec!["f2".to_owned()]]);
+}
+
+#[test]
+fn office_and_archive_files_can_be_picked() {
+    for extension in ["doc", "xls", "ppt", "pptx", "zip", "rar", "7z"] {
+        assert!(ATTACH_KIND.extensions.contains(&extension), "{extension}");
+    }
+}
+
+#[test]
+fn many_files_scroll_in_a_short_list() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    for _ in 0..10 {
+        let key = attach_pdf(&mut app);
+        upload_status(&fake, key, UploadStatus::Ready(format!("f{key}")));
+    }
+    let h = harness(app, 260.0);
+    let input = h.get_by_role(Role::MultilineTextInput).rect();
+    assert!(input.bottom() <= 640.0, "the message box stays on screen: {input:?}");
+    // Off-screen chips keep their places in the tree, so the list is measured by where the input starts.
+    let first = h.get_all_by_label("plan.pdf · 8 B").map(|chip| chip.rect().top()).fold(f32::MAX, f32::min);
+    assert!(input.top() - first <= crate::assistant::attachments::CHIPS_MAX_HEIGHT + 60.0, "{first}..{}", input.top());
 }
 
 #[test]

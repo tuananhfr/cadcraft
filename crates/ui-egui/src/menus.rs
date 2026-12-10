@@ -423,6 +423,7 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
                 let result = app.session.execute("saveas", &saveas_params(&app.ui, &app.session, &p)).map_err(|e| e.to_string());
                 if let Ok(saved) = &result {
                     app.record_drawing_save(saved);
+                    app.saved_file(&p);
                 }
                 return Some(result);
             }
@@ -444,6 +445,9 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
                 Ok(_) => crate::tf!("Plotted to {path}", path = path),
                 Err(e) => e.clone(),
             });
+            if r.is_ok() {
+                app.saved_file(&path);
+            }
             r
         }
         "ui.sample" => {

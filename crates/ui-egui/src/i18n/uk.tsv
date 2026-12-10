@@ -5045,3 +5045,9 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	Lấy thông số dầm	Зчитати параметри балки
 	Vẽ dầm	Накреслити балку
 	Chọn các đoạn COLUMN, BEAM và CENTER_LINE cắt dọc dầm	Виберіть відрізки COLUMN, BEAM і CENTER_LINE уздовж балки
+	Đã lưu {name}	Збережено {name}
+	Mở file	Відкрити файл
+	Không mở được: {error}	Не вдалося відкрити: {error}
+	Không gửi kèm tệp này	Цей файл не буде надіслано
+	Thả để mở bản vẽ hoặc nhập nét PDF	Відпустіть, щоб відкрити креслення або імпортувати лінії PDF
+	Thả vào đây để đính kèm cho trợ lý	Відпустіть тут, щоб вкласти для помічника

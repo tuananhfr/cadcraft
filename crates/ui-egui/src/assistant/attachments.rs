@@ -11,6 +11,8 @@ use super::model::UploadStatus;
 use super::panel::{DraftFile, size_text};
 
 const THUMBNAIL_HEIGHT: f32 = 48.0;
+/// The chips' list scrolls past this height.
+pub(super) const CHIPS_MAX_HEIGHT: f32 = 140.0;
 /// A panorama would push the remove button out of a narrow panel.
 const THUMBNAIL_MAX_WIDTH: f32 = 160.0;
 const PICTURES: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
@@ -47,12 +49,16 @@ pub(super) fn row(
         return None;
     }
     let mut action = None;
-    ui.horizontal_wrapped(|ui| {
-        for (draft, status) in drafts.iter().zip(statuses) {
-            if let Some(chosen) = chip(ui, draft, status.as_ref(), thumbnails) {
-                action = Some(chosen);
+    // Many files scroll in a short list, so the message box stays on screen.
+    egui::ScrollArea::vertical().id_salt("assistant_chips").max_height(CHIPS_MAX_HEIGHT).auto_shrink([false, true]).show(ui, |ui| {
+        // One chip a line: a chip placed after another in a narrow panel would be squeezed and push its buttons out.
+        ui.vertical(|ui| {
+            for (draft, status) in drafts.iter().zip(statuses) {
+                if let Some(chosen) = chip(ui, draft, status.as_ref(), thumbnails) {
+                    action = Some(chosen);
+                }
             }
-        }
+        });
     });
     action
 }
@@ -73,42 +79,49 @@ fn chip(
         .corner_radius(9.0)
         .inner_margin(Margin::symmetric(6, 2))
         .show(ui, |ui| {
+            // A chip is never wider than the panel: a long name is cut short, a failure wraps below.
+            ui.set_max_width(ui.available_width());
             ui.spacing_mut().item_spacing.x = 4.0;
-            ui.horizontal(|ui| {
-                match thumbnail(ui.ctx(), draft, thumbnails) {
-                    Some(texture) => {
-                        let size = texture.size_vec2();
-                        let width = (size.x * THUMBNAIL_HEIGHT / size.y.max(1.0)).min(THUMBNAIL_MAX_WIDTH);
-                        ui.add(egui::Image::from_texture(SizedTexture::from_handle(&texture)).fit_to_exact_size(vec2(width, THUMBNAIL_HEIGHT)))
-                            .on_hover_text(&draft.name);
+            let progress = match status {
+                None | Some(UploadStatus::Uploading) => Some((crate::tl!("Đang tải lên…").to_owned(), t.text_dim)),
+                Some(UploadStatus::Processing) => Some((crate::tl!("Đang xử lý…").to_owned(), t.text_dim)),
+                Some(UploadStatus::Failed(reason)) => {
+                    Some((format!("{} · {}", crate::tf!("Lỗi: {reason}", reason = reason), crate::tl!("Không gửi kèm tệp này")), t.warn))
+                }
+                Some(UploadStatus::Ready(_) | UploadStatus::Unsupported) => None,
+            };
+            let action = ui
+                .horizontal(|ui| {
+                    match thumbnail(ui.ctx(), draft, thumbnails) {
+                        Some(texture) => {
+                            let size = texture.size_vec2();
+                            let width = (size.x * THUMBNAIL_HEIGHT / size.y.max(1.0)).min(THUMBNAIL_MAX_WIDTH);
+                            ui.add(egui::Image::from_texture(SizedTexture::from_handle(&texture)).fit_to_exact_size(vec2(width, THUMBNAIL_HEIGHT)))
+                                .on_hover_text(&draft.name);
+                        }
+                        None => {
+                            let name = format!("{} · {}", draft.name, size_text(draft.bytes.len() as u64));
+                            ui.add(egui::Label::new(RichText::new(name).small().color(t.text)).truncate()).on_hover_text(&draft.name);
+                        }
                     }
-                    None => {
-                        ui.label(RichText::new(format!("{} · {}", draft.name, size_text(draft.bytes.len() as u64))).small().color(t.text));
+                    let mut action = None;
+                    // UNDERLAY reads PNG and JPEG only.
+                    if crate::image_attach::is_image_name(&draft.name) && ui.small_button(crate::tl!("Đặt làm ảnh nền")).clicked() {
+                        action = Some(ChipAction::Underlay(draft.key));
                     }
-                }
-                let progress = match status {
-                    None | Some(UploadStatus::Uploading) => Some((crate::tl!("Đang tải lên…").to_owned(), t.text_dim)),
-                    Some(UploadStatus::Processing) => Some((crate::tl!("Đang xử lý…").to_owned(), t.text_dim)),
-                    Some(UploadStatus::Failed(reason)) => Some((crate::tf!("Lỗi: {reason}", reason = reason), t.warn)),
-                    Some(UploadStatus::Ready(_) | UploadStatus::Unsupported) => None,
-                };
-                if let Some((text, color)) = progress {
-                    ui.label(RichText::new(text).small().color(color));
-                }
-                let mut action = None;
-                // UNDERLAY reads PNG and JPEG only.
-                if crate::image_attach::is_image_name(&draft.name) && ui.small_button(crate::tl!("Đặt làm ảnh nền")).clicked() {
-                    action = Some(ChipAction::Underlay(draft.key));
-                }
-                if is_pdf(&draft.name) && ui.small_button(crate::tl!("Nhập nét PDF")).clicked() {
-                    action = Some(ChipAction::PdfImport(draft.key));
-                }
-                if ui.small_button("×").on_hover_text(crate::tl!("Bỏ tệp này")).clicked() {
-                    action = Some(ChipAction::Remove(draft.key));
-                }
-                action
-            })
-            .inner
+                    if is_pdf(&draft.name) && ui.small_button(crate::tl!("Nhập nét PDF")).clicked() {
+                        action = Some(ChipAction::PdfImport(draft.key));
+                    }
+                    if ui.small_button("×").on_hover_text(crate::tl!("Bỏ tệp này")).clicked() {
+                        action = Some(ChipAction::Remove(draft.key));
+                    }
+                    action
+                })
+                .inner;
+            if let Some((text, color)) = progress {
+                ui.add(egui::Label::new(RichText::new(text).small().color(color)).wrap());
+            }
+            action
         })
         .inner
 }
