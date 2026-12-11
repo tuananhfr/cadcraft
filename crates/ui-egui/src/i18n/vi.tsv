@@ -6148,3 +6148,5 @@ echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triể
 	Không gửi kèm tệp này	Không gửi kèm tệp này
 	Thả để mở bản vẽ hoặc nhập nét PDF	Thả để mở bản vẽ hoặc nhập nét PDF
 	Thả vào đây để đính kèm cho trợ lý	Thả vào đây để đính kèm cho trợ lý
+	Đang tải lên {percent}%	Đang tải lên {percent}%
+	{name} quá lớn để mở ở đây ({size}).	{name} quá lớn để mở ở đây ({size}).

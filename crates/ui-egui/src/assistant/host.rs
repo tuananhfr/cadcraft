@@ -29,6 +29,12 @@ pub trait AssistantHost {
     fn send(&self, text: &str, pointing: Option<Value>, files: &[String]);
     /// Starts uploading file `name` for the next message; returns the key its state is read by.
     fn upload(&self, name: &str, bytes: Arc<[u8]>) -> u64;
+    /// Starts uploading the file at `path` for the next message from disk (the desktop sends it in parts, up to 2 GB);
+    /// a host without its own way reads it and calls [`Self::upload`]. 0 when nothing started.
+    fn upload_file(&self, path: &std::path::Path) -> u64 {
+        let name = path.file_name().map_or_else(|| path.to_string_lossy().into_owned(), |name| name.to_string_lossy().into_owned());
+        std::fs::read(path).map_or(0, |bytes| self.upload(&name, bytes.into()))
+    }
     fn upload_state(&self, key: u64) -> Option<Upload>;
     /// Drops upload `key` (its chip was removed or sent).
     fn forget_upload(&self, key: u64);

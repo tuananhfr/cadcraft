@@ -1059,7 +1059,7 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 }
 
 fn upload_status(fake: &Fake, key: u64, status: UploadStatus) {
-    fake.upload_states.borrow_mut().insert(key, Upload { name: String::new(), mime: String::new(), size: 0, status });
+    fake.upload_states.borrow_mut().insert(key, Upload { name: String::new(), mime: String::new(), size: 0, sent: 0, status });
 }
 
 /// Adds `plan.pdf` (8 bytes) to the next message; returns its upload key.
@@ -1656,7 +1656,7 @@ fn a_file_field_uploads_through_the_host() {
     assert!(card_send(&h).accesskit_node().is_disabled(), "the upload has not finished");
     fake.upload_states
         .borrow_mut()
-        .insert(1, Upload { name: "plan.png".into(), mime: "image/png".into(), size: 3, status: UploadStatus::Ready("f1".into()) });
+        .insert(1, Upload { name: "plan.png".into(), mime: "image/png".into(), size: 3, sent: 0, status: UploadStatus::Ready("f1".into()) });
     h.run_steps(2);
     assert!(h.query_by_label("plan.png · 3 B").is_some());
     card_send(&h).click();

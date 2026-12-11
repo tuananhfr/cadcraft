@@ -5051,3 +5051,5 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	Không gửi kèm tệp này	Цей файл не буде надіслано
 	Thả để mở bản vẽ hoặc nhập nét PDF	Відпустіть, щоб відкрити креслення або імпортувати лінії PDF
 	Thả vào đây để đính kèm cho trợ lý	Відпустіть тут, щоб вкласти для помічника
+	Đang tải lên {percent}%	Вивантаження {percent}%
+	{name} quá lớn để mở ở đây ({size}).	{name} завеликий, щоб відкрити тут ({size}).

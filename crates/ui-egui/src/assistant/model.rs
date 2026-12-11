@@ -441,5 +441,7 @@ pub struct Upload {
     /// Empty until pi-core has stored it.
     pub mime: String,
     pub size: u64,
+    /// Bytes pi-core has confirmed while [`UploadStatus::Uploading`] (a file sent from disk in parts).
+    pub sent: u64,
     pub status: UploadStatus,
 }

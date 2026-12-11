@@ -88,7 +88,29 @@ pub struct State {
 pub(super) struct DraftFile {
     pub key: u64,
     pub name: String,
-    pub bytes: Arc<[u8]>,
+    pub size: u64,
+    /// The file on disk; the desktop sends it from there in parts, so it is read here only on demand.
+    pub path: Option<std::path::PathBuf>,
+    /// Its bytes when it has no path (a drop with no file behind it).
+    pub bytes: Option<Arc<[u8]>>,
+}
+
+/// The largest file read whole to be placed on the drawing (PDF import, underlay) or shown as a thumbnail.
+const PLACE_MAX_BYTES: u64 = 256 * 1024 * 1024;
+pub(super) const THUMBNAIL_MAX_BYTES: u64 = 32 * 1024 * 1024;
+
+impl DraftFile {
+    /// Its bytes (read from disk for a file there) when it is at most `max` bytes.
+    pub(super) fn read(&self, max: u64) -> Result<Vec<u8>, String> {
+        if self.size > max {
+            return Err(crate::tf!("{name} quá lớn để mở ở đây ({size}).", name = self.name, size = size_text(self.size)));
+        }
+        match (&self.bytes, &self.path) {
+            (Some(bytes), _) => Ok(bytes.to_vec()),
+            (None, Some(path)) => std::fs::read(path).map_err(|error| crate::tf!("Can't read {path}: {error}", path = path.display(), error = error)),
+            (None, None) => Err(String::new()),
+        }
+    }
 }
 
 impl State {
@@ -172,6 +194,10 @@ pub fn take_drops(app: &mut CadApp, ctx: &egui::Context) {
     }
     for file in ctx.input_mut(|i| std::mem::take(&mut i.raw.dropped_files)) {
         let path = file.path();
+        if path.is_file() {
+            add_draft_path(&mut app.assistant, host.as_ref(), path);
+            continue;
+        }
         let name = path.file_name().map_or_else(|| path.to_string_lossy().into_owned(), |name| name.to_string_lossy().into_owned());
         match dropped_bytes(&file) {
             Ok(bytes) => add_draft(&mut app.assistant, host.as_ref(), &name, bytes.into()),
@@ -191,19 +217,47 @@ fn dropped_bytes(_file: &egui::DroppedFileHandle) -> Result<Vec<u8>, String> {
     Err(String::new())
 }
 
-fn add_draft(state: &mut State, host: &dyn AssistantHost, name: &str, bytes: Arc<[u8]>) {
+/// Whether another file may join the next message; says why not.
+fn room_for_draft(state: &mut State) -> bool {
     if state.attach_off {
         state.notify(attach_unsupported());
-        return;
+        return false;
     }
     if state.drafts.len() >= MAX_DRAFTS {
         state.notify(crate::tl!("Tối đa 10 tệp mỗi tin nhắn."));
+        return false;
+    }
+    true
+}
+
+fn add_draft(state: &mut State, host: &dyn AssistantHost, name: &str, bytes: Arc<[u8]>) {
+    if !room_for_draft(state) {
         return;
     }
     let key = host.upload(name, bytes.clone());
     // Key 0: the host was busy and started nothing.
     if key != 0 {
-        state.drafts.push(DraftFile { key, name: name.to_owned(), bytes });
+        state.drafts.push(DraftFile { key, name: name.to_owned(), size: bytes.len() as u64, path: None, bytes: Some(bytes) });
+    }
+}
+
+/// A file on disk joins the next message: the host sends it from there (PIH V06: in parts, up to 2 GB).
+fn add_draft_path(state: &mut State, host: &dyn AssistantHost, path: &std::path::Path) {
+    if !room_for_draft(state) {
+        return;
+    }
+    let name = path.file_name().map_or_else(|| path.to_string_lossy().into_owned(), |name| name.to_string_lossy().into_owned());
+    let size = match std::fs::metadata(path) {
+        Ok(meta) => meta.len(),
+        Err(error) => {
+            state.notify(crate::tf!("Can't read {path}: {error}", path = path.display(), error = error));
+            return;
+        }
+    };
+    let key = host.upload_file(path);
+    // Key 0: the host was busy and started nothing.
+    if key != 0 {
+        state.drafts.push(DraftFile { key, name, size, path: Some(path.to_path_buf()), bytes: None });
     }
 }
 
@@ -240,32 +294,17 @@ fn remove_draft(state: &mut State, host: &dyn AssistantHost, key: u64) {
     state.images.remove(&attachments::thumbnail_key(key));
 }
 
-/// The files the host's picker chooses, read; one that cannot be read is reported and skipped.
-fn read_picked(app: &CadApp, state: &mut State) -> Vec<(String, Arc<[u8]>)> {
-    let mut files = Vec::new();
-    for path in app.services.open_files(&ATTACH_KIND) {
-        match std::fs::read(&path) {
-            Ok(bytes) => {
-                let name = std::path::Path::new(&path).file_name().map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
-                files.push((name, bytes.into()));
-            }
-            Err(error) => state.notify(crate::tf!("Can't read {path}: {error}", path = path, error = error)),
-        }
-    }
-    files
-}
-
-/// "Đính kèm…": the host's picker chooses the files.
+/// "Đính kèm…": the host's picker chooses the files, sent from disk.
 fn attach_picked(app: &CadApp, state: &mut State, host: &dyn AssistantHost) {
-    for (name, bytes) in read_picked(app, state) {
-        add_draft(state, host, &name, bytes);
+    for path in app.services.open_files(&ATTACH_KIND) {
+        add_draft_path(state, host, std::path::Path::new(&path));
     }
 }
 
 /// A form's "Chọn tệp…": the picked files upload for that field.
 fn pick_form_files(app: &CadApp, state: &mut State, host: &dyn AssistantHost, instance_id: &str, field_id: &str) {
-    for (name, bytes) in read_picked(app, state) {
-        let key = host.upload(&name, bytes);
+    for path in app.services.open_files(&ATTACH_KIND) {
+        let key = host.upload_file(std::path::Path::new(&path));
         // Key 0: the host was busy and started nothing.
         if key != 0 {
             state.forms.entry(instance_id.to_owned()).or_default().entry(field_id.to_owned()).or_default().files.push(key);
@@ -318,7 +357,14 @@ fn place_draft(app: &mut CadApp, state: &mut State, key: u64, pdf: bool) {
         state.notify(crate::tl!("Mở một bản vẽ trước."));
         return;
     }
-    let (name, bytes) = (draft.name.clone(), draft.bytes.to_vec());
+    let name = draft.name.clone();
+    let bytes = match draft.read(PLACE_MAX_BYTES) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            state.notify(error);
+            return;
+        }
+    };
     let started = if pdf { crate::pdf_import::start(app, &name, bytes) } else { start_underlay(app, &name, bytes) };
     if let Err(error) = started {
         state.notify(error);
@@ -914,7 +960,8 @@ fn input(ui: &mut egui::Ui, app: &mut CadApp, state: &mut State, host: &dyn Assi
     }
     let mut statuses = draft_statuses(state, host);
     pointing::row(ui, app, state);
-    match attachments::row(ui, &state.drafts, &statuses, &mut state.images) {
+    let sent: Vec<u64> = state.drafts.iter().map(|draft| host.upload_state(draft.key).map_or(0, |upload| upload.sent)).collect();
+    match attachments::row(ui, &state.drafts, &statuses, &sent, &mut state.images) {
         Some(ChipAction::Remove(key)) => {
             remove_draft(state, host, key);
             statuses = draft_statuses(state, host);

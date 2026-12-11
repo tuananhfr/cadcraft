@@ -9,6 +9,8 @@ mod list;
 mod send;
 mod uploads;
 
+pub use uploads::{UPLOAD_MAX_BYTES, UPLOAD_OLD_PICORE};
+
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
@@ -21,7 +23,7 @@ use conversation::Chat;
 pub use conversation::Entry;
 pub use list::TabRef;
 
-const OFFLINE: &str = "Mất kết nối pi-core.";
+pub const OFFLINE: &str = "Mất kết nối pi-core.";
 /// How old the agent list may be when the panel opens before `agents.cad` is asked again.
 const AGENTS_FRESH: Duration = Duration::from_secs(60);
 
@@ -106,6 +108,10 @@ pub struct Store {
     upload_ids: HashMap<String, u64>,
     /// File id, status and error of progress events for ids not known yet, newest last.
     early_progress: VecDeque<(String, String, Option<String>)>,
+    /// Files on disk for the assistant to start sending through tus.
+    transfers: Vec<uploads::Transfer>,
+    /// Upload keys going up through tus: a lost chat socket does not fail them.
+    tus: std::collections::HashSet<u64>,
     /// Form card instance id -> how its answer stands.
     forms: HashMap<String, FormState>,
     search_generation: u64,
@@ -142,6 +148,8 @@ impl Store {
             uploads: HashMap::new(),
             upload_ids: HashMap::new(),
             early_progress: VecDeque::new(),
+            transfers: Vec::new(),
+            tus: std::collections::HashSet::new(),
             forms: HashMap::new(),
             search_generation: 0,
             search_results: None,
@@ -197,7 +205,8 @@ impl Store {
 
     /// Uploads and form answers whose answer went with the connection.
     fn fail_in_flight(&mut self) {
-        for upload in self.uploads.values_mut() {
+        let tus = &self.tus;
+        for (_, upload) in self.uploads.iter_mut().filter(|(key, _)| !tus.contains(key)) {
             if upload.status == UploadStatus::Uploading {
                 upload.status = UploadStatus::Failed(OFFLINE.to_owned());
             }

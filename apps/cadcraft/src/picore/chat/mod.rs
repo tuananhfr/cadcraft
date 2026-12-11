@@ -9,10 +9,13 @@ mod client;
 mod errors;
 mod frames;
 mod store;
+pub mod upload;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 
 use cadcraft_ui_egui::CadApp;
@@ -24,6 +27,13 @@ use cadcraft_ui_egui::assistant::{
 use super::drawing_ref::path_hash;
 use client::{FromClient, ToClient};
 use store::{Store, TabRef};
+use upload::{Failure as UploadFailure, HttpClient, UploadMsg};
+
+/// A file going up through tus on a thread of its own.
+struct Sending {
+    cancel: Arc<AtomicBool>,
+    path: PathBuf,
+}
 
 struct Link {
     to_client: Sender<ToClient>,
@@ -40,6 +50,16 @@ struct Inner {
     /// Open tabs: id (`DocState::uid`) -> title.
     titles: HashMap<String, String>,
     take_over: bool,
+    /// This process's window, named on uploads so pi-core picks the panel's agent by its protocol.
+    window: Option<String>,
+    /// Upload threads by the store's key.
+    sending: HashMap<u64, Sending>,
+    upload_tx: Sender<UploadMsg>,
+    upload_rx: Receiver<UploadMsg>,
+    wake: upload::Wake,
+    /// Tests answer the uploads; `None` is the network.
+    http: Option<Arc<dyn HttpClient>>,
+    upload_timing: upload::Timing,
 }
 
 pub struct DesktopAssistant {
@@ -54,8 +74,35 @@ impl DesktopAssistant {
     }
 
     fn with_timing(ctx: egui::Context, timing: client::Timing) -> Self {
-        let inner = Inner { store: Store::new(false), link: None, credentials: None, titles: HashMap::new(), take_over: false };
+        Self::with_uploads(ctx, timing, None, upload::Timing::default())
+    }
+
+    fn with_uploads(ctx: egui::Context, timing: client::Timing, http: Option<Arc<dyn HttpClient>>, upload_timing: upload::Timing) -> Self {
+        let (upload_tx, upload_rx) = std::sync::mpsc::channel();
+        let repaint = ctx.clone();
+        let inner = Inner {
+            store: Store::new(false),
+            link: None,
+            credentials: None,
+            titles: HashMap::new(),
+            take_over: false,
+            window: None,
+            sending: HashMap::new(),
+            upload_tx,
+            upload_rx,
+            wake: Arc::new(move || repaint.request_repaint()),
+            http,
+            upload_timing,
+        };
         DesktopAssistant { ctx, timing, inner: RefCell::new(inner) }
+    }
+
+    /// A new store: the uploads in flight of the old one stop.
+    fn reset_store(inner: &mut Inner, paired: bool) {
+        for (_, sending) in inner.sending.drain() {
+            sending.cancel.store(true, Ordering::SeqCst);
+        }
+        inner.store = Store::new(paired);
     }
 
     /// Connects with the device socket's server and token as this process's `window`; the same
@@ -68,16 +115,17 @@ impl DesktopAssistant {
             return;
         }
         Self::close_link(&mut inner);
+        inner.window = Some(window.to_owned());
         // Another token may be another account: nothing of the last one stays.
         if inner.credentials.as_ref() != Some(&credentials) {
-            inner.store = Store::new(true);
+            Self::reset_store(&mut inner, true);
         }
         let url = match client::chat_url(server, window) {
             Ok(url) => url,
             Err(message) => {
                 log::warn!("pi-core chat: {message}");
                 inner.credentials = None;
-                inner.store = Store::new(false);
+                Self::reset_store(&mut inner, false);
                 return;
             }
         };
@@ -98,7 +146,7 @@ impl DesktopAssistant {
         let Ok(mut inner) = self.inner.try_borrow_mut() else { return };
         Self::close_link(&mut inner);
         inner.credentials = None;
-        inner.store = Store::new(false);
+        Self::reset_store(&mut inner, false);
     }
 
     fn close_link(inner: &mut Inner) {
@@ -152,7 +200,11 @@ impl DesktopAssistant {
     fn poll(&self) {
         let Ok(mut inner) = self.inner.try_borrow_mut() else { return };
         let inner = &mut *inner;
-        let Some(link) = &mut inner.link else { return };
+        Self::poll_uploads(inner);
+        let Some(link) = &mut inner.link else {
+            Self::flush(inner);
+            return;
+        };
         let mut revoked = false;
         while let Ok(message) = link.from_client.try_recv() {
             match message {
@@ -172,18 +224,88 @@ impl DesktopAssistant {
         if revoked {
             inner.link = None;
             inner.credentials = None;
-            inner.store = Store::new(false);
+            Self::reset_store(inner, false);
             return;
         }
         Self::flush(inner);
     }
 
     fn flush(inner: &mut Inner) {
+        Self::start_uploads(inner);
         let frames = inner.store.take_outbox();
         if let Some(link) = &inner.link {
             for frame in frames {
                 let _ = link.to_client.send(ToClient::Send(frame));
             }
+        }
+    }
+
+    /// A thread for each file the store has for sending, with the chat's server and device token.
+    fn start_uploads(inner: &mut Inner) {
+        for transfer in inner.store.take_transfers() {
+            let Some((server, token)) = inner.credentials.clone() else {
+                inner.store.upload_finished(transfer.key, Err(store::OFFLINE.to_owned()));
+                continue;
+            };
+            let http = inner.http.clone().unwrap_or_else(|| {
+                Arc::new(upload::UreqHttp::new(server.starts_with("https://"), inner.upload_timing.request)) as Arc<dyn HttpClient>
+            });
+            let job = upload::Job {
+                key: transfer.key,
+                server,
+                token,
+                path: transfer.path.clone(),
+                name: transfer.name,
+                session_id: transfer.session_id,
+                agent_id: transfer.agent_id,
+                window: inner.window.clone(),
+                timing: inner.upload_timing.clone(),
+            };
+            let cancel = Arc::new(AtomicBool::new(false));
+            match upload::start(job, http, inner.upload_tx.clone(), cancel.clone(), inner.wake.clone()) {
+                Ok(()) => {
+                    inner.sending.insert(transfer.key, Sending { cancel, path: transfer.path });
+                }
+                Err(error) => {
+                    log::error!("pi-core chat: the upload thread did not start: {error}");
+                    inner.store.upload_finished(transfer.key, Err("Tệp này không đọc được.".to_owned()));
+                }
+            }
+        }
+    }
+
+    fn poll_uploads(inner: &mut Inner) {
+        while let Ok(message) = inner.upload_rx.try_recv() {
+            match message {
+                UploadMsg::Progress { key, sent } => {
+                    if inner.sending.contains_key(&key) {
+                        inner.store.upload_sent(key, sent);
+                    }
+                }
+                UploadMsg::Done { key, outcome } => {
+                    // A removed file's thread ends with nothing to show.
+                    let Some(sending) = inner.sending.remove(&key) else { continue };
+                    match outcome {
+                        Ok(file) => inner.store.upload_finished(key, Ok(file)),
+                        Err(UploadFailure::NotHere) => Self::upload_on_socket(inner, key, &sending.path),
+                        Err(UploadFailure::Cancelled) => {}
+                        Err(UploadFailure::Failed(why)) => inner.store.upload_finished(key, Err(why)),
+                    }
+                }
+            }
+        }
+    }
+
+    /// pi-core takes no device uploads: a file that fits goes as `files.upload` on the chat socket, as before.
+    fn upload_on_socket(inner: &mut Inner, key: u64, path: &Path) {
+        let fits = std::fs::metadata(path).is_ok_and(|meta| meta.len() <= store::UPLOAD_MAX_BYTES as u64);
+        if !fits {
+            inner.store.upload_finished(key, Err(store::UPLOAD_OLD_PICORE.to_owned()));
+            return;
+        }
+        match std::fs::read(path) {
+            Ok(bytes) => inner.store.upload_inline(key, &bytes),
+            Err(error) => inner.store.upload_finished(key, Err(format!("Không đọc được tệp: {error}"))),
         }
     }
 
@@ -245,12 +367,26 @@ impl AssistantHost for DesktopAssistant {
         self.with_store(0, |store| store.upload(name, &bytes))
     }
 
+    fn upload_file(&self, path: &Path) -> u64 {
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string());
+        // Key 0 is never handed out, so a call made while the store is busy reads as no upload.
+        self.with_store(0, |store| match std::fs::metadata(path) {
+            Ok(meta) if meta.is_file() => store.upload_file(&name, path.to_path_buf(), meta.len()),
+            Ok(_) => store.upload_refused(&name, &format!("{name} không phải là tệp.")),
+            Err(error) => store.upload_refused(&name, &format!("Không đọc được {name}: {error}")),
+        })
+    }
+
     fn upload_state(&self, key: u64) -> Option<Upload> {
         self.inner.try_borrow().ok().and_then(|inner| inner.store.upload_state(key))
     }
 
     fn forget_upload(&self, key: u64) {
-        self.with_store((), |store| store.forget_upload(key));
+        let Ok(mut inner) = self.inner.try_borrow_mut() else { return };
+        if let Some(sending) = inner.sending.remove(&key) {
+            sending.cancel.store(true, Ordering::SeqCst);
+        }
+        inner.store.forget_upload(key);
     }
 
     fn stop(&self) {

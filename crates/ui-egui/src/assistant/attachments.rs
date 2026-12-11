@@ -8,7 +8,7 @@ use egui::load::SizedTexture;
 use egui::{Margin, RichText, vec2};
 
 use super::model::UploadStatus;
-use super::panel::{DraftFile, size_text};
+use super::panel::{DraftFile, THUMBNAIL_MAX_BYTES, size_text};
 
 const THUMBNAIL_HEIGHT: f32 = 48.0;
 /// The chips' list scrolls past this height.
@@ -37,12 +37,13 @@ fn is_picture(name: &str) -> bool {
     PICTURES.iter().any(|extension| lower.rsplit_once('.').is_some_and(|(_, ext)| ext == *extension))
 }
 
-/// Draws the chips of `drafts` (with their `statuses`, `None` while the host has not reported);
-/// returns what the user did with one of them.
+/// Draws the chips of `drafts` (with their `statuses`, `None` while the host has not reported, and the bytes pi-core
+/// has of each); returns what the user did with one of them.
 pub(super) fn row(
     ui: &mut egui::Ui,
     drafts: &[DraftFile],
     statuses: &[Option<UploadStatus>],
+    sent: &[u64],
     thumbnails: &mut HashMap<String, Option<egui::TextureHandle>>,
 ) -> Option<ChipAction> {
     if drafts.is_empty() {
@@ -53,8 +54,9 @@ pub(super) fn row(
     egui::ScrollArea::vertical().id_salt("assistant_chips").max_height(CHIPS_MAX_HEIGHT).auto_shrink([false, true]).show(ui, |ui| {
         // One chip a line: a chip placed after another in a narrow panel would be squeezed and push its buttons out.
         ui.vertical(|ui| {
-            for (draft, status) in drafts.iter().zip(statuses) {
-                if let Some(chosen) = chip(ui, draft, status.as_ref(), thumbnails) {
+            for (index, (draft, status)) in drafts.iter().zip(statuses).enumerate() {
+                let upload_sent = sent.get(index).copied().unwrap_or(0);
+                if let Some(chosen) = chip(ui, draft, status.as_ref(), upload_sent, thumbnails) {
                     action = Some(chosen);
                 }
             }
@@ -67,10 +69,20 @@ fn is_pdf(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".pdf")
 }
 
+/// What a chip says of a file going up: the share pi-core has once it has some.
+pub(super) fn uploading_text(sent: u64, size: u64) -> String {
+    if sent > 0 && size > 0 {
+        crate::tf!("Đang tải lên {percent}%", percent = (sent.saturating_mul(100) / size).min(99))
+    } else {
+        crate::tl!("Đang tải lên…").to_owned()
+    }
+}
+
 fn chip(
     ui: &mut egui::Ui,
     draft: &DraftFile,
     status: Option<&UploadStatus>,
+    upload_sent: u64,
     thumbnails: &mut HashMap<String, Option<egui::TextureHandle>>,
 ) -> Option<ChipAction> {
     let t = crate::theme::Tokens::get();
@@ -83,7 +95,8 @@ fn chip(
             ui.set_max_width(ui.available_width());
             ui.spacing_mut().item_spacing.x = 4.0;
             let progress = match status {
-                None | Some(UploadStatus::Uploading) => Some((crate::tl!("Đang tải lên…").to_owned(), t.text_dim)),
+                None => Some((crate::tl!("Đang tải lên…").to_owned(), t.text_dim)),
+                Some(UploadStatus::Uploading) => Some((uploading_text(upload_sent, draft.size), t.text_dim)),
                 Some(UploadStatus::Processing) => Some((crate::tl!("Đang xử lý…").to_owned(), t.text_dim)),
                 Some(UploadStatus::Failed(reason)) => {
                     Some((format!("{} · {}", crate::tf!("Lỗi: {reason}", reason = reason), crate::tl!("Không gửi kèm tệp này")), t.warn))
@@ -100,7 +113,7 @@ fn chip(
                                 .on_hover_text(&draft.name);
                         }
                         None => {
-                            let name = format!("{} · {}", draft.name, size_text(draft.bytes.len() as u64));
+                            let name = format!("{} · {}", draft.name, size_text(draft.size));
                             ui.add(egui::Label::new(RichText::new(name).small().color(t.text)).truncate()).on_hover_text(&draft.name);
                         }
                     }
@@ -134,7 +147,8 @@ fn thumbnail(ctx: &egui::Context, draft: &DraftFile, thumbnails: &mut HashMap<St
     thumbnails
         .entry(key.clone())
         .or_insert_with(|| {
-            crate::canvas::images::decode(&draft.bytes).map(|image| ctx.load_texture(format!("assistant-{key}"), image, egui::TextureOptions::LINEAR))
+            let bytes = draft.read(THUMBNAIL_MAX_BYTES).ok()?;
+            crate::canvas::images::decode(&bytes).map(|image| ctx.load_texture(format!("assistant-{key}"), image, egui::TextureOptions::LINEAR))
         })
         .clone()
 }
