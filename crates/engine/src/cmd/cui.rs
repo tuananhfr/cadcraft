@@ -78,6 +78,35 @@ pub enum Item {
 pub struct Menu {
     pub label: String,
     pub items: Vec<Item>,
+    /// Where the file puts a tool bar (`None` for a menu).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<BarPlace>,
+}
+
+/// Where a customization file shows one of its tool bars when it is first loaded.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct BarPlace {
+    /// `floating`, `top`, `bottom`, `left` or `right`.
+    pub dock: String,
+    pub shown: bool,
+    /// The floating position in pixels from the top left, as the file gives it.
+    pub x: i32,
+    pub y: i32,
+}
+
+impl BarPlace {
+    fn of(tb: &Node) -> Self {
+        let dock = match tb.attr("ToolbarOrient").unwrap_or_default().trim().to_ascii_lowercase().as_str() {
+            "top" => "top",
+            "bottom" => "bottom",
+            "left" => "left",
+            "right" => "right",
+            _ => "floating",
+        };
+        let pixel = |key: &str| tb.attr(key).and_then(|v| v.trim().parse::<i32>().ok()).unwrap_or(0).clamp(0, 10_000);
+        let shown = !tb.attr("ToolbarVisible").is_some_and(|v| v.trim().eq_ignore_ascii_case("hide"));
+        Self { dock: dock.to_string(), shown, x: pixel("xval"), y: pixel("yval") }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -422,7 +451,7 @@ fn read_group(roots: &[Node]) -> Group {
             continue;
         }
         let mut seen = HashSet::from([p.attr("UID").unwrap_or_default().to_string()]);
-        g.menus.push(Menu { label: label(&text_of(p, "Name")), items: menu_items(p, &by_uid, &item_of, &mut seen, 1, &mut budget) });
+        g.menus.push(Menu { label: label(&text_of(p, "Name")), items: menu_items(p, &by_uid, &item_of, &mut seen, 1, &mut budget), place: None });
     }
     // Tool bars.
     for tb in find_all(roots, "Toolbar") {
@@ -442,7 +471,7 @@ fn read_group(roots: &[Node]) -> Group {
                 _ => {}
             }
         }
-        g.toolbars.push(Menu { label: label(&text_of(tb, "Name")), items });
+        g.toolbars.push(Menu { label: label(&text_of(tb, "Name")), items, place: Some(BarPlace::of(tb)) });
     }
     // Keyboard shortcuts: listed, not assigned.
     let mut stack: Vec<&Node> = roots.iter().collect();

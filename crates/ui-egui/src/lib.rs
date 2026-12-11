@@ -500,6 +500,8 @@ pub struct CadApp {
     pub(crate) perf_rec: Option<perfrec::Recorder>,
     /// The keyboard shortcuts of a loaded customization file, before any is assigned (V3-CU-02).
     pub(crate) cui_keys: Option<cui::KeysDialog>,
+    /// The loaded customization files (name:sha256) whose tool bars are in the profile.
+    pub(crate) cui_bars_synced: Vec<String>,
     /// Every graphics adapter wgpu found, as "name (type)", for About and PERFRECORD.
     pub(crate) gpu_adapters: Vec<String>,
     /// A close request waiting for "Save changes?" answers ([`closing`]).
@@ -596,6 +598,7 @@ impl CadApp {
             lisp_reviews: Default::default(),
             perf_rec: None,
             cui_keys: None,
+            cui_bars_synced: Vec::new(),
             gpu_adapters: Vec::new(),
             closing: None,
             autosave: None,
@@ -1432,6 +1435,7 @@ impl CadApp {
         closing::prompt(self, ui.ctx());
         appload::review_prompt(self, ui.ctx());
         cui::keys_dialog(self, ui.ctx());
+        cui::sync_toolbars(self, ui.ctx());
         autosave::show(self, ui.ctx());
         autosave::gpu_notice(self, ui.ctx());
         saved_file::show(self, ui.ctx());

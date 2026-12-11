@@ -33,7 +33,7 @@ const POP_MENUS: &str = r#"<?xml version="1.0"?>
 
 const TOOLBARS: &str = r#"<?xml version="1.0"?>
 <ToolbarRoot>
-  <Toolbar UID="T1"><Name>LPC</Name>
+  <Toolbar ToolbarOrient="floating" ToolbarVisible="show" xval="200" yval="150" UID="T1"><Name>LPC</Name>
     <ToolbarButton UID="B1"><Name>Vẽ 2 nét</Name><MenuItem><MacroRef MenuMacroID="M_LINE" /></MenuItem></ToolbarButton>
     <ToolbarButton IsSeparator="true" UID="B2" />
     <ToolbarButton UID="B3"><Name>Missing</Name><MenuItem><MacroRef MenuMacroID="M_NONE" /></MenuItem></ToolbarButton>
@@ -89,6 +89,7 @@ fn a_cuix_gives_menus_toolbars_and_shortcuts() {
     assert_eq!(items.len(), 2, "a submenu that opens itself is not followed");
     let bar = &g.toolbars[0];
     assert_eq!(bar.label, "LPC");
+    assert_eq!(bar.place, Some(BarPlace { dock: "floating".into(), shown: true, x: 200, y: 150 }));
     assert_eq!(action(&bar.items, "Vẽ 2 nét"), Action::Typed("_LINE 0,0 10,0  ".into()));
     assert!(matches!(action(&bar.items, "Missing"), Action::Unsupported(_)));
     assert_eq!(g.shortcuts.len(), 1);

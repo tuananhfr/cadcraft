@@ -159,6 +159,7 @@ pub(crate) fn menu_entries(app: &CadApp) -> Vec<Entry> {
     };
     let mut entries: Vec<Entry> = held
         .iter()
+        .filter(|bar| crate::cui::bar_loaded(app, &bar.id))
         .map(|bar| {
             let shown = if bar.id == "standard" { app.ui.show_toolbar } else { bar.visible };
             item(&bar.id, if bar.label.is_empty() { &bar.id } else { &bar.label }, shown)
