@@ -51,6 +51,138 @@ fn label_or(label: &str, fallback: &str) -> String {
     if label.trim().is_empty() { fallback.to_string() } else { label.to_string() }
 }
 
+/// A loaded file's tool bar in the workspace profile is `cui.bar.<GROUP>.<n>`: the window's other
+/// tool bars' commands (Window ▸ Toolbars, dock, float, lock) reach it by that id.
+pub const BAR_PREFIX: &str = "cui.bar.";
+/// Longest macro kept as a tool bar button (the profile's string limit is 1024).
+const MAX_BUTTON_ID: usize = 1000;
+
+/// The menu group name as it goes in a tool bar id.
+fn group_key(name: &str) -> String {
+    name.chars().filter(|c| c.is_alphanumeric() || matches!(c, '_' | '-')).take(64).flat_map(char::to_uppercase).collect()
+}
+
+fn bar_id(group: &str, index: usize) -> String {
+    format!("{BAR_PREFIX}{}.{index}", group_key(group))
+}
+
+/// The loaded tool bar a profile id names, with the file that holds it.
+fn bar_of<'a>(app: &'a CadApp, id: &str) -> Option<(&'a cadcraft_engine::cmd::cui::Group, &'a Menu)> {
+    let (group, index) = id.strip_prefix(BAR_PREFIX)?.rsplit_once('.')?;
+    let index: usize = index.parse().ok()?;
+    let g = app.session.cui.groups.iter().find(|g| group_key(&g.name) == group)?;
+    Some((g, g.toolbars.get(index)?))
+}
+
+/// False for a customization file's tool bar while the file is not loaded (after CUIUNLOAD, or a
+/// start without it): the profile keeps where it was, nothing draws it. True for every other bar.
+pub fn bar_loaded(app: &CadApp, id: &str) -> bool {
+    !id.starts_with(BAR_PREFIX) || bar_of(app, id).is_some()
+}
+
+/// The buttons of a loaded tool bar: what each runs (as menu items run it), separators left out.
+fn bar_buttons(bar: &Menu) -> Vec<(String, String)> {
+    bar.items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Action { label, action, .. } => {
+                let id = match action {
+                    Action::Command(name) => format!("{RUN_COMMAND}{name}"),
+                    Action::Typed(line) => format!("{RUN_TYPED}{line}"),
+                    Action::Unsupported(_) => UNSUPPORTED.to_string(),
+                };
+                let id = if id.chars().count() > MAX_BUTTON_ID { UNSUPPORTED.to_string() } else { id };
+                Some((id, label.clone()))
+            }
+            Item::Sub { .. } | Item::Separator => None,
+        })
+        .collect()
+}
+
+/// The labels of a loaded tool bar's buttons, in the order of its profile commands.
+pub fn bar_labels(app: &CadApp, id: &str) -> Option<Vec<String>> {
+    bar_of(app, id).map(|(_, bar)| bar_buttons(bar).into_iter().map(|(_, label)| label).collect())
+}
+
+/// Puts each tool bar of a newly loaded customization file in the workspace profile, where the
+/// file says (floating at its position, or on an edge), shown or hidden as the file says. A bar
+/// the profile already holds keeps where the user put it; only its buttons follow the file. Runs
+/// once per change of the loaded files.
+pub fn sync_toolbars(app: &mut CadApp, ctx: &egui::Context) {
+    let loaded: Vec<String> = app.session.cui.groups.iter().map(|g| format!("{}:{}", g.name, g.sha256)).collect();
+    if loaded == app.cui_bars_synced {
+        return;
+    }
+    app.cui_bars_synced = loaded;
+    let content = ctx.content_rect();
+    let wanted: Vec<(String, String, Vec<String>, Option<cadcraft_engine::cmd::cui::BarPlace>)> = app
+        .session
+        .cui
+        .groups
+        .iter()
+        .flat_map(|g| {
+            g.toolbars.iter().enumerate().filter(|(_, bar)| !bar.items.is_empty()).map(|(index, bar)| {
+                let commands = bar_buttons(bar).into_iter().map(|(id, _)| id).collect();
+                (bar_id(&g.name, index), label_or(&bar.label, &g.display), commands, bar.place.clone())
+            })
+        })
+        .collect();
+    if wanted.is_empty() {
+        return;
+    }
+    let result = crate::wsprofile::edit_toolbars(app, |bars| {
+        for (cascade, (id, label, commands, place)) in wanted.into_iter().enumerate() {
+            if let Some(held) = bars.iter_mut().find(|bar| bar.id == id) {
+                held.commands = commands;
+                continue;
+            }
+            bars.push(new_bar(bars, id, label, commands, place, content, cascade));
+        }
+        Ok(())
+    });
+    if let Err(error) = result {
+        app.session.echo(error);
+    }
+}
+
+fn new_bar(
+    bars: &[crate::wsprofile::schema::ToolbarState],
+    id: String,
+    label: String,
+    commands: Vec<String>,
+    place: Option<cadcraft_engine::cmd::cui::BarPlace>,
+    content: egui::Rect,
+    cascade: usize,
+) -> crate::wsprofile::schema::ToolbarState {
+    use crate::wsprofile::schema::{Dock, ToolbarState};
+    let place = place.unwrap_or(cadcraft_engine::cmd::cui::BarPlace { dock: "floating".into(), shown: true, x: 0, y: 0 });
+    let dock = match place.dock.as_str() {
+        "top" => Dock::Top,
+        "bottom" => Dock::Bottom,
+        "left" => Dock::Left,
+        "right" => Dock::Right,
+        _ => Dock::Floating,
+    };
+    let row = if dock == Dock::Floating { 0 } else { crate::toolbars::docked(bars, dock).last().map_or(0, |bar| bar.row.saturating_add(1)) };
+    // The file's pixels, as a share of the window (a file without a position, or a window not yet
+    // laid out, gets a cascade from the upper left).
+    let step = cascade.min(8) as f32 * 0.03;
+    let share = |pixels: i32, across: f32, fallback: f32| {
+        if pixels > 0 && across > 1.0 { (pixels as f32 / across).clamp(0.0, 0.9) } else { fallback + step }
+    };
+    ToolbarState {
+        id,
+        label,
+        dock,
+        row,
+        visible: place.shown,
+        x_ratio: share(place.x, content.width(), 0.15),
+        y_ratio: share(place.y, content.height(), 0.15),
+        commands,
+        ..ToolbarState::default()
+    }
+}
+
 /// Menu entries for loaded items. Separators are left out (the menu bar draws none).
 pub fn entries(items: &[Item]) -> Vec<Entry> {
     items
@@ -305,6 +437,7 @@ mod tests {
             name: "LPCTOOLS".into(),
             display: "LPC Tools".into(),
             menus: vec![Menu {
+                place: None,
                 label: "LPC".into(),
                 items: vec![
                     Item::Action { label: "Circle".into(), action: Action::Typed("_circle 0,0 5".into()), help: String::new() },
@@ -313,6 +446,7 @@ mod tests {
                 ],
             }],
             toolbars: vec![Menu {
+                place: None,
                 label: "Bar".into(),
                 items: vec![Item::Action { label: "Line".into(), action: Action::Command("line".into()), help: String::new() }],
             }],
@@ -374,5 +508,53 @@ mod tests {
         assert!(!shortcut_loaded(&app, "cui.cmd:circle"));
         app.session.cui.groups.clear();
         assert!(!shortcut_loaded(&app, "cui.cmd:line"), "unloaded: the key no longer runs it");
+    }
+
+    /// A loaded file's tool bar is a window tool bar: floating where the file puts it, its buttons
+    /// named and run as the file says; it is not drawn or listed while the file is unloaded, and a
+    /// reload keeps where the user moved it while its buttons follow the file.
+    #[test]
+    fn a_loaded_tool_bar_floats_and_keeps_its_place() {
+        use cadcraft_engine::cmd::cui::BarPlace;
+        let mut app = app_with_menu();
+        let ctx = egui::Context::default();
+        app.session.cui.groups[0].toolbars[0].place = Some(BarPlace { dock: "floating".into(), shown: true, x: 0, y: 0 });
+        app.session.cui.groups[0].toolbars[0].items.push(Item::Separator);
+        app.session.cui.groups[0].toolbars[0].items.push(Item::Action {
+            label: "LISP".into(),
+            action: Action::Unsupported("runs AutoLISP".into()),
+            help: String::new(),
+        });
+        sync_toolbars(&mut app, &ctx);
+        let id = "cui.bar.LPCTOOLS.0";
+        let bar = app.ws.applied.toolbars.iter().find(|bar| bar.id == id).unwrap().clone();
+        assert_eq!(bar.dock, crate::wsprofile::schema::Dock::Floating);
+        assert!(bar.visible);
+        assert_eq!(bar.label, "Bar");
+        assert_eq!(bar.commands, vec!["cui.cmd:line".to_string(), UNSUPPORTED.to_string()]);
+        assert_eq!(bar_labels(&app, id), Some(vec!["Line".to_string(), "LISP".to_string()]));
+        let listed =
+            |app: &CadApp| crate::toolbars::menu_entries(app).iter().any(|entry| matches!(entry, Entry::Item { id: item, .. } if item.ends_with(id)));
+        assert!(listed(&app), "Window > Toolbars lists it");
+        assert!(crate::toolbars::is_known("cui.cmd:line"));
+
+        // The user moves it; the file is unloaded: kept in the profile, not drawn or listed.
+        app.run("ui.toolbar.float", serde_json::json!({"id": id, "x_ratio": 0.5, "y_ratio": 0.4})).unwrap();
+        let group = app.session.cui.groups.remove(0);
+        sync_toolbars(&mut app, &ctx);
+        assert!(!bar_loaded(&app, id));
+        assert!(!listed(&app));
+        assert!(app.ws.applied.toolbars.iter().any(|bar| bar.id == id));
+
+        // Loaded again from a changed file: the place stays, the buttons follow the file.
+        let mut group = group;
+        group.sha256 = "changed".into();
+        group.toolbars[0].items.truncate(1);
+        app.session.cui.groups.push(group);
+        sync_toolbars(&mut app, &ctx);
+        let bar = app.ws.applied.toolbars.iter().find(|bar| bar.id == id).unwrap();
+        assert!((bar.x_ratio - 0.5).abs() < 1e-6 && (bar.y_ratio - 0.4).abs() < 1e-6, "{bar:?}");
+        assert_eq!(bar.commands, vec!["cui.cmd:line".to_string()]);
+        assert!(bar_loaded(&app, id) && listed(&app));
     }
 }

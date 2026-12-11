@@ -219,8 +219,21 @@ fn paint_grip(ui: &egui::Ui, rect: Rect, axis: Axis, color: egui::Color32) {
     }
 }
 
+/// The text on a button without an icon: the command name a label ends with ("Vẽ dầm VD", as
+/// LPC names its tool bar buttons), otherwise the first letters of the first two words, or of
+/// the one word.
 fn initials(label: &str) -> String {
-    label.chars().filter(|ch| ch.is_alphanumeric()).take(2).flat_map(char::to_uppercase).collect()
+    let words: Vec<&str> = label.split_whitespace().filter(|word| word.chars().next().is_some_and(char::is_alphanumeric)).collect();
+    if let [_, .., last] = words.as_slice()
+        && (2..=4).contains(&last.chars().count())
+        && last.chars().all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit())
+    {
+        return (*last).to_string();
+    }
+    match words.as_slice() {
+        [first, second, ..] => first.chars().take(1).chain(second.chars().take(1)).flat_map(char::to_uppercase).collect(),
+        _ => label.chars().filter(|ch| ch.is_alphanumeric()).take(2).flat_map(char::to_uppercase).collect(),
+    }
 }
 
 fn known_button(ui: &mut egui::Ui, rect: Rect, id: Id, command: &Command, mac: bool) -> egui::Response {
@@ -260,7 +273,13 @@ fn draw_bar(ui: &mut egui::Ui, app: &mut CadApp, bar: &ToolbarState, band: Rect,
     let button = button_size(density);
     let height = bar_height(density);
     let t = Tokens::get();
-    let groups = groups_of(bar);
+    let mut groups = groups_of(bar);
+    // A customization file's buttons are named as the file names them.
+    if let Some(labels) = crate::cui::bar_labels(app, &bar.id) {
+        for ((_, command), label) in groups.iter_mut().flatten().zip(labels) {
+            command.label = label;
+        }
+    }
     let fit = fitted(bar, &groups, (end - start).max(0.0), axis, density);
     let used = extent(bar, &fit, density);
     let bar_rect = along(axis, band, start, 0.0, used, height);
@@ -413,7 +432,7 @@ fn visible_docked(app: &CadApp, dock: Dock) -> Vec<ToolbarState> {
     let standard_shown = app.ui.show_toolbar;
     docked(&app.ws.applied.toolbars, dock)
         .into_iter()
-        .filter(|bar| if bar.id == "standard" { standard_shown } else { bar.visible })
+        .filter(|bar| if bar.id == "standard" { standard_shown } else { bar.visible && crate::cui::bar_loaded(app, &bar.id) })
         .cloned()
         .collect()
 }
@@ -515,7 +534,14 @@ pub fn floating_rect_for_density(bar: &ToolbarState, content: Rect, density: Den
 /// Floating tool bars, then the drag in progress (its preview and its drop).
 pub fn show_floating(ctx: &egui::Context, app: &mut CadApp) {
     let content = ctx.content_rect();
-    let bars: Vec<ToolbarState> = app.ws.applied.toolbars.iter().filter(|bar| bar.dock == Dock::Floating && bar.visible).cloned().collect();
+    let bars: Vec<ToolbarState> = app
+        .ws
+        .applied
+        .toolbars
+        .iter()
+        .filter(|bar| bar.dock == Dock::Floating && bar.visible && crate::cui::bar_loaded(app, &bar.id))
+        .cloned()
+        .collect();
     let t = Tokens::get();
     if content.is_positive() {
         for bar in &bars {
@@ -539,4 +565,20 @@ pub fn show_floating(ctx: &egui::Context, app: &mut CadApp) {
 /// Size of the bar `id` as drawn this frame, for the drag preview.
 pub(super) fn drawn_size(geometry: &Geometry, id: &str, density: Density) -> Vec2 {
     geometry.bars.iter().find(|bar| bar.id == id).map_or(vec2(160.0, bar_height(density)), |bar| bar.rect.size())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::initials;
+
+    #[test]
+    fn a_button_without_an_icon_shows_its_command_or_initials() {
+        assert_eq!(initials("Vẽ dầm VD"), "VD");
+        assert_eq!(initials("Thống kê TKTC"), "TKTC");
+        assert_eq!(initials("Record Performance"), "RP");
+        assert_eq!(initials("Đo đạc"), "ĐĐ");
+        assert_eq!(initials("Layers"), "LA");
+        assert_eq!(initials("VD"), "VD");
+        assert_eq!(initials(""), "");
+    }
 }

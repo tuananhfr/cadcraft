@@ -42,7 +42,7 @@ submenus, tool bars (shown as *Toolbars ▸ name* under the file's first menu), 
 Not run, and listed in the load report and greyed in the menu: macros with AutoLISP (`^P(…)`),
 DIESEL (`$M=`), pauses (`\`), other control codes, tool bar flyouts. Not read yet: ribbon, quick
 access tool bar, workspaces, images, double-click actions, `LSPFiles.cui` (load LISP with APPLOAD,
-where it is reviewed). Tool bars are not yet drawn as floating bars (P1).
+where it is reviewed). Tool bars are drawn as window tool bars (see the third slice).
 
 Safety: read in memory (nothing is extracted, so part names cannot escape a folder). Each part is
 capped at 8 MB before and while it is inflated. DOCTYPE/ENTITY is refused (no XXE, no entity
@@ -73,4 +73,10 @@ so V3-FI-04/06 need the hardware matrix, not a code change.
   (V3-UP-01).
 - Zoom lag: PERFRECORD from the Dell while zooming and panning the drawing that lags (the CSV and
   About's graphics line), then a WPR + PresentMon trace if the CSV points at the GPU or the driver.
-- CUILOAD: floating tool bars, ribbon, workspaces, images.
+- CUILOAD: ribbon, workspaces, button images, flyouts.
+
+## Third slice: CUILOAD tool bars
+
+| Test | What landed | Where | Tests |
+|---|---|---|---|
+| V3-CU-01/03 | A loaded file's tool bars are window tool bars (`cui.bar.<GROUP>.<n>` in the workspace profile): floating where the file puts them (`ToolbarOrient`, `xval`/`yval`, `ToolbarVisible`), or on the edge it names; dock, float, lock and Window ▸ Toolbars work as on UbotCAD's own bars. Buttons carry the file's names (two letters on the button, the name in the tip) and run the macro as the menu item does; a macro that does not run is a greyed button. While the file is unloaded the bar is neither drawn nor listed; a reload keeps where the user moved it, and its buttons follow the file. | `engine/src/cmd/cui.rs` `BarPlace`; `ui-egui/src/cui.rs` `sync_toolbars`, `bar_loaded`, `bar_labels`; `toolbars/render.rs`, `toolbars/menu.rs` | `cui_tests` `a_cuix_gives_menus_toolbars_and_shortcuts`; `cui` `a_loaded_tool_bar_floats_and_keeps_its_place` |
