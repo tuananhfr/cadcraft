@@ -4558,7 +4558,11 @@ echo	A save to UbotCAD Cloud is still in progress; try again when it finishes.	�
 	Đang tải ảnh…	Завантаження зображення…
 	Không tải được {name}: {reason}	Не вдалося завантажити {name}: {reason}
 	Không xem được ảnh {name}.	Не вдалося показати зображення {name}.
-	Lưu về máy…	Зберегти на комп'ютер…
+	Tải về…	Завантажити…
+	Mở ngay	Відкрити зараз
+	Thử lại	Спробувати ще раз
+	Không mở được tệp này ở đây.	Цей файл тут не можна відкрити.
+	Tệp tải về bị thiếu hoặc hỏng (không khớp kích thước/mã kiểm). Thử lại.	Завантажений файл неповний або пошкоджений (не збігається розмір або контрольна сума). Спробуйте ще раз.
 	Đã lưu {name}.	Збережено {name}.
 	Không lưu được {name}: {error}	Не вдалося зберегти {name}: {error}
 	Nội dung này chỉ xem được trên web.	Цей вміст можна переглянути лише у вебзастосунку.

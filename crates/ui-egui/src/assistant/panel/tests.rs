@@ -29,6 +29,8 @@ pub(crate) struct Fake {
     agents: RefCell<AgentChoice>,
     projects: RefCell<ProjectChoice>,
     files: RefCell<HashMap<String, FileFetch>>,
+    retried: RefCell<Vec<String>>,
+    copies: RefCell<Vec<(String, String)>>,
     sent: RefCell<Vec<String>>,
     pointings: RefCell<Vec<Option<Value>>>,
     sent_files: RefCell<Vec<Vec<String>>>,
@@ -107,6 +109,14 @@ impl AssistantHost for Fake {
     }
     fn file(&self, file_id: &str) -> FileFetch {
         self.files.borrow().get(file_id).cloned().unwrap_or(FileFetch::Pending)
+    }
+    fn retry_file(&self, file_id: &str) {
+        self.retried.borrow_mut().push(file_id.to_owned());
+        self.files.borrow_mut().remove(file_id);
+    }
+    fn local_copy(&self, file_id: &str, name: &str) -> Result<std::path::PathBuf, String> {
+        self.copies.borrow_mut().push((file_id.to_owned(), name.to_owned()));
+        Err("không có thư mục tạm".to_owned())
     }
     fn take_over(&self) {
         self.take_overs.set(self.take_overs.get() + 1);
@@ -567,9 +577,71 @@ fn render_images_show_inline_and_other_files_save() {
     let mut h = harness(app, 300.0);
     let image = h.get_by_role(Role::Image).rect();
     assert!(image.width() <= 300.0 && (image.width() / image.height() - 2.0).abs() < 0.05, "{image:?}");
-    h.get_by_label("Lưu về máy…").click();
+    h.get_by_label("Tải về…").click();
     h.run_steps(2);
     assert_eq!(*asked.borrow(), ["Mặt bằng.dwg"], "the dialog suggests the name, never a path");
+}
+
+fn result_cards(fake: &Rc<Fake>, files: &[(&str, &str, FileFetch)]) -> Harness<'static, CadApp> {
+    for (id, _, fetch) in files {
+        fake.files.borrow_mut().insert((*id).into(), fetch.clone());
+    }
+    if let Some(chat) = fake.current.borrow_mut().as_mut() {
+        chat.messages = files
+            .iter()
+            .map(|(id, name, _)| ChatMessage::File { id: (*id).into(), name: (*name).into(), mime: "application/octet-stream".into(), size: 2048 })
+            .collect();
+    }
+    harness(app_with(fake), 400.0)
+}
+
+#[test]
+fn result_cards_offer_open_now_only_for_safe_kinds() {
+    let fake = online();
+    let ready = || FileFetch::Ready(b"x".as_slice().into(), "application/octet-stream".into());
+    let h = result_cards(
+        &fake,
+        &[("dwg", "Mặt bằng.dwg", ready()), ("pdf", "bao-cao.pdf", ready()), ("exe", "cai.exe", ready()), ("m", "a.xlsm", ready())],
+    );
+    assert_eq!(h.query_all_by_label("Mở ngay").count(), 2, "a drawing and a PDF, never a program or a macro book");
+    assert_eq!(h.query_all_by_label("Tải về…").count(), 4);
+    assert!(fake.copies.borrow().is_empty(), "nothing is fetched or written before a press");
+}
+
+#[test]
+fn open_now_asks_for_the_checked_copy_and_says_why_it_failed() {
+    let fake = online();
+    let mut h = result_cards(&fake, &[("pdf", "../bao-cao.pdf", FileFetch::Ready(b"%PDF".as_slice().into(), "application/pdf".into()))]);
+    h.get_by_label("Mở ngay").click();
+    h.run_steps(2);
+    assert_eq!(*fake.copies.borrow(), [("pdf".to_owned(), "../bao-cao.pdf".to_owned())]);
+    assert_eq!(h.state().assistant.notice.as_ref().map(|(text, _)| text.as_str()), Some("Không mở được: không có thư mục tạm"));
+}
+
+#[test]
+fn a_file_that_failed_its_check_offers_retry() {
+    let fake = online();
+    let corrupt = crate::assistant::corrupt_file_text();
+    let mut h = result_cards(&fake, &[("bad", "bao-cao.pdf", FileFetch::Failed(corrupt.clone()))]);
+    assert!(h.query_by_label("Thử lại").is_none(), "nothing shown before a press");
+    h.get_by_label("Tải về…").click();
+    h.run_steps(2);
+    // On the card, and as the notice of the press.
+    assert_eq!(h.query_all_by_label(&format!("Không tải được bao-cao.pdf: {corrupt}")).count(), 2);
+    h.get_by_label("Thử lại").click();
+    h.run_steps(2);
+    assert_eq!(*fake.retried.borrow(), ["bad"]);
+}
+
+#[test]
+fn a_large_download_shows_its_progress_and_waits() {
+    let fake = online();
+    let mut h = result_cards(&fake, &[("big", "mo-hinh.dwg", FileFetch::Downloading { done: 10 << 20, total: 80 << 20 })]);
+    h.get_by_label("Tải về…").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("10.0 MB / 80.0 MB").is_some());
+    assert!(disabled(&h, "Tải về…") && disabled(&h, "Mở ngay"), "both wait for the file");
+    assert!(fake.copies.borrow().is_empty());
 }
 
 #[test]

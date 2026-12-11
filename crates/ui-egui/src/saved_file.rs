@@ -87,7 +87,7 @@ fn report(app: &mut CadApp, result: Result<(), String>) {
 
 /// Opens `path` with the system's program for its kind; the opener is waited for off the UI thread.
 #[cfg(not(target_arch = "wasm32"))]
-fn open_file(path: &str) -> Result<(), String> {
+pub(crate) fn open_file(path: &str) -> Result<(), String> {
     if !openable(path) {
         return Err(path.to_owned());
     }
@@ -154,7 +154,7 @@ fn spawn(mut command: std::process::Command) -> Result<(), String> {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn open_file(_path: &str) -> Result<(), String> {
+pub(crate) fn open_file(_path: &str) -> Result<(), String> {
     Err("files can't be opened here".into())
 }
 
