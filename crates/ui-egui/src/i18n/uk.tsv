@@ -5060,3 +5060,30 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	This menu item's macro does not run in UbotCAD.	Макрос цього пункту меню не виконується в UbotCAD.
 	Customization Files (CUIX, CUI)	Файли налаштування (CUIX, CUI)
 	UbotCAD draws with {used} although this computer also has {discrete}. For smoother zoom and pan, set UbotCAD to "High performance" in Windows Settings > System > Display > Graphics, then restart it.	UbotCAD малює за допомогою {used}, хоча на цьому комп'ютері є також {discrete}. Для плавнішого масштабування й панорамування встановіть для UbotCAD "High performance" у Windows Settings > System > Display > Graphics і перезапустіть програму.
+	Seconds to record: a number from 1 to {max}.	Секунди запису: число від 1 до {max}.
+	Recording frame times for {seconds} s: zoom, pan and work as usual. Type PERFRECORD again to stop early.	Запис часу кадрів протягом {seconds} с: масштабуйте, панорамуйте й працюйте як зазвичай. Введіть PERFRECORD ще раз, щоб зупинити раніше.
+	Recorded {frames} frames in {seconds} s. While working: half the frames took {p50} ms or less, 95% {p95} ms or less (target {target} ms); {stalls} stalls over {stall} ms.	Записано {frames} кадрів за {seconds} с. Під час роботи: половина кадрів тривала не більше {p50} мс, 95% — не більше {p95} мс (ціль {target} мс); {stalls} затримок понад {stall} мс.
+	No zoom, pan or cursor movement was recorded: record again while working in the drawing.	Не записано жодного масштабування, панорамування чи руху курсора: запишіть ще раз під час роботи з кресленням.
+	Saved to {path}. It holds frame times and the graphics card's name, no drawing: send it with the report if you choose.	Збережено в {path}. Файл містить лише час кадрів і назву відеокарти, без креслення: надішліть його зі звітом, якщо бажаєте.
+	The recording could not be saved: {error}	Не вдалося зберегти запис: {error}
+	Record Performance	Записати продуктивність
+	Customization Shortcuts...	Комбінації клавіш налаштування...
+	Customization Shortcuts	Комбінації клавіш налаштування
+	Graphics cards in this computer: {cards}	Відеокарти цього комп'ютера: {cards}
+	{typed} was read as {name}: Vietnamese typing (Unikey, EVKey) changed what was typed.	{typed} прочитано як {name}: в'єтнамська розкладка (Unikey, EVKey) змінила введений текст.
+	{typed} may be {names}: Vietnamese typing (Unikey, EVKey) changed what was typed. Turn it off or type the command again.	{typed} може бути {names}: в'єтнамська розкладка (Unikey, EVKey) змінила введений текст. Вимкніть її або введіть команду ще раз.
+	Stopped: {count} pasted lines were not run.	Зупинено: {count} вставлених рядків не виконано.
+	Pasted {count} lines: they run one by one. Esc stops them.	Вставлено {count} рядків: вони виконуються по черзі. Esc зупиняє їх.
+	Only the first {count} pasted lines run.	Виконуються лише перші {count} вставлених рядків.
+	No loaded customization file has keyboard shortcuts.	Жоден завантажений файл налаштування не має комбінацій клавіш.
+	Keyboard shortcuts in {file}. None is assigned until you choose: a ticked key that a UbotCAD command uses moves to the file's macro.	Комбінації клавіш у {file}. Жодна не призначається, доки ви не оберете: позначена клавіша, яку використовує команда UbotCAD, перейде до макросу файлу.
+	Key	Клавіша
+	Runs	Виконує
+	Free	Вільна
+	Already assigned	Уже призначено
+	Used by {command}	Використовується командою {command}
+	Macro does not run in UbotCAD	Макрос не виконується в UbotCAD
+	Assign Ticked Keys	Призначити позначені клавіші
+	{count} keyboard shortcuts of {file} assigned.	Призначено {count} комбінацій клавіш з {file}.
+	This key ran a macro of a customization file that is not loaded now.	Ця клавіша запускала макрос файлу налаштування, який зараз не завантажено.
+	UbotCAD closed unexpectedly last time. A report was saved on this computer, nothing was sent: {path}	Минулого разу UbotCAD несподівано закрився. Звіт збережено на цьому комп'ютері, нічого не надіслано: {path}

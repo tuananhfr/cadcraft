@@ -6184,3 +6184,30 @@ echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triể
 	Customization Files (CUIX, CUI)	Tệp tùy biến (CUIX, CUI)
 	UbotCAD draws with {used} although this computer also has {discrete}. For smoother zoom and pan, set UbotCAD to "High performance" in Windows Settings > System > Display > Graphics, then restart it.	UbotCAD đang vẽ bằng {used} trong khi máy còn có {discrete}. Để thu phóng và di chuyển mượt hơn, đặt UbotCAD ở chế độ "High performance" (Hiệu năng cao) trong Windows Settings > System > Display > Graphics, rồi mở lại UbotCAD.
 	{part}: nested deeper than {MAX_XML_DEPTH} elements	{part}: lồng sâu quá {MAX_XML_DEPTH} cấp phần tử
+	Seconds to record: a number from 1 to {max}.	Số giây ghi: một số từ 1 đến {max}.
+	Recording frame times for {seconds} s: zoom, pan and work as usual. Type PERFRECORD again to stop early.	Đang ghi thời gian khung hình trong {seconds} giây: thu phóng, di chuyển và làm việc như bình thường. Gõ lại PERFRECORD để dừng sớm.
+	Recorded {frames} frames in {seconds} s. While working: half the frames took {p50} ms or less, 95% {p95} ms or less (target {target} ms); {stalls} stalls over {stall} ms.	Đã ghi {frames} khung hình trong {seconds} giây. Khi đang thao tác: một nửa số khung hình mất tối đa {p50} ms, 95% mất tối đa {p95} ms (mục tiêu {target} ms); {stalls} lần khựng quá {stall} ms.
+	No zoom, pan or cursor movement was recorded: record again while working in the drawing.	Chưa ghi được lần thu phóng, di chuyển hay rê chuột nào: hãy ghi lại trong lúc đang làm việc trên bản vẽ.
+	Saved to {path}. It holds frame times and the graphics card's name, no drawing: send it with the report if you choose.	Đã lưu vào {path}. Tệp chỉ có thời gian khung hình và tên card đồ hoạ, không có bản vẽ: gửi kèm báo cáo nếu bạn muốn.
+	The recording could not be saved: {error}	Không lưu được bản ghi: {error}
+	Record Performance	Ghi hiệu năng
+	Customization Shortcuts...	Phím tắt tùy biến...
+	Customization Shortcuts	Phím tắt tùy biến
+	Graphics cards in this computer: {cards}	Card đồ hoạ trong máy: {cards}
+	{typed} was read as {name}: Vietnamese typing (Unikey, EVKey) changed what was typed.	Đã hiểu {typed} là {name}: bộ gõ tiếng Việt (Unikey, EVKey) đã đổi chữ vừa gõ.
+	{typed} may be {names}: Vietnamese typing (Unikey, EVKey) changed what was typed. Turn it off or type the command again.	{typed} có thể là {names}: bộ gõ tiếng Việt (Unikey, EVKey) đã đổi chữ vừa gõ. Hãy tắt bộ gõ hoặc gõ lại lệnh.
+	Stopped: {count} pasted lines were not run.	Đã dừng: {count} dòng đã dán chưa chạy.
+	Pasted {count} lines: they run one by one. Esc stops them.	Đã dán {count} dòng: các dòng chạy lần lượt. Bấm Esc để dừng.
+	Only the first {count} pasted lines run.	Chỉ {count} dòng dán đầu tiên được chạy.
+	No loaded customization file has keyboard shortcuts.	Không tệp tùy biến nào đã nạp có phím tắt.
+	Keyboard shortcuts in {file}. None is assigned until you choose: a ticked key that a UbotCAD command uses moves to the file's macro.	Phím tắt trong {file}. Chưa phím nào được gán cho tới khi bạn chọn: phím được đánh dấu mà một lệnh UbotCAD đang dùng sẽ chuyển sang macro của tệp.
+	Key	Phím
+	Runs	Chạy
+	Free	Còn trống
+	Already assigned	Đã gán
+	Used by {command}	Đang dùng cho {command}
+	Macro does not run in UbotCAD	Macro không chạy trong UbotCAD
+	Assign Ticked Keys	Gán các phím đã đánh dấu
+	{count} keyboard shortcuts of {file} assigned.	Đã gán {count} phím tắt của {file}.
+	This key ran a macro of a customization file that is not loaded now.	Phím này chạy macro của một tệp tùy biến hiện chưa được nạp.
+	UbotCAD closed unexpectedly last time. A report was saved on this computer, nothing was sent: {path}	Lần trước UbotCAD đã đóng bất thường. Báo cáo được lưu trên máy này, không gửi đi đâu: {path}

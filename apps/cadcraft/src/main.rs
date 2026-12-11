@@ -15,6 +15,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 mod control_server;
+mod crash_report;
 mod desktop_theme;
 #[cfg(any(target_os = "windows", test))]
 mod graphics;
@@ -132,6 +133,9 @@ impl eframe::App for App {
     /// A normal exit: the workspace is saved, and this run's autosave files are not needed (a
     /// crash leaves them for recovery).
     fn on_exit(&mut self) {
+        if let Some(dir) = config_dir() {
+            crash_report::end_run(&dir.join("reports"));
+        }
         self.flush_workspace();
         self.cad.shutdown_autosave();
         // Last: an update asked for by "Restart and Update" installs once this process is gone.
@@ -396,9 +400,35 @@ fn services() -> Services {
         pick_folder: Some(Box::new(|| owned_dialog().pick_folder().map(|p| p.to_string_lossy().to_string()))),
         // Saved xref paths are followed on disk.
         pick_xref_file: None,
+        // PERFRECORD and other diagnostics the user may choose to send: next to the logs.
+        reports_dir: config_dir().map(|d| d.join("reports")),
+        show_file: Some(Box::new(show_file)),
         account: None,
         updates: None,
         ..Services::default()
+    }
+}
+
+/// Shows `path` selected in the system's file browser (nothing when there is none).
+fn show_file(path: &std::path::Path) {
+    let mut command = if cfg!(windows) {
+        let mut c = std::process::Command::new(
+            std::env::var_os("SystemRoot")
+                .map_or_else(|| std::path::PathBuf::from("explorer.exe"), |root| std::path::Path::new(&root).join("explorer.exe")),
+        );
+        c.arg(format!("/select,{}", path.display()));
+        c
+    } else if cfg!(target_os = "macos") {
+        let mut c = std::process::Command::new("open");
+        c.arg("-R").arg(path);
+        c
+    } else {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(path.parent().unwrap_or(path));
+        c
+    };
+    if let Err(error) = command.stdin(std::process::Stdio::null()).spawn() {
+        log::warn!("could not show {}: {error}", path.display());
     }
 }
 
@@ -609,6 +639,12 @@ fn main() -> eframe::Result {
             }
         }
     }
+    // Panics leave a report on this computer; the next start says where (crash_report.rs).
+    let reports = config_dir().map(|d| d.join("reports"));
+    if let Some(dir) = &reports {
+        crash_report::install(dir.clone(), env!("CARGO_PKG_VERSION"));
+    }
+    let last_crash = reports.as_deref().and_then(crash_report::begin_run);
     install_io();
     let window_frame = custom_window_frame(cfg!(target_os = "windows"), std::env::var(NATIVE_TITLEBAR_ENV).ok().as_deref());
     let surface = cadcraft_ui_egui::gpu::surface_config(std::env::var("CADCRAFT_VSYNC").ok().as_deref(), cfg!(all(unix, not(target_os = "macos"))));
@@ -791,6 +827,15 @@ fn main() -> eframe::Result {
                 app.session.new_drawing(true);
             }
             // Opened again by the update installer: in the interface language, now that the preferences are read.
+            if let Some(report) = &last_crash {
+                let notice = i18n::with_language(app.language(), || {
+                    cadcraft_ui_egui::tf!(
+                        "UbotCAD closed unexpectedly last time. A report was saved on this computer, nothing was sent: {path}",
+                        path = report.display()
+                    )
+                });
+                app.set_status(notice);
+            }
             if let Some(update) = &update {
                 let notice = i18n::with_language(app.language(), || match update {
                     Ok(()) => cadcraft_ui_egui::tf!("UbotCAD was updated to version {version}.", version = env!("CARGO_PKG_VERSION")),

@@ -399,6 +399,8 @@ fn panel_of(id: &str) -> Option<Panel> {
 /// Whether this build runs the command `id` (an id it does not know stays in the profile as a placeholder).
 pub(crate) fn command_known(id: &str) -> bool {
     crate::menus::is_ui_command(id)
+        || id.starts_with(crate::cui::RUN_COMMAND)
+        || id.starts_with(crate::cui::RUN_TYPED)
         || cadcraft_engine::command_specs().iter().any(|spec| spec.id == id || spec.aliases.contains(&id))
         || cadcraft_engine::cmd::registry::resolve_command(id).is_some()
 }

@@ -12,7 +12,6 @@ pub mod account;
 pub mod aliasdlg;
 pub mod animation;
 pub mod appload;
-pub mod cui;
 pub mod assistant;
 pub mod autohide;
 pub mod autosave;
@@ -25,6 +24,7 @@ pub mod cloud_save;
 pub mod cmdline;
 pub mod context_menu;
 pub mod control;
+pub mod cui;
 pub mod customize;
 pub mod datalinkdlg;
 pub mod dialogs;
@@ -44,6 +44,7 @@ pub mod hatchdlg;
 mod mtext_editor;
 pub mod notifications;
 pub mod pdf_import;
+pub mod perfrec;
 pub mod prsdlg;
 pub mod rtsdlg;
 pub mod sheetpaste;
@@ -308,6 +309,11 @@ pub struct Services {
     pub lisp_library: Option<std::rc::Rc<dyn appload::LispLibrary>>,
     /// Live drawing for the user's pi-core assistant; `None` on the web and in builds without it.
     pub picore: Option<std::rc::Rc<dyn picore::PicoreHost>>,
+    /// Where diagnostic files the user may choose to send are written (PERFRECORD); `None` on the
+    /// web, where the summary is echoed only.
+    pub reports_dir: Option<std::path::PathBuf>,
+    /// Shows a file in the system's file browser; `None` where there is none.
+    pub show_file: Option<Box<dyn Fn(&std::path::Path)>>,
     /// Chat with the user's pi-core assistant (the "Pi Cad" panel); `None` where [`Self::picore`] is.
     pub assistant: Option<std::rc::Rc<dyn assistant::AssistantHost>>,
 }
@@ -486,6 +492,12 @@ pub struct CadApp {
     /// Suite, several files picked or dropped at once): asked one after the other instead of each
     /// load cancelling the question before it (Master V3, APPLOAD).
     pub(crate) lisp_reviews: std::collections::VecDeque<(String, String)>,
+    /// PERFRECORD in progress.
+    pub(crate) perf_rec: Option<perfrec::Recorder>,
+    /// The keyboard shortcuts of a loaded customization file, before any is assigned (V3-CU-02).
+    pub(crate) cui_keys: Option<cui::KeysDialog>,
+    /// Every graphics adapter wgpu found, as "name (type)", for About and PERFRECORD.
+    pub(crate) gpu_adapters: Vec<String>,
     /// A close request waiting for "Save changes?" answers ([`closing`]).
     pub closing: Option<closing::Closing>,
     /// Autosave planner; enabled by the host after its storage is available.
@@ -577,6 +589,9 @@ impl CadApp {
             save_to_file_due: None,
             startup_suite_ran: false,
             lisp_reviews: Default::default(),
+            perf_rec: None,
+            cui_keys: None,
+            gpu_adapters: Vec::new(),
             closing: None,
             autosave: None,
             browser_autosave: None,
@@ -628,7 +643,7 @@ impl CadApp {
             info.driver,
             info.driver_info
         );
-        self.canvas.gpu_adapter = Some(format!("{} ({})", info.name, info.backend));
+        self.canvas.gpu_adapter = Some(format!("{} ({}, {})", info.name, info.backend, gpu::kind_name(info.device_type)));
         // A laptop with two graphics cards (Dell G3: Intel UHD + GeForce GTX 1650) where Windows
         // hands UbotCAD the integrated one: zoom and pan lag although the faster card is there
         // (Master V3, V3-PF-07). UbotCAD asks for the high-performance card; a per-app Windows
@@ -638,6 +653,7 @@ impl CadApp {
             let all: Vec<(String, egui_wgpu::wgpu::DeviceType)> =
                 rs.available_adapters.iter().map(|a| a.get_info()).map(|i| (i.name, i.device_type)).collect();
             log::info!("graphics adapters available: {all:?}");
+            self.gpu_adapters = all.iter().map(|(name, kind)| format!("{name} ({})", gpu::kind_name(*kind))).collect();
             if let Some(discrete) = gpu::faster_card_unused(info.device_type, &all) {
                 log::warn!("graphics: drawing with the integrated {} while {discrete} is available", info.name);
                 self.set_status(crate::tf!(
@@ -751,6 +767,8 @@ impl CadApp {
     /// Submit a line of command-line text. A refused line is echoed to the history; the error is
     /// also returned.
     pub fn cmdline(&mut self, text: &str) -> Option<String> {
+        let recovered = self.vietnamese_typing(text);
+        let text = recovered.as_deref().unwrap_or(text);
         if !self.session.prompting() {
             let first = text.split_whitespace().next().unwrap_or("");
             // `cmd {json}` is a programmatic call: the engine runs it with those parameters.
@@ -818,6 +836,54 @@ impl CadApp {
         let e = result.and(sync).err()?;
         self.session.echo(e.clone());
         Some(e)
+    }
+
+    /// The line with its first word restored when Vietnamese typing (Unikey, EVKey) rewrote a
+    /// command name or keyword (`MỈROR` for MIRROR, `Yé` for Yes; Master V3 V3-IN-09). Free text
+    /// (TEXT contents, names) is never touched. `None`: nothing to restore.
+    fn vietnamese_typing(&mut self, text: &str) -> Option<String> {
+        let first = text.split_whitespace().next()?;
+        if first.is_ascii() {
+            return None;
+        }
+        let names: Vec<String> = match self.session.current_prompt() {
+            Some(p) if p.takes_spaces() => return None,
+            Some(p) => p.keywords.iter().map(|k| k.to_ascii_lowercase()).collect(),
+            None if self.session.prompting() => return None,
+            None => {
+                let mut names: Vec<String> = Vec::new();
+                for spec in cadcraft_engine::cmd::command_specs() {
+                    names.push(spec.id.to_ascii_lowercase());
+                    names.extend(spec.aliases.iter().map(|a| a.to_ascii_lowercase()));
+                }
+                names.extend(cadcraft_engine::cmd::file::pgp::aliases().into_iter().map(|(alias, _)| alias.to_ascii_lowercase()));
+                names.extend(menus::UI_COMMANDS.iter().map(|c| c.0).filter(|id| !id.contains('.')).map(str::to_string));
+                names
+            }
+        };
+        let found = cadcraft_engine::telex::recover(first, names.iter().map(String::as_str));
+        match found.as_slice() {
+            [] => None,
+            [name] => {
+                let name = name.to_ascii_uppercase();
+                self.session.echo(crate::tf!(
+                    "{typed} was read as {name}: Vietnamese typing (Unikey, EVKey) changed what was typed.",
+                    typed = first,
+                    name = name
+                ));
+                let at = text.find(first).unwrap_or(0);
+                Some(format!("{}{}{}", text.get(..at).unwrap_or(""), name, text.get(at + first.len()..).unwrap_or("")))
+            }
+            several => {
+                let list = several.iter().map(|n| n.to_ascii_uppercase()).collect::<Vec<_>>().join(", ");
+                self.session.echo(crate::tf!(
+                    "{typed} may be {names}: Vietnamese typing (Unikey, EVKey) changed what was typed. Turn it off or type the command again.",
+                    typed = first,
+                    names = list
+                ));
+                None
+            }
+        }
     }
 
     /// The theme the interface shows now (the choice resolved against the OS appearance).
@@ -1355,10 +1421,12 @@ impl CadApp {
         palettes::patterns::prompt_picker(self, ui.ctx());
         closing::prompt(self, ui.ctx());
         appload::review_prompt(self, ui.ctx());
+        cui::keys_dialog(self, ui.ctx());
         autosave::show(self, ui.ctx());
         autosave::gpu_notice(self, ui.ctx());
         chrome::window_frame::overlay(self, ui.ctx());
         self.frame_ms = now_ms() - t0;
+        self.perf_frame(ui.ctx());
     }
 
     fn drain_control(&mut self, ctx: &egui::Context) {

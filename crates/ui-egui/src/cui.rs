@@ -11,6 +11,7 @@ use cadcraft_engine::cmd::cui::{Action, Item, Menu};
 use serde_json::Value;
 
 use crate::menus::Entry;
+use crate::popup::Centered as _;
 use crate::{CadApp, FileKind};
 
 /// A menu item that types `name` at `Command:` after Esc.
@@ -97,10 +98,192 @@ pub fn browse(app: &mut CadApp) -> bool {
     true
 }
 
-/// Load the customization file at `path`, reporting a refusal where the user sees it.
+/// Load the customization file at `path`, reporting a refusal where the user sees it. A file with
+/// keyboard shortcuts then shows them with what each would replace (V3-CU-02), and assigns none
+/// until the user chooses.
 pub fn load_path(app: &mut CadApp, path: &str) {
-    if let Err(e) = app.session.execute("cuiload", &serde_json::json!({ "path": path })) {
-        app.open_failed(e.to_string());
+    match app.session.execute("cuiload", &serde_json::json!({ "path": path })) {
+        Err(e) => app.open_failed(e.to_string()),
+        Ok(_) => {
+            let loaded = app.session.cui.groups.iter().find(|g| g.path == path).filter(|g| !g.shortcuts.is_empty()).map(|g| g.name.clone());
+            if let Some(name) = loaded {
+                open_shortcuts(app, Some(&name));
+            }
+        }
+    }
+}
+
+/// What assigning one of a file's shortcuts would do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeyStatus {
+    /// The key is free.
+    Free,
+    /// The key already runs this command; assigning moves it.
+    Replaces(String),
+    /// Already assigned to this macro.
+    Assigned,
+    /// UbotCAD keeps this key (or the browser does), or it is not a key combination it accepts.
+    Refused(String),
+    /// The macro does not run in UbotCAD.
+    Unsupported(String),
+}
+
+/// One shortcut of a loaded file in the preview.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyRow {
+    pub keys: String,
+    pub label: String,
+    /// What the key would run (`cui.cmd:…`, `cui.typed:…`); `None` for a macro that does not run.
+    pub target: Option<String>,
+    pub status: KeyStatus,
+    pub chosen: bool,
+}
+
+/// The preview of `group`'s shortcuts against the shortcuts in use (`active`). Only free keys
+/// start chosen: a key that would replace a command's is assigned only when the user ticks it.
+pub fn key_rows(active: &std::collections::BTreeMap<String, String>, group: &cadcraft_engine::cmd::cui::Group) -> Vec<KeyRow> {
+    group
+        .shortcuts
+        .iter()
+        .map(|sc| {
+            let target = match &sc.action {
+                Action::Command(name) => Some(format!("{RUN_COMMAND}{name}")),
+                Action::Typed(line) => Some(format!("{RUN_TYPED}{line}")),
+                Action::Unsupported(_) => None,
+            };
+            let keys = crate::shortcuts::parse(&sc.keys).map_or_else(|| sc.keys.clone(), |k| crate::shortcuts::format(&k));
+            let status = match (&sc.action, &target) {
+                (Action::Unsupported(why), _) => KeyStatus::Unsupported(why.clone()),
+                (_, Some(target)) => {
+                    let mut map = active.clone();
+                    match crate::shortcuts::bind(&mut map, target, &sc.keys, false) {
+                        Ok(()) if active.get(target).is_some_and(|k| k.split(',').any(|k| k.trim() == keys)) => KeyStatus::Assigned,
+                        Ok(()) => KeyStatus::Free,
+                        Err(crate::shortcuts::BindError::Conflict { other }) => KeyStatus::Replaces(other),
+                        Err(e) => KeyStatus::Refused(e.to_string()),
+                    }
+                }
+                (_, None) => KeyStatus::Unsupported(String::new()),
+            };
+            let chosen = status == KeyStatus::Free;
+            KeyRow { keys, label: sc.label.clone(), target, status, chosen }
+        })
+        .collect()
+}
+
+/// The shortcut preview being shown: the file's group name and its rows.
+#[derive(Clone, Debug, Default)]
+pub struct KeysDialog {
+    pub group: String,
+    pub rows: Vec<KeyRow>,
+}
+
+/// Opens the shortcut preview of the loaded file `group` (the last loaded file with shortcuts
+/// when `None`). Echoes why when no loaded file has shortcuts.
+pub fn open_shortcuts(app: &mut CadApp, group: Option<&str>) {
+    let active = crate::shortcuts::active(app);
+    let found =
+        app.session.cui.groups.iter().rev().filter(|g| !g.shortcuts.is_empty()).find(|g| group.is_none_or(|n| g.name.eq_ignore_ascii_case(n)));
+    match found {
+        Some(g) => app.cui_keys = Some(KeysDialog { group: g.name.clone(), rows: key_rows(&active, g) }),
+        None => app.session.echo(crate::tl!("No loaded customization file has keyboard shortcuts.")),
+    }
+}
+
+/// Assigns the chosen rows: each key runs its macro from now on (kept in the user's workspace
+/// profile, so it survives updates); a key a command had moves to the macro. Returns how many
+/// were assigned.
+pub fn apply_shortcuts(app: &mut CadApp, rows: &[KeyRow]) -> Result<usize, String> {
+    let before = crate::shortcuts::active(app);
+    let mut map = before.clone();
+    let mut count = 0;
+    for row in rows.iter().filter(|r| r.chosen) {
+        let Some(target) = &row.target else { continue };
+        if matches!(row.status, KeyStatus::Refused(_) | KeyStatus::Unsupported(_) | KeyStatus::Assigned) {
+            continue;
+        }
+        if crate::shortcuts::bind(&mut map, target, &row.keys, true).is_ok() {
+            count += 1;
+        }
+    }
+    crate::wsprofile::edit_layout(app, |layout| {
+        for command in before.keys().chain(map.keys()) {
+            if before.get(command) != map.get(command) {
+                layout.shortcuts.insert(command.clone(), map.get(command).cloned().unwrap_or_default());
+            }
+        }
+        Ok(())
+    })?;
+    Ok(count)
+}
+
+/// Whether a shortcut's macro (`cui.cmd:…`, `cui.typed:…`) comes from a file still loaded: after
+/// CUIUNLOAD (or a start without the file) its keys do nothing but say so.
+pub fn shortcut_loaded(app: &CadApp, id: &str) -> bool {
+    app.session.cui.groups.iter().flat_map(|g| g.shortcuts.iter()).any(|sc| match &sc.action {
+        Action::Command(name) => id.strip_prefix(RUN_COMMAND) == Some(name.as_str()),
+        Action::Typed(line) => id.strip_prefix(RUN_TYPED) == Some(line.as_str()),
+        Action::Unsupported(_) => false,
+    })
+}
+
+/// The shortcut preview window.
+pub fn keys_dialog(app: &mut CadApp, ctx: &egui::Context) {
+    let Some(mut dialog) = app.cui_keys.take() else { return };
+    let t = crate::theme::Tokens::get();
+    let mut open = true;
+    let mut apply = false;
+    let mut close = false;
+    let title = crate::tl!("Customization Shortcuts");
+    egui::Window::new(title).id(egui::Id::new("cc_cui_keys")).open(&mut open).collapsible(false).default_width(560.0).centered(ctx).show(ctx, |ui| {
+        ui.label(crate::tf!(
+            "Keyboard shortcuts in {file}. None is assigned until you choose: a ticked key that a UbotCAD command uses moves to the file's macro.",
+            file = dialog.group
+        ));
+        ui.add_space(6.0);
+        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+            egui::Grid::new("cc_cui_keys_grid").striped(true).num_columns(4).show(ui, |ui| {
+                ui.label(egui::RichText::new("").strong());
+                ui.label(egui::RichText::new(crate::tl!("Key")).strong());
+                ui.label(egui::RichText::new(crate::tl!("Runs")).strong());
+                ui.label(egui::RichText::new(crate::tl!("Status")).strong());
+                ui.end_row();
+                for row in &mut dialog.rows {
+                    let can = matches!(row.status, KeyStatus::Free | KeyStatus::Replaces(_));
+                    ui.add_enabled(can, egui::Checkbox::without_text(&mut row.chosen));
+                    ui.label(&row.keys);
+                    ui.label(&row.label);
+                    let (text, color) = match &row.status {
+                        KeyStatus::Free => (crate::tl!("Free").to_string(), t.text_dim),
+                        KeyStatus::Assigned => (crate::tl!("Already assigned").to_string(), t.text_dim),
+                        KeyStatus::Replaces(other) => (crate::tf!("Used by {command}", command = other.to_ascii_uppercase()), t.warn),
+                        KeyStatus::Refused(why) => (why.clone(), t.text_faint),
+                        KeyStatus::Unsupported(_) => (crate::tl!("Macro does not run in UbotCAD").to_string(), t.text_faint),
+                    };
+                    ui.label(egui::RichText::new(text).color(color));
+                    ui.end_row();
+                }
+            });
+        });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui.button(crate::tl!("Assign Ticked Keys")).clicked() {
+                apply = true;
+            }
+            if ui.button(crate::tl!("Close")).clicked() {
+                close = true;
+            }
+        });
+    });
+    if apply {
+        match apply_shortcuts(app, &dialog.rows) {
+            Ok(n) => app.session.echo(crate::tf!("{count} keyboard shortcuts of {file} assigned.", count = n, file = dialog.group)),
+            Err(e) => app.session.echo(e),
+        }
+        return;
+    }
+    if open && !close {
+        app.cui_keys = Some(dialog);
     }
 }
 
@@ -160,5 +343,36 @@ mod tests {
         assert!(route(&mut app, UNSUPPORTED).unwrap().is_err());
         assert!(route(&mut app, "line").is_none());
         assert!(is_cui_file("C:/a/StructuralApps.CUIX") && is_cui_file("x.cui") && !is_cui_file("x.lsp"));
+    }
+
+    /// V3-CU-02: a file's shortcuts are previewed: a free key starts ticked, a key a command uses
+    /// says which and starts unticked, keys UbotCAD keeps and macros that do not run cannot be
+    /// ticked. Nothing is assigned by the preview.
+    #[test]
+    fn shortcuts_are_previewed_with_their_conflicts() {
+        use cadcraft_engine::cmd::cui::Shortcut;
+        let mut app = app_with_menu();
+        let group = app.session.cui.groups.first_mut().unwrap();
+        group.shortcuts = vec![
+            Shortcut { keys: "CTRL+SHIFT+ALT+K".into(), label: "Grid line".into(), action: Action::Command("line".into()) },
+            Shortcut { keys: "CTRL+S".into(), label: "Save".into(), action: Action::Typed("_qsave".into()) },
+            Shortcut { keys: "Q".into(), label: "Bare key".into(), action: Action::Command("line".into()) },
+            Shortcut { keys: "CTRL+SHIFT+ALT+J".into(), label: "LISP".into(), action: Action::Unsupported("runs AutoLISP".into()) },
+        ];
+        let active = crate::shortcuts::active(&app);
+        let before = active.clone();
+        let rows = key_rows(&active, &app.session.cui.groups[0]);
+        assert_eq!(rows[0].status, KeyStatus::Free);
+        assert!(rows[0].chosen);
+        assert_eq!(rows[0].target.as_deref(), Some("cui.cmd:line"));
+        assert!(matches!(&rows[1].status, KeyStatus::Replaces(other) if !other.is_empty()), "{:?}", rows[1].status);
+        assert!(!rows[1].chosen);
+        assert!(matches!(rows[2].status, KeyStatus::Refused(_)));
+        assert!(matches!(rows[3].status, KeyStatus::Unsupported(_)));
+        assert_eq!(crate::shortcuts::active(&app), before, "previewing assigns nothing");
+        assert!(shortcut_loaded(&app, "cui.cmd:line"));
+        assert!(!shortcut_loaded(&app, "cui.cmd:circle"));
+        app.session.cui.groups.clear();
+        assert!(!shortcut_loaded(&app, "cui.cmd:line"), "unloaded: the key no longer runs it");
     }
 }

@@ -37,6 +37,7 @@ pub mod sheetplan;
 pub mod snap;
 pub mod spatial;
 pub mod sysvars;
+pub mod telex;
 pub mod ucs;
 pub mod undoctl;
 pub mod units;

@@ -43,6 +43,17 @@ pub fn faster_card_unused(used: wgpu::DeviceType, all: &[(String, wgpu::DeviceTy
     all.iter().find(|(_, t)| *t == wgpu::DeviceType::DiscreteGpu).map(|(name, _)| name.clone())
 }
 
+/// A device type as the interface names it.
+pub fn kind_name(kind: wgpu::DeviceType) -> &'static str {
+    match kind {
+        wgpu::DeviceType::DiscreteGpu => "discrete",
+        wgpu::DeviceType::IntegratedGpu => "integrated",
+        wgpu::DeviceType::VirtualGpu => "virtual",
+        wgpu::DeviceType::Cpu => "software",
+        wgpu::DeviceType::Other => "other",
+    }
+}
+
 /// How the native window presents frames (`NativeOptions::wgpu_options.surface`).
 ///
 /// The canvas hides the OS pointer and draws its own crosshair, so every frame the swapchain holds
