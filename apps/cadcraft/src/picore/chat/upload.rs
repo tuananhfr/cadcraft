@@ -20,6 +20,18 @@ use sha2::{Digest, Sha256};
 /// Blocking HTTP; an error is text for the log. A trait so tests answer as pi-core would.
 pub trait HttpClient: Send + Sync {
     fn send(&self, method: &str, url: &str, headers: &[(&str, String)], body: Option<&[u8]>) -> Result<HttpResponse, String>;
+
+    /// A `GET` whose 200 body goes to `sink` a piece at a time as it arrives, never whole in memory (a file of up to
+    /// 2 GiB); an error from `sink` stops the read and is returned. The answer's body is empty for a 200, else capped
+    /// as [`HttpClient::send`] caps it. Here for clients that hold the whole body anyway (tests).
+    fn get_streamed(&self, url: &str, headers: &[(&str, String)], sink: &mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<HttpResponse, String> {
+        let response = self.send("GET", url, headers, None)?;
+        if response.status != 200 {
+            return Ok(response);
+        }
+        sink(&response.body)?;
+        Ok(HttpResponse { body: Vec::new(), ..response })
+    }
 }
 
 /// One answer, its body capped.
@@ -64,22 +76,51 @@ impl UreqHttp {
     }
 }
 
-impl HttpClient for UreqHttp {
-    fn send(&self, method: &str, url: &str, headers: &[(&str, String)], body: Option<&[u8]>) -> Result<HttpResponse, String> {
+impl UreqHttp {
+    fn call(&self, method: &str, url: &str, headers: &[(&str, String)], body: Option<&[u8]>) -> Result<ureq::http::Response<ureq::Body>, String> {
         let mut builder = ureq::http::Request::builder().method(method).uri(url);
         for (name, value) in headers {
             builder = builder.header(*name, value.as_str());
         }
         let request = builder.body(body.map(<[u8]>::to_vec).unwrap_or_default()).map_err(|e| e.to_string())?;
-        let response = self.agent.run(request).map_err(|e| e.to_string())?;
-        let status = response.status().as_u16();
-        let headers = response
-            .headers()
-            .iter()
-            .filter_map(|(name, value)| Some((name.as_str().to_ascii_lowercase(), value.to_str().ok()?.to_owned())))
-            .collect();
-        let bytes = response.into_body().with_config().limit(MAX_ANSWER).read_to_vec().unwrap_or_default();
-        Ok(HttpResponse { status, body: bytes, headers })
+        self.agent.run(request).map_err(|e| e.to_string())
+    }
+}
+
+/// The status and headers of `response`, names in lower case, and its body capped at [`MAX_ANSWER`].
+fn capped(response: ureq::http::Response<ureq::Body>) -> HttpResponse {
+    let (status, headers) = status_and_headers(&response);
+    let bytes = response.into_body().with_config().limit(MAX_ANSWER).read_to_vec().unwrap_or_default();
+    HttpResponse { status, body: bytes, headers }
+}
+
+fn status_and_headers(response: &ureq::http::Response<ureq::Body>) -> (u16, Vec<(String, String)>) {
+    let headers =
+        response.headers().iter().filter_map(|(name, value)| Some((name.as_str().to_ascii_lowercase(), value.to_str().ok()?.to_owned()))).collect();
+    (response.status().as_u16(), headers)
+}
+
+impl HttpClient for UreqHttp {
+    fn send(&self, method: &str, url: &str, headers: &[(&str, String)], body: Option<&[u8]>) -> Result<HttpResponse, String> {
+        self.call(method, url, headers, body).map(capped)
+    }
+
+    fn get_streamed(&self, url: &str, headers: &[(&str, String)], sink: &mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<HttpResponse, String> {
+        let response = self.call("GET", url, headers, None)?;
+        if response.status().as_u16() != 200 {
+            return Ok(capped(response));
+        }
+        let (status, headers) = status_and_headers(&response);
+        let mut reader = response.into_body().into_reader();
+        let mut buffer = vec![0u8; 256 * 1024];
+        loop {
+            let read = reader.read(&mut buffer).map_err(|e| e.to_string())?;
+            if read == 0 {
+                break;
+            }
+            sink(buffer.get(..read).unwrap_or_default())?;
+        }
+        Ok(HttpResponse { status, body: Vec::new(), headers })
     }
 }
 
@@ -175,6 +216,12 @@ pub fn start(job: Job, http: Arc<dyn HttpClient>, to_app: Sender<UploadMsg>, can
 
 /// Sends `job`'s file; `progress` hears the bytes pi-core has after each part.
 pub fn run(job: &Job, http: &dyn HttpClient, cancel: &AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<Value, Failure> {
+    run_with_id(job, http, cancel, progress).map(|(_, file)| file)
+}
+
+/// [`run`], also returning the tus upload's id, as `POST` gave it in `Location` (a save answered by upload names it,
+/// PIH V06 B2c).
+pub fn run_with_id(job: &Job, http: &dyn HttpClient, cancel: &AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<(String, Value), Failure> {
     let unreadable = |e: std::io::Error| Failure::Failed(format!("Không đọc được {}: {e}", job.name));
     let mut file = File::open(&job.path).map_err(unreadable)?;
     let size = file.metadata().map_err(unreadable)?.len();
@@ -193,7 +240,7 @@ pub fn run(job: &Job, http: &dyn HttpClient, cancel: &AtomicBool, progress: &mut
             return Err(failure);
         }
     };
-    upload.finish(&digest)
+    upload.finish(&digest).map(|file| (id.clone(), file))
 }
 
 fn auth(job: &Job) -> (&'static str, String) {

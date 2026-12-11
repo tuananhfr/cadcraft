@@ -30,6 +30,7 @@ fn request(session: &str, tool: &str, args: Value, drawing: Option<String>) -> R
         drawing_key: None,
         check: None,
         expected_revision: None,
+        inline: false,
     }
 }
 

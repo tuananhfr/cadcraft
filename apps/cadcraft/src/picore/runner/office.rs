@@ -11,7 +11,7 @@ use cadcraft_mcp::Backend;
 use cadcraft_ui_egui::CadApp;
 use serde_json::{Value, json};
 
-use super::{AppBackend, MAX_FILE_BYTES, Reply, SavedFile, bad_request, error_result, text_result};
+use super::{AppBackend, Reply, SavedFile, bad_request, error_result, files, text_result};
 
 pub(super) const FORMATS: &[&str] = &["xlsx", "docx"];
 /// What only an Office file takes.
@@ -138,8 +138,9 @@ fn extracted(app: &mut CadApp, ctx: &egui::Context) -> Result<Content, Reply> {
     Ok(Content { title: String::new(), text: Vec::new(), columns, rows, blocks: true })
 }
 
-/// `save` as `format` (one of [`FORMATS`]) under the file stem `stem`.
-pub(super) fn save(app: &mut CadApp, ctx: &egui::Context, format: &str, args: &Value, stem: &str) -> Reply {
+/// `save` as `format` (one of [`FORMATS`]) under the file stem `stem`; `inline`: the request wants
+/// the bytes in the reply, whatever their size.
+pub(super) fn save(app: &mut CadApp, ctx: &egui::Context, format: &str, args: &Value, stem: &str, inline: bool) -> Reply {
     let content = match given_content(format, args) {
         Ok(Some(content)) => content,
         Ok(None) => match extracted(app, ctx) {
@@ -161,8 +162,10 @@ pub(super) fn save(app: &mut CadApp, ctx: &egui::Context, format: &str, args: &V
         let title = if content.blocks { BLOCKS_TITLE } else { content.title.as_str() };
         docx_write::document(title, &content.text, &content.columns, &content.rows)
     };
-    if bytes.len() > MAX_FILE_BYTES {
-        return bad_request("The file would be larger than 50 MiB; split the table.");
+    if let Some(refusal) =
+        files::route_refusal(files::save_route(format, bytes.len() as u64, inline), "The file would be larger than 50 MiB; split the table.")
+    {
+        return bad_request(refusal);
     }
     let name = format!("{stem}.{format}");
     let value = json!({
@@ -172,5 +175,5 @@ pub(super) fn save(app: &mut CadApp, ctx: &egui::Context, format: &str, args: &V
         "rows": content.rows.len(),
         "content": if content.blocks { "the drawing's block references and attributes" } else { "the given content" },
     });
-    Reply::Done { result: text_result(&value), file: Some(SavedFile { name, data: base64_encode(&bytes) }) }
+    Reply::Done { result: text_result(&value), file: Some(SavedFile::inline(name, base64_encode(&bytes))) }
 }
