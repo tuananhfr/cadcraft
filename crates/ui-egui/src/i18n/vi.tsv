@@ -6141,3 +6141,46 @@ echo	VMC: select a section VMC drew	VMC: chọn một mặt cắt do VMC vẽ
 echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triển khai thủ công!	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triển khai thủ công!
 	Chọn các đoạn COLUMN, BEAM và CENTER_LINE cắt dọc dầm	Chọn các đoạn COLUMN, BEAM và CENTER_LINE cắt dọc dầm
 	No font here draws these characters: {chars}. Add a font that has them with Tools > Fonts... > Add font file.	Không phông chữ nào ở máy này vẽ được các ký tự: {chars}. Thêm phông có các ký tự đó bằng Công cụ > Phông chữ... > Thêm tệp phông chữ...
+	Load an unreviewed LISP file?	Tải tệp LISP chưa được duyệt?
+	{name} has not been loaded in UbotCAD before, or it has changed since.	{name} chưa từng được tải trong UbotCAD, hoặc đã thay đổi kể từ lần tải trước.
+	A LISP routine can change your drawings and the files on this computer. Load it only if it comes from someone you trust.	Chương trình LISP có thể thay đổi bản vẽ và các tệp trên máy tính này. Chỉ tải khi tệp đến từ người bạn tin cậy.
+	{count} more files are waiting.	Còn {count} tệp đang chờ.
+	Do Not Load	Không tải
+	Always Load	Luôn tải
+	Trust this file as it is now: it loads without asking until its contents change.	Tin cậy tệp với nội dung hiện tại: tự tải không hỏi cho tới khi nội dung thay đổi.
+	Load Once	Tải một lần
+	APPLOAD: {name} was not loaded: too many files are waiting for review	APPLOAD: chưa tải {name}: quá nhiều tệp đang chờ duyệt
+	Load Customization...	Nạp tệp tùy biến (CUI)...
+	Load Menu...	Nạp menu...
+	Unload Customization...	Gỡ tệp tùy biến (CUI)...
+	Unload Menu...	Gỡ menu...
+	Enter name of customization file to load	Nhập tên tệp tùy biến cần nạp
+	Enter name of customization group to unload	Nhập tên nhóm tùy biến cần gỡ
+	`path`, or `name` with `data` (base64), is required	cần `path`, hoặc `name` kèm `data` (base64)
+	{path}: larger than {} MB	{path}: lớn hơn {} MB
+	{path}: the browser reads files it is given, not paths	{path}: trình duyệt chỉ đọc tệp được đưa vào, không đọc theo đường dẫn
+	`group` is required	cần `group`
+	more than {MAX_GROUPS} customization files are loaded: unload one first	đã nạp hơn {MAX_GROUPS} tệp tùy biến: hãy gỡ bớt một tệp trước
+	Customization group {name} loaded: {menus} menus, {toolbars} toolbars.	Đã nạp nhóm tùy biến {name}: {menus} menu, {toolbars} thanh công cụ.
+	{n} keyboard shortcuts in the file are listed, not assigned: UbotCAD's own shortcuts stay.	{n} phím tắt trong tệp chỉ được liệt kê, không gán: phím tắt của UbotCAD giữ nguyên.
+	{n} macros do not run in UbotCAD (they are shown greyed): {}	{n} macro không chạy trong UbotCAD (hiện màu xám): {}
+	{name}: no customization group of this name is loaded	{name}: chưa nạp nhóm tùy biến nào tên này
+	Customization group {} unloaded.	Đã gỡ nhóm tùy biến {}.
+	the customization file is larger than {} MB	tệp tùy biến lớn hơn {} MB
+	not a customization file (.cuix): its ZIP directory can't be read	không phải tệp tùy biến (.cuix): không đọc được thư mục ZIP
+	the customization file has more than {MAX_PARTS} parts	tệp tùy biến có hơn {MAX_PARTS} phần
+	not a customization file (.cuix): it has no MenuGroup.cui	không phải tệp tùy biến (.cuix): thiếu MenuGroup.cui
+	{part}: refused: it declares a document type (DOCTYPE/ENTITY)	{part}: bị từ chối: tệp khai báo kiểu tài liệu (DOCTYPE/ENTITY)
+	{part}: not a customization file	{part}: không phải tệp tùy biến
+	No customization group is loaded.	Chưa nạp nhóm tùy biến nào.
+	runs AutoLISP: load the routine with APPLOAD instead	chạy AutoLISP: hãy nạp chương trình bằng APPLOAD
+	uses DIESEL expressions	dùng biểu thức DIESEL
+	pauses for input (\) inside the macro	dừng chờ nhập (\) trong macro
+	uses control codes other than ^C	dùng mã điều khiển khác ^C
+	only cancels (^C^C)	chỉ huỷ lệnh (^C^C)
+	tool bar flyouts are not shown yet	chưa hiển thị nút xổ (flyout) của thanh công cụ
+	its macro {id} is not in the file	macro {id} của mục này không có trong tệp
+	This menu item's macro does not run in UbotCAD.	Macro của mục menu này không chạy trong UbotCAD.
+	Customization Files (CUIX, CUI)	Tệp tùy biến (CUIX, CUI)
+	UbotCAD draws with {used} although this computer also has {discrete}. For smoother zoom and pan, set UbotCAD to "High performance" in Windows Settings > System > Display > Graphics, then restart it.	UbotCAD đang vẽ bằng {used} trong khi máy còn có {discrete}. Để thu phóng và di chuyển mượt hơn, đặt UbotCAD ở chế độ "High performance" (Hiệu năng cao) trong Windows Settings > System > Display > Graphics, rồi mở lại UbotCAD.
+	{part}: nested deeper than {MAX_XML_DEPTH} elements	{part}: lồng sâu quá {MAX_XML_DEPTH} cấp phần tử

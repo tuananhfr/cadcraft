@@ -726,6 +726,8 @@ pub struct Session {
     pub last_command: Option<String>,
     /// The LPC .NET apps NETLOAD has loaded (`cmd::netlpc`): their commands exist from then on.
     pub netlpc: cmd::netlpc::State,
+    /// Loaded customization files (CUILOAD, MENULOAD).
+    pub cui: cmd::cui::State,
     /// LASTPOINT.
     pub last_point: Vec2,
     /// The last segment given at a point prompt (its base point and the point): polar angles
@@ -852,6 +854,7 @@ impl Session {
             log: Vec::new(),
             last_command: None,
             netlpc: cmd::netlpc::State::default(),
+            cui: cmd::cui::State::default(),
             last_point: Vec2::ZERO,
             last_segment: None,
             last_polar: None,
@@ -1842,8 +1845,9 @@ impl Session {
     pub fn cmdline(&mut self, text: &str) -> Result<()> {
         lisp::trust::check_input(self)?;
         let t = text.trim_end_matches(['\r', '\n']);
-        // The command line types spaces literally at free-text prompts: the line is one input.
-        if self.current_prompt().is_some_and(|p| p.accept.text && !p.accept.point && !p.accept.number) {
+        // The command line types spaces literally at free-text prompts: the line is one input. A
+        // choice (Yes/No, an option list) is not free text: there a space ends the answer.
+        if self.current_prompt().is_some_and(|p| p.takes_spaces()) {
             return self.typed(t);
         }
         // At `Command:` leading blanks before a command name are not Enter (`" LINE"` from the

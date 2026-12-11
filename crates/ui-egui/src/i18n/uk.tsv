@@ -5044,3 +5044,19 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	Vẽ dầm	Накреслити балку
 	Chọn các đoạn COLUMN, BEAM và CENTER_LINE cắt dọc dầm	Виберіть відрізки COLUMN, BEAM і CENTER_LINE уздовж балки
 	No font here draws these characters: {chars}. Add a font that has them with Tools > Fonts... > Add font file.	Жоден шрифт на цьому комп'ютері не відображає символи: {chars}. Додайте шрифт, що їх містить, через Інструменти > Шрифти... > Додати файл шрифту...
+	Load an unreviewed LISP file?	Завантажити неперевірений файл LISP?
+	{name} has not been loaded in UbotCAD before, or it has changed since.	{name} ще не завантажувався в UbotCAD або змінився відтоді.
+	A LISP routine can change your drawings and the files on this computer. Load it only if it comes from someone you trust.	Програма LISP може змінювати ваші креслення та файли на цьому комп'ютері. Завантажуйте її, лише якщо вона від того, кому ви довіряєте.
+	{count} more files are waiting.	Ще {count} файлів очікують.
+	Do Not Load	Не завантажувати
+	Always Load	Завжди завантажувати
+	Trust this file as it is now: it loads without asking until its contents change.	Довіряти цьому файлу в поточному вигляді: він завантажується без запитання, доки не зміниться вміст.
+	Load Once	Завантажити один раз
+	APPLOAD: {name} was not loaded: too many files are waiting for review	APPLOAD: {name} не завантажено: забагато файлів очікують перевірки
+	Load Customization...	Завантажити файл налаштування...
+	Load Menu...	Завантажити меню...
+	Unload Customization...	Вивантажити файл налаштування...
+	Unload Menu...	Вивантажити меню...
+	This menu item's macro does not run in UbotCAD.	Макрос цього пункту меню не виконується в UbotCAD.
+	Customization Files (CUIX, CUI)	Файли налаштування (CUIX, CUI)
+	UbotCAD draws with {used} although this computer also has {discrete}. For smoother zoom and pan, set UbotCAD to "High performance" in Windows Settings > System > Display > Graphics, then restart it.	UbotCAD малює за допомогою {used}, хоча на цьому комп'ютері є також {discrete}. Для плавнішого масштабування й панорамування встановіть для UbotCAD "High performance" у Windows Settings > System > Display > Graphics і перезапустіть програму.

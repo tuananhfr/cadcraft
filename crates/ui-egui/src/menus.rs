@@ -357,6 +357,9 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
     // never open a picker.
     let no_path =
         if id.starts_with("ui.") { params.is_null() || (params.get("path").is_none() && params.get("data").is_none()) } else { params.is_null() };
+    if let Some(r) = crate::cui::route(app, id) {
+        return Some(r);
+    }
     if id == RECENT_CLEAR {
         app.ui.recent_files.clear();
         return Some(Ok(Value::Null));
@@ -686,6 +689,9 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
             crate::appload::browse_netload(app);
             Ok(Value::Null)
         }
+        // CUILOAD/MENULOAD typed alone or from Tools ▸ Customize: the host's picker. With a path,
+        // in a script or as JSON they keep the command-line and JSON forms.
+        "cuiload" | "menuload" if params.is_null() && crate::cui::browse(app) => Ok(Value::Null),
         "appload" | "ap" if params.is_null() => {
             crate::appload::open(app);
             Ok(Value::Null)
@@ -875,9 +881,12 @@ pub fn tree(app: &CadApp) -> Vec<(String, Vec<Entry>)> {
         let at = file.iter().position(|e| matches!(e, Entry::Item { id, .. } if id == "open")).map_or(0, |i| i + 1);
         file.insert(at, Entry::Sub { label: crate::tl!("Open Recent").into(), children: recent_entries(app) });
     }
-    if cadcraft_engine::cmd::netlpc::setup::installed(&app.session) {
+    let loaded = crate::cui::menus(app);
+    // StructuralApps.cuix loaded with CUILOAD brings its own menu: not shown twice.
+    if cadcraft_engine::cmd::netlpc::setup::installed(&app.session) && !loaded.iter().any(|(m, _)| m.eq_ignore_ascii_case(STRUCTURAL_APPS)) {
         out.push((STRUCTURAL_APPS.to_string(), structural_apps()));
     }
+    out.extend(loaded);
     out
 }
 

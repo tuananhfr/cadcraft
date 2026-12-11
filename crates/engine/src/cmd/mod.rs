@@ -11,6 +11,7 @@ pub(crate) mod blocks;
 pub(crate) mod calibrate;
 pub mod clipboard;
 pub mod constraints;
+pub mod cui;
 mod draw;
 mod draw2;
 mod draworder;
@@ -260,6 +261,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(txt2mtxt::specs());
         v.extend(constraints::specs());
         v.extend(lisp::specs());
+        v.extend(cui::specs());
         v.push(vbarun::spec());
         v.extend(vbarun::plugin_specs());
         v.push(netlpc::netload_spec());

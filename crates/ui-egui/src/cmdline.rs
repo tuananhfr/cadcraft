@@ -264,11 +264,19 @@ pub fn keyboard(app: &mut CadApp, ctx: &egui::Context) {
     if ctx.egui_wants_keyboard_input() {
         return;
     }
+    // The LISP review dialog is open (appload::review_prompt): it is answered with its buttons
+    // (Esc: Do Not Load), not by an Enter typed out of habit that took the default No and left the
+    // routine unloaded (Master V3, APPLOAD).
+    if app.session.lisp_review_pending() {
+        return;
+    }
     let events = ctx.input(|i| i.events.clone());
     let selection = app.session.selection();
     app.cmd.watch_selection(&selection);
     let mac = ctx.os() == egui::os::OperatingSystem::Mac;
-    let text_prompt = app.session.current_prompt().is_some_and(|p| p.accept.text && !p.accept.point && !p.accept.number);
+    // Space types a space only where the answer is free text; at a choice (MIRROR's "Erase
+    // source objects? [Yes/No]") it confirms, as Enter does (Master V3, V3-IN-01).
+    let text_prompt = app.session.current_prompt().is_some_and(|p| p.takes_spaces());
     options_still_fit(app);
     for ev in events {
         match &ev {
@@ -706,8 +714,9 @@ fn show_at(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect, bar: Rect) {
     let prompt = app.session.current_prompt();
     // A free-text answer (TEXT's contents, attribute values) turns the OS input method on, so
     // Vietnamese (Telex, VNI) and other scripts compose here as they do in a text field. Command
-    // names, points and numbers keep it off, or Telex would turn typed letters into marks.
-    if prompt.as_ref().is_some_and(|pr| pr.accept.text && !pr.accept.point && !pr.accept.number) && !ui.ctx().egui_wants_keyboard_input() {
+    // names, points, numbers and keyword choices keep it off, or Telex would turn typed letters
+    // into marks ("No" stays "No").
+    if prompt.as_ref().is_some_and(|pr| pr.takes_spaces()) && !ui.ctx().egui_wants_keyboard_input() {
         let caret = (prompt_right + typed_width).min(input_right);
         let cursor_rect = Rect::from_min_max(pos2(caret, bar.top() + 3.0), pos2(caret + 1.0, bar.bottom() - 3.0));
         ui.ctx().output_mut(|o| {

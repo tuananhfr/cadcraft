@@ -339,7 +339,9 @@ fn ss_dialog_fills_from_the_row_and_writes_it() {
     app.session.execute("netload", &serde_json::json!({"path": dll.to_string_lossy()})).unwrap();
     let mut hs = vec![app.session.execute("line", &serde_json::json!({"points": [[0, 0], [10, 0]]})).unwrap()["handles"][0].clone()];
     for (i, tag) in ["SH", "DK", "SLKC", "SLT", "L1", "L2", "L3", "CD", "SLTB", "TCD", "TKL", "CDTONG"].iter().enumerate() {
-        hs.push(app.session.execute("attdef", &serde_json::json!({"tag": tag, "default": "-", "at": [0, i], "height": 1})).unwrap()["handle"].clone());
+        hs.push(
+            app.session.execute("attdef", &serde_json::json!({"tag": tag, "default": "-", "at": [0, i], "height": 1})).unwrap()["handle"].clone(),
+        );
     }
     app.session.execute("block", &serde_json::json!({"name": "moctrai-ntluyen", "base": [0, 0], "handles": hs, "keep": "delete"})).unwrap();
     let attribs = serde_json::json!({"SH": "1", "DK": "16", "SLKC": "2", "SLT": "4", "L1": "300", "L2": "5000", "L3": "0"});
@@ -489,4 +491,43 @@ fn sayhello_puts_the_structural_apps_menu_on_the_bar_and_keeps_it() {
     assert!(!tree(&again).iter().any(|(m, _)| m == STRUCTURAL_APPS));
     assert!(!again.prefs_json().contains("structuralApps"));
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// UbotCAD Master V3, APPLOAD (V3-FI-09/11): the review question is a dialog in the middle of the
+/// window. An Enter typed out of habit no longer answers it with the default No; "Load Once"
+/// loads; a second file waits for its own question instead of cancelling the first; Esc does not
+/// load.
+#[test]
+fn the_review_dialog_loads_and_queues_files() {
+    use egui::{Key, vec2};
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+
+    let _permissions = Permissions::new();
+    let mut app = CadApp::new(Session::new(), Services::default());
+    app.open_bytes("review-a.lsp", b"(setq review_a 1)");
+    app.open_bytes("review-b.lsp", b"(setq review_b 2)");
+    assert!(app.session.lisp_review_pending());
+    let mut h = Harness::builder().with_size(vec2(1366.0, 768.0)).build_ui_state(
+        |ui, app: &mut CadApp| {
+            cadcraft_ui_egui::i18n::with_language("en", || {
+                app.logic(ui.ctx());
+                app.ui(ui);
+            })
+        },
+        app,
+    );
+    h.run_steps(3);
+    assert!(h.query_by_label("Load an unreviewed LISP file?").is_some());
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    assert!(h.state().session.lisp_review_pending(), "Enter does not answer No");
+    h.get_by_label("Load Once").click();
+    h.run_steps(4);
+    assert_eq!(h.state().session.lisp_var("REVIEW_A").as_number(), Some(1.0));
+    assert!(h.state().session.lisp_review_pending(), "review-b.lsp asks next");
+    h.key_press(Key::Escape);
+    h.run_steps(4);
+    assert!(!h.state().session.lisp_review_pending());
+    assert_eq!(h.state().session.lisp_var("REVIEW_B").as_number(), None);
 }

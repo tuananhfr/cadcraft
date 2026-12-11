@@ -196,3 +196,39 @@ fn vietnamese_in_mtext_editor_does_not_run_alias_h08() {
     assert!(h.state().cmd.buffer.is_empty());
     assert!(h.get_by_role(Role::MultilineTextInput).value().is_some_and(|text| text.contains("lừ")));
 }
+
+/// UbotCAD Master V3, V3-IN-01: at MIRROR's "Erase source objects? [Yes/No] <No>" the Space key
+/// confirms the typed `Y` as Enter does; before, the prompt counted as free text and Space typed a
+/// blank, so the engineer's `Y` + Space never answered.
+#[test]
+fn space_confirms_mirror_yes() {
+    let mut h = harness();
+    {
+        let app = h.state_mut();
+        app.session.cmdline("LINE 1,0 2,0").unwrap();
+        app.session.cmdline("").unwrap();
+        app.session.cmdline("MIRROR L  0,0 0,1").unwrap();
+    }
+    h.run_steps(2);
+    assert_eq!(running(h.state()), Some("mirror"), "{}", h.state().session.prompt_text());
+    h.event(Event::Text("Y".into()));
+    h.event(Event::Text(" ".into()));
+    h.key_press(Key::Space);
+    h.run_steps(3);
+    assert_eq!(running(h.state()), None, "{}", h.state().session.prompt_text());
+    assert!(h.state().cmd.buffer.trim().is_empty(), "{:?}", h.state().cmd.buffer);
+    let xs: Vec<f64> = h
+        .state()
+        .session
+        .doc()
+        .unwrap()
+        .space(&cadcraft_engine::doc::Space::Model)
+        .unwrap()
+        .iter()
+        .filter_map(|e| match &e.kind {
+            cadcraft_engine::doc::EntityKind::Line(l) => Some(l.a.x),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(xs, vec![-1.0], "the source is erased, the mirror kept");
+}

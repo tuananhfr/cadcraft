@@ -56,12 +56,127 @@ pub trait LispLibrary {
 
 /// The first frame: load the Startup Suite (desktop paths; the browser's library loads its own).
 pub fn startup_tick(app: &mut CadApp) {
+    next_review(app);
     if app.startup_suite_ran {
         return;
     }
     app.startup_suite_ran = true;
     for path in app.ui.lisp_startup.clone() {
         load(app, &path);
+    }
+}
+
+/// Most LISP files that wait for the review question at one time.
+pub const MAX_QUEUED_REVIEWS: usize = 64;
+
+/// The next file waiting for review, once no question or command is open.
+fn next_review(app: &mut CadApp) {
+    if app.session.lisp_review_pending() || app.session.running.is_some() {
+        return;
+    }
+    if let Some((name, text)) = app.lisp_reviews.pop_front() {
+        app.load_lisp(&name, &text);
+    }
+}
+
+/// How an unreviewed LISP file was answered in [`review_prompt`]: the APPLOADTRUST keywords.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReviewAnswer {
+    /// Load this time; ask again next time ("Yes").
+    Once,
+    /// Load, and trust these exact contents from now on ("Always").
+    Always,
+    /// Don't load ("No").
+    No,
+}
+
+impl ReviewAnswer {
+    pub fn keyword(self) -> &'static str {
+        match self {
+            ReviewAnswer::Once => "Yes",
+            ReviewAnswer::Always => "Always",
+            ReviewAnswer::No => "No",
+        }
+    }
+}
+
+/// Answer the open review question as the user (the dialog's buttons, the same keywords the
+/// command line takes).
+pub fn answer_review(app: &mut CadApp, answer: ReviewAnswer) {
+    if app.session.lisp_review_pending() {
+        let _ = app.cmdline(answer.keyword());
+    }
+}
+
+/// The file name and short hash an open review question is about.
+pub fn review_subject(app: &CadApp) -> Option<(String, String)> {
+    if !app.session.lisp_review_pending() {
+        return None;
+    }
+    let prompt = app.session.current_prompt()?;
+    let arg = |key: &str| {
+        prompt.template.as_ref().and_then(|t| t.args.iter().find(|(k, _)| *k == key)).and_then(|(_, a)| match a {
+            cadcraft_engine::prompt::PromptArg::Text(text) => Some(text.clone()),
+            cadcraft_engine::prompt::PromptArg::Key(_) => None,
+        })
+    };
+    Some((arg("name").unwrap_or_default(), arg("sha").unwrap_or_default()))
+}
+
+/// The review question for an unreviewed LISP file as a dialog in the middle of the window, as
+/// AutoCAD asks about an unsigned file. Before, the question was only a line at the command line
+/// while the APPLOAD dialog stayed open and kept the keyboard, so engineers missed it, pressed
+/// Enter (the default, No) and their routine "did not load" (Master V3, APPLOAD, V3-FI-09). The
+/// command line still takes Y/N/A typed, and Esc does not load.
+pub fn review_prompt(app: &mut CadApp, ctx: &egui::Context) {
+    let Some((path, sha)) = review_subject(app) else { return };
+    let file = std::path::Path::new(&path).file_name().and_then(|f| f.to_str()).unwrap_or(&path).to_string();
+    let waiting = app.lisp_reviews.len();
+    // The file and the first digits of its hash: data, not interface text.
+    let detail = [path.as_str(), "sha256", sha.as_str()].join(" ");
+    let t = Tokens::get();
+    let mut answer = None;
+    egui::Modal::new(egui::Id::new("cc_lisp_review")).show(ctx, |ui| {
+        ui.set_width(440.0);
+        ui.label(RichText::new(crate::tl!("Load an unreviewed LISP file?")).strong());
+        ui.add_space(4.0);
+        ui.label(crate::tf!("{name} has not been loaded in UbotCAD before, or it has changed since.", name = file));
+        ui.label(
+            RichText::new(crate::tl!(
+                "A LISP routine can change your drawings and the files on this computer. Load it only if it comes from someone you trust."
+            ))
+            .color(t.text_dim),
+        );
+        ui.add_space(2.0);
+        ui.label(RichText::new(&detail).small().color(t.text_dim)).on_hover_text(path.clone());
+        if waiting > 0 {
+            ui.label(RichText::new(crate::tf!("{count} more files are waiting.", count = waiting)).small().color(t.text_dim));
+        }
+        ui.add_space(10.0);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let size = vec2(96.0, 24.0);
+            if ui.add(egui::Button::new(crate::tl!("Do Not Load")).min_size(size)).clicked() {
+                answer = Some(ReviewAnswer::No);
+            }
+            if ui
+                .add(egui::Button::new(crate::tl!("Always Load")).min_size(size))
+                .on_hover_text(crate::tl!("Trust this file as it is now: it loads without asking until its contents change."))
+                .clicked()
+            {
+                answer = Some(ReviewAnswer::Always);
+            }
+            let once = ui.add(egui::Button::new(RichText::new(crate::tl!("Load Once")).color(t.text)).fill(t.accent).min_size(size));
+            if once.clicked() {
+                answer = Some(ReviewAnswer::Once);
+            }
+        });
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            answer = Some(ReviewAnswer::No);
+        }
+    });
+    if let Some(a) = answer {
+        answer_review(app, a);
+        ctx.request_repaint();
     }
 }
 
@@ -115,6 +230,9 @@ fn load(app: &mut CadApp, path: &str) {
         ));
     } else if ext == "dll" {
         netload(app, path);
+    } else if crate::cui::is_cui_file(path) {
+        // A menu (.cuix/.cui) chosen here loads as CUILOAD loads it.
+        crate::cui::load_path(app, path);
     } else if matches!(ext.as_str(), "arx" | "crx" | "dbx") {
         app.open_failed(crate::tf!("APPLOAD: {name} is an AutoCAD plug-in (ObjectARX or .NET), which UbotCAD cannot run", name = path));
     } else {

@@ -12,6 +12,7 @@ pub mod account;
 pub mod aliasdlg;
 pub mod animation;
 pub mod appload;
+pub mod cui;
 pub mod assistant;
 pub mod autohide;
 pub mod autosave;
@@ -481,6 +482,10 @@ pub struct CadApp {
     pub(crate) save_to_file_due: Option<f64>,
     /// The Startup Suite has been loaded this run ([`appload::startup_tick`]).
     pub(crate) startup_suite_ran: bool,
+    /// LISP files waiting for the review question while another file's is open (the Startup
+    /// Suite, several files picked or dropped at once): asked one after the other instead of each
+    /// load cancelling the question before it (Master V3, APPLOAD).
+    pub(crate) lisp_reviews: std::collections::VecDeque<(String, String)>,
     /// A close request waiting for "Save changes?" answers ([`closing`]).
     pub closing: Option<closing::Closing>,
     /// Autosave planner; enabled by the host after its storage is available.
@@ -571,6 +576,7 @@ impl CadApp {
             quit_confirmed: false,
             save_to_file_due: None,
             startup_suite_ran: false,
+            lisp_reviews: Default::default(),
             closing: None,
             autosave: None,
             browser_autosave: None,
@@ -623,6 +629,24 @@ impl CadApp {
             info.driver_info
         );
         self.canvas.gpu_adapter = Some(format!("{} ({})", info.name, info.backend));
+        // A laptop with two graphics cards (Dell G3: Intel UHD + GeForce GTX 1650) where Windows
+        // hands UbotCAD the integrated one: zoom and pan lag although the faster card is there
+        // (Master V3, V3-PF-07). UbotCAD asks for the high-performance card; a per-app Windows
+        // setting can still override that, and only the user can change it.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let all: Vec<(String, egui_wgpu::wgpu::DeviceType)> =
+                rs.available_adapters.iter().map(|a| a.get_info()).map(|i| (i.name, i.device_type)).collect();
+            log::info!("graphics adapters available: {all:?}");
+            if let Some(discrete) = gpu::faster_card_unused(info.device_type, &all) {
+                log::warn!("graphics: drawing with the integrated {} while {discrete} is available", info.name);
+                self.set_status(crate::tf!(
+                    "UbotCAD draws with {used} although this computer also has {discrete}. For smoother zoom and pan, set UbotCAD to \"High performance\" in Windows Settings > System > Display > Graphics, then restart it.",
+                    used = info.name,
+                    discrete = discrete
+                ));
+            }
+        }
         // Microsoft's software rasterizer: no graphics card driver could be used.
         if info.device_type == egui_wgpu::wgpu::DeviceType::Cpu {
             log::warn!("graphics: drawing in software ({}), expect lag", info.name);
@@ -760,7 +784,7 @@ impl CadApp {
             // -PURGE, -LAYER…: the dashed forms keep their command-line prompts.
             let resolved = if typed.starts_with('-') { typed.clone() } else { resolved };
             // APPLOAD and NETLOAD typed with a path load it; alone they open their dialog or picker.
-            let typed_path = matches!(resolved.as_str(), "appload" | "netload") && text.split_whitespace().nth(1).is_some();
+            let typed_path = matches!(resolved.as_str(), "appload" | "netload" | "cuiload" | "menuload") && text.split_whitespace().nth(1).is_some();
             // A routine's (defun c:H …) comes before the alias H (AutoCAD reads acad.pgp aliases
             // last), not before a command's own name: the engine runs it, so the alias's dialog
             // (HATCH) must not open instead.
@@ -844,6 +868,12 @@ impl CadApp {
         if !patterns.is_empty() {
             prefs["userPatterns"] = json!(patterns);
         }
+        // Customization files loaded with CUILOAD load again with UbotCAD, as AutoCAD keeps partial
+        // menus loaded (files with a path: not those the browser handed over).
+        let cui: Vec<&str> = self.session.cui.groups.iter().map(|g| g.path.as_str()).filter(|p| std::path::Path::new(p).is_absolute()).collect();
+        if !cui.is_empty() {
+            prefs["cuiFiles"] = json!(cui);
+        }
         // SAYHELLO (LPC's StructuralApps): loads again with UbotCAD, as AutoCAD keeps it registered.
         if cadcraft_engine::cmd::netlpc::setup::registered(&self.session) {
             prefs["structuralApps"] = json!(true);
@@ -908,6 +938,13 @@ impl CadApp {
         if v.get("structuralApps").and_then(Value::as_bool) == Some(true) {
             cadcraft_engine::cmd::netlpc::setup::restore(&mut self.session);
         }
+        if let Some(files) = v.get("cuiFiles").and_then(Value::as_array) {
+            for path in files.iter().filter_map(Value::as_str).take(cadcraft_engine::cmd::cui::MAX_GROUPS) {
+                if let Err(e) = self.session.execute("cuiload", &json!({ "path": path })) {
+                    self.session.echo(e.to_string());
+                }
+            }
+        }
     }
 
     pub fn set_status(&mut self, s: impl Into<String>) {
@@ -923,6 +960,10 @@ impl CadApp {
         // A picture (dropped on the window): placed with IMAGEATTACH.
         if image_attach::is_image_name(path) {
             return self.attach_image_path(path);
+        }
+        // A customization file (dropped on the window): loaded as CUILOAD loads it.
+        if cui::is_cui_file(path) {
+            return cui::load_path(self, path);
         }
         // A LISP or DCL file (dropped on the window): loaded as APPLOAD loads it.
         if is_lisp_file(path) || is_dcl_file(path) {
@@ -980,6 +1021,15 @@ impl CadApp {
     /// Load a LISP file: its routine runs and may wait for the user (APPLOAD typed or from the
     /// menu runs this way too).
     fn load_lisp(&mut self, name: &str, text: &str) {
+        // A review question is open: this file waits its turn rather than cancelling it.
+        if self.session.lisp_review_pending() {
+            if self.lisp_reviews.len() < appload::MAX_QUEUED_REVIEWS {
+                self.lisp_reviews.push_back((name.to_string(), text.to_string()));
+            } else {
+                self.session.echo(crate::tf!("APPLOAD: {name} was not loaded: too many files are waiting for review", name = name));
+            }
+            return;
+        }
         if let Err(e) = self.session.lisp_load_interactive(name, text) {
             self.session.echo(e.to_string());
         }
@@ -1304,6 +1354,7 @@ impl CadApp {
         wsprofile::conflict::show_conflict_dialog(ui.ctx(), self);
         palettes::patterns::prompt_picker(self, ui.ctx());
         closing::prompt(self, ui.ctx());
+        appload::review_prompt(self, ui.ctx());
         autosave::show(self, ui.ctx());
         autosave::gpu_notice(self, ui.ctx());
         chrome::window_frame::overlay(self, ui.ctx());

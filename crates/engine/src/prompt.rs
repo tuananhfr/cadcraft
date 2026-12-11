@@ -204,6 +204,20 @@ impl Prompt {
         s.push(':');
         s
     }
+    /// The prompt only chooses among its keywords (Yes/No, an option list): typed text names a
+    /// keyword, never free text. A prompt for a name offers `?` (list the names), and names may
+    /// hold spaces ("Microsoft Print to PDF", a block or layout name), so it is not a choice.
+    pub fn is_choice(&self) -> bool {
+        !self.keywords.is_empty() && !self.keywords.iter().any(|k| k == "?")
+    }
+    /// Space is part of the answer rather than its end: free text (TEXT contents, attribute
+    /// values, file and object names). Everywhere else Space confirms as Enter does — at a
+    /// point, number or selection prompt and at a choice such as MIRROR's "Erase source
+    /// objects? [Yes/No]" (UbotCAD Master V3, V3-IN-01, V3-IN-03). The command line, a typed
+    /// line and the input method all follow this one rule.
+    pub fn takes_spaces(&self) -> bool {
+        self.accept.text && !self.accept.point && !self.accept.number && !self.is_choice()
+    }
     /// Match typed text against keywords: full word or the capitalised shortcut, case-insensitive.
     pub fn match_keyword(&self, text: &str) -> Option<String> {
         let t = text.trim();
