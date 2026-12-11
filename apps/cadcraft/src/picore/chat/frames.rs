@@ -40,6 +40,8 @@ pub fn request(id: &str, method: &str, params: Value) -> String {
 pub struct Failure {
     pub code: String,
     pub message: String,
+    /// `error.details.url`: where a file too large for the socket can be downloaded.
+    pub url: Option<String>,
 }
 
 impl Failure {
@@ -69,6 +71,7 @@ pub fn parse(text: &str) -> Incoming {
                 Err(Failure {
                     code: error.map(|e| text_of(e, "code")).unwrap_or_default(),
                     message: error.map(|e| text_of(e, "message")).unwrap_or_default(),
+                    url: error.and_then(|e| e.get("details")).and_then(|details| str_at(details, "url")).map(str::to_owned),
                 })
             };
             Incoming::Res { id, outcome }
@@ -633,11 +636,33 @@ pub fn attach(payload: &Value) -> Option<ActiveRun> {
     })
 }
 
-/// `files.read`: the file's bytes and MIME type.
+/// `files.read`: the file's bytes and MIME type, only when they have the `size` pi-core announced and, when it sent
+/// one, the `sha256` (hex, either case).
 pub fn file(payload: &Value) -> Result<(Vec<u8>, String), String> {
     let data = str_at(payload, "data").ok_or("pi-core không gửi dữ liệu tệp.")?;
     let bytes = STANDARD.decode(data).map_err(|e| format!("Dữ liệu tệp từ pi-core không đọc được ({e})."))?;
+    if !matches_announced(&bytes, payload.get("size").and_then(Value::as_u64), str_at(payload, "sha256")) {
+        return Err(cadcraft_ui_egui::assistant::corrupt_file_text());
+    }
     Ok((bytes, str_at(payload, "mime").unwrap_or("application/octet-stream").to_owned()))
+}
+
+/// Whether `bytes` are `size` long (when pi-core said) and hash to `sha256` (when pi-core sent one; an older pi-core
+/// sends none).
+pub fn matches_announced(bytes: &[u8], size: Option<u64>, sha256: Option<&str>) -> bool {
+    use sha2::{Digest, Sha256};
+    if size.is_some_and(|size| size != bytes.len() as u64) {
+        return false;
+    }
+    let Some(expected) = sha256 else { return true };
+    let actual: String = Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+    expected.eq_ignore_ascii_case(&actual)
+}
+
+/// The signed link of a `files.read` refused as too large (over 50 MiB): `error.details.url`.
+pub fn large_file_link(failure: &Failure) -> Option<&str> {
+    let large = failure.code.eq_ignore_ascii_case("SIZE_LIMIT") || failure.code == "too_large";
+    failure.url.as_deref().filter(|url| large && !url.is_empty())
 }
 
 /// `files.upload`'s answer: the new file's id and its extraction status.
@@ -681,6 +706,47 @@ mod tests {
                 ChatMessage::User("Còn gì nữa?".into()),
             ]
         );
+    }
+
+    fn read(size: u64, sha256: Option<&str>) -> Value {
+        let mut payload = json!({"name": "a.pdf", "mime": "application/pdf", "size": size, "data": "AQID"});
+        if let Some(sha256) = sha256 {
+            payload["sha256"] = json!(sha256);
+        }
+        payload
+    }
+
+    /// SHA-256 of the bytes 1, 2, 3.
+    const SHA_123: &str = "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81";
+
+    #[test]
+    fn a_fetched_file_must_match_its_size_and_hash() {
+        let corrupt = Err(cadcraft_ui_egui::assistant::corrupt_file_text());
+        assert_eq!(file(&read(3, Some(SHA_123))), Ok((vec![1, 2, 3], "application/pdf".to_owned())));
+        assert_eq!(file(&read(3, Some(&SHA_123.to_ascii_uppercase()))), Ok((vec![1, 2, 3], "application/pdf".to_owned())), "upper-case hex");
+        assert_eq!(file(&read(3, None)), Ok((vec![1, 2, 3], "application/pdf".to_owned())), "an older pi-core sends no hash");
+        assert_eq!(file(&read(4, Some(SHA_123))), corrupt, "size mismatch");
+        assert_eq!(file(&read(2, None)), corrupt, "size mismatch without a hash");
+        let other = format!("{}0", &SHA_123[..63]);
+        assert_eq!(file(&read(3, Some(&other))), corrupt, "hash mismatch");
+        assert_eq!(file(&read(3, Some("abc"))), corrupt, "not a hash");
+    }
+
+    #[test]
+    fn a_size_limit_refusal_carries_its_link() {
+        let frame = |code: &str, details: Value| {
+            json!({"type": "res", "id": "r1", "ok": false, "error": {"code": code, "message": "File is larger than 50 MiB", "details": details}})
+                .to_string()
+        };
+        let failure = |text: String| match parse(&text) {
+            Incoming::Res { outcome: Err(failure), .. } => failure,
+            other => panic!("{other:?}"),
+        };
+        let big = failure(frame("SIZE_LIMIT", json!({"url": "/api/files/f1/signed?sig=x"})));
+        assert_eq!(large_file_link(&big), Some("/api/files/f1/signed?sig=x"));
+        assert_eq!(large_file_link(&failure(frame("too_large", json!({"url": "/api/files/f1/signed"})))), Some("/api/files/f1/signed"));
+        assert_eq!(large_file_link(&failure(frame("SIZE_LIMIT", json!({})))), None, "no link");
+        assert_eq!(large_file_link(&failure(frame("not_found", json!({"url": "/api/files/f1/signed"})))), None, "another error");
     }
 
     #[test]

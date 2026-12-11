@@ -9,6 +9,7 @@ mod list;
 mod send;
 mod uploads;
 
+pub use files::LargeFile;
 pub use uploads::{UPLOAD_MAX_BYTES, UPLOAD_OLD_PICORE};
 
 use std::collections::{HashMap, VecDeque};
@@ -102,6 +103,10 @@ pub struct Store {
     files: HashMap<String, FileFetch>,
     file_order: VecDeque<String>,
     file_bytes: usize,
+    /// Files over 50 MiB for the host to download by their links.
+    large: Vec<LargeFile>,
+    /// Downloaded files as they were checked, by file id.
+    on_disk: HashMap<String, super::results::Checked>,
     next_upload: u64,
     uploads: HashMap<u64, Upload>,
     /// pi-core file id -> local upload key.
@@ -144,6 +149,8 @@ impl Store {
             files: HashMap::new(),
             file_order: VecDeque::new(),
             file_bytes: 0,
+            large: Vec::new(),
+            on_disk: HashMap::new(),
             next_upload: 0,
             uploads: HashMap::new(),
             upload_ids: HashMap::new(),

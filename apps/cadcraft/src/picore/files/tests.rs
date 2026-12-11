@@ -37,6 +37,8 @@ struct State {
     file: Vec<u8>,
     /// Its answer instead of 200 and the file.
     file_answer: Option<(u16, Vec<(&'static str, String)>)>,
+    /// The headers of its 200 (`content-length`, `x-content-sha256`).
+    file_headers: Vec<(&'static str, String)>,
     /// The `POST /api/uploads` answer instead of 201.
     refuse_upload: Option<u16>,
     length: u64,
@@ -90,7 +92,7 @@ impl HttpClient for Pi {
         match (method, path) {
             ("GET", p) if p.starts_with("/api/files/") => match s.file_answer.clone() {
                 Some((status, headers)) => answer(status, &headers, Vec::new()),
-                None => answer(200, &[], s.file.clone()),
+                None => answer(200, &s.file_headers, s.file.clone()),
             },
             ("POST", "/api/uploads") => {
                 if let Some(status) = s.refuse_upload {
@@ -804,4 +806,68 @@ fn progress_settles_nothing_and_a_download_cut_by_a_drop_is_refused() {
     assert_eq!(live.app.session.docs.len(), tabs, "nothing opened");
     assert!(live.early.iter().all(|frame| frame["id"] != "o1"), "no reply on the new connection: {:?}", live.early);
     live.picore.disconnect();
+}
+
+// --- Chat result files over 50 MiB (PIH V06 B3) -------------------------------------------------------------------
+
+#[test]
+fn a_result_link_is_a_files_path_on_the_paired_server() {
+    let signed = "/api/files/f-1/signed?exp=1&sig=a";
+    assert_eq!(result_link(signed, SERVER).as_deref(), Some(format!("{SERVER}{signed}").as_str()), "a path");
+    assert_eq!(result_link(signed, "https://pi.example.vn/").as_deref(), Some(format!("{SERVER}{signed}").as_str()));
+    assert_eq!(result_link(&format!("{SERVER}{signed}"), SERVER).as_deref(), Some(format!("{SERVER}{signed}").as_str()), "same origin");
+    assert_eq!(result_link(&format!("HTTPS://PI.example.vn:443{signed}"), SERVER).as_deref(), Some(format!("{SERVER}{signed}").as_str()));
+    for refused in [
+        format!("https://evil.example{signed}"),
+        format!("http://pi.example.vn{signed}"),
+        format!("https://pi.example.vn:8443{signed}"),
+        format!("https://pi.example.vn@evil.example{signed}"),
+        format!("//evil.example{signed}"),
+        "/api/uploads/x".to_owned(),
+        format!("{SERVER}/api/sessions/1"),
+        "/api/files/../admin".to_owned(),
+        "/api/files/%2e%2e/admin".to_owned(),
+        "api/files/f-1".to_owned(),
+        "javascript:alert(1)".to_owned(),
+        String::new(),
+    ] {
+        assert_eq!(result_link(&refused, SERVER), None, "{refused}");
+    }
+}
+
+#[test]
+fn a_result_download_is_kept_only_when_whole() {
+    let dir = folder("result");
+    let to = dir.join("bao-cao.pdf");
+    let bytes = dxf_with_circle();
+    let size = bytes.len() as u64;
+    let url = format!("{SERVER}{LINK}");
+    let pi = Pi::serving(bytes.clone());
+    pi.0.lock().unwrap().file_headers = vec![("content-length", size.to_string()), ("x-content-sha256", sha(&bytes).to_ascii_uppercase())];
+    let meter = Meter::default();
+    assert_eq!(download_result(&url, TOKEN, size, pi.as_ref(), &to, &meter), Ok(sha(&bytes)));
+    assert_eq!(std::fs::read(&to).unwrap(), bytes);
+    assert_eq!(meter.done(), size);
+    assert_eq!(left_in(&dir), vec![to.clone()], "no temp file left");
+
+    // The chat announced another size, the answer another length, or another hash: nothing is kept.
+    std::fs::remove_file(&to).unwrap();
+    assert_eq!(download_result(&url, TOKEN, size + 1, pi.as_ref(), &to, &Meter::default()), Err(ResultFailure::Mismatch));
+    assert_eq!(download_result(&url, TOKEN, size - 1, pi.as_ref(), &to, &Meter::default()), Err(ResultFailure::Mismatch));
+    pi.0.lock().unwrap().file_headers = vec![("content-length", (size + 5).to_string())];
+    assert_eq!(download_result(&url, TOKEN, size, pi.as_ref(), &to, &Meter::default()), Err(ResultFailure::Mismatch));
+    pi.0.lock().unwrap().file_headers = vec![("x-content-sha256", "00".repeat(32))];
+    assert_eq!(download_result(&url, TOKEN, size, pi.as_ref(), &to, &Meter::default()), Err(ResultFailure::Mismatch));
+    assert_eq!(left_in(&dir), Vec::<PathBuf>::new());
+
+    // No hash sent (an older pi-core): the sizes alone.
+    pi.0.lock().unwrap().file_headers = Vec::new();
+    assert_eq!(download_result(&url, TOKEN, size, pi.as_ref(), &to, &Meter::default()), Ok(sha(&bytes)));
+    pi.0.lock().unwrap().file_answer = Some((403, Vec::new()));
+    assert_eq!(download_result(&url, TOKEN, size, pi.as_ref(), &dir.join("x.pdf"), &Meter::default()), Err(ResultFailure::Refused));
+    let stopped = Meter::default();
+    stopped.cancel();
+    pi.0.lock().unwrap().file_answer = None;
+    assert_eq!(download_result(&url, TOKEN, size, pi.as_ref(), &dir.join("y.pdf"), &stopped), Err(ResultFailure::Stopped));
+    assert_eq!(left_in(&dir), vec![to]);
 }
