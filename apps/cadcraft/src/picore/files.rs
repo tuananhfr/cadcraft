@@ -8,6 +8,9 @@
 //! socket's sender, as a `render` job does. Neither runs, nor answers, once pi-core gave up on the request
 //! ([`Started::live`]).
 //!
+//! Every reply sent from here first settles the request in the window's [`Ledger`] (Master V3 receipts), and so does a
+//! transfer that ends after pi-core gave up on its request. `progress` frames settle nothing.
+//!
 //! While a transfer runs, a watch thread sends `progress` through the socket's sender every [`Timing::progress`], so
 //! neither the socket's own reply timeout nor pi-core's ends the request; at [`Timing::limit`] from when the request
 //! arrived the watch stops the transfer and answers with an error itself ([`Watch`]).
@@ -26,7 +29,8 @@ use sha2::{Digest, Sha256};
 
 use super::chat::upload::{self, Failure, HttpClient, UreqHttp};
 use super::protocol::{ErrorCode, Reply, Request, SavedFile};
-use super::runner::{MAX_FILE_BYTES, OPEN_NAME_MAX_CHARS, error_result};
+use super::receipts::{Ledger, Outcome};
+use super::runner::{MAX_FILE_BYTES, OPEN_NAME_MAX_CHARS, error_result, outcome_of};
 use super::socket::{self, Job, Started, ToSocket};
 
 /// The largest file `open` downloads by link.
@@ -47,6 +51,8 @@ const TOO_LARGE_UPLOAD: &str = "The file is larger than 2 GiB.";
 pub const NOT_DOWNLOADED: &str = "The file was not downloaded; nothing was opened.";
 
 pub const TRANSFER_STOPPED: &str = "The file transfer took longer than 15 minutes and was stopped.";
+/// What the ledger is told of a save whose upload never started because pi-core gave up on it; no one reads it.
+const NOT_UPLOADED: &str = "The saved file was not uploaded.";
 
 /// How a transfer keeps its request alive, and for how long.
 #[derive(Clone, Copy, Debug)]
@@ -91,14 +97,37 @@ pub struct Requested {
     pub drawing: Option<String>,
     pub edited: Option<bool>,
     pub revision: Option<u64>,
+    /// Where the request's outcome is settled, for pi-core's `receipt` frames.
+    pub ledger: Arc<Ledger>,
+    /// Whether the request's own work already ran (a save, before its upload). False for an `open` waiting for its
+    /// download: any reply from here is a failure before the open ran, so nothing changed.
+    pub ran: bool,
 }
 
 impl Requested {
-    pub fn of(job: &Job, to_socket: Sender<ToSocket>) -> Self {
-        Requested { id: job.request.id.clone(), started: job.started(), arrived: job.arrived, to_socket, drawing: None, edited: None, revision: None }
+    pub fn of(job: &Job, to_socket: Sender<ToSocket>, ledger: Arc<Ledger>) -> Self {
+        Requested {
+            id: job.request.id.clone(),
+            started: job.started(),
+            arrived: job.arrived,
+            to_socket,
+            drawing: None,
+            edited: None,
+            revision: None,
+            ledger,
+            ran: false,
+        }
     }
 
+    /// Settles what `reply` says became of the request, as a reply from the egui thread does.
+    fn settle(&self, reply: &Reply) {
+        let outcome = if self.ran { outcome_of(reply, self.edited) } else { Outcome::Refused };
+        self.ledger.settle(&self.id, outcome, Instant::now());
+    }
+
+    /// Settled before the reply goes out, so a receipt asked after a lost reply finds it.
     fn reply(&self, reply: Reply) {
+        self.settle(&reply);
         let id = self.id.clone();
         let _ = self.to_socket.send(ToSocket::Reply { id, reply, drawing: self.drawing.clone(), edited: self.edited, revision: self.revision });
     }
@@ -453,7 +482,15 @@ impl Files {
     /// Downloads `link` for `job` on a thread of its own, its progress going to `to_socket`; the job comes back from
     /// [`Files::finished`] with the file, unless the limit passed first (the watch then answered). `Err` gives the job
     /// back with the reply to send now, when no thread could start.
-    pub fn fetch(&self, server: &str, token: &str, link: OpenLink, job: Box<Job>, to_socket: Sender<ToSocket>) -> Result<(), (Box<Job>, Reply)> {
+    pub fn fetch(
+        &self,
+        server: &str,
+        token: &str,
+        link: OpenLink,
+        job: Box<Job>,
+        to_socket: Sender<ToSocket>,
+        ledger: Arc<Ledger>,
+    ) -> Result<(), (Box<Job>, Reply)> {
         let (server, token, dir, timing) = (server.to_owned(), token.to_owned(), self.dir.clone(), self.timing);
         let (http, to_app, wake) = (self.http(&server, timing.limit), self.to_app.clone(), self.wake.clone());
         // The job goes over a channel only once the thread exists, so a failed spawn keeps it.
@@ -462,7 +499,7 @@ impl Files {
             let Ok(job) = rx.recv() else { return };
             // pi-core gave up on it while it waited: no request goes out for it.
             let outcome = if job.started().live() {
-                let watch = Watch::start(&Requested::of(&job, to_socket), link.size, timing);
+                let watch = Watch::start(&Requested::of(&job, to_socket, ledger), link.size, timing);
                 let outcome = download(&server, &token, &link, http.as_ref(), &dir, &watch.meter);
                 if !watch.finish() {
                     return;
@@ -496,13 +533,21 @@ impl Files {
         let (tx, rx) = std::sync::mpsc::channel::<(SaveUpload, Requested)>();
         let worker = std::thread::Builder::new().name("picore-save-upload".into()).spawn(move || {
             let Ok((saved, requested)) = rx.recv() else { return };
+            // pi-core gave up on it while it waited: nothing goes up, and it ends as a save whose file never went.
             if !requested.started.live() {
+                requested.settle(&Reply::Done { result: error_result(NOT_UPLOADED), file: None });
                 return;
             }
             let watch = Watch::start(&requested, decoded_bytes(&saved.data), timing);
             let reply = upload_saved(saved, &device, &session, &dir, http.as_ref(), &upload_timing, &watch.meter);
-            if watch.finish() && requested.started.live() {
-                requested.reply(reply);
+            // Else the watch answered at the limit, and settled it.
+            if watch.finish() {
+                if requested.started.live() {
+                    requested.reply(reply);
+                } else {
+                    // Its reply would go nowhere; what became of it still counts.
+                    requested.settle(&reply);
+                }
             }
         });
         if worker.is_ok() {

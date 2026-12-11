@@ -299,7 +299,7 @@ fn a_request_pi_core_gave_up_on_is_not_downloaded() {
     let job = Job::running(request("open", open_args(LINK, 3), false), PROTOCOL_6);
     job.started().drop_it();
     let (to_socket, _frames) = std::sync::mpsc::channel();
-    assert!(files.fetch(SERVER, TOKEN, link_to(b"abc"), job, to_socket).is_ok());
+    assert!(files.fetch(SERVER, TOKEN, link_to(b"abc"), job, to_socket, Arc::default()).is_ok());
     let until = Instant::now() + Duration::from_secs(10);
     let (_, outcome) = loop {
         if let Some(done) = files.finished() {
@@ -310,6 +310,53 @@ fn a_request_pi_core_gave_up_on_is_not_downloaded() {
     };
     assert!(outcome.is_err());
     assert!(pi.calls().is_empty());
+}
+
+#[test]
+fn a_save_pi_core_gave_up_on_uploads_nothing_and_still_settles() {
+    let dir = folder("save-gave-up");
+    let pi = Pi::serving(Vec::new());
+    let files = Files::with(Some(pi.clone()), dir.clone(), fast_upload(), Timing::default(), Arc::new(|| {}));
+    let job = Job::running(request("save", json!({}), false), PROTOCOL_6);
+    job.started().drop_it();
+    let (to_socket, frames) = std::sync::mpsc::channel();
+    let ledger = Arc::new(Ledger::default());
+    // The save ran and changed nothing (protocol 5 and later say `edited: false`); its file never goes up.
+    let requested = Requested { edited: Some(false), ran: true, ..Requested::of(&job, to_socket, ledger.clone()) };
+    let saved = SaveUpload { name: "a.pdf".into(), data: base64_encode(&vec![1u8; OVER_INLINE]), result: json!({"content": []}) };
+    files.upload(device(), "web:1:s1".into(), saved, requested);
+    let until = Instant::now() + Duration::from_secs(10);
+    while ledger.outcome(&job.request.id) == Outcome::Unknown {
+        assert!(Instant::now() < until, "the upload thread never settled it");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(ledger.outcome(&job.request.id), Outcome::Refused);
+    assert!(frames.try_recv().is_err(), "no reply and no progress for a request pi-core gave up on");
+    assert!(pi.calls().is_empty());
+}
+
+#[test]
+fn a_transfer_reply_settles_its_request() {
+    let (to_socket, frames) = std::sync::mpsc::channel();
+    let ledger = Arc::new(Ledger::default());
+    let job = Job::running(request("save", json!({}), false), PROTOCOL_6);
+    let id = job.request.id.clone();
+    let failed = || Reply::Done { result: error_result(TRANSFER_STOPPED), file: None };
+    // A save that ran: its reply says what became of it, as one from the egui thread.
+    let save = Requested { edited: Some(false), ran: true, ..Requested::of(&job, to_socket.clone(), ledger.clone()) };
+    save.reply(Reply::Done { result: json!({"content": []}), file: Some(SavedFile::uploaded("a.dwg".into(), UPLOAD_ID.into())) });
+    assert_eq!(ledger.outcome(&id), Outcome::Applied { edited: Some(false) });
+    save.reply(failed());
+    assert_eq!(ledger.outcome(&id), Outcome::Refused, "an error that changed nothing");
+    let unmeasured = Requested { edited: None, ..save.clone() };
+    unmeasured.reply(failed());
+    assert_eq!(ledger.outcome(&id), Outcome::Unknown, "before protocol 5 nobody measured it");
+    // An open waiting for its download never ran: any reply from the transfer is a refusal.
+    let open = Requested::of(&job, to_socket, ledger.clone());
+    open.reply(failed());
+    assert_eq!(ledger.outcome(&id), Outcome::Refused);
+    let replies = std::iter::from_fn(|| frames.try_recv().ok()).filter(|frame| matches!(frame, ToSocket::Reply { .. })).count();
+    assert_eq!(replies, 4, "each settled reply also went out");
 }
 
 #[test]
@@ -417,7 +464,10 @@ fn a_failed_upload_is_an_error_reply_and_leaves_no_file() {
 struct Live {
     picore: Picore,
     app: CadApp,
+    listener: TcpListener,
     socket: WebSocket<TcpStream>,
+    /// `res` frames read while waiting for something else.
+    early: Vec<Value>,
     pi: Arc<Pi>,
     dir: PathBuf,
     /// The `progress` frames seen so far.
@@ -448,9 +498,9 @@ fn live_with(tag: &str, pi: Arc<Pi>, reply: Duration, transfer: Timing) -> Live 
     let mut socket = tungstenite::accept(stream).unwrap();
     let Message::Text(hello) = socket.read().unwrap() else { panic!("no hello") };
     let hello: Value = serde_json::from_str(hello.as_str()).unwrap();
-    assert_eq!(hello["files"], 1, "{hello}");
+    assert_eq!((&hello["files"], &hello["receipts"]), (&json!(1), &json!(1)), "{hello}");
     socket.get_mut().set_read_timeout(Some(Duration::from_millis(10))).unwrap();
-    Live { picore, app: app(), socket, pi, dir, progress: Vec::new() }
+    Live { picore, app: app(), listener, socket, early: Vec::new(), pi, dir, progress: Vec::new() }
 }
 
 impl Live {
@@ -460,17 +510,27 @@ impl Live {
 
     /// Drains frame after frame until the `res` to `id` arrives.
     fn reply_to(&mut self, id: &str) -> Value {
+        if let Some(at) = self.early.iter().position(|frame| frame["id"] == id) {
+            return self.early.remove(at);
+        }
+        self.frame_where(|frame| frame["t"] == "res" && frame["id"] == id).unwrap_or_else(|| panic!("no reply to {id}"))
+    }
+
+    /// Drains frame after frame until one `wanted` arrives; other `res` frames are kept for [`Live::reply_to`].
+    fn frame_where(&mut self, wanted: impl Fn(&Value) -> bool) -> Option<Value> {
         let until = Instant::now() + Duration::from_secs(30);
         while Instant::now() < until {
             self.picore.drain(&mut self.app, &egui::Context::default());
             match self.socket.read() {
                 Ok(Message::Text(text)) => {
                     let frame: Value = serde_json::from_str(text.as_str()).unwrap();
-                    if frame["t"] == "res" && frame["id"] == id {
-                        return frame;
+                    if wanted(&frame) {
+                        return Some(frame);
                     }
                     if frame["t"] == "progress" {
                         self.progress.push(frame);
+                    } else if frame["t"] == "res" {
+                        self.early.push(frame);
                     }
                 }
                 Ok(_) => {}
@@ -478,7 +538,27 @@ impl Live {
                 Err(error) => panic!("{error}"),
             }
         }
-        panic!("no reply to {id}");
+        None
+    }
+
+    /// What pi-core hears when it asks after the request `of` (a `receipt`): its outcome.
+    fn receipt(&mut self, of: &str) -> String {
+        static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let ask = format!("q-{of}-{}", ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        self.send(json!({"t": "receipt", "id": ask, "of": of}));
+        let answer = self.frame_where(|frame| frame["t"] == "receipt_res" && frame["id"] == ask.as_str()).expect("no receipt_res");
+        answer["outcome"].as_str().unwrap().to_owned()
+    }
+
+    /// pi-core drops the connection; the app connects again, and the new socket is read from here on.
+    fn reconnect(&mut self) {
+        let _ = self.socket.close(None);
+        let _ = self.socket.flush();
+        let (stream, _) = self.listener.accept().unwrap();
+        self.socket = tungstenite::accept(stream).unwrap();
+        let Message::Text(hello) = self.socket.read().unwrap() else { panic!("no hello") };
+        assert!(hello.as_str().contains(r#""t":"hello""#), "{}", hello.as_str());
+        self.socket.get_mut().set_read_timeout(Some(Duration::from_millis(10))).unwrap();
     }
 }
 
@@ -500,6 +580,7 @@ fn an_open_by_link_downloads_off_the_ui_thread_then_opens() {
     assert_eq!(calls.len(), 1, "{calls:?}");
     assert!(calls[0].1.ends_with(LINK) && calls[0].1.starts_with("http://127.0.0.1:"), "joined to the paired server: {}", calls[0].1);
     assert_eq!(left_in(&live.dir), Vec::<PathBuf>::new(), "the downloaded file is gone once opened");
+    assert_eq!(live.receipt("o1"), "applied", "the open after its download settles");
     // The open of an older pi-core still works.
     let data = json!({"name": "Khác.dxf", "data": base64_encode(&bytes)});
     live.send(json!({"t": "req", "id": "o2", "session": "s", "tool": "open", "arguments": data}));
@@ -522,6 +603,7 @@ fn bad_links_and_oversized_files_are_refused_without_any_http_call() {
         live.send(json!({"t": "req", "id": id, "session": "s", "tool": "open", "arguments": args}));
         let reply = live.reply_to(id);
         assert_eq!(reply["error"], "bad_request", "{reply}");
+        assert_eq!(live.receipt(id), "refused");
     }
     assert!(live.pi.calls().is_empty(), "{:?}", live.pi.calls());
     assert_eq!(live.app.session.docs.len(), tabs);
@@ -538,6 +620,7 @@ fn a_403_link_is_an_error_reply_that_says_so() {
     assert_eq!((reply["ok"].clone(), reply["result"]["isError"].clone()), (json!(true), json!(true)), "{reply}");
     assert_eq!(reply["result"]["content"][0]["text"], LINK_REFUSED);
     assert_eq!(left_in(&live.dir), Vec::<PathBuf>::new());
+    assert_eq!(live.receipt("f1"), "refused", "nothing was opened");
     live.picore.disconnect();
 }
 
@@ -563,6 +646,7 @@ fn a_save_over_8_mib_answers_with_its_upload() {
         assert_eq!(s.metadata["window"].len(), 32, "this window");
     }
     assert_eq!(left_in(&live.dir), Vec::<PathBuf>::new(), "the temp file is deleted after the upload");
+    assert_eq!(live.receipt("s1"), "applied", "the upload thread settled it");
     // `inline: true` gets the bytes in the reply, whatever their size.
     live.send(big_docx("s2", OVER_INLINE, true));
     let reply = live.reply_to("s2");
@@ -583,6 +667,7 @@ fn a_failed_save_upload_is_an_error_reply() {
     assert_eq!(reply["result"]["isError"], true, "{}", reply["result"]);
     assert!(reply.get("file").is_none(), "never the bytes inline instead");
     assert_eq!(left_in(&live.dir), Vec::<PathBuf>::new());
+    assert_eq!(live.receipt("s1"), "refused", "a save whose file never went changed nothing");
     live.picore.disconnect();
 }
 
@@ -621,6 +706,7 @@ fn a_slow_download_sends_progress_and_outlives_the_reply_timeout() {
     assert!(asked.elapsed() > SHORT_REPLY * 4, "the download took longer than the reply timeout");
     assert_eq!(reply["ok"], true, "no timeout while the file comes down: {reply}");
     assert!(reply["result"]["isError"].is_null(), "{reply}");
+    assert_eq!(live.receipt("o1"), "applied");
     let progress = std::mem::take(&mut live.progress);
     assert!(progress.len() >= 5, "{progress:?}");
     assert!(progress.iter().all(|frame| frame["id"] == "o1" && frame["total"] == bytes.len()), "{progress:?}");
@@ -669,6 +755,7 @@ fn a_download_past_the_limit_is_an_error_and_leaves_no_file() {
     let reply = live.reply_to("o1");
     assert_eq!(reply["result"]["isError"], true, "{reply}");
     assert_eq!(reply["result"]["content"][0]["text"], TRANSFER_STOPPED);
+    assert_eq!(live.receipt("o1"), "refused", "the watch settled it: nothing was opened");
     assert_eq!(emptied(&live.dir), Vec::<PathBuf>::new(), "the partial download is deleted");
     for _ in 0..20 {
         live.picore.drain(&mut live.app, &egui::Context::default());
@@ -687,6 +774,34 @@ fn an_upload_past_the_limit_is_an_error_and_leaves_no_file() {
     assert_eq!(reply["result"]["isError"], true, "{reply}");
     assert_eq!(reply["result"]["content"][0]["text"], TRANSFER_STOPPED);
     assert!(reply.get("file").is_none());
+    assert_eq!(live.receipt("s1"), "refused", "the watch settled it");
     assert_eq!(emptied(&live.dir), Vec::<PathBuf>::new(), "the temp file is deleted");
+    live.picore.disconnect();
+}
+
+#[test]
+fn progress_settles_nothing_and_a_download_cut_by_a_drop_is_refused() {
+    let bytes = dxf_with_circle();
+    let mut live = live_with("cut-open", slow(bytes.clone(), Duration::from_millis(300)), Duration::from_secs(30), FAST);
+    let tabs = live.app.session.docs.len();
+    let args = json!({"name": "Mặt bằng.dxf", "url": LINK, "size": bytes.len(), "sha256": sha(&bytes)});
+    live.send(json!({"t": "req", "id": "o1", "session": "s", "tool": "open", "arguments": args}));
+    let first = live.frame_where(|frame| frame["t"] == "progress").expect("no progress");
+    assert_eq!(first["id"], "o1");
+    assert_eq!(live.receipt("o1"), "running", "a transfer under way is still running");
+    live.frame_where(|frame| frame["t"] == "progress").expect("no second progress");
+    assert_eq!(live.receipt("o1"), "running", "progress frames settle nothing");
+    live.reconnect();
+    // pi-core gave up on it with the connection: the download stops, the open never runs, and it is refused.
+    let until = Instant::now() + Duration::from_secs(20);
+    let mut outcome = live.receipt("o1");
+    while outcome == "running" && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+        outcome = live.receipt("o1");
+    }
+    assert_eq!(outcome, "refused");
+    assert_eq!(emptied(&live.dir), Vec::<PathBuf>::new(), "the partial download is deleted");
+    assert_eq!(live.app.session.docs.len(), tabs, "nothing opened");
+    assert!(live.early.iter().all(|frame| frame["id"] != "o1"), "no reply on the new connection: {:?}", live.early);
     live.picore.disconnect();
 }

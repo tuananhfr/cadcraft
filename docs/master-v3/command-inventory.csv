@@ -1,0 +1,496 @@
+command,label,menu,aliases,shortcut,input,undoable,transparent,desktop,web,risk,state,test_files
+new,New Drawing...,File > New Drawing...,qnew,Cmd+N,json-only,false,false,available,available,file,implemented,67
+open,Open...,File > Open...,,Cmd+O,json-only,false,false,available,available,file,implemented,54
+close,Close,File > Close,,Cmd+W,json-only,false,false,available,available,file,implemented,40
+closeall,Close All,File > Close All,,,json-only,false,false,available,available,file,implemented,6
+qsave,Save,File > Save,save,Cmd+S,json-only,false,false,available,available,file,implemented,34
+saveas,Save As...,File > Save As...,,Cmd+Shift+S,json-only,false,false,available,available,file,implemented,31
+document.switch,Switch Drawing,,,,json-only,false,false,available,available,read,implemented,16
+document.bytes,Drawing as bytes,,,,json-only,false,false,available,available,read,implemented,9
+script,Run Script...,Tools > Run Script...,scr,,prompts,false,false,available,available,execute,implemented,13
+aliasedit,Command Aliases,Tools > Customize > Edit Command Aliases (PGP)...,,,json-only,false,false,available,available,read,implemented,8
+reinit,Reinitialize,,,,json-only,false,false,available,available,read,implemented,2
+audit,Audit,File > Drawing Utilities > Audit,,,prompts,true,false,available,available,edit,implemented,7
+recover,Recover...,File > Drawing Utilities > Recover...,,,prompts,false,false,available,available,file,implemented,9
+drawingrecovery,Drawing Recovery Manager...,File > Drawing Utilities > Drawing Recovery Manager...,,,json-only,false,false,available,available,file,implemented,2
+u,Undo,Edit > Undo,,Cmd+Z,json-only,false,false,available,available,edit,implemented,63
+undo,Undo,,,,prompts,false,false,available,available,edit,implemented,50
+redo,Redo,Edit > Redo,,Cmd+Shift+Z,json-only,false,false,available,available,edit,implemented,22
+mredo,Redo,,,,prompts,false,false,available,available,edit,implemented,3
+ai.discard,Discard AI Turn,,,,json-only,false,false,available,available,edit,implemented,2
+cutclip,Cut,Edit > Cut,,Cmd+X,prompts,true,false,available,available,edit,implemented,6
+copyclip,Copy,Edit > Copy,,Cmd+C,prompts,false,false,available,available,read,implemented,13
+copybase,Copy with Base Point,Edit > Copy with Base Point,,Cmd+Shift+C,prompts,false,false,available,available,read,implemented,10
+pasteclip,Paste,Edit > Paste,,Cmd+V,prompts,true,false,available,available,edit,implemented,16
+pasteblock,Paste as Block,Edit > Paste as Block,,Cmd+Shift+V,prompts,true,false,available,available,edit,implemented,6
+pasteorig,Paste to Original Coordinates,Edit > Paste to Original Coordinates,,,prompts,true,false,available,available,edit,implemented,4
+pastespec,Paste Special...,Edit > Paste Special...,,,json-only,false,false,available,available,read,implemented,2
+erase.selection,Clear,Edit > Clear,,Delete,json-only,true,false,available,available,edit,implemented,3
+selectall,Select All,Edit > Select All,ai_selall,Cmd+A,json-only,false,false,available,available,read,implemented,12
+ai_deselect,Deselect All,,,,json-only,false,false,available,available,read,implemented,4
+select,Select,,,,prompts,false,false,available,available,read,implemented,18
+qselect,Quick Select...,Edit > Quick Select...,qs,,json-only,false,false,available,available,read,implemented,10
+qselect.info,Quick Select Properties,,,,json-only,false,false,available,available,read,implemented,3
+selectsimilar,Select Similar,,,,prompts,false,false,available,available,read,implemented,5
+isolateobjects,Isolate Objects,Tools > Isolate > Isolate Objects,,,prompts,true,false,available,available,edit,implemented,4
+hideobjects,Hide Objects,Tools > Isolate > Hide Objects,,,prompts,true,false,available,available,edit,implemented,4
+unisolateobjects,End Object Isolation,Tools > Isolate > End Object Isolation,,,json-only,true,false,available,available,edit,implemented,4
+zoom,Zoom,,z,,prompts,false,true,available,available,read,implemented,16
+zoom.realtime,Zoom Realtime,View > Zoom > Realtime,,,prompts,false,true,available,available,read,implemented,2
+zoom.dynamic,Zoom Dynamic,View > Zoom > Dynamic,,,prompts,false,true,available,available,read,implemented,1
+zoom.previous,Zoom Previous,View > Zoom > Previous,,,json-only,false,true,available,available,read,implemented,4
+zoom.window,Zoom Window,View > Zoom > Window,,,prompts,false,true,available,available,read,implemented,1
+zoom.in,Zoom In,View > Zoom > In,,,json-only,false,true,available,available,read,implemented,2
+zoom.out,Zoom Out,View > Zoom > Out,,,json-only,false,true,available,available,read,implemented,1
+zoom.all,Zoom All,View > Zoom > All,,,json-only,false,true,available,available,read,implemented,1
+zoom.extents,Zoom Extents,View > Zoom > Extents,,,json-only,false,true,available,available,read,implemented,6
+zoom.object,Zoom Object,View > Zoom > Object,,,prompts,false,true,available,available,read,implemented,2
+pan,Pan,View > Pan > Realtime,p,,prompts,false,true,available,available,read,implemented,5
+pan.left,Pan Left,View > Pan > Left,,,json-only,false,true,available,available,read,implemented,1
+pan.right,Pan Right,View > Pan > Right,,,json-only,false,true,available,available,read,implemented,1
+pan.up,Pan Up,View > Pan > Up,,,json-only,false,true,available,available,read,implemented,1
+pan.down,Pan Down,View > Pan > Down,,,json-only,false,true,available,available,read,implemented,1
+regen,Regen,View > Regen,re,,json-only,false,false,available,available,read,implemented,8
+regenall,Regen All,View > Regen All,rea,,json-only,false,false,available,available,read,implemented,1
+redraw,Redraw,View > Redraw,r,,json-only,false,true,available,available,read,implemented,2
+view.set,Set View,,,,json-only,false,false,available,available,read,implemented,11
+view.get,Get View,,,,json-only,false,false,available,available,read,implemented,1
+layout.set,Switch Layout,,,,json-only,false,false,available,available,edit,implemented,31
+view,Named Views...,View > Named Views...,v,,prompts,true,false,available,available,edit,implemented,27
+-vports,Viewports,,,,prompts,true,false,available,available,edit,implemented,5
+vports.activate,Set Current Viewport,,,,json-only,false,false,available,available,read,implemented,2
+line,Line,Draw > Line,l,,prompts,true,false,available,available,edit,implemented,256
+pline,Polyline,Draw > Polyline,pl,,prompts,true,false,available,available,edit,implemented,32
+circle,Circle,"Draw > Circle > Center, Radius",c,,prompts,true,false,available,available,edit,implemented,118
+arc,Arc,Draw > Arc > 3 Points,a,,prompts,true,false,available,available,edit,implemented,30
+rectang,Rectangle,Draw > Rectangle,rec rectangle,,prompts,true,false,available,available,edit,implemented,38
+polygon,Polygon,Draw > Polygon,pol,,prompts,true,false,available,available,edit,implemented,5
+ellipse,Ellipse,Draw > Ellipse > Center,el,,prompts,true,false,available,available,edit,implemented,16
+point,Point,Draw > Point > Single Point,po,,prompts,true,false,available,available,edit,implemented,30
+point.multiple,Multiple Point,Draw > Point > Multiple Point,,,prompts,true,false,available,available,edit,implemented,1
+xline,Construction Line,Draw > Construction Line,xl,,prompts,true,false,available,available,edit,implemented,6
+ray,Ray,Draw > Ray,,,prompts,true,false,available,available,edit,implemented,5
+spline,Spline,Draw > Spline > Fit Points,spl,,prompts,true,false,available,available,edit,implemented,20
+donut,Donut,Draw > Donut,do doughnut,,prompts,true,false,available,available,edit,implemented,3
+text,Single Line Text,Draw > Text > Single Line Text,dt dtext,,prompts,true,false,available,available,edit,implemented,131
+mtext,Multiline Text,Draw > Text > Multiline Text...,t mt,,prompts,true,false,available,available,edit,implemented,22
+arc.sce,"Start, Center, End","Draw > Arc > Start, Center, End",,,prompts,true,false,available,available,edit,implemented,2
+arc.sca,"Start, Center, Angle","Draw > Arc > Start, Center, Angle",,,prompts,true,false,available,available,edit,implemented,2
+arc.scl,"Start, Center, Length","Draw > Arc > Start, Center, Length",,,prompts,true,false,available,available,edit,implemented,2
+arc.sea,"Start, End, Angle","Draw > Arc > Start, End, Angle",,,prompts,true,false,available,available,edit,implemented,2
+arc.sed,"Start, End, Direction","Draw > Arc > Start, End, Direction",,,prompts,true,false,available,available,edit,implemented,2
+arc.ser,"Start, End, Radius","Draw > Arc > Start, End, Radius",,,prompts,true,false,available,available,edit,implemented,2
+arc.cse,"Center, Start, End","Draw > Arc > Center, Start, End",,,prompts,true,false,available,available,edit,implemented,2
+arc.csa,"Center, Start, Angle","Draw > Arc > Center, Start, Angle",,,prompts,true,false,available,available,edit,implemented,2
+arc.csl,"Center, Start, Length","Draw > Arc > Center, Start, Length",,,prompts,true,false,available,available,edit,implemented,2
+arc.continue,Continue,Draw > Arc > Continue,,,prompts,true,false,available,available,edit,implemented,2
+circle.cd,"Center, Diameter","Draw > Circle > Center, Diameter",,,prompts,true,false,available,available,edit,implemented,2
+circle.2p,2 Points,Draw > Circle > 2 Points,,,prompts,true,false,available,available,edit,implemented,2
+circle.3p,3 Points,Draw > Circle > 3 Points,,,prompts,true,false,available,available,edit,implemented,2
+circle.ttr,"Tan, Tan, Radius","Draw > Circle > Tan, Tan, Radius",,,prompts,true,false,available,available,edit,implemented,2
+circle.ttt,"Tan, Tan, Tan","Draw > Circle > Tan, Tan, Tan",,,prompts,true,false,available,available,edit,implemented,2
+ellipse.axis,"Axis, End","Draw > Ellipse > Axis, End",,,prompts,true,false,available,available,edit,implemented,2
+ellipse.arc,Elliptical Arc,Draw > Ellipse > Arc,,,prompts,true,false,available,available,edit,implemented,2
+divide,Divide,Draw > Point > Divide,div,,prompts,true,false,available,available,edit,implemented,5
+measure,Measure,Draw > Point > Measure,me,,prompts,true,false,available,available,edit,implemented,2
+revcloud,Rectangular,Draw > Revision Cloud > Rectangular,,,prompts,true,false,available,available,edit,implemented,7
+revcloud.polygonal,Polygonal,Draw > Revision Cloud > Polygonal,,,prompts,true,false,available,available,edit,implemented,2
+revcloud.freehand,Freehand,Draw > Revision Cloud > Freehand,,,prompts,true,false,available,available,edit,implemented,2
+wipeout,Wipeout,Draw > Wipeout,,,prompts,true,false,available,available,edit,implemented,4
+3dpoly,3D Polyline,Draw > 3D Polyline,3p,,prompts,true,false,available,available,edit,implemented,4
+helix,Helix,Draw > Helix,,,prompts,true,false,available,available,edit,implemented,4
+spline.cv,Control Vertices,Draw > Spline > Control Vertices,,,prompts,true,false,available,available,edit,implemented,2
+centermark,Center Mark,Draw > Center Mark,,,prompts,true,false,available,available,edit,implemented,3
+centerline,Center Line,Draw > Center Line,,,prompts,true,false,available,available,edit,implemented,3
+mline,Multiline,Draw > Multiline,ml,,prompts,true,false,available,available,edit,implemented,8
+mlstyle,Multiline Style...,Format > Multiline Style...,,,json-only,true,false,available,available,edit,implemented,1
+mledit,Multiline...,Modify > Object > Multiline...,-mledit,,prompts,true,false,available,available,edit,implemented,1
+breakline,Break-line Symbol,Tools > Express Tools > Break-line Symbol,,,prompts,true,false,available,available,edit,implemented,1
+dimlinear,Linear,Dimension > Linear,dli dimlin,,prompts,true,false,available,available,edit,implemented,23
+dimaligned,Aligned,Dimension > Aligned,dal dimali,,prompts,true,false,available,available,edit,implemented,6
+dimradius,Radius,Dimension > Radius,dra dimrad,,prompts,true,false,available,available,edit,implemented,7
+dimdiameter,Diameter,Dimension > Diameter,ddi dimdia,,prompts,true,false,available,available,edit,implemented,5
+dimangular,Angular,Dimension > Angular,dan dimang,,prompts,true,false,available,available,edit,implemented,6
+dimarc,Arc Length,Dimension > Arc Length,dar,,prompts,true,false,available,available,edit,implemented,3
+dimordinate,Ordinate,Dimension > Ordinate,dor dimord,,prompts,true,false,available,available,edit,implemented,3
+dimcontinue,Continue,Dimension > Continue,dco dimcont,,prompts,true,false,available,available,edit,implemented,4
+dimbaseline,Baseline,Dimension > Baseline,dba dimbase,,prompts,true,false,available,available,edit,implemented,4
+qdim,Quick Dimension,Dimension > Quick Dimension,,,prompts,true,false,available,available,edit,implemented,6
+dim,Dimension,Dimension > Dimension,,,prompts,true,false,available,available,edit,implemented,7
+mleader,Multileader,Dimension > Multileader,mld,,prompts,true,false,available,available,edit,implemented,11
+leader,Leader,,lead,,prompts,true,false,available,available,edit,implemented,10
+dimstyle.update,Update,Dimension > Update,,,prompts,true,false,available,available,edit,implemented,1
+dimoverride,Override,Dimension > Override,dov dimover,,prompts,true,false,available,available,edit,implemented,4
+dimreassociate,Reassociate Dimensions,Dimension > Reassociate Dimensions,dre,,prompts,true,false,available,available,edit,implemented,4
+dimdisassociate,Disassociate Dimensions,,dda,,prompts,true,false,available,available,edit,implemented,2
+dimtedit.home,Home,Dimension > Align Text > Home,,,json-only,true,false,available,available,edit,implemented,2
+dimtedit.angle,Angle,Dimension > Align Text > Angle,,,prompts,true,false,available,available,edit,implemented,3
+dimtedit.left,Left,Dimension > Align Text > Left,,,json-only,true,false,available,available,edit,implemented,2
+dimtedit.center,Center,Dimension > Align Text > Center,,,json-only,true,false,available,available,edit,implemented,1
+dimtedit.right,Right,Dimension > Align Text > Right,,,json-only,true,false,available,available,edit,implemented,1
+dimtedit,Dimension Text Edit,,dimted,,prompts,true,false,available,available,edit,implemented,4
+dimspace,Dimension Space,Dimension > Dimension Space,,,prompts,true,false,available,available,edit,implemented,3
+dimedit,Dimension Edit,,ded dimed,,prompts,true,false,available,available,edit,implemented,1
+dimedit.oblique,Oblique,Dimension > Oblique,,,prompts,true,false,available,available,edit,implemented,1
+dimjogged,Jogged,Dimension > Jogged,djo jog,,prompts,true,false,available,available,edit,implemented,1
+dimjogline,Jogged Linear,Dimension > Jogged Linear,djl,,prompts,true,false,available,available,edit,implemented,1
+dimbreak,Dimension Break,Dimension > Dimension Break,,,prompts,true,false,available,available,edit,implemented,1
+diminspect,Inspection,Dimension > Inspection,,,prompts,true,false,available,available,edit,implemented,1
+arch.apply,Architectural Batch,,,,json-only,true,false,available,available,edit,implemented,23
+drawing.check,Check Drawing,,,,json-only,false,false,available,available,read,implemented,10
+drawing.basis_extract,Extract Design Basis,,,,json-only,false,false,available,available,read,implemented,3
+drawing.detect,Detect in Drawing,,,,json-only,false,false,available,available,read,implemented,5
+standard.apply,Apply Drafting Standard,,,,json-only,true,false,available,available,edit,implemented,3
+sheet.make,Make Sheet,,,,json-only,true,false,available,available,edit,implemented,1
+mleaderedit,Edit Multileader,,,,prompts,true,false,available,available,edit,implemented,4
+mleaderedit.add,Add Leader,Modify > Object > Multileader > Add Leader,,,prompts,true,false,available,available,edit,implemented,2
+mleaderedit.remove,Remove Leader,Modify > Object > Multileader > Remove Leader,,,prompts,true,false,available,available,edit,implemented,3
+mleaderalign,Align Multileaders,Modify > Object > Multileader > Align,mleadera,,prompts,true,false,available,available,edit,implemented,3
+mleadercollect,Collect Multileaders,Modify > Object > Multileader > Collect,mleaderc,,prompts,true,false,available,available,edit,implemented,2
+scalelistedit,Scale List...,Format > Scale List...,-scalelistedit,,prompts,true,false,available,available,edit,implemented,1
+objectscale,Add/Delete Scales...,Modify > Annotative Object Scale > Add/Delete Scales...,-objectscale,,prompts,true,false,available,available,edit,implemented,1
+aiobjectscaleadd,Add Current Scale,Modify > Annotative Object Scale > Add Current Scale,,,prompts,true,false,available,available,edit,implemented,1
+aiobjectscaleremove,Delete Current Scale,Modify > Annotative Object Scale > Delete Current Scale,,,prompts,true,false,available,available,edit,implemented,1
+annoreset,Synchronize Multiple-scale Positions,Modify > Annotative Object Scale > Synchronize Multiple-scale Positions,,,prompts,true,false,available,available,edit,implemented,1
+annoupdate,Annotative Update,,,,prompts,true,false,available,available,edit,implemented,1
+annovisible.current,Current Scale Only,View > Show Annotative Objects > Current Scale Only,,,json-only,true,false,available,available,edit,implemented,2
+annovisible.all,All Scales,View > Show Annotative Objects > All Scales,,,json-only,true,false,available,available,edit,implemented,1
+annovisible.toggle,Annotation Visibility,,,,json-only,true,false,available,available,edit,implemented,5
+hatch,Hatch...,Draw > Hatch...,h bh -hatch,,prompts,true,false,available,available,edit,implemented,45
+gradient,Gradient...,Draw > Gradient...,gd,,prompts,true,false,available,available,edit,implemented,7
+boundary,Boundary...,Draw > Boundary...,bo bpoly,,prompts,true,false,available,available,edit,implemented,20
+region,Region,Draw > Region,reg,,json-only,true,false,available,available,edit,implemented,23
+hatchedit,Hatch Edit,Modify > Object > Hatch...,he -hatchedit,,prompts,true,false,available,available,edit,implemented,9
+hatchpick,Hatch Pick,,,,prompts,false,false,available,available,read,implemented,4
+aipick,Point for AI,,,,prompts,false,false,available,available,read,implemented,3
+overkill,Delete Duplicate Objects,Modify > Delete Duplicate Objects,-overkill,,prompts,true,false,available,available,edit,implemented,1
+block,Make...,Draw > Block > Make...,b bl bmake,,prompts,true,false,available,available,edit,implemented,113
+-block,Create Block,,-b,,prompts,true,false,available,available,edit,implemented,4
+insert,Block...,Insert > Block...,i -insert ddinsert,,prompts,true,false,available,available,edit,implemented,74
+attdef,Define Attributes...,Draw > Block > Define Attributes...,att -attdef,,prompts,true,false,available,available,edit,implemented,29
+blockreplace,Replace Block,Modify > Block > Replace Block,,,prompts,true,false,available,available,edit,implemented,3
+attedit,Single...,Modify > Object > Attribute > Single...,ate eattedit,,prompts,true,false,available,available,edit,implemented,9
+-attedit,Global,Modify > Object > Attribute > Global,-ate atte,,prompts,true,false,available,available,edit,implemented,3
+wblock,Write Block,,w,,json-only,true,false,available,available,file,implemented,8
+base,Base,Draw > Block > Base,,,json-only,true,false,available,available,edit,implemented,85
+blocks.dynamic,Dynamic Block Data,,,,json-only,false,false,available,available,read,implemented,2
+blocks.reference,Dynamic Block Reference,,,,json-only,false,false,available,available,read,implemented,4
+blocks.reference.set,Set Dynamic Property,,,,json-only,true,false,available,available,edit,implemented,4
+blocks.reference.grips,Dynamic Block Grips,,,,json-only,false,false,available,available,read,implemented,4
+blocks.reference.grip,Drag Dynamic Grip,,,,json-only,true,false,available,available,edit,implemented,2
+purge,Purge,,pu -purge,,prompts,true,false,available,available,edit,implemented,10
+purge.list,Purgeable Objects,,,,json-only,false,false,available,available,read,implemented,3
+blocks.list,List Blocks,,,,json-only,false,false,available,available,read,implemented,4
+battman,Block Attribute Manager...,Modify > Object > Attribute > Block Attribute Manager...,,,prompts,true,false,available,available,edit,implemented,4
+attdisp,Attribute Display,,,,prompts,true,false,available,available,edit,implemented,4
+attsync,Synchronize Attributes,Modify > Object > Attribute > Synchronize Attributes,,,prompts,true,false,available,available,edit,implemented,6
+burst,Explode Attributes to Text,Tools > Express Tools > Explode Attributes to Text,,,prompts,true,false,available,available,edit,implemented,1
+xclip,Clip Block Reference,Modify > Clip > Xref,,,prompts,true,false,available,available,edit,implemented,1
+dataextraction,Data Extraction...,Tools > Data Extraction...,dx,,prompts,true,false,available,available,file,implemented,4
+eattext,Data Extraction...,,,,prompts,true,false,available,available,file,implemented,4
+xattach,DWG Reference...,Insert > DWG Reference...,xa,,prompts,true,false,available,unsupported,file,implemented,7
+xref,Reference Manager,Window > Reference Manager,xr externalreferences,,json-only,false,false,available,available,file,implemented,20
+-xref,External References,,-xr,,prompts,true,false,available,available,file,implemented,8
+xbind,Bind...,Modify > Object > External Reference > Bind...,-xbind xb -xb,,prompts,true,false,available,available,edit,implemented,3
+xopen,Open Xref,Tools > Open Xref,,,prompts,false,false,available,unsupported,file,implemented,5
+refedit,Edit Reference In-Place,Tools > Xref and Block In-place Editing > Edit Reference In-Place,,,prompts,true,false,available,available,edit,implemented,3
+refset,Working Set,Tools > Xref and Block In-place Editing > Add to Working Set,,,prompts,true,false,available,available,edit,implemented,1
+refclose,Save Reference Edits,Tools > Xref and Block In-place Editing > Save Reference Edits,,,prompts,true,false,available,available,edit,implemented,1
+bedit,Block Editor,Tools > Block Editor,be -bedit,,prompts,false,false,available,available,read,implemented,14
+bsave,Save Block,,,,json-only,false,false,available,available,edit,implemented,7
+bsaveas,Save Block As,,,,prompts,false,false,available,available,edit,implemented,5
+bclose,Close Block Editor,,,,prompts,false,false,available,available,edit,implemented,8
+bparameter,Parameter,Tools > Block Authoring > Parameter,param -bparameter,,prompts,true,false,available,available,edit,implemented,3
+baction,Action,Tools > Block Authoring > Action,ac -baction,,prompts,true,false,available,available,edit,implemented,2
+bvstate,Visibility States,Tools > Block Authoring > Visibility States,bvs -bvstate,,prompts,true,false,available,available,edit,implemented,1
+bvhide,Make Invisible,Tools > Block Authoring > Make Invisible,,,prompts,true,false,available,available,edit,implemented,1
+bvshow,Make Visible,Tools > Block Authoring > Make Visible,,,prompts,true,false,available,available,edit,implemented,1
+erase,Erase,Modify > Erase,e delete,,prompts,true,false,available,available,edit,implemented,52
+move,Move,Modify > Move,m,,prompts,true,false,available,available,edit,implemented,56
+copy,Copy,Modify > Copy,co cp,,prompts,true,false,available,available,edit,implemented,35
+rotate,Rotate,Modify > Rotate,ro,,prompts,true,false,available,available,edit,implemented,18
+scale,Scale,Modify > Scale,sc,,prompts,true,false,available,available,edit,implemented,75
+mirror,Mirror,Modify > Mirror,mi,,prompts,true,false,available,available,edit,implemented,14
+stretch,Stretch,Modify > Stretch,s,,prompts,true,false,available,available,edit,implemented,14
+offset,Offset,Modify > Offset,o,,prompts,true,false,available,available,edit,implemented,27
+trim,Trim,Modify > Trim,tr,,prompts,true,false,available,available,edit,implemented,8
+extend,Extend,Modify > Extend,ex,,prompts,true,false,available,available,edit,implemented,9
+fillet,Fillet,Modify > Fillet,f,,prompts,true,false,available,available,edit,implemented,8
+chamfer,Chamfer,Modify > Chamfer,cha,,prompts,true,false,available,available,edit,implemented,5
+explode,Explode,Modify > Explode,x,,prompts,true,false,available,available,edit,implemented,21
+break,Break,Modify > Break,br,,prompts,true,false,available,available,edit,implemented,7
+breakatpoint,Break At Point,Modify > Break At Point,,,json-only,true,false,available,available,edit,implemented,2
+join,Join,Modify > Join,j,,prompts,true,false,available,available,edit,implemented,9
+draworder,Draw Order,,dr,,prompts,true,false,available,available,edit,implemented,2
+draworder.front,Bring to Front,Tools > Draw Order > Bring to Front,,,prompts,true,false,available,available,edit,implemented,4
+draworder.back,Send to Back,Tools > Draw Order > Send to Back,,,prompts,true,false,available,available,edit,implemented,4
+draworder.above,Bring Above Objects,Tools > Draw Order > Bring Above Objects,,,prompts,true,false,available,available,edit,implemented,2
+draworder.under,Send Under Objects,Tools > Draw Order > Send Under Objects,,,prompts,true,false,available,available,edit,implemented,2
+texttofront,Bring Annotations to Front,,,,prompts,true,false,available,available,edit,implemented,1
+texttofront.text,Text Objects Only,Tools > Draw Order > Bring Annotations to Front > Text Objects Only,,,json-only,true,false,available,available,edit,implemented,0
+texttofront.dimensions,Dimension Objects Only,Tools > Draw Order > Bring Annotations to Front > Dimension Objects Only,,,json-only,true,false,available,available,edit,implemented,1
+texttofront.leaders,Leaders Only,Tools > Draw Order > Bring Annotations to Front > Leaders Only,,,json-only,true,false,available,available,edit,implemented,0
+texttofront.all,All Annotation Objects,Tools > Draw Order > Bring Annotations to Front > All Annotation Objects,,,json-only,true,false,available,available,edit,implemented,0
+hatchtoback,Send Hatches to Back,Tools > Draw Order > Send Hatches to Back,,,json-only,true,false,available,available,edit,implemented,1
+array,Array,,ar,,prompts,true,false,available,available,edit,implemented,8
+arrayrect,Rectangular Array,Modify > Array > Rectangular Array,,,prompts,true,false,available,available,edit,implemented,8
+arraypolar,Polar Array,Modify > Array > Polar Array,,,prompts,true,false,available,available,edit,implemented,4
+arrayedit,Edit Array,Modify > Object > Array,,,prompts,true,false,available,available,edit,implemented,1
+arrayclose,Close Array Editing,,,,prompts,true,false,available,available,edit,implemented,1
+pedit,Polyline,Modify > Object > Polyline,pe,,prompts,true,false,available,available,edit,implemented,6
+splinedit,Spline,Modify > Object > Spline,spe,,prompts,true,false,available,available,edit,implemented,6
+lengthen,Lengthen,Modify > Lengthen,len,,prompts,true,false,available,available,edit,implemented,5
+align,Align,Modify > 3D Operations > Align,al,,prompts,true,false,available,available,edit,implemented,8
+blend,Blend,Modify > Blend,blendcurves,,prompts,true,false,available,available,edit,implemented,2
+reverse,Reverse,,,,prompts,true,false,available,available,edit,implemented,5
+ncopy,Copy Nested Objects,Modify > Copy Nested Objects,,,prompts,true,false,available,available,edit,implemented,2
+mocoro,Move/Copy/Rotate,Tools > Express Tools > Move/Copy/Rotate,,,prompts,true,false,available,available,edit,implemented,2
+chspace,Change Space,Modify > Change Space,,,prompts,true,false,available,available,edit,implemented,2
+flatten,Flatten Objects,Modify > Flatten Objects,,,prompts,true,false,available,available,edit,implemented,3
+arraypath,Path Array,Modify > Array > Path Array,,,prompts,true,false,available,available,edit,implemented,5
+textedit,Edit Text...,Modify > Object > Edit Text...,ed ddedit,,prompts,true,false,available,available,edit,implemented,7
+group,Group,Tools > Group,g,,prompts,true,false,available,available,edit,implemented,18
+ungroup,Ungroup,Tools > Ungroup,,,prompts,true,false,available,available,edit,implemented,2
+groupedit,Group Edit,,,,prompts,true,false,available,available,edit,implemented,1
+groups.list,List Groups,,,,json-only,false,false,available,available,read,implemented,3
+-group,Group Options,,-g,,prompts,true,false,available,available,edit,implemented,2
+pickstyle,Group Selection,,,Cmd+Shift+A,prompts,false,true,available,available,read,implemented,8
+grip.move,Grip Stretch,,,,json-only,true,false,available,available,edit,implemented,2
+grip.stretch,Grip Stretch,,,,json-only,true,false,available,available,edit,implemented,3
+grip.rotate,Grip Rotate,,,,json-only,true,false,available,available,edit,implemented,2
+grip.scale,Grip Scale,,,,json-only,true,false,available,available,edit,implemented,2
+grip.mirror,Grip Mirror,,,,json-only,true,false,available,available,edit,implemented,2
+grip.option,Grip Option,,,,json-only,true,false,available,available,edit,implemented,1
+grip,Grip Edit,,,,prompts,true,false,available,available,edit,implemented,7
+compare,Compare Drawings...,Tools > Compare Drawings...,,,prompts,false,false,available,available,file,implemented,3
+compare.next,Next Change,,,,json-only,false,false,available,available,read,implemented,3
+compare.previous,Previous Change,,,,json-only,false,false,available,available,read,implemented,3
+compareclose,Close Comparison,,,,json-only,false,false,available,available,read,implemented,3
+layer,Layers,Format > Layers,la layers -layer,,prompts,true,false,available,available,edit,implemented,54
+layer.new,New Layer,,,,json-only,true,false,available,available,edit,implemented,36
+layer.set,Set Layer Properties,,,,json-only,true,false,available,available,edit,implemented,16
+layer.current,Make Current,Format > Layer Tools > Make Current,clayer,,json-only,true,false,available,available,edit,implemented,16
+layer.delete,Delete Layer,,,,json-only,true,false,available,available,edit,implemented,3
+laymcur,Make Object's Layer Current,,,,json-only,true,false,available,available,edit,implemented,3
+laymch,Layer Match,Format > Layer Tools > Layer Match,,,json-only,true,false,available,available,edit,implemented,2
+laycur,Change to Current Layer,Format > Layer Tools > Change to Current Layer,,,prompts,true,false,available,available,edit,implemented,2
+layiso,Isolate Layer,Format > Layer Tools > Isolate Layer,,,json-only,true,false,available,available,edit,implemented,3
+layuniso,Unisolate Layer,Format > Layer Tools > Unisolate Layer,,,json-only,true,false,available,available,edit,implemented,2
+layfrz,Freeze Layer,Format > Layer Tools > Freeze Layer,,,prompts,true,false,available,available,edit,implemented,5
+layoff,Layer Off,Format > Layer Tools > Layer Off,,,prompts,true,false,available,available,edit,implemented,6
+laylck,Lock Layer,Format > Layer Tools > Lock Layer,,,prompts,true,false,available,available,edit,implemented,4
+layulk,Unlock Layer,Format > Layer Tools > Unlock Layer,,,prompts,true,false,available,available,edit,implemented,3
+layon,Turn All Layers On,,,,json-only,true,false,available,available,edit,implemented,2
+laythw,Thaw All Layers,,,,json-only,true,false,available,available,edit,implemented,2
+layerp,Previous Layer,Format > Layer Tools > Previous Layer,,,json-only,true,false,available,available,edit,implemented,3
+layerstate.save,Save Layer State,Format > Layer States Manager...,,,json-only,true,false,available,available,edit,implemented,3
+layerstate.restore,Restore Layer State,,,,json-only,true,false,available,available,edit,implemented,3
+layerstate.list,List Layer States,,,,json-only,false,false,available,available,read,implemented,2
+layerstate.delete,Delete Layer State,,,,json-only,true,false,available,available,edit,implemented,3
+layerstate.rename,Rename Layer State,,,,json-only,true,false,available,available,edit,implemented,2
+laymrg,Layer Merge,Format > Layer Tools > Layer Merge,,,prompts,true,false,available,available,edit,implemented,2
+laydel,Layer Delete,Format > Layer Tools > Layer Delete,,,prompts,true,false,available,available,edit,implemented,2
+layout,Layout,,lo,,prompts,true,false,available,available,edit,implemented,51
+layout.new,New Layout,Insert > Layout > New Layout,,,prompts,true,false,available,available,edit,implemented,7
+layout.delete,Delete Layout,,,,json-only,true,false,available,available,edit,implemented,1
+layout.rename,Rename Layout,,,,json-only,true,false,available,available,edit,implemented,2
+layout.copy,Copy Layout,,,,json-only,true,false,available,available,edit,implemented,1
+layout.import,Layout from Template...,Insert > Layout > Layout from Template...,,,json-only,true,false,available,available,edit,implemented,4
+layout.list,List Layouts,,,,json-only,false,false,available,available,read,implemented,3
+mview,Viewports,,mv,,prompts,true,false,available,available,edit,implemented,9
+mview.polygonal,Polygonal Viewport,View > Viewports > Polygonal Viewport,,,prompts,true,false,available,available,edit,implemented,3
+vpclip,Clip Viewport,Modify > Clip > Viewport,,,prompts,true,false,available,available,edit,implemented,4
+vports,New Viewports...,View > Viewports > New Viewports...,,,prompts,true,false,available,available,edit,implemented,6
+vports.1,1 Viewport,View > Viewports > 1 Viewport,,,prompts,true,false,available,available,edit,implemented,4
+vports.2,2 Viewports,View > Viewports > 2 Viewports,,,prompts,true,false,available,available,edit,implemented,4
+vports.3,3 Viewports,View > Viewports > 3 Viewports,,,prompts,true,false,available,available,edit,implemented,5
+vports.4,4 Viewports,View > Viewports > 4 Viewports,,,prompts,true,false,available,available,edit,implemented,3
+viewport.set,Viewport Properties,,,,json-only,true,false,available,available,edit,implemented,9
+vplayer,Viewport Layer Freeze,,,,prompts,true,false,available,available,edit,implemented,5
+pagesetup,Page Setup Manager...,File > Page Setup Manager...,,,json-only,true,false,available,available,edit,implemented,10
+plot,Print...,File > Print...,print,Cmd+P,json-only,false,false,available,available,file,implemented,30
+-plot,Plot (command line),,,,prompts,true,false,available,available,edit,implemented,3
+exportpdf,Export to PDF...,File > Export to PDF...,,,json-only,false,false,available,available,file,implemented,11
+mspace,Model Space (in viewport),,ms,,json-only,false,false,available,available,read,implemented,12
+pspace,Paper Space,,ps,,json-only,false,false,available,available,read,implemented,10
+plotstyle,Plot Style...,Format > Plot Style...,,,json-only,true,false,available,available,edit,implemented,5
+stylesmanager,Plot Style Manager...,File > Plot Styles...,,,json-only,true,false,available,available,edit,implemented,6
+plotwindow,Plot Window,,,,prompts,false,false,available,available,read,implemented,5
+plottermanager,Plotter Manager...,File > Plotter Manager...,,,prompts,false,false,available,available,read,implemented,5
+-plottermanager,Plotter Manager,,,,prompts,false,false,available,available,read,implemented,2
+import,Import...,File > Import...,imp,,json-only,true,false,available,available,file,implemented,15
+export,Export...,File > Export...,exp,,json-only,false,false,available,available,file,implemented,13
+preview,Plot Preview,File > Plot Preview,pre,,json-only,false,false,available,available,read,implemented,13
+publish,Batch Publish...,File > Batch Publish...,,,json-only,false,false,available,available,file,implemented,11
+pdfbook,Sheet Books to PDF...,File > Sheet Books to PDF...,printpdf pdfb,,json-only,false,false,available,available,file,implemented,5
+attach,Attach,,,,json-only,false,false,available,available,file,stub,9
+share,Share,,,,json-only,false,false,available,available,file,stub,3
+3dorbit,Orbit,,3do orbit,,json-only,false,false,available,available,read,stub,4
+ubplot,Quick Plot...,File > Quick Plot...,ubp,,prompts,false,false,available,available,file,implemented,12
+kcsplotter,KCS Plotter,,kp,,prompts,false,false,available,available,file,implemented,3
+kcsarea,KCS Plot Area,,kl,,prompts,true,false,available,available,edit,implemented,2
+ubplot.approve,Approve Plot Warnings,,,,json-only,false,false,available,available,edit,implemented,14
+ubplot.compare,Compare Plot Plans,,,,json-only,false,false,available,available,read,implemented,3
+ubplot.folder,Publish Plot Frames,,,,json-only,false,false,available,available,file,implemented,7
+ubplot.jobs,Plot Jobs,,,,json-only,false,false,available,available,file,implemented,7
+ubplot.printers,Printers,,,,json-only,false,false,available,available,read,implemented,2
+ubplot.profile,Print Profile,,,,json-only,false,false,available,available,file,implemented,4
+ubplot.publish,Publish Plot Frames,,,,json-only,false,false,available,available,file,implemented,18
+ubplot.report,Plot Sheet Report,,,,json-only,false,false,available,available,file,implemented,2
+ubplot.scan,Scan Plot Frames,,,,json-only,false,false,available,available,read,implemented,24
+ubplot.templates,Plot Frame Templates,,,,json-only,false,false,available,available,read,implemented,7
+properties,Properties,Modify > Properties,pr props ch mo,,json-only,false,false,available,available,read,implemented,33
+properties.set,Set Properties,,,,json-only,true,false,available,available,edit,implemented,19
+matchprop,Match Properties,Modify > Match Properties,ma painter,,prompts,true,false,available,available,edit,implemented,3
+color,Color...,Format > Color...,col colour -color,,prompts,true,false,available,available,edit,implemented,38
+change,Change,,-ch,,prompts,true,false,available,available,edit,implemented,4
+chprop,Change Properties,,,,prompts,true,false,available,available,edit,implemented,1
+linetype,Linetype...,Format > Linetype...,lt ltype,,json-only,true,false,available,available,edit,implemented,27
+hatch.patterns,Hatch Patterns,,,,json-only,false,false,available,available,read,implemented,7
+-linetype,Linetype,,,,prompts,true,false,available,available,edit,implemented,4
+lweight,Lineweight...,Format > Lineweight...,lw lineweight,,json-only,true,false,available,available,edit,implemented,6
+ltscale,Linetype Scale,,lts,,prompts,true,false,available,available,edit,implemented,11
+units,Units...,Format > Units...,un,,json-only,true,false,available,available,edit,implemented,19
+limits,Drawing Limits,Format > Drawing Limits,,,json-only,true,false,available,available,edit,implemented,5
+style,Text Style...,Format > Text Style...,st,,json-only,true,false,available,available,edit,implemented,41
+-style,Text Style,,,,prompts,true,false,available,available,edit,implemented,2
+style.list,List Text Styles,,,,json-only,false,false,available,available,read,implemented,5
+style.rename,Rename Text Style,,,,json-only,true,false,available,available,edit,implemented,2
+style.delete,Delete Text Style,,,,json-only,true,false,available,available,edit,implemented,4
+style.current,Set Current Text Style,,,,json-only,true,false,available,available,edit,implemented,7
+dimstyle,Dimension Style...,Format > Dimension Style...,d dst ddim,,json-only,true,false,available,available,edit,implemented,27
+-dimstyle,Dimension Style,,,,prompts,true,false,available,available,edit,implemented,2
+dimstyle.dimension,Dimension Style...,Dimension > Dimension Style...,,,json-only,true,false,available,available,edit,implemented,2
+dimstyle.list,List Dimension Styles,,,,json-only,false,false,available,available,read,implemented,5
+dimstyle.rename,Rename Dimension Style,,,,json-only,true,false,available,available,edit,implemented,2
+dimstyle.delete,Delete Dimension Style,,,,json-only,true,false,available,available,edit,implemented,2
+dimstyle.current,Set Current Dimension Style,,,,json-only,true,false,available,available,edit,implemented,6
+dimstyle.overrides,Dimension Style Overrides,,,,json-only,true,false,available,available,edit,implemented,3
+dimstyle.override,Dimension Style Override,,,,json-only,true,false,available,available,edit,implemented,2
+tablestyle,Table Style...,Format > Table Style...,ts,,json-only,true,false,available,available,edit,implemented,9
+mleaderstyle,Multileader Style...,Format > Multileader Style...,mls,,json-only,true,false,available,available,edit,implemented,9
+ddptype,Point Style...,Format > Point Style...,ptype,,json-only,true,false,available,available,edit,implemented,4
+rename,Rename...,Format > Rename...,ren -rename,,prompts,true,false,available,available,edit,implemented,13
+dist,Distance,Tools > Inquiry > Distance,di,,prompts,false,true,available,available,read,implemented,12
+id,ID Point,Tools > Inquiry > ID Point,,,prompts,false,true,available,available,read,implemented,108
+list,List,Tools > Inquiry > List,li ls,,prompts,false,false,available,available,read,implemented,26
+area,Area,Tools > Inquiry > Area,aa,,prompts,false,false,available,available,read,implemented,29
+time,Time,Tools > Inquiry > Time,,,json-only,false,false,available,available,read,implemented,2
+status,Status,Tools > Inquiry > Status,,,json-only,false,false,available,available,read,implemented,40
+drawing.inspect,Inspect Drawing,,,,json-only,false,false,available,available,read,implemented,11
+entities,Query Entities,,,,json-only,false,false,available,available,read,implemented,54
+drawing.profile,Profile Drawing,,,,json-only,false,false,available,available,read,implemented,4
+drawing.query,Query Drawing,,,,json-only,false,false,available,available,read,implemented,4
+drawing.locate,Locate in Drawing,,,,json-only,false,false,available,available,read,implemented,3
+drawing.goto,Go To Objects,,,,json-only,false,false,available,available,read,implemented,2
+session.events,Session Events,,,,json-only,false,false,available,available,read,implemented,2
+takeoff.selection,Take Off Selection,,,,json-only,false,false,available,available,read,implemented,2
+shapes,Analyze Shapes,,,,json-only,false,false,available,available,read,implemented,3
+texts,Query Texts,,,,json-only,false,false,available,available,read,implemented,3
+countlist,Count List,,,,json-only,false,false,available,available,read,implemented,3
+counttable,Count Table,,,,prompts,true,false,available,available,edit,implemented,1
+count,Count,Tools > Count,,,prompts,false,false,available,available,read,implemented,39
+union,Union,Modify > Solid Editing > Union,uni,,prompts,true,false,available,available,edit,implemented,2
+subtract,Subtract,Modify > Solid Editing > Subtract,su,,prompts,true,false,available,available,edit,implemented,2
+intersect,Intersect,Modify > Solid Editing > Intersect,in,,prompts,true,false,available,available,edit,implemented,2
+massprop,Region/Mass Properties,Tools > Inquiry > Region/Mass Properties,,,prompts,false,false,available,available,read,implemented,4
+field,Field,Insert > Field...,,,prompts,true,false,available,available,edit,implemented,9
+updatefield,Update Fields,Tools > Update Fields,,,json-only,true,false,available,available,edit,implemented,1
+ucs,UCS,Tools > New UCS,,,prompts,true,false,available,available,edit,implemented,12
+ucsicon,UCS Icon,,,,prompts,true,true,available,available,edit,implemented,4
+imageattach,Attach Image,Insert > Raster Image Reference...,IAT,,prompts,true,false,available,available,edit,implemented,5
+calibrate,Calibrate,,,,prompts,true,false,available,available,edit,implemented,1
+underlay,Underlay,,,,prompts,true,false,available,available,edit,implemented,5
+pdfimport,PDF Import,,,,prompts,true,false,available,available,edit,implemented,3
+ortho,Ortho Mode,,,F8,json-only,false,true,available,available,read,implemented,11
+grid,Grid Display,,,F7,json-only,false,true,available,available,read,implemented,34
+snap,Snap Mode,,,F9,json-only,false,true,available,available,read,implemented,13
+polar,Polar Tracking,,,F10,json-only,false,true,available,available,read,implemented,13
+otrack,Object Snap Tracking,,,F11,json-only,false,true,available,available,read,implemented,11
+dynmode,Dynamic Input,,,F12,json-only,false,true,available,available,read,implemented,11
+lwdisplay,Show/Hide Lineweight,,,,json-only,false,true,available,available,read,implemented,5
+isodraft,Isometric Drafting,,,,prompts,false,true,available,available,read,implemented,6
+isoplane,Isometric Plane,,,F5,prompts,false,true,available,available,read,implemented,6
+transparencydisplay,Show/Hide Transparency,,,,json-only,false,false,available,available,read,implemented,5
+qpmode,Quick Properties,,,,json-only,false,true,available,available,read,implemented,7
+selectioncycling,Selection Cycling,,,,json-only,false,false,available,available,read,implemented,3
+osnap,Object Snap,,os ddosnap,F3,json-only,false,true,available,available,read,implemented,10
+dsettings,Drafting Settings...,Tools > Drafting Settings...,ds se,,json-only,true,false,available,available,edit,implemented,10
+setvar,Set Variable,Tools > Inquiry > Set Variable,set,,prompts,true,true,available,available,edit,implemented,55
+getvar,Get Variable,,,,json-only,false,false,available,available,read,implemented,23
+sysvars,List System Variables,,,,json-only,false,false,available,available,read,implemented,6
+options,Options...,Tools > Options...,op preferences,,json-only,false,false,available,available,read,implemented,28
+fonts,Fonts...,Tools > Fonts...,fontmap,,json-only,false,false,available,available,read,implemented,20
+package.manifest,Drawing Package Manifest,,,,json-only,false,false,available,available,read,implemented,3
+cal,QuickCalc,Tools > Inquiry > Quick,quickcalc qc,,prompts,false,true,available,available,read,implemented,4
+quickcalc.pick,QuickCalc Pick,,,,prompts,false,false,available,available,read,implemented,4
+find,Find...,Edit > Find...,,,json-only,true,false,available,available,edit,implemented,7
+measuregeom,Measure Geometry,,,,prompts,false,false,available,available,read,implemented,5
+radius.measure,Radius,Tools > Inquiry > Radius,,,json-only,false,false,available,available,read,implemented,4
+angle.measure,Angle,Tools > Inquiry > Angle,,,json-only,false,false,available,available,read,implemented,4
+table,Table...,Draw > Table...,tb,,prompts,true,false,available,available,edit,implemented,37
+table.set,Set Table Cell,,,,json-only,true,false,available,available,edit,implemented,3
+table.insertrow,Insert Row,,,,json-only,true,false,available,available,edit,implemented,2
+table.deleterow,Delete Row,,,,json-only,true,false,available,available,edit,implemented,2
+table.insertcol,Insert Column,,,,json-only,true,false,available,available,edit,implemented,1
+table.deletecol,Delete Column,,,,json-only,true,false,available,available,edit,implemented,1
+table.merge,Merge Cells,,,,json-only,true,false,available,available,edit,implemented,1
+table.unmerge,Unmerge Cells,,,,json-only,true,false,available,available,edit,implemented,1
+tablestyle.cellstyle,Table Cell Style,,,,prompts,true,false,available,available,edit,implemented,1
+table.cellstyle,Set Table Cell Style,,,,json-only,true,false,available,available,edit,implemented,1
+table.formula,Insert Table Formula,,,,json-only,true,false,available,available,edit,implemented,1
+table.recalc,Recalculate Table Formulas,,,,json-only,true,false,available,available,edit,implemented,1
+tabledit,Edit Table Cell,,,,prompts,true,false,available,available,edit,implemented,2
+tableexport,Export Table,,,,prompts,true,false,available,available,file,implemented,4
+table.break,Table Breaks,,,,prompts,true,false,available,available,edit,implemented,2
+datalink,Data Link...,Insert > Data Link...,,,json-only,true,false,available,available,file,implemented,6
+datalinkupdate,Update Data Links,,,,prompts,true,false,available,available,file,implemented,3
+tolerance,Tolerance...,Dimension > Tolerance...,tol,,prompts,true,false,available,available,edit,implemented,11
+txt2mtxt,Convert Text to Mtext,Tools > Express Tools > Convert Text to Mtext,,,prompts,true,false,available,available,edit,implemented,2
+geomconstraint,Geometric Constraint,,gcon,,prompts,true,false,available,available,edit,implemented,3
+gccoincident,Coincident,Tools > Parametric > Geometric Constraints > Coincident,,,prompts,true,false,available,available,edit,implemented,5
+gcperpendicular,Perpendicular,Tools > Parametric > Geometric Constraints > Perpendicular,,,prompts,true,false,available,available,edit,implemented,2
+gcparallel,Parallel,Tools > Parametric > Geometric Constraints > Parallel,,,prompts,true,false,available,available,edit,implemented,3
+gctangent,Tangent,Tools > Parametric > Geometric Constraints > Tangent,,,prompts,true,false,available,available,edit,implemented,3
+gchorizontal,Horizontal,Tools > Parametric > Geometric Constraints > Horizontal,,,prompts,true,false,available,available,edit,implemented,4
+gcvertical,Vertical,Tools > Parametric > Geometric Constraints > Vertical,,,prompts,true,false,available,available,edit,implemented,3
+gccollinear,Collinear,Tools > Parametric > Geometric Constraints > Collinear,,,prompts,true,false,available,available,edit,implemented,3
+gcconcentric,Concentric,Tools > Parametric > Geometric Constraints > Concentric,,,prompts,true,false,available,available,edit,implemented,3
+gcsmooth,Smooth,Tools > Parametric > Geometric Constraints > Smooth,,,prompts,true,false,available,available,edit,implemented,4
+gcsymmetric,Symmetric,Tools > Parametric > Geometric Constraints > Symmetric,,,prompts,true,false,available,available,edit,implemented,3
+gcequal,Equal,Tools > Parametric > Geometric Constraints > Equal,,,prompts,true,false,available,available,edit,implemented,3
+gcfix,Fix,Tools > Parametric > Geometric Constraints > Fix,,,prompts,true,false,available,available,edit,implemented,7
+autoconstrain,AutoConstrain,Tools > Parametric > AutoConstrain,,,prompts,true,false,available,available,edit,implemented,4
+constraintbar,Constraint Bars,Tools > Parametric > Constraint Bars > Select Objects,,,prompts,true,false,available,available,edit,implemented,3
+constraintbar.showall,Show All Constraint Bars,Tools > Parametric > Constraint Bars > Show All,,,json-only,true,false,available,available,edit,implemented,2
+constraintbar.hideall,Hide All Constraint Bars,Tools > Parametric > Constraint Bars > Hide All,,,json-only,true,false,available,available,edit,implemented,4
+dimconstraint,Dimensional Constraint,,dcon,,prompts,true,false,available,available,edit,implemented,2
+dcaligned,Aligned,Tools > Parametric > Dimensional Constraints > Aligned,,,prompts,true,false,available,available,edit,implemented,4
+dchorizontal,Horizontal,Tools > Parametric > Dimensional Constraints > Horizontal,,,prompts,true,false,available,available,edit,implemented,1
+dcvertical,Vertical,Tools > Parametric > Dimensional Constraints > Vertical,,,prompts,true,false,available,available,edit,implemented,1
+dcangular,Angular,Tools > Parametric > Dimensional Constraints > Angular,,,prompts,true,false,available,available,edit,implemented,4
+dcradius,Radius,Tools > Parametric > Dimensional Constraints > Radius,,,prompts,true,false,available,available,edit,implemented,3
+dcdiameter,Diameter,Tools > Parametric > Dimensional Constraints > Diameter,,,prompts,true,false,available,available,edit,implemented,3
+dclinear,Linear,,,,prompts,true,false,available,available,edit,implemented,4
+dcdisplay,Dynamic Dimensions,Tools > Parametric > Dynamic Dimensions > Select Objects,,,prompts,true,false,available,available,edit,implemented,3
+dcdisplay.showall,Show All Dynamic Dimensions,Tools > Parametric > Dynamic Dimensions > Show All,,,json-only,true,false,available,available,edit,implemented,4
+dcdisplay.hideall,Hide All Dynamic Dimensions,Tools > Parametric > Dynamic Dimensions > Hide All,,,json-only,true,false,available,available,edit,implemented,3
+delconstraint,Delete Constraints,Tools > Parametric > Delete Constraints,,,prompts,true,false,available,available,edit,implemented,4
+parameters,Parameters Manager,Tools > Parametric > Parameters Manager,par parametersclose,,json-only,true,false,available,available,edit,implemented,12
+constraintsettings,Constraint Settings,Tools > Parametric > Constraint Settings,csettings,,json-only,true,false,available,available,edit,implemented,6
+constraintinfer,Infer Constraints,,,,prompts,true,false,available,available,edit,implemented,4
+constraints.inspect,Inspect Constraints,,,,json-only,false,false,available,available,read,implemented,7
+constraints.dof,Degrees of Freedom,,,,json-only,false,false,available,available,read,implemented,5
+lispaudit,LISP edit log,,,,json-only,false,false,available,available,read,implemented,2
+lisptrust,LISP file approvals,,,,json-only,false,false,available,available,file,implemented,4
+lispsandbox,LISP write folders,,,,json-only,false,false,available,available,file,implemented,3
+appload,Load Application...,Tools > Load Application...,ap,,prompts,false,false,available,available,execute,implemented,17
+lisp,Evaluate LISP,,,,json-only,false,false,available,available,execute,implemented,22
+cuiload,Load Customization...,Tools > Customize > Load Customization...,,,prompts,false,false,available,available,read,implemented,5
+menuload,Load Menu...,,,,prompts,false,false,available,available,read,implemented,3
+cuiunload,Unload Customization...,Tools > Customize > Unload Customization...,,,prompts,false,false,available,available,read,implemented,2
+menuunload,Unload Menu...,,,,prompts,false,false,available,available,read,implemented,1
+vbarun,Macros...,Tools > Macro > Macros...,,,prompts,true,false,available,available,execute,implemented,3
+vbaload,Load VBA Project,,,,json-only,true,false,available,available,edit,implemented,2
+arx,ObjectARX Applications,,,,json-only,true,false,available,available,edit,implemented,5
+netload,Load .NET Application,,,,prompts,false,false,available,available,read,implemented,8

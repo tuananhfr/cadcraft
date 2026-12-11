@@ -87,7 +87,8 @@ fn open_notice_skips_standard_shx() {
     assert_eq!(style_state(&app, "Romans"), "stroke");
     app.notify_missing_fonts();
     let notice = app.session.log.last().cloned().unwrap_or_default();
-    assert!(notice.starts_with("1 font missing: vhtime.shx."), "{notice}");
+    // It names what is drawn instead: the stroke font, or FONTALT when that is set here.
+    assert!(notice.starts_with("1 font missing: vhtime.shx → "), "{notice}");
     assert!(!notice.contains("romans"), "{notice}");
 
     // Only standard names: nothing to say.
@@ -95,6 +96,20 @@ fn open_notice_skips_standard_shx() {
     let before = app.session.log.len();
     app.notify_missing_fonts();
     assert_eq!(app.session.log.len(), before);
+}
+
+/// V21-106: a missing SHX font's text is drawn with another font; a symbol nothing here draws is named, not lost
+/// silently.
+#[test]
+fn open_notice_names_the_symbols_no_font_draws() {
+    let _s = serial();
+    let mut app = app_with_styles(&[("VhTime", "vhtime-106.shx")]);
+    app.run("text", json!({ "at": [0, 5], "text": "Cột \u{10FFFD}", "height": 2.5 })).unwrap();
+    app.notify_missing_fonts();
+    let log = &app.session.log;
+    let tail = &log[log.len().saturating_sub(2)..];
+    assert!(tail[0].starts_with("1 font missing: vhtime-106.shx → "), "{tail:?}");
+    assert_eq!(tail[1], "No font here draws these characters: \u{10FFFD}. Add a font that has them with Tools > Fonts... > Add font file.");
 }
 
 #[test]

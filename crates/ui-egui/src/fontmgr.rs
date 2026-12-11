@@ -237,17 +237,24 @@ impl CadApp {
         self.session.touch();
     }
 
-    /// After a drawing opens: say which of its fonts this computer lacks (the command line and the
-    /// status bar), so a user knows why text looks different and where to change it.
+    /// After a drawing opens: say which of its fonts this computer lacks and what each is drawn
+    /// with (the command line and the status bar), so a user knows why text looks different and
+    /// where to change it, then the symbols no font here can draw (V21-106).
     pub fn notify_missing_fonts(&mut self) {
         let report = cadcraft_engine::cmd::fonts::report(&self.session);
-        let missing: Vec<&str> = report["styles"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|s| s["used"] == true && s["state"] == "missing" && s["mapped"] != true)
-            .filter_map(|s| s["font"].as_str())
+        let used_missing: Vec<&Value> =
+            report["styles"].as_array().into_iter().flatten().filter(|s| s["used"] == true && s["state"] == "missing").collect();
+        let missing: Vec<(&str, &str)> = used_missing
+            .iter()
+            .filter(|s| s["mapped"] != true)
+            .filter_map(|s| Some((s["font"].as_str()?, s["with"].as_str().unwrap_or(cadcraft_fonts::BUILTIN_FONT))))
             .collect();
+        let mut lost: Vec<&str> = Vec::new();
+        for c in used_missing.iter().flat_map(|s| s["lost"].as_array().into_iter().flatten()).filter_map(Value::as_str) {
+            if !lost.contains(&c) && lost.len() < 16 {
+                lost.push(c);
+            }
+        }
         // Complex linetypes draw their shapes from SHX shape files the user adds like a font.
         let shapes: Vec<&str> = report["missingShapeFiles"].as_array().into_iter().flatten().filter_map(|f| f.as_str()).collect();
         if !shapes.is_empty() {
@@ -258,16 +265,31 @@ impl CadApp {
             self.session.echo(text.clone());
             self.set_status(text);
         }
+        self.notify_fonts_drawn_instead(&missing);
+        if !lost.is_empty() {
+            let text = crate::tf!(
+                "No font here draws these characters: {chars}. Add a font that has them with Tools > Fonts... > Add font file.",
+                chars = lost.join(" ")
+            );
+            self.session.echo(text.clone());
+            self.set_status(text);
+        }
+    }
+
+    /// The missing fonts, each with the font drawn instead (`vhtime.shx → CADCraft Stroke`).
+    fn notify_fonts_drawn_instead(&mut self, missing: &[(&str, &str)]) {
         if missing.is_empty() {
             return;
         }
-        let mut names: Vec<&str> = Vec::new();
-        for m in missing {
-            if !names.iter().any(|n| n.eq_ignore_ascii_case(m)) {
-                names.push(m);
+        let mut names: Vec<String> = Vec::new();
+        let mut seen: Vec<&str> = Vec::new();
+        for (font, with) in missing {
+            if !seen.iter().any(|n| n.eq_ignore_ascii_case(font)) {
+                seen.push(font);
+                names.push(format!("{font} → {with}"));
             }
         }
-        let shown = names.iter().take(4).copied().collect::<Vec<_>>().join(", ");
+        let shown = names.iter().take(4).cloned().collect::<Vec<_>>().join(", ");
         let more = if names.len() > 4 { crate::tf!(" and {n} more", n = names.len() - 4) } else { String::new() };
         let text = if names.len() == 1 {
             crate::tf!(

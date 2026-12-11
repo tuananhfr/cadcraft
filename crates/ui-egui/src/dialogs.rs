@@ -364,6 +364,12 @@ fn about(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             ui.label(crate::tf!("Version {version}", version = env!("CARGO_PKG_VERSION")));
             if let Some(adapter) = &app.canvas.gpu_adapter {
                 ui.label(RichText::new(crate::tf!("Graphics: {adapter}", adapter = adapter)).color(t.text_dim));
+                // Master V3 review #8: which card draws, and which others the computer has.
+                if app.gpu_adapters.len() > 1 {
+                    ui.label(
+                        RichText::new(crate::tf!("Graphics cards in this computer: {cards}", cards = app.gpu_adapters.join("; "))).color(t.text_dim),
+                    );
+                }
                 if app.canvas.gpu.is_none() {
                     ui.label(RichText::new(crate::tl!("Hardware acceleration is off (Options > System): large drawings are slower.")).color(t.warn));
                 }

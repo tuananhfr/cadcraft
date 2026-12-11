@@ -14,6 +14,7 @@ mod files;
 mod host;
 mod pairing;
 mod protocol;
+mod receipts;
 mod runner;
 mod socket;
 mod token_store;
@@ -21,6 +22,7 @@ mod token_store;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
+use std::time::Instant;
 
 use cadcraft_ui_egui::CadApp;
 
@@ -75,6 +77,8 @@ pub struct Picore {
     shared: Arc<socket::Shared>,
     link: Option<Link>,
     runner: runner::Runner,
+    /// What became of each request, for pi-core's `receipt` frames; outlives every connection.
+    ledger: Arc<receipts::Ledger>,
     /// The state last sent on this connection.
     sent_state: Option<State>,
     /// The device token of the latest connect: a revoke names this token.
@@ -122,6 +126,7 @@ impl Picore {
             shared: Arc::new(socket::Shared::new(PicoreStatus::Off)),
             link: None,
             runner: runner::Runner::default(),
+            ledger: Arc::default(),
             sent_state: None,
             token: String::new(),
             server: String::new(),
@@ -152,8 +157,15 @@ impl Picore {
         let (to_socket, socket_rx) = std::sync::mpsc::channel();
         let (socket_tx, from_socket) = std::sync::mpsc::channel();
         let ctx = self.ctx.clone();
-        let config =
-            socket::Config { url, token: token.to_owned(), name, timing: self.timing, protocol: self.protocol.clone(), window: self.window.clone() };
+        let config = socket::Config {
+            url,
+            token: token.to_owned(),
+            name,
+            timing: self.timing,
+            protocol: self.protocol.clone(),
+            window: self.window.clone(),
+            ledger: self.ledger.clone(),
+        };
         socket::start(config, shared.clone(), socket_tx, socket_rx, Arc::new(move || ctx.request_repaint()));
         self.shared = shared;
         self.link = Some(Link { to_socket, from_socket });
@@ -236,8 +248,10 @@ impl Picore {
         // Taken even with no link, so the outbox never grows; the socket writes them on protocol 4 only.
         let discards = std::mem::take(&mut app.ai_discards);
         let Some(link) = &self.link else {
-            // No connection to answer on: a file that came down goes, deleted.
-            while self.files.finished().is_some() {}
+            // No connection to answer on: a file that came down goes, deleted, and its open never runs.
+            while let Some((job, _)) = self.files.finished() {
+                self.ledger.settle(&job.request.id, receipts::Outcome::Refused, Instant::now());
+            }
             return;
         };
         for discard in discards {
@@ -250,12 +264,16 @@ impl Picore {
         // Opens whose file has come down since the last frame. One that pi-core gave up on meanwhile (a timeout, a
         // dropped connection) does not open: the model was told it failed. Its file goes with it.
         while let Some((job, fetched)) = self.files.finished() {
+            // Never opened: refused, as a request dropped before it ran.
             if !job.started().live() {
+                self.ledger.settle(&job.request.id, receipts::Outcome::Refused, Instant::now());
                 continue;
             }
             match fetched {
                 Ok(file) => self.answer(app, ctx, &to_socket, &job, Some(file)),
                 Err(message) => {
+                    // Nothing was opened: refused, whatever the protocol says of `edited`.
+                    self.ledger.settle(&job.request.id, receipts::Outcome::Refused, Instant::now());
                     let reply = protocol::Reply::Done { result: runner::error_result(&message), file: None };
                     let _ =
                         to_socket.send(socket::ToSocket::Reply { id: job.request.id.clone(), reply, drawing: None, edited: None, revision: None });
@@ -273,7 +291,9 @@ impl Picore {
                     match files::open_link(&job.request) {
                         Ok(None) => self.answer(app, ctx, &to_socket, &job, None),
                         Ok(Some(file_link)) => {
-                            if let Err((job, reply)) = self.files.fetch(&self.server, &self.token, file_link, job, to_socket.clone()) {
+                            let fetched = self.files.fetch(&self.server, &self.token, file_link, job, to_socket.clone(), self.ledger.clone());
+                            if let Err((job, reply)) = fetched {
+                                self.ledger.settle(&job.request.id, runner::outcome_of(&reply, None), Instant::now());
                                 let _ = to_socket.send(socket::ToSocket::Reply {
                                     id: job.request.id.clone(),
                                     reply,
@@ -286,6 +306,7 @@ impl Picore {
                         }
                         Err(message) => {
                             let reply = protocol::Reply::refused(protocol::ErrorCode::BadRequest, message);
+                            self.ledger.settle(&job.request.id, runner::outcome_of(&reply, None), Instant::now());
                             let _ = to_socket.send(socket::ToSocket::Reply {
                                 id: job.request.id.clone(),
                                 reply,
@@ -339,18 +360,24 @@ impl Picore {
         let to_socket = to_socket.clone();
         match answer.render {
             Some(render) => {
+                let ledger = self.ledger.clone();
                 render.spawn(move |result| {
                     let reply = protocol::Reply::Done { result: cadcraft_mcp::render_content(result), file: None };
+                    ledger.settle(&id, runner::outcome_of(&reply, edited), Instant::now());
                     let _ = to_socket.send(socket::ToSocket::Reply { id, reply, drawing, edited, revision });
                 });
             }
             None => match files::split_upload(request, answer.reply) {
+                // Settled by the upload thread, with the reply it sends.
                 Ok(saved) => {
                     let device = files::Device { server: self.server.clone(), token: self.token.clone(), window: self.window.clone() };
-                    let requested = files::Requested { drawing, edited, revision, ..files::Requested::of(job, to_socket) };
+                    let requested =
+                        files::Requested { drawing, edited, revision, ran: true, ..files::Requested::of(job, to_socket, self.ledger.clone()) };
                     self.files.upload(device, request.session.clone(), saved, requested);
                 }
                 Err(reply) => {
+                    // Settled before the reply goes out, so a receipt asked after a lost reply finds it.
+                    self.ledger.settle(&id, runner::outcome_of(&reply, edited), Instant::now());
                     let _ = to_socket.send(socket::ToSocket::Reply { id, reply, drawing, edited, revision });
                 }
             },

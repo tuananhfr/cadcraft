@@ -66,7 +66,7 @@ struct ZipEntry {
     offset: usize,
 }
 
-struct Zip<'a> {
+pub(crate) struct Zip<'a> {
     data: &'a [u8],
     entries: Vec<ZipEntry>,
 }
@@ -82,7 +82,7 @@ pub(crate) fn part_text(data: &[u8], name: &str) -> Option<String> {
 }
 
 impl<'a> Zip<'a> {
-    fn open(data: &'a [u8]) -> Result<Zip<'a>, String> {
+    pub(crate) fn open(data: &'a [u8]) -> Result<Zip<'a>, String> {
         if data.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
             return Err("an Excel 97-2003 (.xls) or password-protected workbook: save it in Excel as .xlsx without a password".into());
         }
@@ -121,11 +121,23 @@ impl<'a> Zip<'a> {
     }
 
     /// The part `name` uncompressed; `None` when the workbook has no such part.
-    fn read(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+    pub(crate) fn read(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        self.read_at_most(name, MAX_PART)
+    }
+
+    /// The names of the package's parts.
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.entries.iter().map(|e| e.name.as_str())
+    }
+
+    /// The part `name` uncompressed, refused past `limit` bytes whatever its header says (a ZIP
+    /// bomb stops at the limit).
+    pub(crate) fn read_at_most(&self, name: &str, limit: usize) -> Result<Option<Vec<u8>>, String> {
+        let limit = limit.min(MAX_PART);
         let name = name.trim_start_matches('/');
         let Some(e) = self.entries.iter().find(|e| e.name.eq_ignore_ascii_case(name)) else { return Ok(None) };
-        if e.size > MAX_PART {
-            return Err(format!("{name}: larger than {} MB uncompressed", MAX_PART >> 20));
+        if e.size > limit {
+            return Err(format!("{name}: larger than {} MB uncompressed", (limit >> 20).max(1)));
         }
         let d = self.data;
         if u32le(d, e.offset) != Some(0x0403_4B50) {
@@ -138,13 +150,14 @@ impl<'a> Zip<'a> {
         let start = e.offset + 30 + u16le(d, e.offset + 26).ok_or_else(damaged)? + u16le(d, e.offset + 28).ok_or_else(damaged)?;
         let raw = d.get(start..start.checked_add(e.comp).ok_or_else(damaged)?).ok_or_else(damaged)?;
         match e.method {
-            0 => Ok(Some(raw.to_vec())),
-            8 => miniz_oxide::inflate::decompress_to_vec_with_limit(raw, MAX_PART).map(Some).map_err(|_| format!("{name}: damaged or too large")),
+            0 if raw.len() <= limit => Ok(Some(raw.to_vec())),
+            0 => Err(format!("{name}: larger than {} MB uncompressed", (limit >> 20).max(1))),
+            8 => miniz_oxide::inflate::decompress_to_vec_with_limit(raw, limit).map(Some).map_err(|_| format!("{name}: damaged or too large")),
             m => Err(format!("{name}: compression method {m} is not read")),
         }
     }
 
-    fn text(&self, name: &str) -> Result<Option<String>, String> {
+    pub(crate) fn text(&self, name: &str) -> Result<Option<String>, String> {
         Ok(self.read(name)?.map(|b| {
             let s = String::from_utf8_lossy(&b).into_owned();
             s.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(s)
@@ -156,22 +169,22 @@ impl<'a> Zip<'a> {
 // XML (a small tree: workbook parts are read whole)
 
 #[derive(Debug, Default)]
-struct Node {
+pub(crate) struct Node {
     /// Local name (no namespace prefix).
-    name: String,
-    attrs: Vec<(String, String)>,
-    kids: Vec<Node>,
-    text: String,
+    pub(crate) name: String,
+    pub(crate) attrs: Vec<(String, String)>,
+    pub(crate) kids: Vec<Node>,
+    pub(crate) text: String,
 }
 
 impl Node {
-    fn attr(&self, k: &str) -> Option<&str> {
+    pub(crate) fn attr(&self, k: &str) -> Option<&str> {
         self.attrs.iter().find(|(a, _)| a == k).map(|(_, v)| v.as_str())
     }
-    fn child(&self, name: &str) -> Option<&Node> {
+    pub(crate) fn child(&self, name: &str) -> Option<&Node> {
         self.kids.iter().find(|n| n.name == name)
     }
-    fn children<'b>(&'b self, name: &'b str) -> impl Iterator<Item = &'b Node> + 'b {
+    pub(crate) fn children<'b>(&'b self, name: &'b str) -> impl Iterator<Item = &'b Node> + 'b {
         self.kids.iter().filter(move |n| n.name == name)
     }
     /// The first descendant named `name`, depth first.
@@ -192,7 +205,7 @@ impl Node {
     fn index(&self, k: &str) -> Option<usize> {
         self.attr(k).and_then(|v| v.trim().parse::<usize>().ok())
     }
-    fn on(&self, k: &str) -> bool {
+    pub(crate) fn on(&self, k: &str) -> bool {
         self.attr(k).is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
     }
 }
@@ -215,7 +228,7 @@ fn node_of(e: &BytesStart) -> Node {
     Node { name: local(e.name().as_ref()), attrs, ..Node::default() }
 }
 
-fn parse_xml(xml: &str, part: &str) -> Result<Node, String> {
+pub(crate) fn parse_xml(xml: &str, part: &str) -> Result<Node, String> {
     let mut reader = Reader::from_str(xml);
     let mut stack: Vec<Node> = vec![Node::default()];
     let mut nodes = 0usize;

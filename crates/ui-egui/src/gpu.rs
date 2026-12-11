@@ -34,6 +34,26 @@ const CHUNK: usize = 4_194_300;
 /// Point markers are 1.5 × 1.5 points (as on the CPU path).
 const POINT_SIZE: f32 = 1.5;
 
+/// The discrete graphics card left unused when the window draws with an integrated one (`used`)
+/// on a computer that has both (`all`: every adapter found, by name and type).
+pub fn faster_card_unused(used: wgpu::DeviceType, all: &[(String, wgpu::DeviceType)]) -> Option<String> {
+    if used != wgpu::DeviceType::IntegratedGpu {
+        return None;
+    }
+    all.iter().find(|(_, t)| *t == wgpu::DeviceType::DiscreteGpu).map(|(name, _)| name.clone())
+}
+
+/// A device type as the interface names it.
+pub fn kind_name(kind: wgpu::DeviceType) -> &'static str {
+    match kind {
+        wgpu::DeviceType::DiscreteGpu => "discrete",
+        wgpu::DeviceType::IntegratedGpu => "integrated",
+        wgpu::DeviceType::VirtualGpu => "virtual",
+        wgpu::DeviceType::Cpu => "software",
+        wgpu::DeviceType::Other => "other",
+    }
+}
+
 /// How the native window presents frames (`NativeOptions::wgpu_options.surface`).
 ///
 /// The canvas hides the OS pointer and draws its own crosshair, so every frame the swapchain holds
@@ -999,5 +1019,21 @@ mod tests {
         assert_eq!(batch_ranges([4, 4], 4..8), vec![(1, 0..4)]);
         assert!(batch_ranges([4, 4], 3..3).is_empty());
         assert!(batch_ranges([], 0..5).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod faster_card_tests {
+    use super::faster_card_unused;
+    use egui_wgpu::wgpu::DeviceType;
+
+    /// V3-PF-07: the Dell G3's two cards (Intel UHD + GeForce GTX 1650).
+    #[test]
+    fn an_unused_discrete_card_is_named() {
+        let all =
+            vec![("Intel(R) UHD Graphics".to_string(), DeviceType::IntegratedGpu), ("NVIDIA GeForce GTX 1650".to_string(), DeviceType::DiscreteGpu)];
+        assert_eq!(faster_card_unused(DeviceType::IntegratedGpu, &all).as_deref(), Some("NVIDIA GeForce GTX 1650"));
+        assert_eq!(faster_card_unused(DeviceType::DiscreteGpu, &all), None);
+        assert_eq!(faster_card_unused(DeviceType::IntegratedGpu, &all[..1]), None);
     }
 }

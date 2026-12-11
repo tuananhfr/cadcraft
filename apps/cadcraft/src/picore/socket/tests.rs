@@ -139,6 +139,8 @@ fn sends_hello_first() {
     assert_eq!(hello["app"], env!("CARGO_PKG_VERSION"));
     assert_eq!(hello["name"], "PC-1");
     assert!(hello["canEdit"].is_boolean());
+    assert_eq!(hello["receipts"], 1, "this app answers receipts");
+    assert_eq!(hello["files"], 1, "this app opens by link and saves by upload");
     assert_eq!(wait_for(&picore, |s| matches!(s, PicoreStatus::Connected { .. })), PicoreStatus::Connected { email_or_name: "PC-1".into() });
     // Before the first drain the socket thread knows no tab yet.
     assert_eq!(read_state(&mut socket), json!({"t": "state", "canEdit": false, "active": false, "view": null}));
@@ -230,6 +232,70 @@ fn reply_timeout_after_60s() {
     let docs = app.session.docs.len();
     picore.drain(&mut app, &egui::Context::default());
     assert_eq!(app.session.docs.len(), docs);
+}
+
+/// Asks what became of `of` and returns the answer's `outcome`.
+fn receipt(socket: &mut WebSocket<TcpStream>, ask: &str, of: &str) -> Value {
+    socket.send(Message::text(json!({"t": "receipt", "id": ask, "of": of}).to_string())).unwrap();
+    let answer = next_frame(socket);
+    assert_eq!((answer["t"].as_str(), answer["id"].as_str(), answer["of"].as_str()), (Some("receipt_res"), Some(ask), Some(of)), "{answer}");
+    answer
+}
+
+#[test]
+fn a_timed_out_request_is_refused_by_receipt_and_never_runs_again() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), fast());
+    picore.connect(&server, "t", "PC");
+    let (mut socket, _) = accept(&listener);
+    next_frame(&mut socket);
+    let request = json!({"t": "req", "id": "slow", "session": "s", "tool": "new_drawing", "arguments": {}});
+    socket.send(Message::text(request.to_string())).unwrap();
+    assert_eq!(next_frame(&mut socket)["error"], "timeout");
+    // Answered on the socket thread, with no drain of the egui thread.
+    assert_eq!(receipt(&mut socket, "q1", "slow")["outcome"], "refused");
+    assert_eq!(receipt(&mut socket, "q2", "never-sent")["outcome"], "unknown");
+    socket.send(Message::text(request.to_string())).unwrap();
+    let again = next_frame(&mut socket);
+    assert_eq!((again["id"].as_str(), again["error"].as_str()), (Some("slow"), Some("bad_request")), "{again}");
+    let mut app = app();
+    let docs = app.session.docs.len();
+    picore.drain(&mut app, &egui::Context::default());
+    assert_eq!(app.session.docs.len(), docs, "neither delivery ran");
+    picore.disconnect();
+}
+
+#[test]
+fn a_request_that_ran_is_applied_and_one_cut_by_a_drop_is_refused_on_the_next_connection() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), Timing { reply: Duration::from_secs(30), ..fast() });
+    picore.connect(&server, "t", "PC");
+    let (mut socket, _) = accept(&listener);
+    next_frame(&mut socket);
+    let ran = json!({"t": "req", "id": "ran", "session": "s", "tool": "new_drawing", "arguments": {}});
+    socket.send(Message::text(ran.to_string())).unwrap();
+    let mut app = app();
+    let docs = app.session.docs.len();
+    let until = Instant::now() + Duration::from_secs(10);
+    while app.session.docs.len() == docs && Instant::now() < until {
+        picore.drain(&mut app, &egui::Context::default());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(next_frame(&mut socket)["id"], "ran");
+    assert_eq!(receipt(&mut socket, "q1", "ran")["outcome"], "applied");
+
+    let cut = json!({"t": "req", "id": "cut", "session": "s", "tool": "new_drawing", "arguments": {}});
+    socket.send(Message::text(cut.to_string())).unwrap();
+    // Asked on the same connection, it is still waiting for the egui thread.
+    assert_eq!(receipt(&mut socket, "q2", "cut")["outcome"], "running");
+    drop(socket);
+    let (mut second, _) = accept(&listener);
+    assert_eq!(next_frame(&mut second)["t"], "hello");
+    assert_eq!(receipt(&mut second, "q3", "cut")["outcome"], "refused");
+    assert_eq!(receipt(&mut second, "q4", "ran")["outcome"], "applied", "the ledger outlives the connection");
+    picore.drain(&mut app, &egui::Context::default());
+    assert_eq!(app.session.docs.len(), docs + 1, "the cut request never ran");
+    picore.disconnect();
 }
 
 #[test]
@@ -637,15 +703,15 @@ fn hello_3_falls_back_to_2_then_1() {
     picore.protocol.store(PROTOCOL_3, Ordering::Release);
     picore.connect(&server, "t", "PC");
     let (mut socket, _) = accept(&listener);
-    let protocol_and_files = |hello: Value| (hello["protocol"].clone(), hello["files"].clone());
-    assert_eq!(protocol_and_files(read_hello(&mut socket)), (json!(3), json!(1)));
+    let protocol_and_files = |hello: Value| (hello["protocol"].clone(), hello["receipts"].clone(), hello["files"].clone());
+    assert_eq!(protocol_and_files(read_hello(&mut socket)), (json!(3), json!(1), json!(1)));
     refuse_protocol(&mut socket);
     let (mut second, _) = accept(&listener);
-    assert_eq!(protocol_and_files(read_hello(&mut second)), (json!(2), json!(1)), "the fallback keeps files");
+    assert_eq!(protocol_and_files(read_hello(&mut second)), (json!(2), json!(1), json!(1)), "the fallback keeps receipts and files");
     assert_eq!(read_state(&mut second)["view"], Value::Null, "protocol 2 still reports the tab in view");
     refuse_protocol(&mut second);
     let (mut third, _) = accept(&listener);
-    assert_eq!(protocol_and_files(read_hello(&mut third)), (json!(1), json!(1)), "the fallback keeps files");
+    assert_eq!(protocol_and_files(read_hello(&mut third)), (json!(1), json!(1), json!(1)), "the fallback keeps receipts and files");
     drop(third);
     let (mut fourth, _) = accept(&listener);
     assert_eq!(read_hello(&mut fourth)["protocol"], 1, "it stays on protocol 1");

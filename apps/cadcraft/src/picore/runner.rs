@@ -28,6 +28,7 @@ use super::protocol::{
     NO_DRAWING_MESSAGE, PROTOCOL_1, PROTOCOL_2, PROTOCOL_3, PROTOCOL_4, PROTOCOL_5, PROTOCOL_6, Reply, Request, SavedFile, TurnStatus,
     revision_conflict_message,
 };
+use super::receipts::Outcome;
 use parked::Parked;
 use reopen::OpenedFiles;
 
@@ -149,6 +150,20 @@ pub(super) fn error_result(message: &str) -> Value {
 
 fn is_error(result: &Value) -> bool {
     result.get("isError").and_then(Value::as_bool) == Some(true)
+}
+
+/// What a receipt says of a request that ran: an error that left the drawing as it was is
+/// refused, one whose effect nobody measured (before protocol 5) unknown.
+pub fn outcome_of(reply: &Reply, edited: Option<bool>) -> Outcome {
+    match reply {
+        Reply::Refused { .. } => Outcome::Refused,
+        Reply::Done { result, .. } if is_error(result) => match edited {
+            Some(false) => Outcome::Refused,
+            Some(true) => Outcome::Applied { edited },
+            None => Outcome::Unknown,
+        },
+        Reply::Done { .. } => Outcome::Applied { edited },
+    }
 }
 
 fn bad_request(message: impl Into<String>) -> Reply {

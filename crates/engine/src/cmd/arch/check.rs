@@ -45,8 +45,8 @@ const PARAMS: &str = "{window?: [[x,y],[x,y]] (crossing), handles?: [hex], rules
                       DOOR_SWING_CLASH | TEXT_OVERLAP | ROOM_TOO_SMALL | DIM_MISMATCH | WALL_END_FREE | WALL_ANGLE | WALL_OPEN_END | OPENING_AT_CORNER | ROOM_BOUNDARY_MISMATCH | DIM_OFF_GEOMETRY | LAYER_NONSTANDARD | LAYER_PROPS | ROOM_AREA_MIN | DIM_CHAIN_SUM | GRID_LABEL | ARCH_STALE | STAIR_RISER | SECTION_STALE | SECTION_UNPLACED | MARK_UNKNOWN | BEAM_UNSUPPORTED | COLUMN_STACK] (default all), \
                       room_min? (m², default 2), standard?: {id, layers: [{name, color, linetype?, lineweight? (mm), plot?}], \
                       room_min?: [{names, min_m2, source}], grid_skip?: [letter] (GRID_LABEL, default [\"I\", \"O\"])} (set by pi-core; LAYER_NONSTANDARD, LAYER_PROPS and ROOM_AREA_MIN run only with it)} \
-                      → {findings: [{code, severity: error|warning, at, handles, message}], checked, dropped?}: errors first, \
-                      under 20,000 bytes";
+                      → {findings: [{code, severity: error|warning, at, handles, message}], checked, dropped?, \
+                      rules: {CODE: pass|fail|warn|na|not_tested}}: errors first, under 20,000 bytes";
 
 /// The smallest room area, in m², that is not reported. Below it a room is a closet or a WC at
 /// best, and more often a boundary or a wall drawn in the wrong place; a warning, not an error.
@@ -158,6 +158,11 @@ impl Rule {
     /// plans, so no window or handles of the change would ever hold it.
     fn ignores_scope(self) -> bool {
         self == Rule::SectionStale
+    }
+
+    /// Rules judged against the drafting standard: without one there is nothing to judge.
+    fn needs_standard(self) -> bool {
+        matches!(self, Rule::LayerNonstandard | Rule::LayerProps | Rule::RoomAreaMin)
     }
 
     fn is_error(self) -> bool {
@@ -294,26 +299,51 @@ impl<'a> Report<'a> {
         }
     }
 
-    /// The findings as JSON of at most `limit` bytes.
-    fn finish(self, limit: usize) -> Value {
+    /// Every rule's outcome, so a compliance report can tell a rule that passed from one never run
+    /// (PIH STD-20).
+    fn rule_status(&self, ran: &[Rule], standard: bool) -> Value {
+        let status = |r: Rule| match self.per_rule.get(&r) {
+            _ if !ran.contains(&r) => "not_tested",
+            _ if r.needs_standard() && !standard => "na",
+            Some(n) if *n > 0 && r.is_error() => "fail",
+            Some(n) if *n > 0 => "warn",
+            _ => "pass",
+        };
+        Value::Object(Rule::ALL.into_iter().map(|r| (r.code().to_string(), json!(status(r)))).collect())
+    }
+
+    /// The findings as JSON of at most `limit` bytes, with each rule's outcome when `rules` is given.
+    fn finish(self, limit: usize, rules: Option<Value>) -> Value {
         let mut kept = self.kept;
         kept.sort_by_key(|f| (!f.rule.is_error(), f.rule));
         let mut items: Vec<Value> = kept.iter().map(Finding::json).collect();
         let checked = self.examined.len();
-        let frame = json!({"findings": [], "checked": checked, "dropped": self.found}).to_string().len();
+        let frame = json!({"findings": [], "checked": checked, "dropped": self.found, "rules": rules}).to_string().len();
         Budget::new(limit).fit(&mut items, frame);
         let dropped = self.found.saturating_sub(items.len());
         let mut out = json!({"findings": items, "checked": checked});
         if dropped > 0 {
             out["dropped"] = json!(dropped);
         }
+        if let Some(rules) = rules {
+            out["rules"] = rules;
+        }
         out
     }
 }
 
 /// Run `rules` over the drawing's model space within `scope`, reported in at most `limit` bytes;
-/// `room_min` is in m². The rules of the drafting standard run only when it is given.
-pub(crate) fn check(doc: &Drawing, scope: &Scope, rules: &[Rule], room_min: f64, standard: Option<&CheckStandard>, limit: usize) -> Value {
+/// `room_min` is in m². The rules of the drafting standard run only when it is given. With
+/// `rule_status` the report also says how each rule came out.
+pub(crate) fn check(
+    doc: &Drawing,
+    scope: &Scope,
+    rules: &[Rule],
+    room_min: f64,
+    standard: Option<&CheckStandard>,
+    limit: usize,
+    rule_status: bool,
+) -> Value {
     let mut report = Report::new(scope);
     let on = |r: Rule| rules.contains(&r);
     let shapes = wall::shapes(doc);
@@ -401,7 +431,8 @@ pub(crate) fn check(doc: &Drawing, scope: &Scope, rules: &[Rule], room_min: f64,
     if on(Rule::ColumnStack) {
         structure::unstacked_columns(doc, &mut report);
     }
-    report.finish(limit)
+    let status = rule_status.then(|| report.rule_status(rules, standard.is_some()));
+    report.finish(limit, status)
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
@@ -418,7 +449,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         Some(v) => v.as_f64().filter(|m| m.is_finite() && *m >= 0.0).ok_or_else(|| bad(ID, "`room_min` must be zero or a positive number of m²"))?,
     };
     let standard = check_standard(p)?;
-    Ok(check(s.doc()?, &scope, &rules, room_min, standard.as_ref(), READ_LIMIT))
+    Ok(check(s.doc()?, &scope, &rules, room_min, standard.as_ref(), READ_LIMIT, true))
 }
 
 fn check_standard(p: &Value) -> Result<Option<CheckStandard>> {

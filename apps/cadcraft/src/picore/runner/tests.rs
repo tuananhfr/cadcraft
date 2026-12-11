@@ -1715,3 +1715,14 @@ fn protocol_5_ignores_expected_revision_and_says_none() {
     done(&answer.reply);
     assert_eq!(answer.revision, None);
 }
+
+#[test]
+fn a_receipt_tells_an_error_that_changed_nothing_from_one_nobody_measured() {
+    let done = |error: bool| Reply::Done { result: json!({"content": [], "isError": error}), file: None };
+    assert_eq!(outcome_of(&done(false), Some(true)), Outcome::Applied { edited: Some(true) });
+    assert_eq!(outcome_of(&done(false), None), Outcome::Applied { edited: None });
+    assert_eq!(outcome_of(&done(true), Some(false)), Outcome::Refused);
+    assert_eq!(outcome_of(&done(true), Some(true)), Outcome::Applied { edited: Some(true) });
+    assert_eq!(outcome_of(&done(true), None), Outcome::Unknown);
+    assert_eq!(outcome_of(&Reply::refused(ErrorCode::Busy, "m"), Some(false)), Outcome::Refused);
+}

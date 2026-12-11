@@ -1,0 +1,218 @@
+//! CUILOAD on synthetic customization files (written here, never files made by AutoCAD):
+//! UbotCAD Master V3, V3-CU-01…V3-CU-05.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use super::*;
+use crate::cmd::clipboard::xlsx_write::zip_stored;
+
+const MENU_GROUP: &str = r#"<?xml version="1.0"?>
+<MenuGroup Name="LPCTOOLS" DisplayName="LPC Tools">
+  <MacroGroup Name="M">
+    <MenuMacro UID="M_TKT"><Macro type="Any"><Name>TKT</Name><Command>^C^CTKT</Command><HelpString>Thống kê thép</HelpString></Macro></MenuMacro>
+    <MenuMacro UID="M_LINE"><Macro type="Any"><Name>Two lines</Name><Command>^C^C_LINE;0,0;10,0;;</Command></Macro></MenuMacro>
+    <MenuMacro UID="M_LISP"><Macro type="Any"><Name>MenuBar</Name><Command>^P(defun c:x () (princ)) ^P^C^Cx</Command></Macro></MenuMacro>
+    <MenuMacro UID="M_PAUSE"><Macro type="Any"><Name>Copy pause</Name><Command>^C^C_COPY \</Command></Macro></MenuMacro>
+    <MenuMacro UID="M_CIRCLE"><Macro type="Any"><Name>Circle</Name><Command>^C^C_.circle</Command></Macro></MenuMacro>
+  </MacroGroup>
+</MenuGroup>"#;
+
+const POP_MENUS: &str = r#"<?xml version="1.0"?>
+<PopMenuRoot>
+  <PopMenu UID="P1"><Alias>POP1</Alias><Name>LPC &amp;Tools</Name>
+    <PopMenuRef pUID="P2" UID="R1" />
+    <PopMenuItem IsSeparator="true" UID="S1" />
+    <PopMenuItem UID="I1"><NameRef>&amp;About</NameRef><MenuItem><MacroRef MenuMacroID="M_CIRCLE" /></MenuItem></PopMenuItem>
+  </PopMenu>
+  <PopMenu UID="P2"><Name>Thép</Name>
+    <PopMenuItem UID="I2"><Name>Thống kê TKT</Name><MenuItem><MacroRef MenuMacroID="M_TKT" /></MenuItem></PopMenuItem>
+    <PopMenuItem UID="I3"><MenuItem><MacroRef MenuMacroID="M_LISP" /></MenuItem></PopMenuItem>
+    <PopMenuRef pUID="P2" UID="R2" />
+  </PopMenu>
+  <PopMenu UID="P500"><Alias>POP500</Alias><Alias>GRIPS</Alias><Name>Context</Name></PopMenu>
+</PopMenuRoot>"#;
+
+const TOOLBARS: &str = r#"<?xml version="1.0"?>
+<ToolbarRoot>
+  <Toolbar UID="T1"><Name>LPC</Name>
+    <ToolbarButton UID="B1"><Name>Vẽ 2 nét</Name><MenuItem><MacroRef MenuMacroID="M_LINE" /></MenuItem></ToolbarButton>
+    <ToolbarButton IsSeparator="true" UID="B2" />
+    <ToolbarButton UID="B3"><Name>Missing</Name><MenuItem><MacroRef MenuMacroID="M_NONE" /></MenuItem></ToolbarButton>
+  </Toolbar>
+</ToolbarRoot>"#;
+
+const ACCELERATORS: &str = r#"<?xml version="1.0"?>
+<AcceleratorRoot>
+  <Accelerator UID="A1"><Name>TKT</Name><MenuItem><MacroRef MenuMacroID="M_TKT" /></MenuItem><AcceleratorShortcutKey>CTRL+SHIFT+T</AcceleratorShortcutKey></Accelerator>
+</AcceleratorRoot>"#;
+
+fn cuix() -> Vec<u8> {
+    zip_stored(&[("MenuGroup.cui", MENU_GROUP), ("PopMenuRoot.cui", POP_MENUS), ("ToolbarRoot.cui", TOOLBARS), ("AcceleratorRoot.cui", ACCELERATORS)])
+}
+
+fn action(items: &[Item], label_is: &str) -> Action {
+    items
+        .iter()
+        .find_map(|i| match i {
+            Item::Action { label, action, .. } if label == label_is => Some(action.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no item {label_is} in {items:?}"))
+}
+
+#[test]
+fn macros_become_commands_typed_lines_or_unsupported() {
+    assert_eq!(action_of("^C^CTKT"), Action::Command("TKT".into()));
+    assert_eq!(action_of("*^C^C_.circle"), Action::Command("circle".into()));
+    assert_eq!(action_of("^C^C_LINE;0,0;10,0;;"), Action::Typed("_LINE 0,0 10,0  ".into()));
+    assert!(matches!(action_of("^P(load \"x.lsp\") ^P"), Action::Unsupported(_)));
+    assert!(matches!(action_of("^C^C_COPY \\"), Action::Unsupported(_)));
+    assert!(matches!(action_of("$M=$(if,$(getvar,tilemode),x)"), Action::Unsupported(_)));
+    assert!(matches!(action_of("^C^C"), Action::Unsupported(_)));
+    assert!(matches!(action_of("^C^C^B"), Action::Unsupported(_)));
+}
+
+/// V3-CU-01: menus (menu bar only, submenus nested, `&` access keys dropped), tool bars and
+/// keyboard shortcuts with their macros.
+#[test]
+fn a_cuix_gives_menus_toolbars_and_shortcuts() {
+    let g = parse(&cuix()).unwrap();
+    assert_eq!((g.name.as_str(), g.display.as_str()), ("LPCTOOLS", "LPC Tools"));
+    assert_eq!(g.macros, 5);
+    assert_eq!(g.menus.iter().map(|m| m.label.as_str()).collect::<Vec<_>>(), ["LPC Tools"], "POP500 is a shortcut menu");
+    let menu = &g.menus[0].items;
+    assert!(matches!(menu.get(1), Some(Item::Separator)));
+    assert_eq!(action(menu, "About"), Action::Command("circle".into()));
+    let Some(Item::Sub { label, items }) = menu.first() else { panic!("{menu:?}") };
+    assert_eq!(label, "Thép");
+    assert_eq!(action(items, "Thống kê TKT"), Action::Command("TKT".into()));
+    assert!(matches!(action(items, "MenuBar"), Action::Unsupported(_)), "the label falls back to the macro's name");
+    assert_eq!(items.len(), 2, "a submenu that opens itself is not followed");
+    let bar = &g.toolbars[0];
+    assert_eq!(bar.label, "LPC");
+    assert_eq!(action(&bar.items, "Vẽ 2 nét"), Action::Typed("_LINE 0,0 10,0  ".into()));
+    assert!(matches!(action(&bar.items, "Missing"), Action::Unsupported(_)));
+    assert_eq!(g.shortcuts.len(), 1);
+    assert_eq!((g.shortcuts[0].keys.as_str(), &g.shortcuts[0].action), ("CTRL+SHIFT+T", &Action::Command("TKT".into())));
+    assert_eq!(g.unsupported.len(), 2, "{:?}", g.unsupported);
+}
+
+/// The older single-XML .cui reads the same way.
+#[test]
+fn a_single_xml_cui_reads_too() {
+    let strip = |x: &str| x.replace(r#"<?xml version="1.0"?>"#, "");
+    let cui = format!(
+        r#"<?xml version="1.0"?><CustSection>{}<MenuRoot>{}{}</MenuRoot></CustSection>"#,
+        strip(MENU_GROUP),
+        strip(POP_MENUS),
+        strip(TOOLBARS)
+    );
+    let g = parse(cui.as_bytes()).unwrap();
+    assert_eq!(g.name, "LPCTOOLS");
+    assert_eq!(g.menus.len(), 1);
+    assert_eq!(g.toolbars.len(), 1);
+}
+
+/// V3-CU-03: load, load again (replaces, no duplicate), unload; the session reports each.
+#[test]
+fn load_again_replaces_and_unload_removes() {
+    let mut s = Session::new();
+    let r = s.execute("cuiload", &json!({"name": "lpc.cuix", "data": crate::cmd::file::base64_encode(&cuix())})).unwrap();
+    assert_eq!(r["group"], "LPCTOOLS");
+    assert_eq!(r["menus"], json!(["LPC Tools"]));
+    assert!(s.log.iter().any(|l| l.starts_with("Customization group LPCTOOLS loaded")), "{:?}", s.log);
+    s.execute("cuiload", &json!({"name": "lpc.cuix", "data": crate::cmd::file::base64_encode(&cuix())})).unwrap();
+    assert_eq!(s.cui.groups.len(), 1);
+    s.execute("cuiunload", &json!({"group": "lpctools"})).unwrap();
+    assert!(s.cui.groups.is_empty());
+    assert!(s.execute("cuiunload", &json!({"group": "lpctools"})).is_err());
+}
+
+/// V3-CU-04/05: damaged, hostile or oversized files are refused and nothing is loaded; a macro
+/// never runs at load.
+#[test]
+fn hostile_files_are_refused() {
+    let xxe = r#"<?xml version="1.0"?><!DOCTYPE m [<!ENTITY x SYSTEM "file:///c:/windows/win.ini">]><MenuGroup Name="X">&x;</MenuGroup>"#;
+    assert!(parse(xxe.as_bytes()).unwrap_err().contains("DOCTYPE"));
+    let laughs = zip_stored(&[("MenuGroup.cui", r#"<!DOCTYPE l [<!ENTITY a "aaaa">]><MenuGroup Name="L">&a;</MenuGroup>"#)]);
+    assert!(parse(&laughs).is_err());
+    assert!(parse(b"PK\x03\x04 not a zip").is_err());
+    assert!(parse(b"").is_err());
+    assert!(parse(b"plain text").is_err());
+    assert!(parse(&zip_stored(&[("readme.txt", "hello")])).is_err(), "no MenuGroup.cui");
+    let big = "x".repeat(MAX_PART + 1);
+    assert!(parse(&zip_stored(&[("MenuGroup.cui", &big)])).unwrap_err().contains("larger than"));
+    // A part named to climb out of a folder is never extracted: only the known parts are read.
+    let climb = zip_stored(&[("../../evil.cui", "<MenuGroup Name=\"E\"/>"), ("MenuGroup.cui", MENU_GROUP)]);
+    assert_eq!(parse(&climb).unwrap().name, "LPCTOOLS");
+    // Loading runs nothing: the document is unchanged and no LISP function was defined.
+    let mut s = Session::new();
+    s.execute("cuiload", &json!({"name": "lpc.cuix", "data": crate::cmd::file::base64_encode(&cuix())})).unwrap();
+    assert!(!s.lisp_defines_command("x"));
+    assert!(s.doc().unwrap().space(&crate::doc::Space::Model).is_none_or(|m| m.iter().next().is_none()));
+}
+
+#[test]
+fn deep_and_wide_menus_are_bounded() {
+    let mut pops = String::from("<PopMenuRoot>");
+    for i in 0..40 {
+        pops.push_str(&format!(
+            r#"<PopMenu UID="P{i}">{}<Name>M{i}</Name><PopMenuRef pUID="P{}" UID="R{i}"/></PopMenu>"#,
+            if i == 0 { "<Alias>POP1</Alias>" } else { "" },
+            i + 1
+        ));
+    }
+    pops.push_str("</PopMenuRoot>");
+    let g = parse(&zip_stored(&[("MenuGroup.cui", MENU_GROUP), ("PopMenuRoot.cui", &pops)])).unwrap();
+    let mut depth = 0;
+    let mut items = &g.menus[0].items;
+    while let Some(Item::Sub { items: next, .. }) = items.first() {
+        depth += 1;
+        items = next;
+    }
+    assert!(depth < MAX_DEPTH, "{depth}");
+}
+
+/// LPC's own StructuralApps.cuix (not committed): `UBOTCAD_CUIX=<path> cargo test -p
+/// cadcraft-engine --lib cui -- --ignored`.
+#[test]
+#[ignore = "needs LPC's StructuralApps.cuix (UBOTCAD_CUIX)"]
+fn lpc_structural_apps_cuix() {
+    let path = std::env::var("UBOTCAD_CUIX").expect("UBOTCAD_CUIX");
+    let g = parse(&std::fs::read(&path).unwrap()).unwrap();
+    eprintln!(
+        "{} menus {:?} toolbars {:?} macros {} unsupported {:?}",
+        g.name,
+        g.menus.iter().map(|m| &m.label).collect::<Vec<_>>(),
+        g.toolbars.iter().map(|m| (&m.label, m.items.len())).collect::<Vec<_>>(),
+        g.macros,
+        g.unsupported
+    );
+    assert_eq!(g.name, "STRUCTURALAPPS");
+    assert!(g.menus.iter().any(|m| m.label == "StructuralApps"));
+    let menu = serde_json::to_string(&g.menus).unwrap();
+    for command in ["\"TKT\"", "\"VD\""] {
+        assert!(menu.contains(command), "{command} in {menu}");
+    }
+}
+
+/// A submenu opened from hundreds of places on every level would multiply; deep XML would
+/// overflow the stack. Both stay bounded.
+#[test]
+fn multiplying_menus_and_deep_xml_are_bounded() {
+    let mut pops = String::from("<PopMenuRoot>");
+    for level in 0..6 {
+        pops.push_str(&format!(r#"<PopMenu UID="L{level}">{}<Name>L{level}</Name>"#, if level == 0 { "<Alias>POP1</Alias>" } else { "" }));
+        for i in 0..400 {
+            pops.push_str(&format!(r#"<PopMenuRef pUID="L{}" UID="R{level}_{i}"/>"#, level + 1));
+        }
+        pops.push_str("</PopMenu>");
+    }
+    pops.push_str("</PopMenuRoot>");
+    let g = parse(&zip_stored(&[("MenuGroup.cui", MENU_GROUP), ("PopMenuRoot.cui", &pops)])).unwrap();
+    fn count(items: &[Item]) -> usize {
+        items.iter().map(|i| 1 + if let Item::Sub { items, .. } = i { count(items) } else { 0 }).sum()
+    }
+    assert!(count(&g.menus[0].items) <= MAX_TOTAL_ITEMS);
+    let deep = format!("{}{}", "<a>".repeat(100_000), "</a>".repeat(100_000));
+    assert!(parse(&zip_stored(&[("MenuGroup.cui", &deep)])).unwrap_err().contains("nested deeper"));
+}

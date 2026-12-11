@@ -633,7 +633,7 @@ fn outcome(doc: &Drawing, applied: Applied, scale: &str, standard: Option<&Stand
         json!({"findings": [], "checked": 0})
     } else {
         let by = standard.and_then(|st| st.check_standard.as_ref());
-        check::check(doc, &check::Scope::batch(bbox, batch), &check::Rule::ALL, check::ROOM_MIN_M2, by, report::CHECK_LIMIT)
+        check::check(doc, &check::Scope::batch(bbox, batch), &check::Rule::ALL, check::ROOM_MIN_M2, by, report::CHECK_LIMIT, false)
     };
     report::result(results, bbox, &applied.warnings, &applied.fills, check, scale, standard.map(|st| st.id.as_str()))
 }

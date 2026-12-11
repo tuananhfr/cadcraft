@@ -1,0 +1,561 @@
+//! CUILOAD, CUIUNLOAD, MENULOAD and MENUUNLOAD: a customization file (.cuix, the ZIP package
+//! AutoCAD writes since 2010, or the older single-XML .cui) loaded as a partial menu group, as an
+//! engineer loads the company's StructuralApps.cuix (UbotCAD Master V3, WP1 CUILOAD).
+//!
+//! What is read, and what is not (published in the load report, never silently dropped):
+//! - menus (the menu bar's pull-down menus, `POP1`…, with their submenus) and tool bars, each item
+//!   running its macro;
+//! - keyboard shortcuts, listed for the user to assign (UbotCAD's own shortcuts are never
+//!   overwritten by a loaded file);
+//! - a macro runs when it is a command (`^C^CTKT`) or a line typed at the command line
+//!   (`^C^C_LINE;0,0;10,0;;`). A macro holding AutoLISP (`^P(defun …)`, `(load …)`), DIESEL
+//!   (`$M=`), a pause for input (`\`) or other control codes is listed as not supported and never
+//!   runs: a loaded file executes nothing by itself, and its LISP is loaded with APPLOAD, where
+//!   it is reviewed.
+//!
+//! Safety: the package is read in memory (no file is extracted, so a part name cannot climb out
+//! of a folder), each part is capped before and while it is inflated (a ZIP bomb stops at the
+//! cap), XML with a document type declaration (where external entities live) is refused, and the
+//! element count and menu depth are bounded.
+
+use std::collections::{HashMap, HashSet};
+
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use super::clipboard::xlsx::{Node, Zip, parse_xml};
+use super::{bad, str_param};
+use crate::{Accept, CommandSpec, EngineError, Input, Interactive, Prompt, Result, Session, Step};
+
+/// Largest customization file read.
+pub const MAX_FILE: usize = 32 << 20;
+/// Largest part of a .cuix read, uncompressed.
+pub const MAX_PART: usize = 8 << 20;
+/// Most parts a .cuix may hold.
+pub const MAX_PARTS: usize = 2_000;
+/// Most menu groups loaded at once.
+pub const MAX_GROUPS: usize = 32;
+/// Deepest submenu nesting followed.
+const MAX_DEPTH: usize = 8;
+/// Most items kept in one menu or tool bar.
+const MAX_ITEMS: usize = 500;
+/// Most menu items read from one file in all (a submenu opened from many places is copied each
+/// time, so a hostile file could otherwise multiply them).
+const MAX_TOTAL_ITEMS: usize = 20_000;
+/// Deepest XML element nesting read.
+const MAX_XML_DEPTH: usize = 128;
+
+/// What a menu item or tool bar button does.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "kind", content = "text", rename_all = "camelCase")]
+pub enum Action {
+    /// Starts the command (or LISP command, or alias) of this name, after Esc.
+    Command(String),
+    /// Types this line at the command line, after Esc (spaces end the inputs; two in a row are
+    /// Enter, as `;;` is in the macro).
+    Typed(String),
+    /// Not run; why.
+    Unsupported(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Item {
+    Action {
+        label: String,
+        action: Action,
+        #[serde(skip_serializing_if = "String::is_empty")]
+        help: String,
+    },
+    Sub {
+        label: String,
+        items: Vec<Item>,
+    },
+    Separator,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Menu {
+    pub label: String,
+    pub items: Vec<Item>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Shortcut {
+    pub keys: String,
+    pub label: String,
+    pub action: Action,
+}
+
+/// One loaded customization file.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Group {
+    /// The menu group name (`STRUCTURALAPPS`): CUIUNLOAD and MENUUNLOAD take it.
+    pub name: String,
+    pub display: String,
+    /// Where it was loaded from (the file name when it has no path).
+    pub path: String,
+    pub sha256: String,
+    pub menus: Vec<Menu>,
+    pub toolbars: Vec<Menu>,
+    pub shortcuts: Vec<Shortcut>,
+    /// Macros counted, and those that do not run with why ("label: reason").
+    pub macros: usize,
+    pub unsupported: Vec<String>,
+}
+
+/// The loaded customization files, in load order.
+#[derive(Clone, Debug, Default)]
+pub struct State {
+    pub groups: Vec<Group>,
+}
+
+pub fn specs() -> Vec<CommandSpec> {
+    let load = "{path: .cuix/.cui file} | {name, data: base64} → {group, menus, toolbars, shortcuts, macros, unsupported}";
+    let unload = "{group: menu group name} → {unloaded}";
+    vec![
+        CommandSpec::new("cuiload", "Load Customization...", run_cuiload)
+            .menu(&["Tools", "Customize", "Load Customization..."])
+            .params(load)
+            .noundo()
+            .interactive(|_| Ok(Box::new(LoadM))),
+        CommandSpec::new("menuload", "Load Menu...", run_cuiload).params(load).noundo().interactive(|_| Ok(Box::new(LoadM))),
+        CommandSpec::new("cuiunload", "Unload Customization...", run_cuiunload)
+            .menu(&["Tools", "Customize", "Unload Customization..."])
+            .params(unload)
+            .noundo()
+            .interactive(|_| Ok(Box::new(UnloadM))),
+        CommandSpec::new("menuunload", "Unload Menu...", run_cuiunload).params(unload).noundo().interactive(|_| Ok(Box::new(UnloadM))),
+    ]
+}
+
+/// The file's bytes and name from `{path}` or `{name, data}`.
+fn source(cmd: &str, p: &Value) -> Result<(String, Vec<u8>)> {
+    if let Some(data) = str_param(p, "data") {
+        let bytes = super::file::base64_decode(data).ok_or_else(|| bad(cmd, "invalid base64"))?;
+        return Ok((str_param(p, "name").unwrap_or("menu.cuix").to_string(), bytes));
+    }
+    let path = str_param(p, "path").ok_or_else(|| bad(cmd, "`path`, or `name` with `data` (base64), is required"))?;
+    read_file(cmd, path).map(|b| (path.to_string(), b))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_file(cmd: &str, path: &str) -> Result<Vec<u8>> {
+    let len = std::fs::metadata(path).map_err(|e| bad(cmd, format!("{path}: {e}")))?.len();
+    if len > MAX_FILE as u64 {
+        return Err(bad(cmd, format!("{path}: larger than {} MB", MAX_FILE >> 20)));
+    }
+    std::fs::read(path).map_err(|e| bad(cmd, format!("{path}: {e}")))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn read_file(cmd: &str, path: &str) -> Result<Vec<u8>> {
+    Err(bad(cmd, format!("{path}: the browser reads files it is given, not paths")))
+}
+
+fn run_cuiload(s: &mut Session, p: &Value) -> Result<Value> {
+    let (path, bytes) = source("cuiload", p)?;
+    let group = load(s, &path, &bytes).map_err(|e| bad("cuiload", e))?;
+    Ok(report_json(&group))
+}
+
+fn run_cuiunload(s: &mut Session, p: &Value) -> Result<Value> {
+    let name = str_param(p, "group").ok_or_else(|| bad("cuiunload", "`group` is required"))?;
+    let gone = unload(s, name).map_err(|e| bad("cuiunload", e))?;
+    Ok(json!({ "unloaded": gone }))
+}
+
+fn report_json(g: &Group) -> Value {
+    json!({
+        "group": g.name,
+        "path": g.path,
+        "sha256": g.sha256,
+        "menus": g.menus.iter().map(|m| m.label.clone()).collect::<Vec<_>>(),
+        "toolbars": g.toolbars.iter().map(|m| m.label.clone()).collect::<Vec<_>>(),
+        "shortcuts": g.shortcuts,
+        "macros": g.macros,
+        "unsupported": g.unsupported,
+    })
+}
+
+/// Read `bytes` (a .cuix or .cui called `path`) and add it as a menu group, replacing a group of
+/// the same name (loading a file again takes its changes). Echoes what was loaded and what was not.
+pub fn load(s: &mut Session, path: &str, bytes: &[u8]) -> std::result::Result<Group, String> {
+    let mut group = parse(bytes)?;
+    group.path = path.to_string();
+    group.sha256 = crate::hash::sha256_hex(bytes);
+    let again = s.cui.groups.iter().position(|g| g.name.eq_ignore_ascii_case(&group.name));
+    if again.is_none() && s.cui.groups.len() >= MAX_GROUPS {
+        return Err(format!("more than {MAX_GROUPS} customization files are loaded: unload one first"));
+    }
+    match again {
+        Some(i) => {
+            if let Some(slot) = s.cui.groups.get_mut(i) {
+                *slot = group.clone();
+            }
+        }
+        None => s.cui.groups.push(group.clone()),
+    }
+    let (name, menus, toolbars) = (group.name.clone(), group.menus.len(), group.toolbars.len());
+    s.echo(format!("Customization group {name} loaded: {menus} menus, {toolbars} toolbars."));
+    if !group.shortcuts.is_empty() {
+        let n = group.shortcuts.len();
+        s.echo(format!("{n} keyboard shortcuts in the file are listed, not assigned: UbotCAD's own shortcuts stay."));
+    }
+    if !group.unsupported.is_empty() {
+        let n = group.unsupported.len();
+        s.echo(format!("{n} macros do not run in UbotCAD (they are shown greyed): {}", group.unsupported.join("; ")));
+    }
+    Ok(group)
+}
+
+/// Remove the menu group `name`; returns its name as loaded.
+pub fn unload(s: &mut Session, name: &str) -> std::result::Result<String, String> {
+    let i = s
+        .cui
+        .groups
+        .iter()
+        .position(|g| g.name.eq_ignore_ascii_case(name.trim()))
+        .ok_or_else(|| format!("{name}: no customization group of this name is loaded"))?;
+    let g = s.cui.groups.remove(i);
+    s.echo(format!("Customization group {} unloaded.", g.name));
+    Ok(g.name)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading
+
+/// The parts a .cuix holds that UbotCAD reads.
+const PARTS: [&str; 4] = ["MenuGroup.cui", "PopMenuRoot.cui", "ToolbarRoot.cui", "AcceleratorRoot.cui"];
+
+/// Read a .cuix (ZIP) or a .cui (one XML document) into a group (without path and hash).
+pub fn parse(bytes: &[u8]) -> std::result::Result<Group, String> {
+    if bytes.len() > MAX_FILE {
+        return Err(format!("the customization file is larger than {} MB", MAX_FILE >> 20));
+    }
+    let roots: Vec<Node> = if bytes.starts_with(b"PK") {
+        let zip = Zip::open(bytes).map_err(|_| "not a customization file (.cuix): its ZIP directory can't be read".to_string())?;
+        if zip.names().count() > MAX_PARTS {
+            return Err(format!("the customization file has more than {MAX_PARTS} parts"));
+        }
+        let mut roots = Vec::new();
+        for part in PARTS {
+            if let Some(b) = zip.read_at_most(part, MAX_PART)? {
+                roots.push(xml(&b, part)?);
+            }
+        }
+        if roots.is_empty() {
+            return Err("not a customization file (.cuix): it has no MenuGroup.cui".into());
+        }
+        roots
+    } else {
+        vec![xml(bytes, "the .cui file")?]
+    };
+    Ok(read_group(&roots))
+}
+
+fn xml(bytes: &[u8], part: &str) -> std::result::Result<Node, String> {
+    let raw = String::from_utf8_lossy(bytes);
+    let text: &str = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
+    // A document type declaration is where external entities (XXE) and entity expansion (the
+    // "billion laughs") live; customization files have none.
+    if text.contains("<!DOCTYPE") || text.contains("<!ENTITY") {
+        return Err(format!("{part}: refused: it declares a document type (DOCTYPE/ENTITY)"));
+    }
+    // Nesting is bounded before the tree is built (its reading and dropping recurse).
+    let mut reader = quick_xml::Reader::from_str(text);
+    let mut depth = 0usize;
+    loop {
+        match reader.read_event() {
+            Ok(quick_xml::events::Event::Start(_)) => {
+                depth += 1;
+                if depth > MAX_XML_DEPTH {
+                    return Err(format!("{part}: nested deeper than {MAX_XML_DEPTH} elements"));
+                }
+            }
+            Ok(quick_xml::events::Event::End(_)) => depth = depth.saturating_sub(1),
+            Ok(quick_xml::events::Event::Eof) => break,
+            Ok(_) => {}
+            Err(e) => return Err(format!("{part}: damaged XML ({e})")),
+        }
+    }
+    let root = parse_xml(text, part)?;
+    if !root.kids.iter().any(|k| !k.name.is_empty()) {
+        return Err(format!("{part}: not a customization file"));
+    }
+    Ok(root)
+}
+
+/// Every descendant of `n` named `name`, depth first.
+fn all<'a>(n: &'a Node, name: &str, out: &mut Vec<&'a Node>) {
+    for k in &n.kids {
+        if k.name == name {
+            out.push(k);
+        } else {
+            all(k, name, out);
+        }
+    }
+}
+
+fn find_all<'a>(roots: &'a [Node], name: &str) -> Vec<&'a Node> {
+    let mut out = Vec::new();
+    for r in roots {
+        all(r, name, &mut out);
+    }
+    out
+}
+
+fn text_of(n: &Node, child: &str) -> String {
+    n.child(child).map(|c| c.text.trim().to_string()).unwrap_or_default()
+}
+
+/// A menu label as shown: `&File` → `File` (the `&` marks the access key), `&&` → `&`.
+pub fn label(raw: &str) -> String {
+    let mut out = String::new();
+    let mut chars = raw.trim().chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '&' {
+            if chars.peek() == Some(&'&') {
+                chars.next();
+                out.push('&');
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+struct Macro {
+    name: String,
+    help: String,
+    action: Action,
+}
+
+fn read_group(roots: &[Node]) -> Group {
+    let mut g = Group::default();
+    if let Some(mg) = find_all(roots, "MenuGroup").first() {
+        g.name = mg.attr("Name").unwrap_or_default().trim().to_string();
+        g.display = mg.attr("DisplayName").unwrap_or_default().trim().to_string();
+    }
+    if g.name.is_empty() {
+        g.name = "CUSTOM".into();
+    }
+    if g.display.is_empty() {
+        g.display = g.name.clone();
+    }
+    // Macros by id.
+    let mut macros: HashMap<String, Macro> = HashMap::new();
+    for mm in find_all(roots, "MenuMacro") {
+        let Some(m) = mm.child("Macro") else { continue };
+        let id = mm.attr("UID").unwrap_or_default().to_string();
+        let name = text_of(m, "Name");
+        let action = action_of(&text_of(m, "Command"));
+        if let Action::Unsupported(why) = &action {
+            g.unsupported.push(format!("{}: {why}", if name.is_empty() { &id } else { &name }));
+        }
+        g.macros += 1;
+        macros.insert(id, Macro { name, help: text_of(m, "HelpString"), action });
+    }
+    let item_of = |n: &Node, own_label: String| -> Item {
+        let id = n.child("MenuItem").and_then(|mi| mi.child("MacroRef")).and_then(|r| r.attr("MenuMacroID")).unwrap_or_default();
+        match macros.get(id) {
+            Some(m) => {
+                Item::Action { label: label(if own_label.is_empty() { &m.name } else { &own_label }), action: m.action.clone(), help: m.help.clone() }
+            }
+            None => Item::Action {
+                label: label(&own_label),
+                action: Action::Unsupported(format!("its macro {id} is not in the file")),
+                help: String::new(),
+            },
+        }
+    };
+    // Menus.
+    let pops = find_all(roots, "PopMenu");
+    let by_uid: HashMap<&str, &Node> = pops.iter().copied().filter_map(|p| p.attr("UID").map(|u| (u, p))).collect();
+    fn menu_items(
+        p: &Node,
+        by_uid: &HashMap<&str, &Node>,
+        item_of: &dyn Fn(&Node, String) -> Item,
+        seen: &mut HashSet<String>,
+        depth: usize,
+        budget: &mut usize,
+    ) -> Vec<Item> {
+        let mut items = Vec::new();
+        for k in &p.kids {
+            if items.len() >= MAX_ITEMS || *budget == 0 {
+                break;
+            }
+            *budget -= 1;
+            match k.name.as_str() {
+                "PopMenuItem" if k.on("IsSeparator") => items.push(Item::Separator),
+                "PopMenuItem" => {
+                    let own = if k.child("Name").is_some() { text_of(k, "Name") } else { text_of(k, "NameRef") };
+                    items.push(item_of(k, own));
+                }
+                "PopMenuRef" => {
+                    let Some(sub) = k.attr("pUID").and_then(|u| by_uid.get(u)) else { continue };
+                    let uid = sub.attr("UID").unwrap_or_default().to_string();
+                    if depth >= MAX_DEPTH || !seen.insert(uid.clone()) {
+                        continue;
+                    }
+                    let children = menu_items(sub, by_uid, item_of, seen, depth + 1, budget);
+                    seen.remove(&uid);
+                    items.push(Item::Sub { label: label(&text_of(sub, "Name")), items: children });
+                }
+                _ => {}
+            }
+        }
+        items
+    }
+    // The menu bar's menus are POP1…POP499 (POP0 is the cursor menu, POP500 and up are shortcut
+    // menus); a file without those aliases shows the menus no other menu opens.
+    let alias_of = |p: &Node| p.children("Alias").map(|a| a.text.trim().to_ascii_uppercase()).collect::<Vec<_>>();
+    let is_bar =
+        |p: &Node| alias_of(p).iter().any(|a| a.strip_prefix("POP").and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| (1..500).contains(&n)));
+    let referenced: HashSet<&str> = pops.iter().copied().flat_map(|p| p.children("PopMenuRef")).filter_map(|r| r.attr("pUID")).collect();
+    let any_bar = pops.iter().copied().any(&is_bar);
+    let mut budget = MAX_TOTAL_ITEMS;
+    for &p in &pops {
+        let top = if any_bar { is_bar(p) } else { !referenced.contains(p.attr("UID").unwrap_or_default()) && alias_of(p).is_empty() };
+        if !top {
+            continue;
+        }
+        let mut seen = HashSet::from([p.attr("UID").unwrap_or_default().to_string()]);
+        g.menus.push(Menu { label: label(&text_of(p, "Name")), items: menu_items(p, &by_uid, &item_of, &mut seen, 1, &mut budget) });
+    }
+    // Tool bars.
+    for tb in find_all(roots, "Toolbar") {
+        let mut items = Vec::new();
+        for k in &tb.kids {
+            if items.len() >= MAX_ITEMS {
+                break;
+            }
+            match k.name.as_str() {
+                "ToolbarButton" if k.on("IsSeparator") => items.push(Item::Separator),
+                "ToolbarButton" => items.push(item_of(k, text_of(k, "Name"))),
+                "ToolbarFlyout" => items.push(Item::Action {
+                    label: label(&text_of(k, "Name")),
+                    action: Action::Unsupported("tool bar flyouts are not shown yet".into()),
+                    help: String::new(),
+                }),
+                _ => {}
+            }
+        }
+        g.toolbars.push(Menu { label: label(&text_of(tb, "Name")), items });
+    }
+    // Keyboard shortcuts: listed, not assigned.
+    let mut stack: Vec<&Node> = roots.iter().collect();
+    while let Some(n) = stack.pop() {
+        if let Some(keys) = n.child("AcceleratorShortcutKey") {
+            if let Item::Action { label, action, .. } = item_of(n, text_of(n, "Name")) {
+                g.shortcuts.push(Shortcut { keys: keys.text.trim().to_string(), label, action });
+            }
+            continue;
+        }
+        stack.extend(n.kids.iter());
+    }
+    g.shortcuts.sort_by(|a, b| a.keys.cmp(&b.keys));
+    g
+}
+
+/// What a macro does in UbotCAD. `^C^C` (cancel) and a leading `*` (repeat) are dropped; `;` is
+/// Enter. Returns [`Action::Unsupported`] for AutoLISP, DIESEL, pauses and other control codes.
+pub fn action_of(macro_text: &str) -> Action {
+    let mut m = macro_text.trim();
+    m = m.strip_prefix('*').unwrap_or(m);
+    loop {
+        let t = m.trim_start();
+        match t.get(..2) {
+            Some(cc) if cc.eq_ignore_ascii_case("^c") => m = t.get(2..).unwrap_or_default(),
+            _ => {
+                m = t;
+                break;
+            }
+        }
+    }
+    if m.contains('(') || m.to_ascii_uppercase().contains("^P") {
+        return Action::Unsupported("runs AutoLISP: load the routine with APPLOAD instead".into());
+    }
+    if m.contains("$M=") || m.contains("$(") {
+        return Action::Unsupported("uses DIESEL expressions".into());
+    }
+    if m.contains('\\') {
+        return Action::Unsupported("pauses for input (\\) inside the macro".into());
+    }
+    if m.contains('^') {
+        return Action::Unsupported("uses control codes other than ^C".into());
+    }
+    let typed = m.replace(';', " ");
+    let words: Vec<&str> = typed.split(' ').collect();
+    match words.as_slice() {
+        [] => Action::Unsupported("only cancels (^C^C)".into()),
+        [one] if one.trim().is_empty() => Action::Unsupported("only cancels (^C^C)".into()),
+        [one] => Action::Command(one.trim().trim_start_matches(['_', '.', '\'']).to_string()),
+        _ => Action::Typed(typed),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Typed forms
+
+struct LoadM;
+
+impl Interactive for LoadM {
+    fn name(&self) -> &'static str {
+        "CUILOAD"
+    }
+    fn prompt(&self, _: &Session) -> Prompt {
+        Prompt::new("Enter name of customization file to load", Accept::TEXT)
+    }
+    fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
+        let Input::Text(t) = i else { return Ok(Step::Cancel) };
+        let path = t.trim().trim_matches('"').to_string();
+        if path.is_empty() {
+            return Ok(Step::Cancel);
+        }
+        let loaded = read_file("cuiload", &path).and_then(|b| load(s, &path, &b).map_err(|e| bad("cuiload", e)));
+        if let Err(e) = loaded {
+            s.echo(match e {
+                EngineError::BadParams { msg, .. } => msg,
+                e => e.to_string(),
+            });
+        }
+        Ok(Step::Done)
+    }
+}
+
+struct UnloadM;
+
+impl Interactive for UnloadM {
+    fn name(&self) -> &'static str {
+        "CUIUNLOAD"
+    }
+    fn prompt(&self, s: &Session) -> Prompt {
+        let names: Vec<&str> = s.cui.groups.iter().map(|g| g.name.as_str()).collect();
+        let p = Prompt::new("Enter name of customization group to unload", Accept::TEXT);
+        match names.last() {
+            Some(last) => p.default(*last),
+            None => p,
+        }
+    }
+    fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
+        let name = match i {
+            Input::Text(t) => t.trim().to_string(),
+            Input::Enter => s.cui.groups.last().map(|g| g.name.clone()).unwrap_or_default(),
+            _ => return Ok(Step::Cancel),
+        };
+        if name.is_empty() {
+            s.echo("No customization group is loaded.");
+            return Ok(Step::Done);
+        }
+        if let Err(e) = unload(s, &name) {
+            s.echo(e);
+        }
+        Ok(Step::Done)
+    }
+}
+
+#[cfg(test)]
+#[path = "cui_tests.rs"]
+mod tests;

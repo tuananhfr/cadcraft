@@ -66,3 +66,69 @@ fn leading_blanks_before_a_command_name_are_not_enter() {
     s.cmdline("").unwrap();
     assert!(kinds(&s).is_empty());
 }
+
+/// UbotCAD Master V3, V3-IN-01/02/07: MIRROR's "Erase source objects? [Yes/No] <No>" is a choice,
+/// not free text: a space after `Y` confirms it (as in AutoCAD), Enter or a lone space takes the
+/// default, and UNDO restores the source.
+#[test]
+fn a_space_confirms_mirrors_yes_no() {
+    let line_at = |s: &Session| -> Vec<(f64, f64)> {
+        kinds(s)
+            .iter()
+            .filter_map(|k| match k {
+                EntityKind::Line(l) => Some((l.a.x, l.b.x)),
+                _ => None,
+            })
+            .collect()
+    };
+    // Typed as one line: `Y` and its space answer the question.
+    let mut s = Session::new();
+    s.cmdline("LINE 1,0 2,0").unwrap();
+    s.cmdline("").unwrap();
+    s.cmdline("MIRROR L  0,0 0,1 Y ").unwrap();
+    assert!(s.running.is_none(), "{}", s.prompt_text());
+    assert_eq!(line_at(&s), vec![(-1.0, -2.0)], "source erased, mirror kept");
+    // UNDO brings the source back and takes the mirror away (V3-IN-07).
+    s.cmdline("U").unwrap();
+    assert_eq!(line_at(&s), vec![(1.0, 2.0)]);
+
+    // At the question itself: `Y ` (what the command line sends when Space ends the answer).
+    let mut s = Session::new();
+    s.cmdline("LINE 1,0 2,0").unwrap();
+    s.cmdline("").unwrap();
+    s.cmdline("MIRROR L  0,0 0,1").unwrap();
+    assert!(s.current_prompt().is_some_and(|p| p.is_choice() && !p.takes_spaces()), "{}", s.prompt_text());
+    s.cmdline("Y ").unwrap();
+    assert!(s.running.is_none(), "{}", s.prompt_text());
+    assert_eq!(line_at(&s), vec![(-1.0, -2.0)]);
+
+    // A lone space is the default, No: the source stays (V3-IN-02).
+    let mut s = Session::new();
+    s.cmdline("LINE 1,0 2,0").unwrap();
+    s.cmdline("").unwrap();
+    s.cmdline("MIRROR L  0,0 0,1 ").unwrap();
+    assert!(s.running.is_none(), "{}", s.prompt_text());
+    let mut got = line_at(&s);
+    got.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(got, vec![(-1.0, -2.0), (1.0, 2.0)]);
+
+    // The same in a script.
+    let mut s = Session::new();
+    s.script("LINE 1,0 2,0\n\nMIRROR L  0,0 0,1 Y\n").unwrap();
+    assert_eq!(line_at(&s), vec![(-1.0, -2.0)]);
+}
+
+/// V3-IN-03: free text keeps its spaces — a name prompt that offers `?` (a plot device such as
+/// "Microsoft Print to PDF", a block name) is not a choice.
+#[test]
+fn name_prompts_keep_their_spaces() {
+    use cadcraft_engine::prompt::{Accept, Prompt};
+    let name = Prompt::new("Enter an output device name", Accept::TEXT).kw(&["?"]);
+    assert!(name.takes_spaces() && !name.is_choice());
+    let yes_no = Prompt::new("Plot upside down?", Accept::TEXT).kw(&["Yes", "No"]).default("No");
+    assert!(yes_no.is_choice() && !yes_no.takes_spaces());
+    let free = Prompt::new("Enter text", Accept::TEXT);
+    assert!(free.takes_spaces());
+    let point = Prompt::new("Specify first point", Accept::POINT).kw(&["Undo"]);
+    assert!(!point.takes_spaces());
+}

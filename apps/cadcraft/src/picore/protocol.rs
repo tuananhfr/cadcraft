@@ -15,10 +15,15 @@
 //! Whatever the protocol, the hello says `files: 1` (PIH V06 B2c): pi-core may then send `open` a signed link to
 //! download (`{name, url, size, sha256}`) instead of the bytes, and the app may answer a large `save` with the id of a
 //! tus upload it finished (`file: {name, upload}`) unless the request says `inline: true`.
+//!
+//! At any protocol the hello says `receipts: 1`: the app answers `receipt` frames, what became of
+//! an earlier request (HT-§03.7). A pi-core that predates them ignores the field.
 
 use cadcraft_ui_egui::AiDiscard;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use super::receipts::Outcome;
 
 pub const PROTOCOL_1: u32 = 1;
 pub const PROTOCOL_2: u32 = 2;
@@ -27,6 +32,8 @@ pub const PROTOCOL_4: u32 = 4;
 pub const PROTOCOL_5: u32 = 5;
 pub const PROTOCOL_6: u32 = 6;
 pub const PROTOCOL_LATEST: u32 = PROTOCOL_6;
+/// The hello's `receipts`: this app answers `receipt` frames from its ledger.
+pub const RECEIPTS: u32 = 1;
 
 /// Exact model-facing texts of the pi-core contract.
 pub const TIMEOUT_MESSAGE: &str = "The command took longer than 60 s; it may or may not have been applied. Inspect the drawing first.";
@@ -38,6 +45,7 @@ pub const BACKGROUND_PROMPT_MESSAGE: &str =
 pub const DRAWING_CLOSED_MESSAGE: &str = "No open tab of this window holds this chat's drawing.";
 pub const AMBIGUOUS_DRAWING_MESSAGE: &str = "Several open tabs of this window hold this chat's drawing.";
 pub const CHECK_READS_ONLY_MESSAGE: &str = "A check only reads the drawing.";
+pub const DUPLICATE_MESSAGE: &str = "This request id was already received; it is not run again.";
 
 /// Protocol 6: the refusal of an edit whose drawing moved past the revision the session last saw.
 pub fn revision_conflict_message(expected: u64, now: u64) -> String {
@@ -150,6 +158,7 @@ enum AppFrame<'a> {
         /// Protocol 4 only.
         #[serde(skip_serializing_if = "Option::is_none")]
         window: Option<&'a str>,
+        receipts: u32,
         /// Always 1: `open` by link and `save` by upload (PIH V06 B2c).
         files: u8,
     },
@@ -187,16 +196,33 @@ enum AppFrame<'a> {
     Discarded { session: &'a str, drawing: &'a str, objects: usize, partial: bool },
     /// A request's file transfer is running (PIH V06 B2c): pi-core waits for it longer.
     Progress { id: &'a str, bytes: u64, total: u64 },
+    #[serde(rename = "receipt_res")]
+    ReceiptRes {
+        id: &'a str,
+        of: &'a str,
+        outcome: &'static str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        edited: Option<bool>,
+    },
 }
 
 fn encode(frame: &AppFrame) -> String {
     serde_json::to_string(frame).unwrap_or_default()
 }
 
-/// `window` goes out only from protocol 4: an older pi-core refuses fields it does not know. `files: 1` goes out on
-/// every protocol, also after a fallback, as pi-core reads it beside any protocol.
+/// `window` goes out only from protocol 4: an older pi-core refuses fields it does not know. `receipts: 1` and
+/// `files: 1` go out on every protocol, also after a fallback, as pi-core reads them beside any protocol.
 pub fn hello(protocol: u32, app: &str, can_edit: bool, name: &str, window: Option<&str>) -> String {
-    encode(&AppFrame::Hello { protocol, app, can_edit, name, window: window.filter(|_| protocol >= PROTOCOL_4), files: 1 })
+    encode(&AppFrame::Hello { protocol, app, can_edit, name, window: window.filter(|_| protocol >= PROTOCOL_4), receipts: RECEIPTS, files: 1 })
+}
+
+/// The answer to the `receipt` frame `id`: what became of the request `of`.
+pub fn receipt_res(id: &str, of: &str, outcome: Outcome) -> String {
+    let edited = match outcome {
+        Outcome::Applied { edited } => edited,
+        _ => None,
+    };
+    encode(&AppFrame::ReceiptRes { id, of, outcome: outcome.tag(), edited })
 }
 
 pub fn state(protocol: u32, can_edit: bool, active: bool, view: Option<&View>) -> String {
@@ -288,6 +314,11 @@ pub enum ServerFrame {
         session: String,
         status: Option<TurnStatus>,
     },
+    /// pi-core asks what became of the request `of`; answered with `receipt_res` and the same `id`.
+    Receipt {
+        id: String,
+        of: String,
+    },
     /// Not JSON, an unknown `t`, or a `req` without an id: nothing to answer.
     Ignored,
 }
@@ -304,6 +335,13 @@ pub fn parse(text: &str) -> ServerFrame {
             },
             None => ServerFrame::Ignored,
         },
+        Some("receipt") => {
+            let text = |key: &str| frame.get(key).and_then(Value::as_str).filter(|text| !text.is_empty()).map(str::to_owned);
+            match (text("id"), text("of")) {
+                (Some(id), Some(of)) => ServerFrame::Receipt { id, of },
+                _ => ServerFrame::Ignored,
+            }
+        }
         Some("req") => {
             let Some(id) = frame.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()).map(str::to_owned) else {
                 return ServerFrame::Ignored;
@@ -394,7 +432,7 @@ mod tests {
     fn frames_match_the_contract() {
         assert_eq!(
             value(&hello(1, "0.10.8", true, "PC-1", None)),
-            json!({"t": "hello", "protocol": 1, "app": "0.10.8", "canEdit": true, "name": "PC-1", "files": 1})
+            json!({"t": "hello", "protocol": 1, "app": "0.10.8", "canEdit": true, "name": "PC-1", "receipts": 1, "files": 1})
         );
         assert_eq!(value(&state(1, false, false, None)), json!({"t": "state", "canEdit": false}));
         let done = Reply::Done { result: json!({"content": []}), file: None };
@@ -417,7 +455,7 @@ mod tests {
     fn hello_says_the_latest_protocol() {
         assert_eq!(PROTOCOL_LATEST, 6);
         let hello = value(&hello(PROTOCOL_3, "0.10.21", false, "PC", None));
-        assert_eq!(hello, json!({"t": "hello", "protocol": 3, "app": "0.10.21", "canEdit": false, "name": "PC", "files": 1}));
+        assert_eq!(hello, json!({"t": "hello", "protocol": 3, "app": "0.10.21", "canEdit": false, "name": "PC", "receipts": 1, "files": 1}));
         let view = plain_view("7", "A");
         assert_eq!(value(&state(3, true, false, Some(&view)))["view"], json!({"id": "7", "title": "A"}), "protocol 3 keeps the view");
     }
@@ -431,9 +469,10 @@ mod tests {
     }
 
     #[test]
-    fn hello_carries_files_on_every_protocol() {
+    fn hello_carries_files_and_receipts_on_every_protocol() {
         for protocol in PROTOCOL_1..=PROTOCOL_LATEST {
-            assert_eq!(value(&hello(protocol, "0.10.60", true, "PC", Some(WINDOW)))["files"], 1, "protocol {protocol}");
+            let hello = value(&hello(protocol, "0.10.60", true, "PC", Some(WINDOW)));
+            assert_eq!((&hello["files"], &hello["receipts"]), (&json!(1), &json!(1)), "protocol {protocol}");
         }
     }
 
@@ -455,11 +494,11 @@ mod tests {
     fn hello_says_protocol_4_with_the_window() {
         assert_eq!(
             value(&hello(4, "0.10.31", true, "PC", Some(WINDOW))),
-            json!({"t": "hello", "protocol": 4, "app": "0.10.31", "canEdit": true, "name": "PC", "window": WINDOW, "files": 1})
+            json!({"t": "hello", "protocol": 4, "app": "0.10.31", "canEdit": true, "name": "PC", "window": WINDOW, "receipts": 1, "files": 1})
         );
         assert_eq!(
             value(&hello(3, "0.10.31", true, "PC", Some(WINDOW))),
-            json!({"t": "hello", "protocol": 3, "app": "0.10.31", "canEdit": true, "name": "PC", "files": 1}),
+            json!({"t": "hello", "protocol": 3, "app": "0.10.31", "canEdit": true, "name": "PC", "receipts": 1, "files": 1}),
             "protocol 3 has no window"
         );
     }
@@ -682,6 +721,30 @@ mod tests {
         assert_eq!(parse(r#"{"t":"req","session":"s","tool":"t"}"#), ServerFrame::Ignored);
         for junk in ["", "[]", "nope", r#"{"t":"other"}"#, "{\"t\":1}"] {
             assert_eq!(parse(junk), ServerFrame::Ignored, "{junk}");
+        }
+    }
+
+    #[test]
+    fn receipts_are_asked_and_answered() {
+        assert_eq!(parse(r#"{"t":"receipt","id":"q1","of":"r1"}"#), ServerFrame::Receipt { id: "q1".into(), of: "r1".into() });
+        for junk in [
+            r#"{"t":"receipt","id":"q1"}"#,
+            r#"{"t":"receipt","of":"r1"}"#,
+            r#"{"t":"receipt","id":"","of":"r1"}"#,
+            r#"{"t":"receipt","id":1,"of":"r1"}"#,
+        ] {
+            assert_eq!(parse(junk), ServerFrame::Ignored, "{junk}");
+        }
+        assert_eq!(
+            value(&receipt_res("q1", "r1", Outcome::Applied { edited: Some(true) })),
+            json!({"t": "receipt_res", "id": "q1", "of": "r1", "outcome": "applied", "edited": true})
+        );
+        assert_eq!(
+            value(&receipt_res("q2", "r1", Outcome::Applied { edited: None })),
+            json!({"t": "receipt_res", "id": "q2", "of": "r1", "outcome": "applied"})
+        );
+        for (outcome, tag) in [(Outcome::Running, "running"), (Outcome::Refused, "refused"), (Outcome::Unknown, "unknown")] {
+            assert_eq!(value(&receipt_res("q", "r", outcome)), json!({"t": "receipt_res", "id": "q", "of": "r", "outcome": tag}));
         }
     }
 

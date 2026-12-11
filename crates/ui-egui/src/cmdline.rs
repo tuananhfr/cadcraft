@@ -38,7 +38,12 @@ pub struct CmdLine {
     pub options_anchor: Option<Pos2>,
     /// The highlighted AutoComplete row and the text it was chosen for (a new text starts at 0).
     suggestion: (String, usize),
+    /// Lines pasted into the command line still to run, one a frame; Esc drops them (V3-IN-10).
+    pub pasted: std::collections::VecDeque<String>,
 }
+
+/// The most lines one paste runs (a script file is for more).
+pub const MAX_PASTED_LINES: usize = 2_000;
 
 /// The most history lines the command line shows above its bar.
 pub const MAX_LINES: usize = 12;
@@ -264,11 +269,31 @@ pub fn keyboard(app: &mut CadApp, ctx: &egui::Context) {
     if ctx.egui_wants_keyboard_input() {
         return;
     }
+    // The LISP review dialog is open (appload::review_prompt): it is answered with its buttons
+    // (Esc: Do Not Load), not by an Enter typed out of habit that took the default No and left the
+    // routine unloaded (Master V3, APPLOAD).
+    if app.session.lisp_review_pending() {
+        return;
+    }
     let events = ctx.input(|i| i.events.clone());
+    if !app.cmd.pasted.is_empty() {
+        if events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::Escape, pressed: true, .. })) {
+            let left = app.cmd.pasted.len();
+            app.cmd.pasted.clear();
+            app.session.echo(crate::tf!("Stopped: {count} pasted lines were not run.", count = left));
+        } else if !app.cmd.ime_composing() {
+            if let Some(line) = app.cmd.pasted.pop_front() {
+                run_line(app, &line);
+            }
+            ctx.request_repaint();
+        }
+    }
     let selection = app.session.selection();
     app.cmd.watch_selection(&selection);
     let mac = ctx.os() == egui::os::OperatingSystem::Mac;
-    let text_prompt = app.session.current_prompt().is_some_and(|p| p.accept.text && !p.accept.point && !p.accept.number);
+    // Space types a space only where the answer is free text; at a choice (MIRROR's "Erase
+    // source objects? [Yes/No]") it confirms, as Enter does (Master V3, V3-IN-01).
+    let text_prompt = app.session.current_prompt().is_some_and(|p| p.takes_spaces());
     options_still_fit(app);
     for ev in events {
         match &ev {
@@ -447,6 +472,54 @@ pub fn submit(app: &mut CadApp) {
     }
     crate::context_menu::note_input(app, &text);
     if text.is_empty() {
+        if let Err(e) = app.session.input(Input::Enter) {
+            app.session.echo(e.to_string());
+        }
+        return;
+    }
+    app.cmdline(&text);
+}
+
+/// Whether a paste belongs to the command line rather than the drawing: something is being typed
+/// there, or a command is asking for input (as AutoCAD pastes into its command line then).
+/// Spreadsheet cells (tabs) and long texts stay with the drawing's paste.
+pub fn takes_paste(app: &CadApp, text: &str) -> bool {
+    (!app.cmd.buffer.is_empty() || app.session.prompting()) && !text.contains('\t') && text.len() <= 256 * 1024
+}
+
+/// Pastes `text` at the command line: a single line is added to what is being typed; with more
+/// lines the first finishes what is being typed and runs, and the rest run one by one after it,
+/// as if typed (an empty line is Enter). Esc stops the lines not yet run.
+pub fn paste(app: &mut CadApp, text: &str) {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let ends = text.ends_with('\n');
+    let mut lines: Vec<&str> = text.split('\n').collect();
+    if ends {
+        lines.pop();
+    }
+    let Some((first, rest)) = lines.split_first() else { return };
+    app.cmd.buffer.push_str(first);
+    app.cmd.note_typing();
+    if rest.is_empty() && !ends {
+        return;
+    }
+    let line = std::mem::take(&mut app.cmd.buffer);
+    let rest: Vec<String> = rest.iter().take(MAX_PASTED_LINES).map(|l| (*l).to_string()).collect();
+    if !rest.is_empty() {
+        app.session.echo(crate::tf!("Pasted {count} lines: they run one by one. Esc stops them.", count = rest.len() + 1));
+    }
+    if lines.len() > MAX_PASTED_LINES + 1 {
+        app.session.echo(crate::tf!("Only the first {count} pasted lines run.", count = MAX_PASTED_LINES + 1));
+    }
+    app.cmd.pasted.extend(rest);
+    run_line(app, &line);
+}
+
+/// Runs one line as typed and confirmed, without Dynamic Input or AutoComplete changing it.
+fn run_line(app: &mut CadApp, line: &str) {
+    let text = crate::i18n::fold::nfc(line).into_owned();
+    crate::context_menu::note_input(app, &text);
+    if text.trim().is_empty() {
         if let Err(e) = app.session.input(Input::Enter) {
             app.session.echo(e.to_string());
         }
@@ -706,8 +779,9 @@ fn show_at(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect, bar: Rect) {
     let prompt = app.session.current_prompt();
     // A free-text answer (TEXT's contents, attribute values) turns the OS input method on, so
     // Vietnamese (Telex, VNI) and other scripts compose here as they do in a text field. Command
-    // names, points and numbers keep it off, or Telex would turn typed letters into marks.
-    if prompt.as_ref().is_some_and(|pr| pr.accept.text && !pr.accept.point && !pr.accept.number) && !ui.ctx().egui_wants_keyboard_input() {
+    // names, points, numbers and keyword choices keep it off, or Telex would turn typed letters
+    // into marks ("No" stays "No").
+    if prompt.as_ref().is_some_and(|pr| pr.takes_spaces()) && !ui.ctx().egui_wants_keyboard_input() {
         let caret = (prompt_right + typed_width).min(input_right);
         let cursor_rect = Rect::from_min_max(pos2(caret, bar.top() + 3.0), pos2(caret + 1.0, bar.bottom() - 3.0));
         ui.ctx().output_mut(|o| {
