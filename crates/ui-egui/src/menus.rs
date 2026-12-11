@@ -426,7 +426,7 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
             let title = app.session.state().map(|s| s.title.clone()).ok();
             let name = app.ui.save_format.suggested_name(title.as_deref());
             if let Some(p) = app.services.pick_save.as_ref().and_then(|f| f(&name)) {
-                let result = app.session.execute("saveas", &saveas_params(&app.ui, &app.session, &p)).map_err(|e| e.to_string());
+                let result = app.session.execute("saveas", &saveas_params(&app.ui, &p)).map_err(|e| e.to_string());
                 if let Ok(saved) = &result {
                     app.record_drawing_save(saved);
                     app.saved_file(&p);
@@ -769,13 +769,13 @@ fn shortcut_hint(app: &CadApp, id: &str) -> String {
         .unwrap_or_else(|| UI_COMMANDS.iter().find(|c| c.0 == id).map(|c| crate::i18n::t(c.1).to_string()).unwrap_or_else(|| id.to_string()))
 }
 
-/// SAVEAS parameters for a path picked in the Save dialog: a drawing that has no file yet is saved
-/// in the default save version; one opened from a file keeps that file's version.
-fn saveas_params(ui: &crate::UiState, session: &cadcraft_engine::Session, path: &str) -> Value {
-    let untitled = session.state().is_ok_and(|s| s.path.is_none());
+/// SAVEAS parameters for a path picked in the Save dialog: the engine writes it in the default
+/// save version (`Session::save_version`, kept in step with Options), whatever file the drawing
+/// came from.
+fn saveas_params(ui: &crate::UiState, path: &str) -> Value {
     match crate::SaveVersion::parse(&ui.save_version) {
-        Some(v) if untitled => json!({ "path": path, "version": v.year() }),
-        _ => json!({ "path": path }),
+        Some(v) => json!({ "path": path, "version": v.year() }),
+        None => json!({ "path": path }),
     }
 }
 

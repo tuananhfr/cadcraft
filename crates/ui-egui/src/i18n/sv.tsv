@@ -255,7 +255,7 @@
 	Drawing Template (DWT)	Ritningsmall (DWT)
 	Drawing Utilities	Ritningsverktyg
 	Drawings (DWG, DXF)	Ritningar (DWG, DXF)
-	Drawings with no file yet are saved in the default version. 0 minutes turns automatic save off.	Ritningar som ännu saknar fil sparas i standardversionen. 0 minuter stänger av automatiskt sparande.
+	Save and Save As write DWG and DXF files in the default version. 0 minutes turns automatic save off.	Spara och Spara som skriver DWG- och DXF-filer i standardversionen. 0 minuter stänger av automatiskt sparande.
 	Dynamic	Dynamisk
 	Dynamic Dimensions	Dynamiska mått
 	Dynamic Input	Dynamisk inmatning

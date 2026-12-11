@@ -251,7 +251,7 @@
 	Drawing Template (DWT)	Modelo de desenho (DWT)
 	Drawing Utilities	Utilitários de desenho
 	Drawings (DWG, DXF)	Desenhos (DWG, DXF)
-	Drawings with no file yet are saved in the default version. 0 minutes turns automatic save off.	Desenhos ainda sem arquivo são salvos na versão padrão. 0 minutos desativa o salvamento automático.
+	Save and Save As write DWG and DXF files in the default version. 0 minutes turns automatic save off.	Salvar e Salvar como gravam arquivos DWG e DXF na versão padrão. 0 minutos desativa o salvamento automático.
 	Dynamic	Dinâmico
 	Dynamic Dimensions	Cotas dinâmicas
 	Dynamic Input	Entrada dinâmica
