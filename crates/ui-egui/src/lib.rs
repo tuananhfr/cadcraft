@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod account;
+pub mod ai_draft;
 pub mod aliasdlg;
 pub mod animation;
 pub mod appload;
@@ -377,6 +378,41 @@ pub struct AiTurn {
     /// "Tô sáng": the canvas highlights what the turn drew.
     pub highlight: bool,
     pub last_edit: std::time::Instant,
+    /// Live Draft v1: the turn's writes are a draft a person applies or rejects ([`ai_draft`]).
+    pub draft: Option<AiDraft>,
+}
+
+impl AiTurn {
+    /// A draft that changed something and waits on a person (or on its turn's end).
+    pub fn draft_pending(&self) -> bool {
+        self.draft.is_some() && !self.ledger.is_empty()
+    }
+}
+
+/// Live Draft v1: what makes an AI turn a draft (pi-core's `req.draft`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AiDraft {
+    /// The root chat's run (`req.draft.turn`), as pi-core names the draft.
+    pub turn: String,
+    /// The tab's drawing revision ([`CadApp::drawing_revision`]) before the turn's first write.
+    pub base_revision: u64,
+    /// The `preview_hash` pi-core was last sent in a `draft` frame.
+    pub proposed: Option<String>,
+}
+
+/// A person's decision about a draft, for the host to tell pi-core (`draft_decided`) and to audit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AiDraftDecided {
+    pub decision: cadcraft_engine::live_draft::Decision,
+    pub by: cadcraft_engine::live_draft::By,
+    /// The draft as the person decided it.
+    pub report: cadcraft_engine::live_draft::Report,
+    /// The `preview_hash` pi-core was last sent, if any: another one is proposed again first.
+    pub proposed: Option<String>,
+    /// The tab's drawing revision after the decision.
+    pub revision: u64,
+    /// The drawing's key (`doc.agent.key`), under which its records are kept.
+    pub drawing_key: Option<String>,
 }
 
 /// The marks of the latest independent check of one tab; they are not part of any turn.
@@ -435,6 +471,12 @@ pub struct CadApp {
     pub ai_checks: std::collections::HashMap<u64, AiCheckMarks>,
     /// Discards not yet sent to pi-core; the host empties it each frame.
     pub ai_discards: Vec<AiDiscard>,
+    /// Draft decisions not yet sent to pi-core; the host empties it each frame (Live Draft v1).
+    pub ai_draft_out: Vec<AiDraftDecided>,
+    /// The question about a draft asked before a save or a close ([`ai_draft`]).
+    pub(crate) ai_draft_ask: Option<ai_draft::Ask>,
+    /// Each tab's drawing revision as pi-core sees it ([`CadApp::drawing_revision`]).
+    pub revisions: ai_draft::Revisions,
     /// The "Pi Cad" panel's draft, chat list and other view state ([`assistant::panel`]).
     pub assistant: assistant::panel::State,
     pub cmd: cmdline::CmdLine,
@@ -548,6 +590,9 @@ impl CadApp {
             ai_turns: Vec::new(),
             ai_checks: std::collections::HashMap::new(),
             ai_discards: Vec::new(),
+            ai_draft_out: Vec::new(),
+            ai_draft_ask: None,
+            revisions: ai_draft::Revisions::default(),
             assistant: assistant::panel::State::default(),
             cmd: cmdline::CmdLine::default(),
             status: None,
@@ -689,9 +734,14 @@ impl CadApp {
         if let Some(at) = self.ai_turns.iter().position(|turn| same(turn) && turn.status == AiTurnStatus::Open) {
             return &mut self.ai_turns[at];
         }
-        self.ai_turns.retain(|turn| !same(turn));
-        let excess = (self.ai_turns.len() + 1).saturating_sub(MAX_AI_TURNS);
-        self.ai_turns.drain(..excess);
+        // A draft waiting on a person is never dropped for a newer turn: only the person decides it.
+        self.ai_turns.retain(|turn| !same(turn) || turn.draft_pending());
+        let mut excess = (self.ai_turns.len() + 1).saturating_sub(MAX_AI_TURNS);
+        self.ai_turns.retain(|turn| {
+            let gone = excess > 0 && !turn.draft_pending();
+            excess -= usize::from(gone);
+            !gone
+        });
         let (base, depth) = match self.session.docs.iter().find(|doc| doc.uid == uid) {
             Some(doc) => (doc.doc.clone(), doc.undo.len()),
             // The tab is gone: the turn goes with the next `observe`.
@@ -707,19 +757,32 @@ impl CadApp {
             marks: Vec::new(),
             highlight: true,
             last_edit: std::time::Instant::now(),
+            draft: None,
         });
         &mut self.ai_turns[at]
     }
 
-    /// Keep: the turn's work stays and its card and highlight go.
+    /// Keep: the turn's work stays and its card and highlight go. A draft is applied.
     pub fn ai_turn_keep(&mut self, index: usize) {
+        if self.ai_turns.get(index).is_some_and(|turn| turn.draft.is_some()) {
+            if let Err(error) = self.ai_draft_decide(index, cadcraft_engine::live_draft::Decision::Apply, cadcraft_engine::live_draft::By::App) {
+                self.set_status(crate::i18n::echo(&error).into_owned());
+            }
+            return;
+        }
         if index < self.ai_turns.len() {
             self.ai_turns.remove(index);
         }
     }
 
-    /// Discard: take the turn back (one step the user can undo) and queue the notice to pi-core.
+    /// Discard: take the turn back (one step the user can undo) and queue the notice to pi-core. A
+    /// draft is rejected instead: pi-core hears `draft_decided`, not `discarded`.
     pub fn ai_turn_discard(&mut self, index: usize) -> Result<cadcraft_engine::ai_turn::DiscardReport, String> {
+        if self.ai_turns.get(index).is_some_and(|turn| turn.draft.is_some()) {
+            let (_, report) =
+                self.ai_draft_decide_with(index, cadcraft_engine::live_draft::Decision::Reject, cadcraft_engine::live_draft::By::App)?;
+            return report.ok_or_else(|| cadcraft_engine::EngineError::NoDocument.to_string());
+        }
         let turn = self.ai_turns.get(index).ok_or_else(|| cadcraft_engine::EngineError::NoDocument.to_string())?;
         let report = self.session.ai_turn_discard(turn.uid, &turn.ledger).map_err(|error| error.to_string())?;
         let turn = self.ai_turns.remove(index);
@@ -1353,6 +1416,7 @@ impl CadApp {
         ubplot::jobs_panel::show(self, ui.ctx());
         wsprofile::conflict::show_conflict_dialog(ui.ctx(), self);
         palettes::patterns::prompt_picker(self, ui.ctx());
+        ai_draft::ask_window(self, ui.ctx());
         closing::prompt(self, ui.ctx());
         appload::review_prompt(self, ui.ctx());
         autosave::show(self, ui.ctx());

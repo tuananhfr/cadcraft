@@ -227,7 +227,6 @@ impl PicoreHost for DesktopPicore {
 pub fn install(app: &mut CadApp, ctx: &egui::Context, server: &str, config_dir: Option<&std::path::Path>) -> Option<Rc<DesktopPicore>> {
     #[cfg(windows)]
     let store: Result<Arc<dyn TokenStore>, String> = {
-        let _ = config_dir;
         super::token_store::KeyringStore::open().map(|store| Arc::new(store) as Arc<dyn TokenStore>)
     };
     #[cfg(not(windows))]
@@ -243,6 +242,10 @@ pub fn install(app: &mut CadApp, ctx: &egui::Context, server: &str, config_dir: 
     };
     let open: Opener = Arc::new(|url: &str| open::that(url).map_err(|e| e.to_string()));
     let host = Rc::new(DesktopPicore::new(ctx.clone(), store, open, server));
+    // Live Draft v1's ledger and audit log, per drawing, beside the app's other settings.
+    if let Ok(mut inner) = host.inner.try_borrow_mut() {
+        inner.picore.set_drafts_root(config_dir.map(|dir| dir.join("picore").join("drafts")));
+    }
     host.resume();
     app.services.picore = Some(host.clone());
     app.services.assistant = Some(host.assistant.clone());

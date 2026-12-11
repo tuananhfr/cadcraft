@@ -6184,3 +6184,14 @@ echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triể
 	Customization Files (CUIX, CUI)	Tệp tùy biến (CUIX, CUI)
 	UbotCAD draws with {used} although this computer also has {discrete}. For smoother zoom and pan, set UbotCAD to "High performance" in Windows Settings > System > Display > Graphics, then restart it.	UbotCAD đang vẽ bằng {used} trong khi máy còn có {discrete}. Để thu phóng và di chuyển mượt hơn, đặt UbotCAD ở chế độ "High performance" (Hiệu năng cao) trong Windows Settings > System > Display > Graphics, rồi mở lại UbotCAD.
 	{part}: nested deeper than {MAX_XML_DEPTH} elements	{part}: lồng sâu quá {MAX_XML_DEPTH} cấp phần tử
+	Apply AI Draft	Áp dụng bản nháp AI
+	Reject AI Draft	Từ chối bản nháp AI
+	Không có bản nháp AI nào chờ quyết định.	Không có bản nháp AI nào chờ quyết định.
+	Kết thúc lệnh đang chạy rồi bấm Từ chối.	Kết thúc lệnh đang chạy rồi bấm Từ chối.
+	`tab` phải là mã thẻ bản vẽ.	`tab` phải là mã thẻ bản vẽ.
+	Bản nháp AI · {n} thay đổi	Bản nháp AI · {n} thay đổi
+	Áp dụng	Áp dụng
+	Giữ các thay đổi của AI thành một bước hoàn tác.	Giữ các thay đổi của AI thành một bước hoàn tác.
+	Bỏ các thay đổi của AI trong lượt này; các sửa của bạn vẫn giữ.	Bỏ các thay đổi của AI trong lượt này; các sửa của bạn vẫn giữ.
+	Bản nháp AI trong {title} chưa được quyết định	Bản nháp AI trong {title} chưa được quyết định
+	Các thay đổi của AI là bản nháp cho đến khi bạn áp dụng hoặc từ chối.	Các thay đổi của AI là bản nháp cho đến khi bạn áp dụng hoặc từ chối.

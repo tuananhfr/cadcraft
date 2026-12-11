@@ -56,10 +56,15 @@ pub fn zoom_to_batch(app: &mut CadApp, batch: &Bounds2) {
 
 /// Before an edit of `root`'s turn on tab `uid` at `now`, once nothing refuses it: the turn it adds
 /// to, made from the tab as it is now when there is none. An open turn whose `turn_end` never
-/// came ends after [`TURN_GAP`], undo group and all.
+/// came ends after [`TURN_GAP`], undo group and all; a draft's does not, since its run names it
+/// (Live Draft v1: another run of the chat ends it, [`super::draft`]).
 pub fn begin_edit(app: &mut CadApp, uid: u64, root: &str, from_turn: bool, now: Instant) {
     let stale = app.ai_turns.iter_mut().find(|turn| {
-        turn.uid == uid && turn.root == root && turn.status == AiTurnStatus::Open && now.saturating_duration_since(turn.last_edit) > TURN_GAP
+        turn.uid == uid
+            && turn.root == root
+            && turn.status == AiTurnStatus::Open
+            && turn.draft.is_none()
+            && now.saturating_duration_since(turn.last_edit) > TURN_GAP
     });
     if let Some(turn) = stale {
         turn.status = AiTurnStatus::Completed;

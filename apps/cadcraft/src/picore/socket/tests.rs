@@ -972,3 +972,65 @@ fn state_follows_focus_and_ai_work() {
     assert_eq!((state["active"].as_bool(), state["view"]["ai"]["objects"].as_u64()), (Some(false), Some(2)), "{state}");
     picore.disconnect();
 }
+
+#[test]
+fn live_draft_over_the_wire() {
+    let (listener, server) = listen();
+    let mut picore = Picore::with_timing(egui::Context::default(), window_id(), Timing { reply: Duration::from_secs(30), ..fast() });
+    picore.connect(&server, "t", "PC");
+    let (mut socket, _) = accept(&listener);
+    let hello = read_hello(&mut socket);
+    assert_eq!((hello["protocol"].as_u64(), hello["draft"].as_u64()), (Some(6), Some(1)));
+    let mut app = app();
+    let ctx = egui::Context::default();
+    let drain_until = |picore: &mut Picore, app: &mut cadcraft_ui_egui::CadApp, done: &dyn Fn(&cadcraft_ui_egui::CadApp) -> bool| {
+        let until = Instant::now() + Duration::from_secs(10);
+        while !done(app) && Instant::now() < until {
+            picore.drain(app, &ctx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let circle = |id: &str| {
+        json!({"t": "req", "id": id, "session": "c", "turn": "chat", "tool": "execute", "draft": {"turn": "run-1", "idem": "call_1"},
+               "arguments": {"command": "circle", "params": {"center": [0, 0], "radius": 5}}})
+    };
+    socket.send(Message::text(circle("r1").to_string())).unwrap();
+    drain_until(&mut picore, &mut app, &|app| !app.ai_turns.is_empty());
+    let first = next_frame(&mut socket);
+    assert_eq!((first["id"].as_str(), first["ok"].as_bool()), (Some("r1"), Some(true)), "{first}");
+    assert!(first.get("replayed").is_none());
+    // The same tool call again: answered from the ledger.
+    socket.send(Message::text(circle("r2").to_string())).unwrap();
+    let until = Instant::now() + Duration::from_secs(10);
+    let mut again = Value::Null;
+    while again.is_null() && Instant::now() < until {
+        picore.drain(&mut app, &ctx);
+        socket.get_mut().set_read_timeout(Some(Duration::from_millis(20))).unwrap();
+        if let Ok(Message::Text(text)) = socket.read() {
+            let frame: Value = serde_json::from_str(text.as_str()).unwrap();
+            if frame["t"] == "res" {
+                again = frame;
+            }
+        }
+    }
+    socket.get_mut().set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    assert_eq!((again["id"].as_str(), again["replayed"].as_bool(), again["revision"].clone()), (Some("r2"), Some(true), first["revision"].clone()));
+    assert_eq!(app.session.state().unwrap().doc.entity_count(), 1);
+    socket.send(Message::text(r#"{"t":"turn_end","session":"chat","status":"completed","draft":1}"#)).unwrap();
+    drain_until(&mut picore, &mut app, &|app| app.ai_turns.first().is_some_and(|turn| turn.status != cadcraft_ui_egui::AiTurnStatus::Open));
+    let draft = next_frame(&mut socket);
+    assert_eq!((draft["t"].as_str(), draft["turn"].as_str()), (Some("draft"), Some("run-1")), "{draft}");
+    assert_eq!(draft["counts"]["added"], 1);
+    let hash = draft["preview_hash"].as_str().unwrap().to_owned();
+    socket
+        .send(Message::text(json!({"t": "draft_decide", "id": "d1", "turn": "run-1", "decision": "reject", "preview_hash": hash}).to_string()))
+        .unwrap();
+    drain_until(&mut picore, &mut app, &|app| app.ai_turns.is_empty());
+    let decided = next_frame(&mut socket);
+    assert_eq!(
+        (decided["t"].as_str(), decided["decision"].as_str(), decided["by"].as_str(), decided["preview_hash"].as_str()),
+        (Some("draft_decided"), Some("reject"), Some("chat"), Some(hash.as_str()))
+    );
+    assert_eq!(app.session.state().unwrap().doc.entity_count(), 0, "the chat rejected the AI's circle");
+    picore.disconnect();
+}

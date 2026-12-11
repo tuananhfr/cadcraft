@@ -14,7 +14,14 @@
 //!
 //! At any protocol the hello says `receipts: 1`: the app answers `receipt` frames, what became of
 //! an earlier request (HT-§03.7). A pi-core that predates them ignores the field.
+//!
+//! Live Draft v1 (UbotBuild Master V3 §25, ADR-V3-01), protocol 4 and later: the hello says
+//! `draft: 1`; a request may carry `draft {turn, idem, base?}` (`turn`: the root chat's run, unlike
+//! `req.turn`, the root chat itself), refused `draft_pending` or `stale_revision`, or answered from
+//! the drawing's ledger with `replayed: true`; `turn_end` may say `draft: 1`, answered with a `draft`
+//! frame per drawing the turn changed; `draft_decide` asks to decide one, answered `draft_decided`.
 
+use cadcraft_engine::live_draft::Decision;
 use cadcraft_ui_egui::AiDiscard;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -30,6 +37,8 @@ pub const PROTOCOL_6: u32 = 6;
 pub const PROTOCOL_LATEST: u32 = PROTOCOL_6;
 /// The hello's `receipts`: this app answers `receipt` frames from its ledger.
 pub const RECEIPTS: u32 = 1;
+/// The hello's `draft` (protocol 4 and later): this window holds an agent turn's writes as a draft.
+pub const LIVE_DRAFT: u32 = 1;
 
 /// Exact model-facing texts of the pi-core contract.
 pub const TIMEOUT_MESSAGE: &str = "The command took longer than 60 s; it may or may not have been applied. Inspect the drawing first.";
@@ -46,6 +55,18 @@ pub const DUPLICATE_MESSAGE: &str = "This request id was already received; it is
 /// Protocol 6: the refusal of an edit whose drawing moved past the revision the session last saw.
 pub fn revision_conflict_message(expected: u64, now: u64) -> String {
     format!("The drawing changed since revision {expected} (now {now}), so the edit was not applied. Read the drawing again before editing.")
+}
+
+/// Live Draft v1: an earlier turn's draft of the drawing waits on the user.
+pub fn draft_pending_message(now: u64) -> String {
+    format!(
+        "An earlier AI draft in this drawing is waiting for the user to apply or reject it in UbotCAD; no change was made (revision {now}). Ask the user to decide it first."
+    )
+}
+
+/// Live Draft v1: something other than this turn changed the drawing since `base`.
+pub fn stale_revision_message(base: &str, now: u64) -> String {
+    format!("The drawing changed outside this turn since revision {base} (now {now}), so no change was made. Read the drawing again before editing.")
 }
 
 /// The tab the user is looking at: its `DocState::uid` in decimal and its title; from protocol 4
@@ -99,6 +120,10 @@ pub enum ErrorCode {
     AmbiguousDrawing,
     /// Protocol 6: the drawing is no longer at the request's `expectedRevision`.
     RevisionConflict,
+    /// Live Draft v1: an earlier turn's draft of the drawing waits on the user; no write runs.
+    DraftPending,
+    /// Live Draft v1: the drawing is no longer at the request's `draft.base`.
+    StaleRevision,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -140,6 +165,9 @@ enum AppFrame<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         window: Option<&'a str>,
         receipts: u32,
+        /// Protocol 4 only: Live Draft v1.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        draft: Option<u32>,
     },
     State {
         #[serde(rename = "canEdit")]
@@ -187,9 +215,10 @@ fn encode(frame: &AppFrame) -> String {
     serde_json::to_string(frame).unwrap_or_default()
 }
 
-/// `window` goes out only from protocol 4: an older pi-core refuses fields it does not know.
+/// `window` and `draft` go out only from protocol 4: an older pi-core refuses fields it does not know.
 pub fn hello(protocol: u32, app: &str, can_edit: bool, name: &str, window: Option<&str>) -> String {
-    encode(&AppFrame::Hello { protocol, app, can_edit, name, window: window.filter(|_| protocol >= PROTOCOL_4), receipts: RECEIPTS })
+    let v4 = protocol >= PROTOCOL_4;
+    encode(&AppFrame::Hello { protocol, app, can_edit, name, window: window.filter(|_| v4), receipts: RECEIPTS, draft: v4.then_some(LIVE_DRAFT) })
 }
 
 /// The answer to the `receipt` frame `id`: what became of the request `of`.
@@ -223,6 +252,32 @@ pub fn res(id: &str, reply: &Reply, drawing: Option<&str>, edited: Option<bool>,
     })
 }
 
+/// A `res`'s fields but `t` and `id`, as the drawing's ledger records the reply of a draft write.
+pub fn recorded(reply: &Reply, drawing: Option<&str>, edited: Option<bool>, revision: Option<u64>) -> Value {
+    let mut fields: Value = serde_json::from_str(&res("", reply, drawing, edited, revision)).unwrap_or_default();
+    if let Value::Object(map) = &mut fields {
+        map.remove("t");
+        map.remove("id");
+    }
+    fields
+}
+
+/// The reply `recorded` for an `idem` sent again, answered with this request's `id`: nothing ran.
+pub fn replayed(id: &str, recorded: &Value) -> String {
+    let mut frame = serde_json::Map::new();
+    frame.insert("t".into(), Value::from("res"));
+    frame.insert("id".into(), Value::from(id));
+    if let Value::Object(fields) = recorded {
+        for (key, value) in fields {
+            if key != "t" && key != "id" && key != "replayed" {
+                frame.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    frame.insert("replayed".into(), Value::Bool(true));
+    Value::Object(frame).to_string()
+}
+
 pub fn discarded(d: &AiDiscard) -> String {
     encode(&AppFrame::Discarded { session: &d.session, drawing: &d.drawing, objects: d.objects, partial: d.partial })
 }
@@ -240,6 +295,39 @@ pub enum TurnStatus {
 const TURN_CHARS: usize = 128;
 /// Characters a `req.check` may have.
 const CHECK_CHARS: usize = 128;
+
+/// Live Draft v1: a request's `draft`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DraftTag {
+    /// The root chat's current run: the draft's name.
+    pub turn: String,
+    /// The tool call's idempotency key: a resend reuses it.
+    pub idem: String,
+    /// The drawing revision pi-core last saw in this turn, in decimal; absent before its first reply.
+    pub base: Option<String>,
+}
+
+const DRAFT_MESSAGE: &str = "`draft` must be {turn, idem, base?}: strings of 1 to 256 characters (base: a revision).";
+
+/// `req.draft`: none when absent or null; an error when it is there and unusable.
+fn parse_draft(value: Option<&Value>) -> Result<Option<DraftTag>, ()> {
+    let draft = match value {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Object(draft)) => draft,
+        Some(_) => return Err(()),
+    };
+    let key = |name: &str| match draft.get(name) {
+        Some(Value::String(text)) if cadcraft_engine::live_draft::MAX_KEY_CHARS >= text.chars().count() && !text.is_empty() => Ok(text.clone()),
+        _ => Err(()),
+    };
+    let base = match draft.get("base") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(base)) if base.chars().count() <= cadcraft_engine::live_draft::MAX_KEY_CHARS => Some(base.clone()),
+        Some(Value::Number(base)) => Some(base.as_u64().ok_or(())?.to_string()),
+        Some(_) => return Err(()),
+    };
+    Ok(Some(DraftTag { turn: key("turn")?, idem: key("idem")?, base }))
+}
 
 /// A `req` from pi-core.
 #[derive(Clone, Debug, PartialEq)]
@@ -263,6 +351,9 @@ pub struct Request {
     pub check: Option<String>,
     /// Protocol 6: an edit runs only while its drawing is at this revision.
     pub expected_revision: Option<u64>,
+    /// Live Draft v1 (protocol 4 and later): the turn's draft this request belongs to (boxed: most
+    /// requests have none).
+    pub draft: Option<Box<DraftTag>>,
 }
 
 /// What a server frame asks for.
@@ -278,10 +369,19 @@ pub enum ServerFrame {
     Bye {
         replaced: bool,
     },
-    /// Protocol 3: a run of the chat session `session` ended; from protocol 4 with its status.
+    /// Protocol 3: a run of the chat session `session` ended; from protocol 4 with its status, and
+    /// with `draft` when the turn's drafts are to be proposed (Live Draft v1).
     TurnEnd {
         session: String,
         status: Option<TurnStatus>,
+        draft: bool,
+    },
+    /// Live Draft v1: decide the draft of `turn` whose preview is `preview_hash` (pi-core's chat card).
+    DraftDecide {
+        id: String,
+        turn: String,
+        decision: Decision,
+        preview_hash: String,
     },
     /// pi-core asks what became of the request `of`; answered with `receipt_res` and the same `id`.
     Receipt {
@@ -301,9 +401,27 @@ pub fn parse(text: &str) -> ServerFrame {
             Some(session) => ServerFrame::TurnEnd {
                 session: session.to_owned(),
                 status: frame.get("status").and_then(|status| TurnStatus::deserialize(status).ok()),
+                draft: frame.get("draft").and_then(Value::as_u64) == Some(u64::from(LIVE_DRAFT)),
             },
             None => ServerFrame::Ignored,
         },
+        Some("draft_decide") => {
+            let text = |key: &str| {
+                frame
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .filter(|text| !text.is_empty() && text.chars().count() <= cadcraft_engine::live_draft::MAX_KEY_CHARS)
+                    .map(str::to_owned)
+            };
+            let decision = frame.get("decision").and_then(Value::as_str).and_then(Decision::parse);
+            let hash = text("preview_hash").filter(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+            match (text("turn"), decision, hash) {
+                (Some(turn), Some(decision), Some(preview_hash)) => {
+                    ServerFrame::DraftDecide { id: text("id").unwrap_or_default(), turn, decision, preview_hash }
+                }
+                _ => ServerFrame::Ignored,
+            }
+        }
         Some("receipt") => {
             let text = |key: &str| frame.get(key).and_then(Value::as_str).filter(|text| !text.is_empty()).map(str::to_owned);
             match (text("id"), text("of")) {
@@ -364,7 +482,22 @@ pub fn parse(text: &str) -> ServerFrame {
                 Some(Value::Number(number)) if number.as_u64().is_some() => number.as_u64(),
                 Some(_) => return ServerFrame::BadRequest { id, message: "`expectedRevision` must be a non-negative integer.".into() },
             };
-            ServerFrame::Request(Request { id, session, tool, arguments, drawing, background, turn, confirm, drawing_key, check, expected_revision })
+            // Parsed whatever the protocol; the runner ignores it below protocol 4 and on a check.
+            let Ok(draft) = parse_draft(frame.get("draft")) else { return ServerFrame::BadRequest { id, message: DRAFT_MESSAGE.into() } };
+            ServerFrame::Request(Request {
+                id,
+                session,
+                tool,
+                arguments,
+                drawing,
+                background,
+                turn,
+                confirm,
+                drawing_key,
+                check,
+                expected_revision,
+                draft: draft.map(Box::new),
+            })
         }
         _ => ServerFrame::Ignored,
     }
@@ -417,7 +550,7 @@ mod tests {
     fn hello_says_protocol_4_with_the_window() {
         assert_eq!(
             value(&hello(4, "0.10.31", true, "PC", Some(WINDOW))),
-            json!({"t": "hello", "protocol": 4, "app": "0.10.31", "canEdit": true, "name": "PC", "window": WINDOW, "receipts": 1})
+            json!({"t": "hello", "protocol": 4, "app": "0.10.31", "canEdit": true, "name": "PC", "window": WINDOW, "receipts": 1, "draft": 1})
         );
         assert_eq!(
             value(&hello(3, "0.10.31", true, "PC", Some(WINDOW))),
@@ -453,7 +586,7 @@ mod tests {
 
     #[test]
     fn turn_end_names_its_session() {
-        assert_eq!(parse(r#"{"t":"turn_end","session":"s1"}"#), ServerFrame::TurnEnd { session: "s1".into(), status: None });
+        assert_eq!(parse(r#"{"t":"turn_end","session":"s1"}"#), ServerFrame::TurnEnd { session: "s1".into(), status: None, draft: false });
         for junk in [r#"{"t":"turn_end"}"#, r#"{"t":"turn_end","session":1}"#] {
             assert_eq!(parse(junk), ServerFrame::Ignored, "{junk}");
         }
@@ -561,7 +694,7 @@ mod tests {
 
     #[test]
     fn turn_end_reads_status() {
-        let turn_end = |status| ServerFrame::TurnEnd { session: "s".into(), status };
+        let turn_end = |status| ServerFrame::TurnEnd { session: "s".into(), status, draft: false };
         assert_eq!(parse(r#"{"t":"turn_end","session":"s","status":"aborted"}"#), turn_end(Some(TurnStatus::Aborted)));
         assert_eq!(parse(r#"{"t":"turn_end","session":"s"}"#), turn_end(None));
         assert_eq!(parse(r#"{"t":"turn_end","session":"s","status":"x"}"#), turn_end(None), "an unknown status is ignored");
@@ -634,7 +767,8 @@ mod tests {
                 confirm: Vec::new(),
                 drawing_key: None,
                 check: None,
-                expected_revision: None
+                expected_revision: None,
+                draft: None
             })
         );
         assert!(matches!(parse(r#"{"t":"req","id":"1","session":"s","tool":"t"}"#), ServerFrame::Request(r) if r.arguments == json!({})));
@@ -676,5 +810,83 @@ mod tests {
         for other in [r#"{"t":"bye","reason":"revoked"}"#, r#"{"t":"bye","reason":"other"}"#, r#"{"t":"bye","reason":1}"#, r#"{"t":"bye"}"#] {
             assert_eq!(parse(other), ServerFrame::Bye { replaced: false }, "{other}");
         }
+    }
+
+    #[test]
+    fn live_draft_hello_and_turn_end() {
+        assert!(value(&hello(3, "0.10.60", true, "PC", Some(WINDOW))).get("draft").is_none(), "protocol 3 has no draft");
+        assert_eq!(value(&hello(6, "0.10.60", true, "PC", Some(WINDOW)))["draft"], 1);
+        assert_eq!(
+            parse(r#"{"t":"turn_end","session":"s","status":"completed","draft":1}"#),
+            ServerFrame::TurnEnd { session: "s".into(), status: Some(TurnStatus::Completed), draft: true }
+        );
+        assert_eq!(parse(r#"{"t":"turn_end","session":"s","draft":2}"#), ServerFrame::TurnEnd { session: "s".into(), status: None, draft: false });
+    }
+
+    #[test]
+    fn req_reads_its_draft() {
+        let draft = |text: &str| match parse(text) {
+            ServerFrame::Request(request) => Ok(request.draft.map(|draft| *draft)),
+            ServerFrame::BadRequest { message, .. } => Err(message),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            draft(&format!(r#"{REQ},"turn":"chat","draft":{{"turn":"run-1","idem":"call_1","base":"17"}}}}"#)),
+            Ok(Some(DraftTag { turn: "run-1".into(), idem: "call_1".into(), base: Some("17".into()) }))
+        );
+        assert_eq!(
+            draft(&format!(r#"{REQ},"draft":{{"turn":"run-1","idem":"call_1#1","base":17}}}}"#)),
+            Ok(Some(DraftTag { turn: "run-1".into(), idem: "call_1#1".into(), base: Some("17".into()) })),
+            "a numeric base is its decimal string"
+        );
+        assert_eq!(
+            draft(&format!(r#"{REQ},"draft":{{"turn":"r","idem":"i"}}}}"#)),
+            Ok(Some(DraftTag { turn: "r".into(), idem: "i".into(), base: None }))
+        );
+        assert_eq!(draft(&format!(r#"{REQ},"draft":null}}"#)), Ok(None));
+        for bad in [
+            json!("x"),
+            json!({"turn": "r"}),
+            json!({"turn": "", "idem": "i"}),
+            json!({"turn": "r", "idem": "i", "base": true}),
+            json!({"turn": "r", "idem": "a".repeat(257)}),
+        ] {
+            let frame = json!({"t": "req", "id": "1", "session": "s", "tool": "t", "draft": bad}).to_string();
+            assert!(matches!(parse(&frame), ServerFrame::BadRequest { .. }), "{frame}");
+        }
+    }
+
+    #[test]
+    fn draft_decide_is_parsed_defensively() {
+        let hash = "a".repeat(64);
+        assert_eq!(
+            parse(&json!({"t": "draft_decide", "id": "d1", "turn": "run-1", "decision": "reject", "preview_hash": hash}).to_string()),
+            ServerFrame::DraftDecide { id: "d1".into(), turn: "run-1".into(), decision: Decision::Reject, preview_hash: hash.clone() }
+        );
+        for bad in [
+            json!({"t": "draft_decide", "turn": "run-1", "decision": "stale", "preview_hash": hash}),
+            json!({"t": "draft_decide", "turn": "run-1", "decision": "apply", "preview_hash": "A".repeat(64)}),
+            json!({"t": "draft_decide", "decision": "apply", "preview_hash": hash}),
+        ] {
+            assert_eq!(parse(&bad.to_string()), ServerFrame::Ignored, "{bad}");
+        }
+    }
+
+    #[test]
+    fn draft_refusals_and_replays_are_exact() {
+        let pending = Reply::refused(ErrorCode::DraftPending, draft_pending_message(9));
+        assert_eq!(value(&res("a", &pending, None, None, Some(9)))["error"], "draft_pending");
+        assert_eq!(value(&res("a", &pending, None, None, Some(9)))["revision"], 9);
+        assert_eq!(
+            value(&res("b", &Reply::refused(ErrorCode::StaleRevision, stale_revision_message("4", 9)), None, None, Some(9)))["error"],
+            "stale_revision"
+        );
+        let done = Reply::Done { result: json!({"content": []}), file: None };
+        let kept = recorded(&done, Some("7"), Some(true), Some(12));
+        assert_eq!(kept, json!({"ok": true, "result": {"content": []}, "drawing": "7", "edited": true, "revision": 12}));
+        assert_eq!(
+            value(&replayed("r2", &kept)),
+            json!({"t": "res", "id": "r2", "ok": true, "result": {"content": []}, "drawing": "7", "edited": true, "revision": 12, "replayed": true})
+        );
     }
 }

@@ -138,7 +138,7 @@ pub(super) fn cards(ui: &mut egui::Ui, app: &CadApp, review: &Review) -> Option<
         if marks_only(turn) && in_view != Some(turn.uid) {
             continue;
         }
-        if let Some(done) = ui.push_id((turn.uid, &turn.root), |ui| card(ui, app, review, index, turn, &tab.title)).inner {
+        if let Some(done) = ui.push_id((turn.uid, &turn.root, index), |ui| card(ui, app, review, index, turn, &tab.title)).inner {
             action = Some(done);
         }
         ui.add_space(6.0);
@@ -224,11 +224,17 @@ fn card(ui: &mut egui::Ui, app: &CadApp, review: &Review, index: usize, turn: &A
                 return;
             }
             // Keep and Discard only once the turn has stopped drawing.
+            // A draft (Live Draft v1) is applied or rejected, as on the bar over the drawing.
             if ended {
-                if ui.button(crate::tl!("Giữ")).clicked() {
+                let (keep, discard) = if turn.draft.is_some() {
+                    (crate::tl!("Áp dụng"), crate::tl!("Từ chối"))
+                } else {
+                    (crate::tl!("Giữ"), crate::tl!("Bỏ"))
+                };
+                if ui.button(keep).clicked() {
                     action = Some(Action::Keep(index));
                 }
-                if ui.button(crate::tl!("Bỏ")).clicked() {
+                if ui.button(discard).clicked() {
                     action = Some(Action::Discard { index, confirmed: false });
                 }
             }

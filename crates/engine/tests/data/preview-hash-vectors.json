@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "algorithm": "sha256 hex of UTF-8 canonical JSON: keys and id arrays sorted by UTF-8 byte order, no whitespace, strings escaped as JSON.stringify (control chars as lowercase u00XX escapes)",
+  "cases": [
+    {
+      "name": "empty-lists",
+      "model": "0a1b2c3d-1",
+      "base": "r12",
+      "revision": "r12",
+      "added": [],
+      "changed": [],
+      "removed": [],
+      "canonical": "{\"added\":[],\"base\":\"r12\",\"changed\":[],\"model\":\"0a1b2c3d-1\",\"removed\":[],\"revision\":\"r12\",\"v\":1}",
+      "preview_hash": "dd8d133eeb78df6366f5de461925bbfcf1b2a0eae265eb9052ea7561931e4ddd"
+    },
+    {
+      "name": "ascii-unsorted",
+      "model": "0a1b2c3d-1",
+      "base": "r12",
+      "revision": "r15",
+      "added": ["w-10", "w-2", "W-1"],
+      "changed": ["s-1"],
+      "removed": ["d-7"],
+      "canonical": "{\"added\":[\"W-1\",\"w-10\",\"w-2\"],\"base\":\"r12\",\"changed\":[\"s-1\"],\"model\":\"0a1b2c3d-1\",\"removed\":[\"d-7\"],\"revision\":\"r15\",\"v\":1}",
+      "preview_hash": "15914bcae64f3af36754b00bac7753ba077a9cc8484d5f7c9b7df07c4c3537ba"
+    },
+    {
+      "name": "unicode-ids",
+      "model": "Nhà mẫu",
+      "base": "",
+      "revision": "7",
+      "added": ["tường-Ă", "tường-A", "𝔸-1"],
+      "changed": [],
+      "removed": ["é", "e"],
+      "canonical": "{\"added\":[\"tường-A\",\"tường-Ă\",\"𝔸-1\"],\"base\":\"\",\"changed\":[],\"model\":\"Nhà mẫu\",\"removed\":[\"e\",\"é\"],\"revision\":\"7\",\"v\":1}",
+      "preview_hash": "1495b9e85df5a28876ddeb6c732036805b5abcb975bf5b16740787cffb8a5248"
+    },
+    {
+      "name": "escapes",
+      "model": "m\"q\\x",
+      "base": "a\u0001b",
+      "revision": "r\n2",
+      "added": ["x/y"],
+      "changed": ["tab\tid"],
+      "removed": [],
+      "canonical": "{\"added\":[\"x/y\"],\"base\":\"a\\u0001b\",\"changed\":[\"tab\\tid\"],\"model\":\"m\\\"q\\\\x\",\"removed\":[],\"revision\":\"r\\n2\",\"v\":1}",
+      "preview_hash": "82d98fd56f07af845bc8e9d9692426d393dd45410c536c67b338a15e6d725f6f"
+    }
+  ]
+}

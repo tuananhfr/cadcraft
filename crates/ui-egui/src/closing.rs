@@ -78,7 +78,7 @@ impl CadApp {
     /// about each drawing first and quit once all are dealt with. Returns whether the close has to
     /// wait (the caller then cancels the window close).
     pub fn request_quit(&mut self) -> bool {
-        if self.quit_confirmed || !self.has_unsaved_drawings() {
+        if self.quit_confirmed || (!self.has_unsaved_drawings() && !self.has_pending_drafts()) {
             return false;
         }
         if self.closing.is_none() {
@@ -176,8 +176,9 @@ impl CadApp {
         let _ = self.run("close", json!({ "index": i }));
     }
 
-    /// Close queued drawings until one has unsaved changes (then ask) or the queue is empty.
-    fn advance_close(&mut self) {
+    /// Close queued drawings until one has an AI draft or unsaved changes (then ask) or the queue
+    /// is empty.
+    pub(crate) fn advance_close(&mut self) {
         loop {
             let Some(uid) = self.closing.as_ref().and_then(|c| c.queue.front().copied()) else {
                 if self.closing.take().is_some_and(|c| c.quit) {
@@ -194,6 +195,14 @@ impl CadApp {
                 continue;
             };
             if self.session.docs.get(i).is_some_and(|d| self.drawing_save_pending(d)) {
+                return;
+            }
+            // An AI draft is applied or rejected first (Live Draft v1); then the drawing's changes.
+            if crate::ai_draft::ask_before_close(self, uid) {
+                if self.session.active != i {
+                    let _ = self.run("document.switch", json!({ "index": i }));
+                }
+                self.ui.start_tab = false;
                 return;
             }
             if self.session.docs.get(i).is_some_and(|d| d.is_dirty()) {
@@ -214,7 +223,8 @@ impl CadApp {
 
 /// The "Save changes to …?" modal while a close request waits for an answer.
 pub fn prompt(app: &mut CadApp, ctx: &egui::Context) {
-    if app.closing.is_none() {
+    // The question about an AI draft comes first ([`crate::ai_draft::ask_window`]).
+    if app.closing.is_none() || app.ai_draft_ask.is_some() {
         return;
     }
     let Some(title) = app.close_prompt().map(str::to_string) else {

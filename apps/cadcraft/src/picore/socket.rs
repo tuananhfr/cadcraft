@@ -15,6 +15,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use cadcraft_engine::live_draft::Decision;
 use cadcraft_ui_egui::AiDiscard;
 use tungstenite::client::IntoClientRequest;
 use tungstenite::http::header::{AUTHORIZATION, HeaderValue};
@@ -100,23 +101,39 @@ pub enum ToApp {
     Connected,
     /// Another window took over this computer's token: no `turn_end` comes any more.
     Replaced,
-    /// `status`: protocol 4 only.
+    /// `status`: protocol 4 only; `draft`: the turn's drafts are proposed (Live Draft v1).
     TurnEnd {
         session: String,
         status: Option<TurnStatus>,
+        draft: bool,
+    },
+    /// Live Draft v1: pi-core's chat card decides a draft.
+    DraftDecide {
+        turn: String,
+        decision: Decision,
+        preview_hash: String,
     },
 }
 
 pub enum ToSocket {
     /// `drawing`: the tab the request ran on, sent from protocol 2; `edited`: whether it changed
-    /// the drawing, sent from protocol 5; `revision`: the drawing's revision, sent from protocol 6.
+    /// the drawing, sent from protocol 5; `revision`: the drawing's revision, sent from protocol 6,
+    /// or with a `draft` (Live Draft v1) from protocol 4.
     Reply {
         id: String,
         reply: Reply,
         drawing: Option<String>,
         edited: Option<bool>,
         revision: Option<u64>,
+        draft: bool,
     },
+    /// Live Draft v1: the reply recorded for a request's `idem`, sent again with `replayed: true`.
+    Replayed {
+        id: String,
+        recorded: serde_json::Value,
+    },
+    /// Live Draft v1: a `draft` or `draft_decided` frame; written only to a protocol-4 connection.
+    Frame(String),
     State {
         can_edit: bool,
         active: bool,
@@ -395,12 +412,22 @@ fn serve(
                     send(socket, &mut sent, Message::text(protocol::state(greeting.protocol, can_edit, active, view.as_ref())))?;
                 }
                 // A reply after its timeout was already answered.
-                Ok(ToSocket::Reply { id, reply, drawing, edited, revision }) => {
+                Ok(ToSocket::Reply { id, reply, drawing, edited, revision, draft }) => {
                     if pending.remove(&id).is_some() {
                         let drawing = drawing.as_deref().filter(|_| greeting.protocol >= PROTOCOL_2);
                         let edited = edited.filter(|_| greeting.protocol >= PROTOCOL_5);
-                        let revision = revision.filter(|_| greeting.protocol >= PROTOCOL_6);
+                        let revision = revision.filter(|_| greeting.protocol >= PROTOCOL_6 || (draft && greeting.protocol >= PROTOCOL_4));
                         send(socket, &mut sent, Message::text(protocol::res(&id, &reply, drawing, edited, revision)))?;
+                    }
+                }
+                Ok(ToSocket::Replayed { id, recorded }) => {
+                    if pending.remove(&id).is_some() {
+                        send(socket, &mut sent, Message::text(protocol::replayed(&id, &recorded)))?;
+                    }
+                }
+                Ok(ToSocket::Frame(frame)) => {
+                    if greeting.protocol >= PROTOCOL_4 {
+                        send(socket, &mut sent, Message::text(frame))?;
                     }
                 }
                 // An older pi-core refuses frames it does not know.
@@ -470,11 +497,19 @@ fn serve(
                     send(socket, &mut sent, Message::text(protocol::receipt_res(&id, &of, ledger.outcome(&of))))?;
                 }
                 ServerFrame::Bye { replaced } => return Err(if replaced { End::Replaced } else { End::Revoked }),
-                ServerFrame::TurnEnd { session, status } => {
-                    if to_app.send(ToApp::TurnEnd { session, status }).is_err() {
+                ServerFrame::TurnEnd { session, status, draft } => {
+                    if to_app.send(ToApp::TurnEnd { session, status, draft: draft && greeting.protocol >= PROTOCOL_4 }).is_err() {
                         return Err(End::Stop);
                     }
                     wake();
+                }
+                ServerFrame::DraftDecide { turn, decision, preview_hash, .. } => {
+                    if greeting.protocol >= PROTOCOL_4 {
+                        if to_app.send(ToApp::DraftDecide { turn, decision, preview_hash }).is_err() {
+                            return Err(End::Stop);
+                        }
+                        wake();
+                    }
                 }
                 ServerFrame::Request(_) | ServerFrame::Ignored => {}
             },

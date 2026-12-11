@@ -23,6 +23,7 @@ mod guard;
 pub mod hash;
 pub mod licence;
 pub mod lisp;
+pub mod live_draft;
 pub mod mtext_edit;
 pub mod navigation;
 #[cfg(not(target_arch = "wasm32"))]

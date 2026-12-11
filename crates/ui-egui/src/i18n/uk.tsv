@@ -5060,3 +5060,14 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	This menu item's macro does not run in UbotCAD.	Макрос цього пункту меню не виконується в UbotCAD.
 	Customization Files (CUIX, CUI)	Файли налаштування (CUIX, CUI)
 	UbotCAD draws with {used} although this computer also has {discrete}. For smoother zoom and pan, set UbotCAD to "High performance" in Windows Settings > System > Display > Graphics, then restart it.	UbotCAD малює за допомогою {used}, хоча на цьому комп'ютері є також {discrete}. Для плавнішого масштабування й панорамування встановіть для UbotCAD "High performance" у Windows Settings > System > Display > Graphics і перезапустіть програму.
+	Apply AI Draft	Застосувати чернетку ШІ
+	Reject AI Draft	Відхилити чернетку ШІ
+	Không có bản nháp AI nào chờ quyết định.	Немає чернетки ШІ, що чекає на рішення.
+	Kết thúc lệnh đang chạy rồi bấm Từ chối.	Завершіть поточну команду, потім натисніть «Відхилити».
+	`tab` phải là mã thẻ bản vẽ.	`tab` має бути ідентифікатором вкладки креслення.
+	Bản nháp AI · {n} thay đổi	Чернетка ШІ · змін: {n}
+	Áp dụng	Застосувати
+	Giữ các thay đổi của AI thành một bước hoàn tác.	Залишити зміни ШІ як один крок скасування.
+	Bỏ các thay đổi của AI trong lượt này; các sửa của bạn vẫn giữ.	Відкинути зміни ШІ цього ходу; ваші власні зміни залишаться.
+	Bản nháp AI trong {title} chưa được quyết định	Чернетку ШІ в {title} ще не вирішено
+	Các thay đổi của AI là bản nháp cho đến khi bạn áp dụng hoặc từ chối.	Зміни ШІ залишаються чернеткою, доки ви їх не застосуєте або не відхилите.

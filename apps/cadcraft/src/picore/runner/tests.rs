@@ -30,6 +30,7 @@ fn request(session: &str, tool: &str, args: Value, drawing: Option<String>) -> R
         drawing_key: None,
         check: None,
         expected_revision: None,
+        draft: None,
     }
 }
 
@@ -837,9 +838,9 @@ fn protocol_3_execute_opens_a_group_and_turn_end_closes_it() {
         done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(x), None).reply);
         assert_eq!(app.session.docs[index].ai_group.as_deref(), Some("s1"));
     }
-    runner.turn_end(&mut app, "s2", None);
+    runner.turn_end(&mut app, "s2", None, false);
     assert_eq!(app.session.docs[index].ai_group.as_deref(), Some("s1"), "another session's turn_end");
-    runner.turn_end(&mut app, "s1", None);
+    runner.turn_end(&mut app, "s1", None, false);
     assert_eq!(app.session.docs[index].ai_group, None);
     assert_eq!(entities(&app, index), 2);
     assert_eq!(app.session.docs[index].undo.len(), 1);
@@ -854,7 +855,7 @@ fn protocol_2_does_not_group() {
     for x in [0.0, 20.0] {
         done(&run2(&mut runner, &mut app, "execute", circle_at(x), None).reply);
     }
-    runner.turn_end(&mut app, "s1", None);
+    runner.turn_end(&mut app, "s1", None, false);
     assert_eq!(app.session.docs[index].ai_group, None);
     assert_eq!(app.session.docs[index].undo.len(), 2);
     assert!(app.ai_turns.is_empty(), "protocol 2 keeps no turn");
@@ -941,7 +942,7 @@ fn highlight_holds_this_turns_new_and_changed_handles() {
         summary.added.iter().chain(&summary.changed).copied().collect::<BTreeSet<_>>()
     };
     assert_eq!(highlighted(&app), BTreeSet::from([circle, line]));
-    runner.turn_end(&mut app, "s1", None);
+    runner.turn_end(&mut app, "s1", None, false);
     runner.observe(&mut app);
     assert_eq!(highlighted(&app), BTreeSet::from([circle, line]), "the turn stays after its end");
     done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(900.0), None).reply);
@@ -973,7 +974,7 @@ fn reconnect_and_tab_close_end_the_group() {
     app.session.execute("close", &json!({})).unwrap();
     assert!(app.session.docs.iter().all(|doc| doc.uid != b));
     assert!(!app.session.ai_group_end(b, "s1"), "the group went with its tab");
-    runner.turn_end(&mut app, "s1", None);
+    runner.turn_end(&mut app, "s1", None, false);
     runner.observe(&mut app);
     assert!(app.ai_turns.iter().all(|turn| turn.uid != b), "the turns of the closed tab are gone");
     done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(40.0), None).reply);
@@ -1060,7 +1061,7 @@ fn delegates_of_one_chat_share_a_turn() {
     assert_eq!(app.ai_turns.len(), 1);
     assert_eq!(app.ai_turns[0].root, "root");
     assert_eq!(app.ai_turns[0].ledger.summary().added.len(), 2);
-    runner.turn_end(&mut app, "root", None);
+    runner.turn_end(&mut app, "root", None, false);
     assert_eq!(app.session.docs[index].ai_group, None);
     assert_eq!(app.session.docs[index].undo.len(), 1, "one undo group");
 }
@@ -1070,7 +1071,7 @@ fn turn_end_of_the_root_sets_the_status() {
     let (mut runner, mut app) = (Runner::default(), app());
     done(&run4(&mut runner, &mut app, "c1", "root", circle_at(0.0)).reply);
     assert_eq!(app.ai_turns[0].status, AiTurnStatus::Open);
-    runner.turn_end(&mut app, "root", Some(TurnStatus::Aborted));
+    runner.turn_end(&mut app, "root", Some(TurnStatus::Aborted), false);
     assert_eq!(app.ai_turns[0].status, AiTurnStatus::Aborted);
 }
 
@@ -1079,7 +1080,7 @@ fn turn_end_of_a_child_does_not_end_the_root_turn() {
     let (mut runner, mut app) = (Runner::default(), app());
     let index = app.session.active;
     done(&run4(&mut runner, &mut app, "c1", "root", circle_at(0.0)).reply);
-    runner.turn_end(&mut app, "c1", None);
+    runner.turn_end(&mut app, "c1", None, false);
     assert_eq!(app.ai_turns[0].status, AiTurnStatus::Open);
     assert_eq!(app.session.docs[index].ai_group.as_deref(), Some("root"));
 }
@@ -1103,7 +1104,7 @@ fn keep_clears_the_turn() {
     let (mut runner, mut app) = (Runner::default(), app());
     let index = app.session.active;
     done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(0.0), None).reply);
-    runner.turn_end(&mut app, "s1", None);
+    runner.turn_end(&mut app, "s1", None, false);
     app.ai_turn_keep(0);
     runner.observe(&mut app);
     assert!(app.ai_turns.is_empty());
@@ -1117,7 +1118,7 @@ fn discard_removes_the_ai_objects_and_queues_a_notice() {
     let index = app.session.active;
     let uid = app.session.docs[index].uid;
     done(&run4(&mut runner, &mut app, "c1", "root", circle_at(0.0)).reply);
-    runner.turn_end(&mut app, "root", None);
+    runner.turn_end(&mut app, "root", None, false);
     let report = app.ai_turn_discard(0).unwrap();
     assert_eq!(report.objects, 1);
     assert_eq!(entities(&app, index), 0);
@@ -1125,7 +1126,7 @@ fn discard_removes_the_ai_objects_and_queues_a_notice() {
     assert_eq!(app.ai_discards, vec![AiDiscard { session: "root".into(), drawing: uid.to_string(), objects: 1, partial: false }]);
     app.ai_discards.clear();
     done(&run3(&mut runner, &mut app, "s1", "execute", circle_at(0.0), None).reply);
-    runner.turn_end(&mut app, "s1", None);
+    runner.turn_end(&mut app, "s1", None, false);
     app.ai_turn_discard(0).unwrap();
     assert_eq!(entities(&app, index), 0);
     assert!(app.ai_discards.is_empty(), "a turn without `req.turn` is not told to pi-core");
@@ -1137,7 +1138,7 @@ fn a_ninth_turn_drops_the_oldest() {
     for i in 0..9 {
         let session = format!("r{i}");
         done(&run3(&mut runner, &mut app, &session, "execute", circle_at(f64::from(i) * 20.0), None).reply);
-        runner.turn_end(&mut app, &session, None);
+        runner.turn_end(&mut app, &session, None, false);
     }
     let roots: Vec<&str> = app.ai_turns.iter().map(|turn| turn.root.as_str()).collect();
     assert_eq!(roots, vec!["r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8"]);
@@ -1184,7 +1185,7 @@ fn ai_mark_is_answered_by_the_app() {
             AiMark { label: "Cột tròn".into(), shape: AiMarkShape::Handles(vec![circle]) },
         ]
     );
-    runner.turn_end(&mut app, "root", None);
+    runner.turn_end(&mut app, "root", None, false);
     assert_eq!(app.ai_turns.len(), 1, "a turn that only marked stays for its card");
     assert_eq!(app.ai_turns[0].status, AiTurnStatus::Completed);
     done(&run4(&mut runner, &mut app, "c2", "other", mark_args(json!([{"label": "B", "window": [[0, 0], [10, 10]]}]))).reply);
@@ -1467,20 +1468,20 @@ fn keeping_or_discarding_the_drafters_turn_leaves_the_checks_marks() {
     done(&run5(&mut runner, &mut app, &check_req("c1", mark_at("A"), None)).reply);
     let held = check_labels(&app, uid);
     assert_eq!(held, Some(("c1".into(), vec!["A".into()])));
-    runner.turn_end(&mut app, "root", None);
+    runner.turn_end(&mut app, "root", None, false);
     app.ai_turn_keep(0);
     runner.observe(&mut app);
     assert_eq!(check_labels(&app, uid), held, "keep");
     done(&run4(&mut runner, &mut app, "drafter", "root", circle_at(20.0)).reply);
     assert_eq!(check_labels(&app, uid), held, "the next turn");
-    runner.turn_end(&mut app, "root", None);
+    runner.turn_end(&mut app, "root", None, false);
     app.ai_turn_discard(0).unwrap();
     runner.observe(&mut app);
     assert_eq!(check_labels(&app, uid), held, "discard");
     for i in 0..9 {
         let session = format!("r{i}");
         done(&run3(&mut runner, &mut app, &session, "execute", circle_at(f64::from(i) * 20.0), None).reply);
-        runner.turn_end(&mut app, &session, None);
+        runner.turn_end(&mut app, &session, None, false);
     }
     assert_eq!(check_labels(&app, uid), held, "the turn limit");
 }
@@ -1555,7 +1556,7 @@ fn drawn_before_the_turn(runner: &mut Runner, app: &mut CadApp) -> (u64, Handle,
     let earlier = Request { turn: Some("earlier".into()), ..request("earlier", "execute", wall, Some(b.to_string())) };
     let reply: Value = serde_json::from_str(&done(&runner.run(app, &egui::Context::default(), PROTOCOL_4, &earlier).reply)).unwrap();
     assert_eq!(reply["ops"][0]["id"], "w1", "{reply}");
-    runner.turn_end(app, "earlier", None);
+    runner.turn_end(app, "earlier", None, false);
     let mut walls = model(app, 1);
     walls.remove(&line);
     assert!(!walls.is_empty());
@@ -1628,7 +1629,7 @@ fn an_approved_delete_in_a_region_erases() {
     let earlier = Request { turn: Some("earlier".into()), ..request("earlier", "execute", wall, Some(b.to_string())) };
     let reply: Value = serde_json::from_str(&done(&runner.run(&mut app, &egui::Context::default(), PROTOCOL_4, &earlier).reply)).unwrap();
     let id = reply["ops"][0]["id"].as_str().unwrap().to_owned();
-    runner.turn_end(&mut app, "earlier", None);
+    runner.turn_end(&mut app, "earlier", None, false);
     let walls = model(&app, 1);
     let delete = json!({"command": "arch.apply", "params": {"region": region, "ops": [{"op": "delete", "kind": "wall", "id": id}]}});
     let refused = runner.run(&mut app, &egui::Context::default(), PROTOCOL_4, &delegate_erase(delete.clone(), b, &[]));
@@ -1724,4 +1725,273 @@ fn a_receipt_tells_an_error_that_changed_nothing_from_one_nobody_measured() {
     assert_eq!(outcome_of(&done(true), Some(true)), Outcome::Applied { edited: Some(true) });
     assert_eq!(outcome_of(&done(true), None), Outcome::Unknown);
     assert_eq!(outcome_of(&Reply::refused(ErrorCode::Busy, "m"), Some(false)), Outcome::Refused);
+}
+
+// ---------------- Live Draft v1 ----------------
+
+use crate::picore::protocol::{DraftTag, draft_pending_message, stale_revision_message};
+use cadcraft_engine::live_draft::{Decision, chain_holds};
+
+/// A protocol-4 `execute` of delegate `c1` in chat `root`'s run `run` on the active tab.
+fn draft_req(root: &str, run: &str, idem: &str, base: Option<u64>, args: Value) -> Request {
+    let draft = DraftTag { turn: run.into(), idem: idem.into(), base: base.map(|base| base.to_string()) };
+    Request { turn: Some(root.into()), draft: Some(Box::new(draft)), ..request("c1", "execute", args, None) }
+}
+
+fn go4(runner: &mut Runner, app: &mut CadApp, request: &Request) -> Answer {
+    runner.run(app, &egui::Context::default(), PROTOCOL_4, request)
+}
+
+/// The frames the runner has for pi-core, emptied.
+fn sent(runner: &mut Runner) -> Vec<Value> {
+    runner.outbox.drain(..).map(|frame| serde_json::from_str(&frame).unwrap()).collect()
+}
+
+fn audit_kinds(runner: &Runner, app: &CadApp) -> Vec<String> {
+    let key = draft::drawing_key(app, app.session.docs[app.session.active].uid);
+    let lines = runner.book.lines(&key);
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    assert!(chain_holds(&refs), "the audit log chains: {lines:?}");
+    lines
+        .iter()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .map(|v| format!("{}:{}", v["kind"].as_str().unwrap(), v["outcome"].as_str().unwrap_or("")))
+        .collect()
+}
+
+#[test]
+fn a_draft_write_says_its_revision_and_a_resend_is_answered_from_the_ledger() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    let first = go4(&mut runner, &mut app, &draft_req("root", "run-1", "call_1", None, circle_at(0.0)));
+    done(&first.reply);
+    assert!(first.draft && first.replay.is_none());
+    let revision = first.revision.expect("a draft reply says the revision at protocol 4");
+    assert_eq!(first.edited, None, "protocol 4 has no `edited`");
+    let again = go4(&mut runner, &mut app, &draft_req("root", "run-1", "call_1", Some(revision), circle_at(0.0)));
+    assert_eq!(entities(&app, index), 1, "a resent call runs nothing");
+    let recorded = again.replay.expect("the recorded reply");
+    assert_eq!(recorded["revision"], revision);
+    assert_eq!(recorded["drawing"], app.session.docs[index].uid.to_string());
+    assert_eq!(recorded["ok"], true);
+    assert_eq!(audit_kinds(&runner, &app), ["command:ok", "command:replayed"]);
+    let read = go4(&mut runner, &mut app, &draft_req("root", "run-1", "call_2", Some(revision), json!({"command": "drawing.profile"})));
+    done(&read.reply);
+    assert_eq!(read.revision, Some(revision), "a read with a draft says the revision too");
+    assert_eq!(audit_kinds(&runner, &app).len(), 2, "reads are not audited");
+}
+
+#[test]
+fn turn_end_with_draft_proposes_each_drawing_and_waits() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let uid = app.session.docs[app.session.active].uid;
+    let base = app.drawing_revision(uid).unwrap();
+    for (idem, x) in [("a", 0.0), ("b", 20.0)] {
+        done(&go4(&mut runner, &mut app, &draft_req("root", "run-1", idem, None, circle_at(x))).reply);
+    }
+    runner.turn_end(&mut app, "root", None, true);
+    let frames = sent(&mut runner);
+    assert_eq!(frames.len(), 1);
+    let report = app.ai_draft_report(0).unwrap();
+    let frame = &frames[0];
+    assert_eq!(frame["t"], "draft");
+    assert_eq!((frame["turn"].as_str(), frame["model"].as_str()), (Some("run-1"), Some(uid.to_string().as_str())));
+    assert_eq!(frame["base_revision"], base.to_string());
+    assert_eq!(frame["revision"], report.revision);
+    assert_eq!(frame["counts"], json!({"added": 2, "changed": 0, "removed": 0}));
+    assert_eq!(frame["ids"]["added"], json!(report.added));
+    assert_eq!(frame["truncated"], false);
+    assert_eq!(frame["summary"], "Thêm 2 đối tượng");
+    assert_eq!(frame["preview_hash"], json!(report.preview_hash()));
+    assert_eq!(app.ai_turns[0].status, AiTurnStatus::Completed);
+    assert_eq!(app.ai_turns[0].draft.as_ref().unwrap().proposed.as_deref(), Some(report.preview_hash().as_str()));
+    assert_eq!(app.session.docs[app.session.active].undo.len(), 1, "the draft is one undo group");
+    assert!(app.pending_draft(uid, true).is_some(), "the bar shows");
+    assert_eq!(audit_kinds(&runner, &app), ["command:ok", "command:ok", "draft.proposed:"]);
+}
+
+#[test]
+fn turn_end_without_draft_ends_an_ordinary_turn() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    done(&go4(&mut runner, &mut app, &draft_req("root", "run-1", "a", None, circle_at(0.0))).reply);
+    runner.turn_end(&mut app, "root", None, false);
+    assert!(sent(&mut runner).is_empty());
+    assert!(app.ai_turns[0].draft.is_none(), "kept or discarded as before");
+    app.ai_turn_discard(0).unwrap();
+    assert_eq!(app.ai_discards.len(), 1, "and told as `discarded`");
+    assert!(app.ai_draft_out.is_empty());
+}
+
+#[test]
+fn a_turn_that_changed_nothing_is_an_empty_draft() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let uid = app.session.docs[app.session.active].uid;
+    done(&go4(&mut runner, &mut app, &draft_req("root", "run-1", "a", None, circle_at(0.0))).reply);
+    let circle = *model(&app, app.session.active).iter().next().unwrap();
+    let erase = json!({"command": "erase", "params": {"handles": [circle.hex()]}});
+    done(&go4(&mut runner, &mut app, &draft_req("root", "run-1", "b", None, erase)).reply);
+    runner.turn_end(&mut app, "root", None, true);
+    assert_eq!(sent(&mut runner), [json!({"t": "draft", "turn": "run-1", "model": uid.to_string(), "empty": true})]);
+    assert!(app.ai_turns.is_empty());
+}
+
+#[test]
+fn an_earlier_turns_draft_refuses_every_write_but_not_reads() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    done(&go4(&mut runner, &mut app, &draft_req("root", "run-1", "a", None, circle_at(0.0))).reply);
+    runner.turn_end(&mut app, "root", None, true);
+    sent(&mut runner);
+    let now = app.drawing_revision(app.session.docs[index].uid).unwrap();
+    let next = go4(&mut runner, &mut app, &draft_req("root", "run-2", "b", Some(now), circle_at(20.0)));
+    assert_eq!(refused(&next.reply), (ErrorCode::DraftPending, draft_pending_message(now)));
+    assert_eq!((next.revision, next.draft), (Some(now), true));
+    let untagged = Request { turn: Some("root".into()), ..request("c1", "execute", circle_at(40.0), None) };
+    assert_eq!(refused(&go4(&mut runner, &mut app, &untagged).reply).0, ErrorCode::DraftPending, "a write without a draft too");
+    assert_eq!(entities(&app, index), 1, "neither drew");
+    let read = go4(&mut runner, &mut app, &draft_req("root", "run-2", "c", None, json!({"command": "drawing.profile"})));
+    done(&read.reply);
+    assert_eq!(read.revision, Some(now));
+    // The person decides; the next run may draw.
+    app.run("ui.aidraft.apply", json!({})).unwrap();
+    done(&go4(&mut runner, &mut app, &draft_req("root", "run-2", "b", Some(now), circle_at(20.0))).reply);
+    assert_eq!(entities(&app, index), 2);
+    assert!(audit_kinds(&runner, &app).contains(&"command:draft_pending".to_owned()));
+}
+
+#[test]
+fn a_write_on_a_drawing_changed_outside_the_turn_is_stale() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    let first = go4(&mut runner, &mut app, &draft_req("root", "run-1", "a", None, circle_at(0.0)));
+    let seen = first.revision.unwrap();
+    // The person draws meanwhile.
+    for text in ["line", "0,100", "100,100", ""] {
+        app.cmdline(text);
+    }
+    let now = app.drawing_revision(app.session.docs[index].uid).unwrap();
+    assert_ne!(now, seen);
+    let stale = go4(&mut runner, &mut app, &draft_req("root", "run-1", "b", Some(seen), circle_at(20.0)));
+    assert_eq!(refused(&stale.reply), (ErrorCode::StaleRevision, stale_revision_message(&seen.to_string(), now)));
+    assert_eq!(stale.revision, Some(now), "the next base");
+    assert_eq!(entities(&app, index), 2);
+    done(&go4(&mut runner, &mut app, &draft_req("root", "run-1", "b", Some(now), circle_at(20.0))).reply);
+    assert_eq!(entities(&app, index), 3, "after reading again the turn draws");
+    assert!(runner.book.replay(&draft::drawing_key(&app, app.session.docs[index].uid), "b").is_some(), "only the write that ran is recorded");
+}
+
+#[test]
+fn applying_in_the_window_tells_pi_core() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    done(&go4(&mut runner, &mut app, &draft_req("root", "run-1", "a", None, circle_at(0.0))).reply);
+    runner.turn_end(&mut app, "root", None, true);
+    let proposed = sent(&mut runner)[0]["preview_hash"].clone();
+    app.run("ui.aidraft.apply", json!({})).unwrap();
+    runner.decided(&mut app);
+    let frames = sent(&mut runner);
+    assert_eq!(frames.len(), 1, "pi-core already has this draft");
+    let revision = frames[0]["revision"].as_str().unwrap().to_owned();
+    assert_eq!(
+        frames[0],
+        json!({"t": "draft_decided", "turn": "run-1", "decision": "apply", "preview_hash": proposed, "revision": revision, "by": "app"})
+    );
+    assert_eq!(entities(&app, app.session.active), 1);
+    assert!(app.ai_discards.is_empty());
+    assert_eq!(audit_kinds(&runner, &app).last().map(String::as_str), Some("draft.applied:"));
+}
+
+#[test]
+fn rejecting_keeps_the_persons_edits_and_proposes_the_draft_as_it_is_first() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    done(&go4(&mut runner, &mut app, &draft_req("root", "run-1", "a", None, circle_at(0.0))).reply);
+    runner.turn_end(&mut app, "root", None, true);
+    let proposed = sent(&mut runner)[0]["preview_hash"].clone();
+    for text in ["line", "0,100", "100,100", ""] {
+        app.cmdline(text);
+    }
+    app.run("ui.aidraft.reject", json!({})).unwrap();
+    assert_eq!(entities(&app, index), 1, "the person's line stays, the AI's circle goes");
+    runner.decided(&mut app);
+    let frames = sent(&mut runner);
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[0]["t"], "draft", "the draft as the person saw it");
+    assert_ne!(frames[0]["preview_hash"], proposed);
+    assert_eq!(frames[1]["t"], "draft_decided");
+    assert_eq!((frames[1]["decision"].as_str(), frames[1]["by"].as_str()), (Some("reject"), Some("app")));
+    assert_eq!(frames[1]["preview_hash"], frames[0]["preview_hash"]);
+    assert!(app.ai_discards.is_empty(), "no legacy `discarded` for a draft");
+}
+
+#[test]
+fn the_chat_decides_only_the_draft_it_saw() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    done(&go4(&mut runner, &mut app, &draft_req("root", "run-1", "a", None, circle_at(0.0))).reply);
+    runner.turn_end(&mut app, "root", None, true);
+    let seen = sent(&mut runner)[0]["preview_hash"].as_str().unwrap().to_owned();
+    for text in ["line", "0,100", "100,100", ""] {
+        app.cmdline(text);
+    }
+    runner.draft_decide(&mut app, "run-1", Decision::Apply, &seen);
+    let frames = sent(&mut runner);
+    assert_eq!(frames.len(), 1);
+    let stale = &frames[0];
+    assert_eq!((stale["t"].as_str(), stale["decision"].as_str(), stale["by"].as_str()), (Some("draft_decided"), Some("stale"), Some("chat")));
+    assert_eq!(stale["preview_hash"], seen);
+    let now = stale["draft"]["preview_hash"].as_str().unwrap().to_owned();
+    assert_ne!(now, seen);
+    assert_eq!(app.ai_turns.len(), 1, "nothing changed");
+    assert_eq!(entities(&app, index), 2);
+    runner.draft_decide(&mut app, "run-1", Decision::Reject, &now);
+    let frames = sent(&mut runner);
+    assert_eq!(frames.len(), 1, "pi-core has this draft from the stale answer");
+    assert_eq!(
+        (frames[0]["decision"].as_str(), frames[0]["by"].as_str(), frames[0]["preview_hash"].as_str()),
+        (Some("reject"), Some("chat"), Some(now.as_str()))
+    );
+    assert!(app.ai_turns.is_empty());
+    assert_eq!(entities(&app, index), 1, "the person's line stays");
+    assert!(audit_kinds(&runner, &app).iter().any(|kind| kind == "draft.stale:"));
+}
+
+#[test]
+fn another_run_of_the_chat_ends_a_turn_whose_end_was_lost() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let uid = app.session.docs[app.session.active].uid;
+    done(&go4(&mut runner, &mut app, &draft_req("root", "run-1", "a", None, circle_at(0.0))).reply);
+    let next = go4(&mut runner, &mut app, &draft_req("root", "run-2", "b", None, circle_at(20.0)));
+    assert_eq!(refused(&next.reply).0, ErrorCode::DraftPending);
+    let frames = sent(&mut runner);
+    assert_eq!((frames.len(), frames[0]["turn"].as_str()), (1, Some("run-1")), "run-1's draft is proposed");
+    assert_eq!(app.ai_turns[0].status, AiTurnStatus::Completed);
+    assert_eq!(app.session.docs[app.session.active].ai_group, None);
+    assert!(app.pending_draft(uid, true).is_some());
+}
+
+#[test]
+fn the_same_run_goes_on_after_a_dropped_link() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    done(&go4(&mut runner, &mut app, &draft_req("root", "run-1", "a", None, circle_at(0.0))).reply);
+    runner.turns_cut(&mut app);
+    runner.repropose(&mut app);
+    assert_eq!(sent(&mut runner).len(), 1, "a reconnect proposes the draft the cut ended");
+    done(&go4(&mut runner, &mut app, &draft_req("root", "run-1", "b", None, circle_at(20.0))).reply);
+    assert_eq!(app.ai_turns.len(), 1);
+    assert_eq!(app.ai_turns[0].ledger.summary().added.len(), 2, "one draft for the run");
+    runner.turn_end(&mut app, "root", None, true);
+    assert_eq!(sent(&mut runner)[0]["counts"]["added"], 2);
+}
+
+#[test]
+fn a_check_and_protocol_3_never_draft() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    two_tabs(&mut app);
+    let check = Request { check: Some("c-1".into()), ..draft_req("root", "run-1", "a", None, json!({"command": "drawing.profile"})) };
+    let answer = runner.run(&mut app, &egui::Context::default(), PROTOCOL_5, &check);
+    assert!(!answer.draft);
+    let old = runner.run(&mut app, &egui::Context::default(), PROTOCOL_3, &draft_req("root", "run-1", "a", None, circle_at(0.0)));
+    done(&old.reply);
+    assert!(!old.draft && old.revision.is_none());
+    assert!(app.ai_turns.iter().all(|turn| turn.draft.is_none()));
 }

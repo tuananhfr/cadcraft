@@ -8,6 +8,7 @@
 
 mod backend;
 mod chat;
+mod drafts;
 mod drawing_ref;
 mod host;
 mod pairing;
@@ -173,6 +174,12 @@ impl Picore {
         &self.token
     }
 
+    /// Live Draft v1: keeps each drawing's `idem` ledger and audit log under `root`
+    /// ([`drafts`]); without one they stay in memory.
+    pub fn set_drafts_root(&mut self, root: Option<std::path::PathBuf>) {
+        self.runner.set_book(drafts::Book::new(root));
+    }
+
     /// Runs once pi-core revokes this app's device token.
     pub fn on_revoked(&mut self, f: Box<dyn FnMut()>) {
         self.on_revoked = Some(f);
@@ -231,7 +238,12 @@ impl Picore {
         self.runner.observe(app);
         // Taken even with no link, so the outbox never grows; the socket writes them on protocol 4 only.
         let discards = std::mem::take(&mut app.ai_discards);
-        let Some(link) = &self.link else { return };
+        // Decisions made with no link are audited, not sent: pi-core lets such a draft expire.
+        self.runner.decided(app);
+        let Some(link) = &self.link else {
+            self.runner.outbox.clear();
+            return;
+        };
         for discard in discards {
             let _ = link.to_socket.send(socket::ToSocket::Discarded(discard));
         }
@@ -250,21 +262,28 @@ impl Picore {
                     let drawing = tab.map(|uid| uid.to_string());
                     let edited = answer.edited;
                     let revision = answer.revision;
+                    let draft = answer.draft;
                     let id = request.id.clone();
-                    match answer.render {
-                        Some(job) => {
+                    match (answer.replay, answer.render) {
+                        // A resent draft write: the reply it got, and nothing ran.
+                        (Some(recorded), _) => {
+                            let edited = runner::replay_edited(&recorded);
+                            self.ledger.settle(&id, receipts::Outcome::Applied { edited }, std::time::Instant::now());
+                            let _ = link.to_socket.send(socket::ToSocket::Replayed { id, recorded });
+                        }
+                        (None, Some(job)) => {
                             let to_socket = link.to_socket.clone();
                             let ledger = self.ledger.clone();
                             job.spawn(move |result| {
                                 let reply = protocol::Reply::Done { result: cadcraft_mcp::render_content(result), file: None };
                                 ledger.settle(&id, runner::outcome_of(&reply, edited), std::time::Instant::now());
-                                let _ = to_socket.send(socket::ToSocket::Reply { id, reply, drawing, edited, revision });
+                                let _ = to_socket.send(socket::ToSocket::Reply { id, reply, drawing, edited, revision, draft });
                             });
                         }
-                        None => {
+                        (None, None) => {
                             // Settled before the reply goes out, so a receipt asked after a lost reply finds it.
                             self.ledger.settle(&id, runner::outcome_of(&answer.reply, edited), std::time::Instant::now());
-                            let _ = link.to_socket.send(socket::ToSocket::Reply { id, reply: answer.reply, drawing, edited, revision });
+                            let _ = link.to_socket.send(socket::ToSocket::Reply { id, reply: answer.reply, drawing, edited, revision, draft });
                         }
                     }
                     // A refused call drew nothing: the user hears what the AI waits for instead.
@@ -282,9 +301,19 @@ impl Picore {
                     self.runner.turns_cut(app);
                     revoked = true;
                 }
-                socket::ToApp::Connected | socket::ToApp::Replaced => self.runner.turns_cut(app),
-                socket::ToApp::TurnEnd { session, status } => self.runner.turn_end(app, &session, status),
+                socket::ToApp::Connected => {
+                    self.runner.turns_cut(app);
+                    self.runner.repropose(app);
+                }
+                socket::ToApp::Replaced => self.runner.turns_cut(app),
+                socket::ToApp::TurnEnd { session, status, draft } => self.runner.turn_end(app, &session, status, draft),
+                socket::ToApp::DraftDecide { turn, decision, preview_hash } => self.runner.draft_decide(app, &turn, decision, &preview_hash),
             }
+        }
+        // Live Draft v1: the decisions and drafts of this frame, after the replies.
+        self.runner.decided(app);
+        for frame in self.runner.outbox.drain(..) {
+            let _ = link.to_socket.send(socket::ToSocket::Frame(frame));
         }
         // `new_drawing` and `open` change the tab in view, and edits the AI work in it.
         if ran {

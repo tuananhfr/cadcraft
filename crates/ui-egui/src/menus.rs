@@ -93,6 +93,8 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.workspace.safemode", "Safe Mode", &["Window", "Safe Mode"], None),
     ("ui.workspace.status", "Workspace Save Status", &[], None),
     ("ui.recovery.status", "Recovery Status", &[], None),
+    ("ui.aidraft.apply", "Apply AI Draft", &[], None),
+    ("ui.aidraft.reject", "Reject AI Draft", &[], None),
     ("ui.workspace.set", "Set Workspace Value", &[], None),
     ("ui.workspace.resolve", "Resolve Workspace Conflict", &[], None),
     ("ui.open", "Open...", &[], Some("Cmd+O")),
@@ -203,6 +205,12 @@ pub fn run_ui_command(app: &mut CadApp, id: &str, params: &Value) -> Option<Resu
 }
 
 fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
+    if let Some(result) = crate::ai_draft::route(app, id, params) {
+        return Some(result);
+    }
+    if let Some(result) = crate::ai_draft::ask_before_save(app, id, params) {
+        return Some(result);
+    }
     if crate::toolbars::combo::is_combo(id) {
         return Some(crate::toolbars::combo::route(app, id, params));
     }
