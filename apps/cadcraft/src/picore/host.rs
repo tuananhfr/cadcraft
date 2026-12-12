@@ -226,9 +226,7 @@ impl PicoreHost for DesktopPicore {
 /// Gives `app` Help ▸ Connect to pi-core… and connects with a stored token.
 pub fn install(app: &mut CadApp, ctx: &egui::Context, server: &str, config_dir: Option<&std::path::Path>) -> Option<Rc<DesktopPicore>> {
     #[cfg(windows)]
-    let store: Result<Arc<dyn TokenStore>, String> = {
-        super::token_store::KeyringStore::open().map(|store| Arc::new(store) as Arc<dyn TokenStore>)
-    };
+    let store: Result<Arc<dyn TokenStore>, String> = { super::token_store::KeyringStore::open().map(|store| Arc::new(store) as Arc<dyn TokenStore>) };
     #[cfg(not(windows))]
     let store: Result<Arc<dyn TokenStore>, String> = config_dir
         .map(|dir| Arc::new(super::token_store::FileStore::new(dir.join("picore-token.json"))) as Arc<dyn TokenStore>)

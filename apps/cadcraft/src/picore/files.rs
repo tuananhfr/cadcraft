@@ -143,7 +143,14 @@ impl Requested {
     fn reply(&self, reply: Reply) {
         self.settle(&reply);
         let id = self.id.clone();
-        let _ = self.to_socket.send(ToSocket::Reply { id, reply, drawing: self.drawing.clone(), edited: self.edited, revision: self.revision, draft: self.draft });
+        let _ = self.to_socket.send(ToSocket::Reply {
+            id,
+            reply,
+            drawing: self.drawing.clone(),
+            edited: self.edited,
+            revision: self.revision,
+            draft: self.draft,
+        });
     }
 }
 

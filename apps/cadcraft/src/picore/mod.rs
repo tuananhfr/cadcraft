@@ -285,8 +285,14 @@ impl Picore {
                     // Nothing was opened: refused, whatever the protocol says of `edited`.
                     self.ledger.settle(&job.request.id, receipts::Outcome::Refused, Instant::now());
                     let reply = protocol::Reply::Done { result: runner::error_result(&message), file: None };
-                    let _ =
-                        to_socket.send(socket::ToSocket::Reply { id: job.request.id.clone(), reply, drawing: None, edited: None, revision: None, draft: false });
+                    let _ = to_socket.send(socket::ToSocket::Reply {
+                        id: job.request.id.clone(),
+                        reply,
+                        drawing: None,
+                        edited: None,
+                        revision: None,
+                        draft: false,
+                    });
                 }
             }
             ran = true;
@@ -403,14 +409,8 @@ impl Picore {
                 // Settled by the upload thread, with the reply it sends.
                 Ok(saved) => {
                     let device = files::Device { server: self.server.clone(), token: self.token.clone(), window: self.window.clone() };
-                    let requested = files::Requested {
-                        drawing,
-                        edited,
-                        revision,
-                        draft,
-                        ran: true,
-                        ..files::Requested::of(job, to_socket, self.ledger.clone())
-                    };
+                    let requested =
+                        files::Requested { drawing, edited, revision, draft, ran: true, ..files::Requested::of(job, to_socket, self.ledger.clone()) };
                     self.files.upload(device, request.session.clone(), saved, requested);
                 }
                 Err(reply) => {
