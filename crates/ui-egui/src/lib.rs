@@ -161,8 +161,8 @@ pub struct UiState {
     pub animations: animation::AnimationPref,
     /// The format Save As suggests for a drawing that has no file yet: "dxf" or "dwg".
     pub save_format: SaveFormat,
-    /// The version Save As writes for a drawing that has no file yet ("2000" … "2018"); a
-    /// drawing opened from a file keeps that file's version.
+    /// The version Save and Save As write DWG and DXF files in ("2000" … "2018"), drawings opened
+    /// from a file included (Options > Default save version, as AutoCAD's "Save as").
     pub save_version: String,
     /// Drawings opened from a path, newest first (File ▸ Open Recent and the Start page).
     pub recent_files: Vec<String>,
@@ -758,8 +758,15 @@ impl CadApp {
         self.dispatch(id, params).result
     }
 
+    /// Options > Default save version for the engine: Save and Save As write DWG and DXF files in
+    /// it, as AutoCAD's "Save as" format (a drawing opened from an older or newer file included).
+    pub(crate) fn sync_save_version(&mut self) {
+        self.session.save_version = SaveVersion::parse(&self.ui.save_version);
+    }
+
     /// Start a command as if typed (interactive when it has prompts).
     pub fn start(&mut self, name: &str) {
+        self.sync_save_version();
         if menus::run_ui_command(self, name, &Value::Null).is_some() {
             return;
         }
@@ -1352,6 +1359,7 @@ impl CadApp {
         for doc in &mut self.session.docs {
             doc.view_history.set_limit(self.ui.view_history_limit);
         }
+        self.sync_save_version();
         self.command_context = ui.ctx().clone();
         let t0 = now_ms();
         control::begin_frame(ui.ctx());

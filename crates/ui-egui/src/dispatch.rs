@@ -14,6 +14,7 @@ pub struct Dispatched {
 
 impl CadApp {
     pub fn dispatch(&mut self, id: &str, params: Value) -> Dispatched {
+        self.sync_save_version();
         let dispatched = dispatch_command(self, id, params);
         if let Err(reason) = &dispatched.result {
             let message = i18n::with_language(self.language(), || failure_message(dispatched.outcome, reason));

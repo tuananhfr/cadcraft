@@ -547,7 +547,7 @@ fn run_closeall(s: &mut Session, _p: &Value) -> Result<Value> {
 }
 
 pub(crate) fn save_to(s: &mut Session, path: &str) -> Result<(usize, FileLosses, Delivery)> {
-    let opts = SaveAs { version: None, binary: s.state()?.binary_dxf && is_dxf(path) };
+    let opts = SaveAs { version: default_version(s, path), binary: s.state()?.binary_dxf && is_dxf(path) };
     save_as(s, "save", path, &opts)
 }
 
@@ -843,7 +843,8 @@ fn run_save(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn run_saveas(s: &mut Session, p: &Value) -> Result<Value> {
     let path = str_param(p, "path").ok_or_else(|| bad("saveas", "`path` is required"))?.to_string();
-    let opts = save_options("saveas", p)?;
+    let mut opts = save_options("saveas", p)?;
+    opts.version = opts.version.or_else(|| default_version(s, &path));
     let (n, losses, delivery) = save_as(s, "saveas", &path, &opts)?;
     let mut r = saved(&path, n, delivery);
     report_losses(s, &mut r, &losses);
@@ -852,6 +853,14 @@ fn run_saveas(s: &mut Session, p: &Value) -> Result<Value> {
         r["binary"] = json!(opts.binary);
     }
     Ok(r)
+}
+
+/// The version Save and Save As write at `path` when the save asks for none: the session's
+/// default save version ([`Session::save_version`], Options > Default save version) for a DWG or
+/// DXF file. A template (DWT) keeps the drawing's own version, as do other files.
+fn default_version(s: &Session, path: &str) -> Option<Version> {
+    let ext = std::path::Path::new(path).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    s.save_version.filter(|_| matches!(ext.as_str(), "dwg" | "dxf" | ""))
 }
 
 /// The version a drawing is saved in at `path` when none is asked for: its `$ACADVER` (2018 by

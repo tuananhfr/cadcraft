@@ -304,7 +304,7 @@
 	Drawing Utilities	Çizim Yardımcı Programları
 	Drawing as bytes	Bayt olarak çizim
 	Drawings (DWG, DXF)	Çizimler (DWG, DXF)
-	Drawings with no file yet are saved in the default version. 0 minutes turns automatic save off.	Henüz dosyası olmayan çizimler varsayılan sürümde kaydedilir. 0 dakika otomatik kaydetmeyi kapatır.
+	Save and Save As write DWG and DXF files in the default version. 0 minutes turns automatic save off.	Kaydet ve Farklı Kaydet, DWG ve DXF dosyalarını varsayılan sürümde yazar. 0 dakika otomatik kaydetmeyi kapatır.
 	Dynamic	Dinamik
 	Dynamic Block Data	Dinamik Blok Verileri
 	Dynamic Block Grips	Dinamik Blok Tutamaçları

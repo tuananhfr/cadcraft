@@ -640,7 +640,7 @@ menu	Help	Trợ giúp
 	 or [	 hoặc [
 	 · landscape	 · ngang
 	+  |  Top  |  2D Wireframe	+  |  Trên  |  Khung dây 2D
-	A drawing opened from a file keeps that file's format.	Bản vẽ mở từ tệp giữ định dạng của tệp đó.
+	A drawing opened from a file keeps that file's format.	Bản vẽ mở từ tệp giữ loại tệp (DWG hoặc DXF) của tệp đó.
 	A recovery copy of the open drawing with unsaved changes was autosaved.	Đã tự động lưu bản sao phục hồi của bản vẽ đang mở có thay đổi chưa lưu.
 	A variable name starts with a letter and has only letters, digits and _	Tên biến bắt đầu bằng chữ cái và chỉ chứa chữ cái, chữ số và _
 	A workspace you saved.	Không gian làm việc bạn đã lưu.
@@ -764,7 +764,7 @@ menu	Help	Trợ giúp
 	Draw with	Vẽ bằng
 	Drawing Recovery	Phục hồi bản vẽ
 	Drawing Units	Đơn vị bản vẽ
-	Drawings with no file yet are saved in the default version. 0 minutes turns automatic save off.	Bản vẽ chưa có tệp được lưu theo phiên bản mặc định. 0 phút sẽ tắt tự động lưu.
+	Save and Save As write DWG and DXF files in the default version. 0 minutes turns automatic save off.	Lưu và Lưu thành ghi tệp DWG, DXF theo phiên bản mặc định. 0 phút sẽ tắt tự động lưu.
 	E	Đ
 	Edit Block Definition	Sửa định nghĩa khối
 	Edit attribute {tag}	Sửa thuộc tính khối {tag}
