@@ -77,6 +77,9 @@ pub(super) fn show(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dy
             _ => {}
         }
     });
+    if host.keeps_review_log() {
+        review_line(ui, state, host, id, name, fetch.as_ref());
+    }
     if let Some(FileFetch::Failed(reason)) = &fetch {
         let t = crate::theme::Tokens::get();
         ui.add(egui::Label::new(RichText::new(crate::tf!("Không tải được {name}: {reason}", name = name, reason = reason)).color(t.warn)).wrap());
@@ -84,6 +87,28 @@ pub(super) fn show(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dy
             host.retry_file(id);
         }
     }
+}
+
+/// PIH V06 ADR-V06-06 on this machine: an AI result needs checking, and the user who checked it says so. "Tôi đã kiểm"
+/// only once the file was fetched and its bytes checked (opened or saved), so the record names the bytes looked at.
+fn review_line(ui: &mut egui::Ui, state: &mut State, host: &dyn AssistantHost, id: &str, name: &str, fetch: Option<&FileFetch>) {
+    let t = crate::theme::Tokens::get();
+    ui.horizontal_wrapped(|ui| {
+        if host.checked(id) {
+            ui.label(RichText::new(crate::tl!("Đã kiểm trên máy này")).color(t.text_dim));
+            return;
+        }
+        ui.label(RichText::new(crate::tl!("Cần kiểm: kết quả AI")).color(t.warn));
+        let here = matches!(fetch, Some(FileFetch::Ready(..) | FileFetch::OnDisk(..)));
+        let button = ui
+            .add_enabled(here, egui::Button::new(crate::tl!("Tôi đã kiểm")))
+            .on_disabled_hover_text(crate::tl!("Mở ngay hoặc tải tệp về để kiểm trước."));
+        if button.clicked()
+            && let Err(error) = host.mark_checked(id, name)
+        {
+            state.notify(crate::tf!("Không ghi được nhật ký kiểm: {error}", error = error));
+        }
+    });
 }
 
 /// "Mở ngay": once the file is here and checked, what [`open_now`] says.

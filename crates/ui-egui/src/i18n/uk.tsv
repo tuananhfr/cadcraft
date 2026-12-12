@@ -4562,6 +4562,12 @@ echo	A save to UbotCAD Cloud is still in progress; try again when it finishes.	�
 	Mở ngay	Відкрити зараз
 	Thử lại	Спробувати ще раз
 	Không mở được tệp này ở đây.	Цей файл тут не можна відкрити.
+	Không ghi được nhật ký kiểm ở đây.	Тут не можна записати журнал перевірки.
+	Đã kiểm trên máy này	Перевірено на цьому комп’ютері
+	Cần kiểm: kết quả AI	Потребує перевірки: результат ШІ
+	Tôi đã kiểm	Я перевірив
+	Mở ngay hoặc tải tệp về để kiểm trước.	Спершу відкрийте або завантажте файл, щоб перевірити його.
+	Không ghi được nhật ký kiểm: {error}	Не вдалося записати журнал перевірки: {error}
 	Tệp tải về bị thiếu hoặc hỏng (không khớp kích thước/mã kiểm). Thử lại.	Завантажений файл неповний або пошкоджений (не збігається розмір або контрольна сума). Спробуйте ще раз.
 	Đã lưu {name}.	Збережено {name}.
 	Không lưu được {name}: {error}	Не вдалося зберегти {name}: {error}

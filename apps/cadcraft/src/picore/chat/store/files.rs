@@ -92,16 +92,16 @@ impl Store {
         std::mem::take(&mut self.large)
     }
 
-    /// The download of file `file_id` ended: the checked file on disk with its MIME type, or why not. Ignored for a
-    /// file no longer waited for (another account's store).
-    pub fn large_finished(&mut self, file_id: &str, outcome: Result<(PathBuf, String), String>) {
+    /// The download of file `file_id` ended: the checked file on disk with its MIME type and SHA-256, or why not.
+    /// Ignored for a file no longer waited for (another account's store).
+    pub fn large_finished(&mut self, file_id: &str, outcome: Result<(PathBuf, String, String), String>) {
         if !matches!(self.files.get(file_id), Some(FileFetch::Downloading { .. })) {
             return;
         }
         let fetch = match outcome {
-            Ok((path, mime)) => match Checked::of(&path) {
+            Ok((path, mime, sha256)) => match Checked::of(&path) {
                 Some(checked) => {
-                    self.on_disk.insert(file_id.to_owned(), checked);
+                    self.on_disk.insert(file_id.to_owned(), (checked, sha256));
                     FileFetch::OnDisk(path, mime)
                 }
                 None => FileFetch::Failed(cadcraft_ui_egui::assistant::corrupt_file_text()),
@@ -115,11 +115,22 @@ impl Store {
     pub fn checked_on_disk(&mut self, file_id: &str) -> Option<PathBuf> {
         let Some(FileFetch::OnDisk(path, _)) = self.files.get(file_id) else { return None };
         let path = path.clone();
-        if self.on_disk.get(file_id).is_some_and(|checked| checked.still(&path)) {
+        if self.on_disk.get(file_id).is_some_and(|(checked, _)| checked.still(&path)) {
             return Some(path);
         }
         self.on_disk.remove(file_id);
         self.files.insert(file_id.to_owned(), FileFetch::Failed(cadcraft_ui_egui::assistant::corrupt_file_text()));
         None
+    }
+
+    /// The size and SHA-256 of file `file_id` as fetched and checked, for "Tôi đã kiểm"; `None` before it is here.
+    pub fn checked_bytes(&mut self, file_id: &str) -> Option<(u64, String)> {
+        use sha2::{Digest, Sha256};
+        if let Some(FileFetch::Ready(bytes, _)) = self.files.get(file_id) {
+            let sha256 = Sha256::digest(&**bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+            return Some((bytes.len() as u64, sha256));
+        }
+        self.checked_on_disk(file_id)?;
+        self.on_disk.get(file_id).map(|(checked, sha256)| (checked.len, sha256.clone()))
     }
 }
