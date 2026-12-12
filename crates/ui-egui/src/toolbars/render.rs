@@ -236,15 +236,26 @@ fn initials(label: &str) -> String {
     }
 }
 
-fn known_button(ui: &mut egui::Ui, rect: Rect, id: Id, command: &Command, mac: bool) -> egui::Response {
+/// A button image from a customization file, drawn at its own size when it fits (16 px images
+/// stay sharp) and scaled down otherwise.
+fn paint_image(ui: &egui::Ui, rect: Rect, texture: &egui::TextureHandle) {
+    let room = rect.shrink(4.0).size();
+    let size = texture.size_vec2();
+    let scale = (room.x / size.x.max(1.0)).min(room.y / size.y.max(1.0)).min(1.0);
+    let shown = Rect::from_center_size(rect.center(), size * if size.x <= room.x && size.y <= room.y { 1.0 } else { scale });
+    ui.painter().image(texture.id(), shown, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), egui::Color32::WHITE);
+}
+
+fn known_button(ui: &mut egui::Ui, rect: Rect, id: Id, command: &Command, image: Option<&egui::TextureHandle>, mac: bool) -> egui::Response {
     let t = Tokens::get();
     let response = ui.interact(rect, id, Sense::click());
     if response.hovered() {
         ui.painter().rect_filled(rect, 3.0, t.control_hover.gamma_multiply(0.6));
     }
-    match command.icon {
-        Some(icon) => icons::paint(ui.painter(), rect.shrink(4.0), icon, false),
-        None => {
+    match (image, command.icon) {
+        (Some(texture), _) => paint_image(ui, rect, texture),
+        (None, Some(icon)) => icons::paint(ui.painter(), rect.shrink(4.0), icon, false),
+        (None, None) => {
             ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, initials(&command.label), crate::theme::small(), t.icon);
         }
     }
@@ -267,6 +278,67 @@ fn placeholder_button(ui: &mut egui::Ui, rect: Rect, id: Id, command: &Command) 
     response.on_disabled_hover_text(super::placeholder_reason(command));
 }
 
+/// The buttons a flyout opens, as a list with their images; the one clicked.
+fn flyout_list(ui: &mut egui::Ui, app: &mut CadApp, bar_id: &str, flyout: &str) -> Option<String> {
+    let mut chosen = None;
+    for button in crate::cui::flyout_buttons(app, bar_id, flyout) {
+        let runs = button.id != crate::cui::UNSUPPORTED;
+        let texture = crate::cui::icon_texture(app, ui.ctx(), bar_id, &button.icon);
+        let item = match &texture {
+            Some(texture) => egui::Button::image_and_text(egui::Image::new(texture).fit_to_exact_size(vec2(16.0, 16.0)), button.label.as_str()),
+            None => egui::Button::new(button.label.as_str()),
+        };
+        let mut response = ui.add_enabled(runs, item);
+        if !runs {
+            response = response.on_disabled_hover_text(crate::tl!("This menu item's macro does not run in UbotCAD."));
+        } else if !button.help.is_empty() {
+            response = response.on_hover_text(button.help.as_str());
+        }
+        crate::control::record_widget(ui, &response, &button.label, "button", None);
+        if response.clicked() {
+            chosen = Some(button.id.clone());
+            ui.close();
+        }
+    }
+    chosen
+}
+
+/// A flyout of a customization file's tool bar: it shows the button last chosen from it (its
+/// first at the start) with a corner mark, and a click opens its buttons (V3-CU-01).
+#[allow(clippy::too_many_arguments)]
+fn flyout_button(
+    ui: &mut egui::Ui,
+    app: &mut CadApp,
+    bar_id: &str,
+    rect: Rect,
+    id: Id,
+    flyout: &str,
+    command: &Command,
+    mac: bool,
+) -> Option<String> {
+    let t = Tokens::get();
+    let last_key = id.with("last");
+    let last: Option<String> = ui.ctx().data(|data| data.get_temp(last_key));
+    let buttons = crate::cui::flyout_buttons(app, bar_id, flyout);
+    let shown = last.as_ref().and_then(|last| buttons.iter().find(|b| &b.id == last)).or(buttons.first());
+    let mut face = command.clone();
+    if let Some(button) = shown {
+        face.label = format!("{} ▸ {}", command.label, button.label);
+    }
+    let image = shown.and_then(|button| crate::cui::icon_texture(app, ui.ctx(), bar_id, &button.icon));
+    let response = known_button(ui, rect, id, &face, image.as_ref(), mac);
+    let corner = rect.right_bottom() + vec2(-2.0, -2.0);
+    ui.painter().add(egui::Shape::convex_polygon(vec![corner, corner + vec2(-5.0, 0.0), corner + vec2(0.0, -5.0)], t.text, Stroke::NONE));
+    let mut chosen = None;
+    egui::Popup::menu(&response).show(|ui| {
+        chosen = flyout_list(ui, app, bar_id, flyout);
+    });
+    if let Some(chosen) = &chosen {
+        ui.ctx().data_mut(|data| data.insert_temp(last_key, chosen.clone()));
+    }
+    chosen
+}
+
 /// Draws `bar` in `band` from `start` (along the bar's axis) up to `end`; returns the extent it used.
 fn draw_bar(ui: &mut egui::Ui, app: &mut CadApp, bar: &ToolbarState, band: Rect, axis: Axis, start: f32, end: f32) -> f32 {
     let density = app.ws.effective.layout.density;
@@ -274,11 +346,10 @@ fn draw_bar(ui: &mut egui::Ui, app: &mut CadApp, bar: &ToolbarState, band: Rect,
     let height = bar_height(density);
     let t = Tokens::get();
     let mut groups = groups_of(bar);
-    // A customization file's buttons are named as the file names them.
-    if let Some(labels) = crate::cui::bar_labels(app, &bar.id) {
-        for ((_, command), label) in groups.iter_mut().flatten().zip(labels) {
-            command.label = label;
-        }
+    // A customization file's buttons are named and drawn as the file has them.
+    let cui_buttons = crate::cui::bar_button_list(app, &bar.id).unwrap_or_default();
+    for ((_, command), button) in groups.iter_mut().flatten().zip(&cui_buttons) {
+        command.label = button.label.clone();
     }
     let fit = fitted(bar, &groups, (end - start).max(0.0), axis, density);
     let used = extent(bar, &fit, density);
@@ -333,7 +404,12 @@ fn draw_bar(ui: &mut egui::Ui, app: &mut CadApp, bar: &ToolbarState, band: Rect,
             let rect = along(axis, band, start + cursor + offset, (height - button) / 2.0, length, button);
             offset += length + 6.0;
             let id = owner.with(("button", *index, position));
-            if axis == Axis::Horizontal && super::combo::is_combo(command_id) {
+            if command_id.starts_with(crate::cui::FLYOUT) {
+                building(ui.ctx(), |geometry| geometry.stops.push((id, owner)));
+                if let Some(chosen) = flyout_button(ui, app, &bar.id, rect, id, command_id, command, mac) {
+                    clicked = Some(chosen);
+                }
+            } else if axis == Axis::Horizontal && super::combo::is_combo(command_id) {
                 building(ui.ctx(), |geometry| geometry.stops.push((id, owner)));
                 let label = crate::i18n::t(&command.label).to_string();
                 let response = super::combo::show(app, ui, rect, id, command_id, &label);
@@ -342,7 +418,11 @@ fn draw_bar(ui: &mut egui::Ui, app: &mut CadApp, bar: &ToolbarState, band: Rect,
                 }
             } else if command.known {
                 building(ui.ctx(), |geometry| geometry.stops.push((id, owner)));
-                let response = known_button(ui, rect, id, command, mac);
+                let image = cui_buttons
+                    .get(position)
+                    .filter(|button| &button.id == command_id)
+                    .and_then(|button| crate::cui::icon_texture(app, ui.ctx(), &bar.id, &button.icon));
+                let response = known_button(ui, rect, id, command, image.as_ref(), mac);
                 if response.secondary_clicked() {
                     secondary_command = Some(command_id.clone());
                 }
@@ -374,6 +454,15 @@ fn draw_bar(ui: &mut egui::Ui, app: &mut CadApp, bar: &ToolbarState, band: Rect,
                     ui.separator();
                 }
                 for (command_id, command) in group {
+                    if command_id.starts_with(crate::cui::FLYOUT) {
+                        let label = command.label.clone();
+                        ui.menu_button(label, |ui| {
+                            if let Some(chosen) = flyout_list(ui, app, &bar.id, command_id) {
+                                clicked = Some(chosen);
+                            }
+                        });
+                        continue;
+                    }
                     let label = if command.known { crate::i18n::t(&command.label).to_string() } else { placeholder_label(command) };
                     let item =
                         ui.add_enabled(command.known, egui::Button::new(label.as_str())).on_disabled_hover_text(super::placeholder_reason(command));

@@ -6231,3 +6231,4 @@ echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triể
 	{count} keyboard shortcuts of {file} assigned.	Đã gán {count} phím tắt của {file}.
 	This key ran a macro of a customization file that is not loaded now.	Phím này chạy macro của một tệp tùy biến hiện chưa được nạp.
 	UbotCAD closed unexpectedly last time. A report was saved on this computer, nothing was sent: {path}	Lần trước UbotCAD đã đóng bất thường. Báo cáo được lưu trên máy này, không gửi đi đâu: {path}
+	Choose one of this flyout's buttons on its tool bar.	Hãy chọn một nút của nút xổ này trên thanh công cụ.

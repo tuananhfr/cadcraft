@@ -25,6 +25,7 @@ pub mod cmdline;
 pub mod context_menu;
 pub mod control;
 pub mod cui;
+pub mod cui_icon;
 pub mod customize;
 pub mod datalinkdlg;
 pub mod dialogs;
@@ -502,6 +503,8 @@ pub struct CadApp {
     pub(crate) cui_keys: Option<cui::KeysDialog>,
     /// The loaded customization files (name:sha256) whose tool bars are in the profile.
     pub(crate) cui_bars_synced: Vec<String>,
+    /// Decoded button images of loaded customization files, by "sha256:image".
+    pub(crate) cui_icons: std::collections::HashMap<String, Option<egui::TextureHandle>>,
     /// Every graphics adapter wgpu found, as "name (type)", for About and PERFRECORD.
     pub(crate) gpu_adapters: Vec<String>,
     /// A close request waiting for "Save changes?" answers ([`closing`]).
@@ -599,6 +602,7 @@ impl CadApp {
             perf_rec: None,
             cui_keys: None,
             cui_bars_synced: Vec::new(),
+            cui_icons: std::collections::HashMap::new(),
             gpu_adapters: Vec::new(),
             closing: None,
             autosave: None,
