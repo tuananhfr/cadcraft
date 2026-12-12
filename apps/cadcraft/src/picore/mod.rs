@@ -4,12 +4,14 @@
 //!
 //! The socket lives on its own thread ([`socket`]); requests run one at a time on the egui
 //! thread in [`Picore::drain`] ([`runner`]). Help ▸ Connect to pi-core… pairs this computer
-//! ([`pairing`], [`host`]).
+//! ([`pairing`], [`host`]). An `open` by link and a large `save` move their file off the egui thread
+//! and answer later ([`files`]).
 
 mod backend;
 mod chat;
 mod drafts;
 mod drawing_ref;
+mod files;
 mod host;
 mod pairing;
 mod protocol;
@@ -21,6 +23,7 @@ mod token_store;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
+use std::time::Instant;
 
 use cadcraft_ui_egui::CadApp;
 
@@ -81,6 +84,10 @@ pub struct Picore {
     sent_state: Option<State>,
     /// The device token of the latest connect: a revoke names this token.
     token: String,
+    /// The pi-core address of the latest connect (no trailing slash): file links and uploads go there.
+    server: String,
+    /// Downloads for `open` by link and uploads of large saves (PIH V06 B2c).
+    files: files::Files,
     /// This process's window id, the same on every connection.
     window: String,
     /// The AI summary of the tab in view, for its `(uid, revision)`: counting walks every entity.
@@ -108,6 +115,12 @@ impl Picore {
     }
 
     fn with_timing(ctx: egui::Context, window: String, timing: socket::Timing) -> Self {
+        let repaint = ctx.clone();
+        let files = files::Files::new(Arc::new(move || repaint.request_repaint()));
+        Self::with_files(ctx, window, timing, files)
+    }
+
+    fn with_files(ctx: egui::Context, window: String, timing: socket::Timing, files: files::Files) -> Self {
         Picore {
             ctx,
             timing,
@@ -117,6 +130,8 @@ impl Picore {
             ledger: Arc::default(),
             sent_state: None,
             token: String::new(),
+            server: String::new(),
+            files,
             window,
             ai_cache: None,
             protocol: Arc::new(AtomicU32::new(protocol::PROTOCOL_LATEST)),
@@ -130,6 +145,7 @@ impl Picore {
     pub fn connect(&mut self, server: &str, token: &str, name: &str) {
         self.disconnect();
         token.clone_into(&mut self.token);
+        self.server = server.trim().trim_end_matches('/').to_owned();
         let url = match socket::ws_url(server) {
             Ok(url) => url,
             Err(message) => {
@@ -242,59 +258,77 @@ impl Picore {
         self.runner.decided(app);
         let Some(link) = &self.link else {
             self.runner.outbox.clear();
+            // No connection to answer on: a file that came down goes, deleted, and its open never runs.
+            while let Some((job, _)) = self.files.finished() {
+                self.ledger.settle(&job.request.id, receipts::Outcome::Refused, Instant::now());
+            }
             return;
         };
         for discard in discards {
             let _ = link.to_socket.send(socket::ToSocket::Discarded(discard));
         }
+        let to_socket = link.to_socket.clone();
+        let messages: Vec<socket::ToApp> = std::iter::from_fn(|| link.from_socket.try_recv().ok()).collect();
         let mut ran = false;
         let mut revoked = false;
-        while let Ok(message) = link.from_socket.try_recv() {
+        // Opens whose file has come down since the last frame. One that pi-core gave up on meanwhile (a timeout, a
+        // dropped connection) does not open: the model was told it failed. Its file goes with it.
+        while let Some((job, fetched)) = self.files.finished() {
+            // Never opened: refused, as a request dropped before it ran.
+            if !job.started().live() {
+                self.ledger.settle(&job.request.id, receipts::Outcome::Refused, Instant::now());
+                continue;
+            }
+            match fetched {
+                Ok(file) => self.answer(app, ctx, &to_socket, &job, Some(file)),
+                Err(message) => {
+                    // Nothing was opened: refused, whatever the protocol says of `edited`.
+                    self.ledger.settle(&job.request.id, receipts::Outcome::Refused, Instant::now());
+                    let reply = protocol::Reply::Done { result: runner::error_result(&message), file: None };
+                    let _ =
+                        to_socket.send(socket::ToSocket::Reply { id: job.request.id.clone(), reply, drawing: None, edited: None, revision: None, draft: false });
+                }
+            }
+            ran = true;
+        }
+        for message in messages {
             match message {
                 socket::ToApp::Job(job) => {
                     if !job.begin() {
                         continue;
                     }
-                    let request = &job.request;
-                    let answer = self.runner.run(app, ctx, job.protocol, request);
-                    let busy = matches!(answer.reply, protocol::Reply::Refused { error: protocol::ErrorCode::Busy, .. });
-                    let tab = answer.drawing;
-                    let drawing = tab.map(|uid| uid.to_string());
-                    let edited = answer.edited;
-                    let revision = answer.revision;
-                    let draft = answer.draft;
-                    let id = request.id.clone();
-                    match (answer.replay, answer.render) {
-                        // A resent draft write: the reply it got, and nothing ran.
-                        (Some(recorded), _) => {
-                            let edited = runner::replay_edited(&recorded);
-                            self.ledger.settle(&id, receipts::Outcome::Applied { edited }, std::time::Instant::now());
-                            let _ = link.to_socket.send(socket::ToSocket::Replayed { id, recorded });
+                    // `open` by link: the file comes down on a thread of its own, and the open runs on a later frame.
+                    match files::open_link(&job.request) {
+                        Ok(None) => self.answer(app, ctx, &to_socket, &job, None),
+                        Ok(Some(file_link)) => {
+                            let fetched = self.files.fetch(&self.server, &self.token, file_link, job, to_socket.clone(), self.ledger.clone());
+                            if let Err((job, reply)) = fetched {
+                                self.ledger.settle(&job.request.id, runner::outcome_of(&reply, None), Instant::now());
+                                let _ = to_socket.send(socket::ToSocket::Reply {
+                                    id: job.request.id.clone(),
+                                    reply,
+                                    drawing: None,
+                                    edited: None,
+                                    revision: None,
+                                    draft: false,
+                                });
+                            }
+                            continue;
                         }
-                        (None, Some(job)) => {
-                            let to_socket = link.to_socket.clone();
-                            let ledger = self.ledger.clone();
-                            job.spawn(move |result| {
-                                let reply = protocol::Reply::Done { result: cadcraft_mcp::render_content(result), file: None };
-                                ledger.settle(&id, runner::outcome_of(&reply, edited), std::time::Instant::now());
-                                let _ = to_socket.send(socket::ToSocket::Reply { id, reply, drawing, edited, revision, draft });
+                        Err(message) => {
+                            let reply = protocol::Reply::refused(protocol::ErrorCode::BadRequest, message);
+                            self.ledger.settle(&job.request.id, runner::outcome_of(&reply, None), Instant::now());
+                            let _ = to_socket.send(socket::ToSocket::Reply {
+                                id: job.request.id.clone(),
+                                reply,
+                                drawing: None,
+                                edited: None,
+                                revision: None,
+                                draft: false,
                             });
-                        }
-                        (None, None) => {
-                            // Settled before the reply goes out, so a receipt asked after a lost reply finds it.
-                            self.ledger.settle(&id, runner::outcome_of(&answer.reply, edited), std::time::Instant::now());
-                            let _ = link.to_socket.send(socket::ToSocket::Reply { id, reply: answer.reply, drawing, edited, revision, draft });
+                            continue;
                         }
                     }
-                    // A refused call drew nothing: the user hears what the AI waits for instead.
-                    if busy {
-                        if let Some(command) = runner::users_command(app) {
-                            cadcraft_ui_egui::picore::waiting(app, &command);
-                        }
-                    } else if runner::changes_drawing(&request.tool, &request.arguments) {
-                        cadcraft_ui_egui::picore::drawing(app, tab);
-                    }
-                    ctx.request_repaint();
                     ran = true;
                 }
                 socket::ToApp::Revoked => {
@@ -316,7 +350,7 @@ impl Picore {
         // Live Draft v1: the decisions and drafts of this frame, after the replies.
         self.runner.decided(app);
         for frame in self.runner.outbox.drain(..) {
-            let _ = link.to_socket.send(socket::ToSocket::Frame(frame));
+            let _ = to_socket.send(socket::ToSocket::Frame(frame));
         }
         // `new_drawing` and `open` change the tab in view, and edits the AI work in it.
         if ran {
@@ -328,5 +362,72 @@ impl Picore {
                 on_revoked();
             }
         }
+    }
+
+    /// Runs `job` (an `open` by link with its file `fetched`) and sends its reply: at once, or from the thread of a
+    /// `render` or of a save's upload once it is done.
+    fn answer(
+        &mut self,
+        app: &mut CadApp,
+        ctx: &egui::Context,
+        to_socket: &Sender<socket::ToSocket>,
+        job: &socket::Job,
+        fetched: Option<files::TempFile>,
+    ) {
+        let request = &job.request;
+        let answer = self.runner.run_with(app, ctx, job.protocol, request, fetched);
+        let busy = matches!(answer.reply, protocol::Reply::Refused { error: protocol::ErrorCode::Busy, .. });
+        let tab = answer.drawing;
+        let drawing = tab.map(|uid| uid.to_string());
+        let edited = answer.edited;
+        let revision = answer.revision;
+        let draft = answer.draft;
+        let id = request.id.clone();
+        let to_socket = to_socket.clone();
+        match (answer.replay, answer.render) {
+            // A resent draft write: the reply it got, and nothing ran.
+            (Some(recorded), _) => {
+                let edited = runner::replay_edited(&recorded);
+                self.ledger.settle(&id, receipts::Outcome::Applied { edited }, Instant::now());
+                let _ = to_socket.send(socket::ToSocket::Replayed { id, recorded });
+            }
+            (None, Some(render)) => {
+                let ledger = self.ledger.clone();
+                render.spawn(move |result| {
+                    let reply = protocol::Reply::Done { result: cadcraft_mcp::render_content(result), file: None };
+                    ledger.settle(&id, runner::outcome_of(&reply, edited), Instant::now());
+                    let _ = to_socket.send(socket::ToSocket::Reply { id, reply, drawing, edited, revision, draft });
+                });
+            }
+            (None, None) => match files::split_upload(request, answer.reply) {
+                // Settled by the upload thread, with the reply it sends.
+                Ok(saved) => {
+                    let device = files::Device { server: self.server.clone(), token: self.token.clone(), window: self.window.clone() };
+                    let requested = files::Requested {
+                        drawing,
+                        edited,
+                        revision,
+                        draft,
+                        ran: true,
+                        ..files::Requested::of(job, to_socket, self.ledger.clone())
+                    };
+                    self.files.upload(device, request.session.clone(), saved, requested);
+                }
+                Err(reply) => {
+                    // Settled before the reply goes out, so a receipt asked after a lost reply finds it.
+                    self.ledger.settle(&id, runner::outcome_of(&reply, edited), Instant::now());
+                    let _ = to_socket.send(socket::ToSocket::Reply { id, reply, drawing, edited, revision, draft });
+                }
+            },
+        }
+        // A refused call drew nothing: the user hears what the AI waits for instead.
+        if busy {
+            if let Some(command) = runner::users_command(app) {
+                cadcraft_ui_egui::picore::waiting(app, &command);
+            }
+        } else if runner::changes_drawing(&request.tool, &request.arguments) {
+            cadcraft_ui_egui::picore::drawing(app, tab);
+        }
+        ctx.request_repaint();
     }
 }

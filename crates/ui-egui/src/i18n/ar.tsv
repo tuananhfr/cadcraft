@@ -265,7 +265,7 @@
 	Drawing Utilities	أدوات مساعدة للرسم
 	Drawing as bytes	الرسم كبايتات
 	Drawings (DWG, DXF)	رسومات (DWG, DXF)
-	Drawings with no file yet are saved in the default version. 0 minutes turns automatic save off.	تُحفظ الرسومات التي لا ملف لها بعد بالإصدار الافتراضي. 0 دقيقة تُوقف الحفظ التلقائي.
+	Save and Save As write DWG and DXF files in the default version. 0 minutes turns automatic save off.	يكتب الحفظ والحفظ باسم ملفات DWG وDXF بالإصدار الافتراضي. 0 دقيقة تُوقف الحفظ التلقائي.
 	Dynamic	ديناميكي
 	Dynamic Dimensions	تأشيرات ديناميكية
 	Dynamic Input	إدخال ديناميكي

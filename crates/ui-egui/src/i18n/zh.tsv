@@ -1050,7 +1050,7 @@
 	Automatic save every	自动保存间隔
 	Automatic save file location	自动保存文件位置
 	A drawing opened from a file keeps that file's format.	从文件打开的图形会保持该文件的格式。
-	Drawings with no file yet are saved in the default version. 0 minutes turns automatic save off.	尚无文件的图形将以默认版本保存。设为 0 分钟则关闭自动保存。
+	Save and Save As write DWG and DXF files in the default version. 0 minutes turns automatic save off.	保存和另存为会以默认版本写入 DWG 和 DXF 文件。设为 0 分钟则关闭自动保存。
 	Object snap marker size	对象捕捉标记大小
 	Object snap aperture	对象捕捉靶框大小
 	The aperture is how near the cursor must come to a point for an object snap to find it.	靶框决定了光标必须离对象捕捉点多近才能被识别。

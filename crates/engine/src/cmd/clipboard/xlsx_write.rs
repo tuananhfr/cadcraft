@@ -117,12 +117,17 @@ fn crc32(bytes: &[u8]) -> u32 {
 /// A ZIP of stored (uncompressed) parts with UTF-8 names, dated 1980-01-01 so the same rows give
 /// the same bytes.
 pub(crate) fn zip_stored(parts: &[(&str, &str)]) -> Vec<u8> {
+    let parts: Vec<(&str, &[u8])> = parts.iter().map(|(name, data)| (*name, data.as_bytes())).collect();
+    zip_stored_bytes(&parts)
+}
+
+/// [`zip_stored`] with parts that are not text (images).
+pub(crate) fn zip_stored_bytes(parts: &[(&str, &[u8])]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut central = Vec::new();
     let le16 = |v: &mut Vec<u8>, n: u16| v.extend_from_slice(&n.to_le_bytes());
     let le32 = |v: &mut Vec<u8>, n: u32| v.extend_from_slice(&n.to_le_bytes());
-    for (name, data) in parts {
-        let data = data.as_bytes();
+    for &(name, data) in parts {
         let crc = crc32(data);
         let size = u32::try_from(data.len()).unwrap_or(u32::MAX);
         let name_len = u16::try_from(name.len()).unwrap_or(u16::MAX);

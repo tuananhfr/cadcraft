@@ -27,7 +27,9 @@ pub const COMMAND: &str = "ui.panel.assistant";
 /// What the "Đính kèm…" picker offers.
 pub const ATTACH_KIND: FileKind = FileKind {
     label: "Files for the assistant",
-    extensions: &["pdf", "docx", "xlsx", "csv", "txt", "md", "dwg", "dxf", "ifc", "png", "jpg", "jpeg", "webp"],
+    extensions: &[
+        "pdf", "docx", "xlsx", "doc", "xls", "ppt", "pptx", "csv", "txt", "md", "dwg", "dxf", "ifc", "zip", "rar", "7z", "png", "jpg", "jpeg", "webp",
+    ],
 };
 /// pi-core takes at most this many attachments with one message.
 const MAX_DRAFTS: usize = 10;
@@ -45,6 +47,8 @@ const PICKER_WIDTH: f32 = 140.0;
 /// What the panel keeps between frames; the conversation itself is the host's.
 #[derive(Default)]
 pub struct State {
+    /// A file from the chat just saved where the user chose; the app's card offers to open it.
+    saved_path: Option<String>,
     /// What is typed for the next message, on [`Self::draft_tab`].
     draft: String,
     /// The tab (`DocState::uid`, `None` with no drawing open) `draft` belongs to; `None` before the first frame.
@@ -61,6 +65,12 @@ pub struct State {
     images: HashMap<String, Option<egui::TextureHandle>>,
     /// Files whose save dialog waits for their bytes.
     saving: HashSet<String>,
+    /// Files whose "Mở ngay" waits for their bytes.
+    opening: HashSet<String>,
+    /// Result files the user pressed a button on: their cards show how the fetch goes.
+    fetched: HashSet<String>,
+    /// What "Mở ngay" opens once the panel has the app again.
+    open_now: Option<result_file::Opening>,
     parsed: HashMap<u64, Rc<Vec<Block>>>,
     pub(crate) pointing: pointing::Pointing,
     pub(super) review: review::Review,
@@ -84,7 +94,29 @@ pub struct State {
 pub(super) struct DraftFile {
     pub key: u64,
     pub name: String,
-    pub bytes: Arc<[u8]>,
+    pub size: u64,
+    /// The file on disk; the desktop sends it from there in parts, so it is read here only on demand.
+    pub path: Option<std::path::PathBuf>,
+    /// Its bytes when it has no path (a drop with no file behind it).
+    pub bytes: Option<Arc<[u8]>>,
+}
+
+/// The largest file read whole to be placed on the drawing (PDF import, underlay) or shown as a thumbnail.
+const PLACE_MAX_BYTES: u64 = 256 * 1024 * 1024;
+pub(super) const THUMBNAIL_MAX_BYTES: u64 = 32 * 1024 * 1024;
+
+impl DraftFile {
+    /// Its bytes (read from disk for a file there) when it is at most `max` bytes.
+    pub(super) fn read(&self, max: u64) -> Result<Vec<u8>, String> {
+        if self.size > max {
+            return Err(crate::tf!("{name} quá lớn để mở ở đây ({size}).", name = self.name, size = size_text(self.size)));
+        }
+        match (&self.bytes, &self.path) {
+            (Some(bytes), _) => Ok(bytes.to_vec()),
+            (None, Some(path)) => std::fs::read(path).map_err(|error| crate::tf!("Can't read {path}: {error}", path = path.display(), error = error)),
+            (None, None) => Err(String::new()),
+        }
+    }
 }
 
 impl State {
@@ -150,17 +182,28 @@ pub fn paste_image(app: &mut CadApp, png: Vec<u8>) {
     add_draft(&mut app.assistant, host.as_ref(), "clipboard.png", png.into());
 }
 
+/// The panel's chat when files let go now would go to the next message: the panel is shown, has
+/// an assistant, and the pointer is over it.
+pub fn drop_target(app: &CadApp, ctx: &egui::Context) -> Option<egui::Rect> {
+    app.services.assistant.as_ref()?;
+    let pointer = ctx.input(|i| i.pointer.latest_pos())?;
+    let rect = app.assistant.rect.filter(|rect| rect.contains(pointer))?;
+    crate::docking::showing(&app.ui.docking.layout, Panel::Assistant).then_some(rect)
+}
+
 /// Before the app opens this frame's dropped files: those dropped on the panel's chat go to the
 /// next message instead.
 pub fn take_drops(app: &mut CadApp, ctx: &egui::Context) {
     let Some(host) = app.services.assistant.clone() else { return };
-    let pointer = ctx.input(|i| i.pointer.latest_pos());
-    let over_chat = app.assistant.rect.zip(pointer).is_some_and(|(rect, at)| rect.contains(at));
-    if !over_chat || !crate::docking::showing(&app.ui.docking.layout, Panel::Assistant) {
+    if drop_target(app, ctx).is_none() {
         return;
     }
     for file in ctx.input_mut(|i| std::mem::take(&mut i.raw.dropped_files)) {
         let path = file.path();
+        if path.is_file() {
+            add_draft_path(&mut app.assistant, host.as_ref(), path);
+            continue;
+        }
         let name = path.file_name().map_or_else(|| path.to_string_lossy().into_owned(), |name| name.to_string_lossy().into_owned());
         match dropped_bytes(&file) {
             Ok(bytes) => add_draft(&mut app.assistant, host.as_ref(), &name, bytes.into()),
@@ -180,19 +223,47 @@ fn dropped_bytes(_file: &egui::DroppedFileHandle) -> Result<Vec<u8>, String> {
     Err(String::new())
 }
 
-fn add_draft(state: &mut State, host: &dyn AssistantHost, name: &str, bytes: Arc<[u8]>) {
+/// Whether another file may join the next message; says why not.
+fn room_for_draft(state: &mut State) -> bool {
     if state.attach_off {
         state.notify(attach_unsupported());
-        return;
+        return false;
     }
     if state.drafts.len() >= MAX_DRAFTS {
         state.notify(crate::tl!("Tối đa 10 tệp mỗi tin nhắn."));
+        return false;
+    }
+    true
+}
+
+fn add_draft(state: &mut State, host: &dyn AssistantHost, name: &str, bytes: Arc<[u8]>) {
+    if !room_for_draft(state) {
         return;
     }
     let key = host.upload(name, bytes.clone());
     // Key 0: the host was busy and started nothing.
     if key != 0 {
-        state.drafts.push(DraftFile { key, name: name.to_owned(), bytes });
+        state.drafts.push(DraftFile { key, name: name.to_owned(), size: bytes.len() as u64, path: None, bytes: Some(bytes) });
+    }
+}
+
+/// A file on disk joins the next message: the host sends it from there (PIH V06: in parts, up to 2 GB).
+fn add_draft_path(state: &mut State, host: &dyn AssistantHost, path: &std::path::Path) {
+    if !room_for_draft(state) {
+        return;
+    }
+    let name = path.file_name().map_or_else(|| path.to_string_lossy().into_owned(), |name| name.to_string_lossy().into_owned());
+    let size = match std::fs::metadata(path) {
+        Ok(meta) => meta.len(),
+        Err(error) => {
+            state.notify(crate::tf!("Can't read {path}: {error}", path = path.display(), error = error));
+            return;
+        }
+    };
+    let key = host.upload_file(path);
+    // Key 0: the host was busy and started nothing.
+    if key != 0 {
+        state.drafts.push(DraftFile { key, name, size, path: Some(path.to_path_buf()), bytes: None });
     }
 }
 
@@ -229,32 +300,17 @@ fn remove_draft(state: &mut State, host: &dyn AssistantHost, key: u64) {
     state.images.remove(&attachments::thumbnail_key(key));
 }
 
-/// The files the host's picker chooses, read; one that cannot be read is reported and skipped.
-fn read_picked(app: &CadApp, state: &mut State) -> Vec<(String, Arc<[u8]>)> {
-    let mut files = Vec::new();
-    for path in app.services.open_files(&ATTACH_KIND) {
-        match std::fs::read(&path) {
-            Ok(bytes) => {
-                let name = std::path::Path::new(&path).file_name().map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
-                files.push((name, bytes.into()));
-            }
-            Err(error) => state.notify(crate::tf!("Can't read {path}: {error}", path = path, error = error)),
-        }
-    }
-    files
-}
-
-/// "Đính kèm…": the host's picker chooses the files.
+/// "Đính kèm…": the host's picker chooses the files, sent from disk.
 fn attach_picked(app: &CadApp, state: &mut State, host: &dyn AssistantHost) {
-    for (name, bytes) in read_picked(app, state) {
-        add_draft(state, host, &name, bytes);
+    for path in app.services.open_files(&ATTACH_KIND) {
+        add_draft_path(state, host, std::path::Path::new(&path));
     }
 }
 
 /// A form's "Chọn tệp…": the picked files upload for that field.
 fn pick_form_files(app: &CadApp, state: &mut State, host: &dyn AssistantHost, instance_id: &str, field_id: &str) {
-    for (name, bytes) in read_picked(app, state) {
-        let key = host.upload(&name, bytes);
+    for path in app.services.open_files(&ATTACH_KIND) {
+        let key = host.upload_file(std::path::Path::new(&path));
         // Key 0: the host was busy and started nothing.
         if key != 0 {
             state.forms.entry(instance_id.to_owned()).or_default().entry(field_id.to_owned()).or_default().files.push(key);
@@ -307,7 +363,14 @@ fn place_draft(app: &mut CadApp, state: &mut State, key: u64, pdf: bool) {
         state.notify(crate::tl!("Mở một bản vẽ trước."));
         return;
     }
-    let (name, bytes) = (draft.name.clone(), draft.bytes.to_vec());
+    let name = draft.name.clone();
+    let bytes = match draft.read(PLACE_MAX_BYTES) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            state.notify(error);
+            return;
+        }
+    };
     let started = if pdf { crate::pdf_import::start(app, &name, bytes) } else { start_underlay(app, &name, bytes) };
     if let Err(error) = started {
         state.notify(error);
@@ -325,7 +388,7 @@ fn viewer_window(ctx: &egui::Context, app: &mut CadApp, state: &mut State, host:
     let action = viewer::show(ctx, &mut open, texture.as_ref());
     match action {
         Some(ViewerAction::Close) => return,
-        Some(ViewerAction::Save) => save(app, state, host, &open.id, &open.name),
+        Some(ViewerAction::Save) => result_file::save(app, state, host, &open.id, &open.name),
         Some(ViewerAction::Underlay) => {
             if app.session.state().is_err() {
                 state.notify(crate::tl!("Mở một bản vẽ trước."));
@@ -422,6 +485,12 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         check::apply(app, action);
     }
     viewer_window(ui.ctx(), app, &mut state, host.as_ref());
+    if let Some(opening) = state.open_now.take() {
+        result_file::run(app, &mut state, opening);
+    }
+    if let Some(path) = state.saved_path.take() {
+        app.saved_file(&path);
+    }
     app.assistant = state;
 }
 
@@ -636,10 +705,11 @@ fn conversation(
                 tool_step(ui, state, (chat_id.clone(), i), name, drawing_title.as_deref(), *ok, detail);
             }
             ChatMessage::File { id, name, mime, size } => {
-                if mime.starts_with("image/") {
+                // A picture too large to come inline is a card like any other file.
+                if mime.starts_with("image/") && !matches!(host.file(id), FileFetch::Downloading { .. } | FileFetch::OnDisk(..)) {
                     image(ui, state, host, id, name, mime);
                 } else {
-                    file(ui, app, state, host, id, name, *size);
+                    result_file::show(ui, app, state, host, id, name, *size);
                 }
             }
             ChatMessage::Form(card) => {
@@ -779,7 +849,7 @@ fn texture(ctx: &egui::Context, state: &mut State, host: &dyn AssistantHost, id:
 fn image(ui: &mut egui::Ui, state: &mut State, host: &dyn AssistantHost, id: &str, name: &str, mime: &str) {
     let t = crate::theme::Tokens::get();
     match host.file(id) {
-        FileFetch::Pending => {
+        FileFetch::Pending | FileFetch::Downloading { .. } | FileFetch::OnDisk(..) => {
             ui.add(egui::Label::new(RichText::new(crate::tl!("Đang tải ảnh…")).color(t.text_dim)).wrap());
         }
         FileFetch::Failed(reason) => {
@@ -810,47 +880,6 @@ pub(super) fn size_text(bytes: u64) -> String {
         format!("{:.0} KB", n / KB)
     } else {
         format!("{:.1} MB", n / KB / KB)
-    }
-}
-
-/// A file the assistant made: its name and a button that saves it where the user picks.
-fn file(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dyn AssistantHost, id: &str, name: &str, size: u64) {
-    // Pressed before the bytes arrived: the dialog opens once they are here.
-    if state.saving.contains(id) {
-        save(app, state, host, id, name);
-    }
-    let waiting = state.saving.contains(id);
-    ui.horizontal_wrapped(|ui| {
-        ui.label(format!("{name} · {}", size_text(size)));
-        if ui.add_enabled(!waiting, egui::Button::new(crate::tl!("Lưu về máy…"))).clicked() {
-            save(app, state, host, id, name);
-        }
-        if waiting {
-            ui.add(egui::Spinner::new().size(12.0));
-        }
-    });
-}
-
-fn save(app: &CadApp, state: &mut State, host: &dyn AssistantHost, id: &str, name: &str) {
-    let bytes = match host.file(id) {
-        FileFetch::Pending => {
-            state.saving.insert(id.to_owned());
-            return;
-        }
-        FileFetch::Failed(reason) => {
-            state.saving.remove(id);
-            state.notify(crate::tf!("Không tải được {name}: {reason}", name = name, reason = reason));
-            return;
-        }
-        FileFetch::Ready(bytes, _) => bytes,
-    };
-    state.saving.remove(id);
-    // pi-core names the file; only its last part may suggest where it goes.
-    let suggested = std::path::Path::new(name).file_name().map_or_else(|| name.to_owned(), |file| file.to_string_lossy().into_owned());
-    let Some(path) = app.services.pick_save.as_ref().and_then(|pick| pick(&suggested)) else { return };
-    match cadcraft_engine::cmd::file::store_file(COMMAND, &path, &bytes) {
-        Ok(()) => state.notify(crate::tf!("Đã lưu {name}.", name = suggested)),
-        Err(error) => state.notify(crate::tf!("Không lưu được {name}: {error}", name = suggested, error = error)),
     }
 }
 
@@ -897,7 +926,8 @@ fn input(ui: &mut egui::Ui, app: &mut CadApp, state: &mut State, host: &dyn Assi
     }
     let mut statuses = draft_statuses(state, host);
     pointing::row(ui, app, state);
-    match attachments::row(ui, &state.drafts, &statuses, &mut state.images) {
+    let sent: Vec<u64> = state.drafts.iter().map(|draft| host.upload_state(draft.key).map_or(0, |upload| upload.sent)).collect();
+    match attachments::row(ui, &state.drafts, &statuses, &sent, &mut state.images) {
         Some(ChipAction::Remove(key)) => {
             remove_draft(state, host, key);
             statuses = draft_statuses(state, host);
@@ -924,9 +954,9 @@ fn input(ui: &mut egui::Ui, app: &mut CadApp, state: &mut State, host: &dyn Assi
     let has_text = !state.draft.trim().is_empty();
     let files: Vec<String> =
         statuses.iter().filter_map(|status| if let Some(UploadStatus::Ready(id)) = status { Some(id.clone()) } else { None }).collect();
-    let all_ready = files.len() == state.drafts.len();
     let uploading = statuses.iter().any(|status| matches!(status, None | Some(UploadStatus::Uploading | UploadStatus::Processing)));
-    let sendable = can_send && (has_text || !files.is_empty()) && all_ready;
+    // A file that failed is left out of the message and says so on its chip; it never holds the rest back.
+    let sendable = can_send && !uploading && (has_text || !files.is_empty());
     let row = vec2(ui.available_width(), ui.spacing().interact_size.y);
     let mut send = enter && sendable;
     let mut attach = false;
@@ -964,5 +994,6 @@ fn input(ui: &mut egui::Ui, app: &mut CadApp, state: &mut State, host: &dyn Assi
     ui.painter().hline(ui.max_rect().x_range(), ui.max_rect().top(), Stroke::new(1.0, t.border));
 }
 
+mod result_file;
 #[cfg(test)]
 pub(crate) mod tests;

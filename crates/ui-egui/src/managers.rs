@@ -1446,6 +1446,9 @@ fn plot(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
                     ),
                 };
                 app.session.echo(msg);
+                if let Some(path) = r.get("path").and_then(Value::as_str) {
+                    app.saved_file(path);
+                }
             }
             // `run` already echoed the error; keep the dialog open to fix the settings.
             Err(_) => *open = true,

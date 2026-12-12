@@ -12,6 +12,10 @@
 //! session last saw (`req.expectedRevision`, else `revision_conflict`), and says the drawing's
 //! revision after each request (`res.revision`).
 //!
+//! Whatever the protocol, the hello says `files: 1` (PIH V06 B2c): pi-core may then send `open` a signed link to
+//! download (`{name, url, size, sha256}`) instead of the bytes, and the app may answer a large `save` with the id of a
+//! tus upload it finished (`file: {name, upload}`) unless the request says `inline: true`.
+//!
 //! At any protocol the hello says `receipts: 1`: the app answers `receipt` frames, what became of
 //! an earlier request (HT-§03.7). A pi-core that predates them ignores the field.
 //!
@@ -126,10 +130,25 @@ pub enum ErrorCode {
     StaleRevision,
 }
 
+/// A `save`'s file: its bytes in base64 (`data`), or from a `files: 1` app the id of the tus upload that holds them
+/// (`upload`, then `data` is empty and not sent).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SavedFile {
     pub name: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub data: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upload: Option<String>,
+}
+
+impl SavedFile {
+    pub fn inline(name: String, data: String) -> Self {
+        SavedFile { name, data, upload: None }
+    }
+
+    pub fn uploaded(name: String, upload: String) -> Self {
+        SavedFile { name, data: String::new(), upload: Some(upload) }
+    }
 }
 
 /// What the app answers to one `req`.
@@ -168,6 +187,8 @@ enum AppFrame<'a> {
         /// Protocol 4 only: Live Draft v1.
         #[serde(skip_serializing_if = "Option::is_none")]
         draft: Option<u32>,
+        /// Always 1: `open` by link and `save` by upload (PIH V06 B2c).
+        files: u8,
     },
     State {
         #[serde(rename = "canEdit")]
@@ -201,6 +222,8 @@ enum AppFrame<'a> {
     },
     /// Protocol 4 only.
     Discarded { session: &'a str, drawing: &'a str, objects: usize, partial: bool },
+    /// A request's file transfer is running (PIH V06 B2c): pi-core waits for it longer.
+    Progress { id: &'a str, bytes: u64, total: u64 },
     #[serde(rename = "receipt_res")]
     ReceiptRes {
         id: &'a str,
@@ -215,10 +238,20 @@ fn encode(frame: &AppFrame) -> String {
     serde_json::to_string(frame).unwrap_or_default()
 }
 
-/// `window` and `draft` go out only from protocol 4: an older pi-core refuses fields it does not know.
+/// `window` and `draft` go out only from protocol 4: an older pi-core refuses fields it does not know. `receipts: 1` and
+/// `files: 1` go out on every protocol, also after a fallback, as pi-core reads them beside any protocol.
 pub fn hello(protocol: u32, app: &str, can_edit: bool, name: &str, window: Option<&str>) -> String {
     let v4 = protocol >= PROTOCOL_4;
-    encode(&AppFrame::Hello { protocol, app, can_edit, name, window: window.filter(|_| v4), receipts: RECEIPTS, draft: v4.then_some(LIVE_DRAFT) })
+    encode(&AppFrame::Hello {
+        protocol,
+        app,
+        can_edit,
+        name,
+        window: window.filter(|_| v4),
+        receipts: RECEIPTS,
+        draft: v4.then_some(LIVE_DRAFT),
+        files: 1,
+    })
 }
 
 /// The answer to the `receipt` frame `id`: what became of the request `of`.
@@ -276,6 +309,11 @@ pub fn replayed(id: &str, recorded: &Value) -> String {
     }
     frame.insert("replayed".into(), Value::Bool(true));
     Value::Object(frame).to_string()
+}
+
+/// `bytes` of `total` of request `id`'s download or upload are done.
+pub fn progress(id: &str, bytes: u64, total: u64) -> String {
+    encode(&AppFrame::Progress { id, bytes, total })
 }
 
 pub fn discarded(d: &AiDiscard) -> String {
@@ -354,6 +392,8 @@ pub struct Request {
     /// Live Draft v1 (protocol 4 and later): the turn's draft this request belongs to (boxed: most
     /// requests have none).
     pub draft: Option<Box<DraftTag>>,
+    /// `save`: answer with the bytes in the reply, never with an upload (PIH V06 B2c).
+    pub inline: bool,
 }
 
 /// What a server frame asks for.
@@ -459,6 +499,11 @@ pub fn parse(text: &str) -> ServerFrame {
                 Some(Value::Bool(background)) => *background,
                 Some(_) => return ServerFrame::BadRequest { id, message: "`background` must be true or false.".into() },
             };
+            let inline = match frame.get("inline") {
+                None | Some(Value::Null) => false,
+                Some(Value::Bool(inline)) => *inline,
+                Some(_) => return ServerFrame::BadRequest { id, message: "`inline` must be true or false.".into() },
+            };
             let turn = match frame.get("turn") {
                 None | Some(Value::Null) => None,
                 Some(Value::String(turn)) if turn.chars().count() <= TURN_CHARS => Some(turn.clone()),
@@ -504,6 +549,7 @@ pub fn parse(text: &str) -> ServerFrame {
                 check,
                 expected_revision,
                 draft: draft.map(Box::new),
+                inline,
             })
         }
         _ => ServerFrame::Ignored,
@@ -523,13 +569,15 @@ mod tests {
     fn frames_match_the_contract() {
         assert_eq!(
             value(&hello(1, "0.10.8", true, "PC-1", None)),
-            json!({"t": "hello", "protocol": 1, "app": "0.10.8", "canEdit": true, "name": "PC-1", "receipts": 1})
+            json!({"t": "hello", "protocol": 1, "app": "0.10.8", "canEdit": true, "name": "PC-1", "receipts": 1, "files": 1})
         );
         assert_eq!(value(&state(1, false, false, None)), json!({"t": "state", "canEdit": false}));
         let done = Reply::Done { result: json!({"content": []}), file: None };
         assert_eq!(value(&res("a", &done, None, None, None)), json!({"t": "res", "id": "a", "ok": true, "result": {"content": []}}));
-        let saved = Reply::Done { result: json!({"content": []}), file: Some(SavedFile { name: "a.pdf".into(), data: "QQ==".into() }) };
+        let saved = Reply::Done { result: json!({"content": []}), file: Some(SavedFile::inline("a.pdf".into(), "QQ==".into())) };
         assert_eq!(value(&res("b", &saved, None, None, None))["file"], json!({"name": "a.pdf", "data": "QQ=="}));
+        let uploaded = Reply::Done { result: json!({"content": []}), file: Some(SavedFile::uploaded("a.dwg".into(), UPLOAD.into())) };
+        assert_eq!(value(&res("b", &uploaded, None, None, None))["file"], json!({"name": "a.dwg", "upload": UPLOAD}), "no data beside the upload");
         let refused = Reply::refused(ErrorCode::OtherTab, "m");
         assert_eq!(value(&res("c", &refused, None, None, None)), json!({"t": "res", "id": "c", "ok": false, "error": "other_tab", "message": "m"}));
         assert_eq!(value(&res("d", &Reply::refused(ErrorCode::NoDrawing, ""), None, None, None))["error"], "no_drawing");
@@ -544,12 +592,38 @@ mod tests {
     fn hello_says_the_latest_protocol() {
         assert_eq!(PROTOCOL_LATEST, 6);
         let hello = value(&hello(PROTOCOL_3, "0.10.21", false, "PC", None));
-        assert_eq!(hello, json!({"t": "hello", "protocol": 3, "app": "0.10.21", "canEdit": false, "name": "PC", "receipts": 1}));
+        assert_eq!(hello, json!({"t": "hello", "protocol": 3, "app": "0.10.21", "canEdit": false, "name": "PC", "receipts": 1, "files": 1}));
         let view = plain_view("7", "A");
         assert_eq!(value(&state(3, true, false, Some(&view)))["view"], json!({"id": "7", "title": "A"}), "protocol 3 keeps the view");
     }
 
     const WINDOW: &str = "ab12cd34ef56ab12cd34ef56ab12cd34";
+    const UPLOAD: &str = "0b5f2c3e-8d7a-4c11-9f00-1234567890ab";
+
+    #[test]
+    fn progress_frame_is_exact() {
+        assert_eq!(progress("r-1", 5, 9), r#"{"t":"progress","id":"r-1","bytes":5,"total":9}"#);
+    }
+
+    #[test]
+    fn hello_carries_files_and_receipts_on_every_protocol() {
+        for protocol in PROTOCOL_1..=PROTOCOL_LATEST {
+            let hello = value(&hello(protocol, "0.10.60", true, "PC", Some(WINDOW)));
+            assert_eq!((&hello["files"], &hello["receipts"]), (&json!(1), &json!(1)), "protocol {protocol}");
+        }
+    }
+
+    #[test]
+    fn req_reads_inline() {
+        let inline = |text: String| match parse(&text) {
+            ServerFrame::Request(request) => Some(request.inline),
+            _ => None,
+        };
+        assert_eq!(inline(format!(r#"{REQ},"inline":true}}"#)), Some(true));
+        assert_eq!(inline(format!(r#"{REQ},"inline":null}}"#)), Some(false));
+        assert_eq!(inline(format!("{REQ}}}")), Some(false));
+        assert_eq!(inline(format!(r#"{REQ},"inline":"yes"}}"#)), None, "not a flag: a bad request");
+    }
     const KEY: &str = "0123456789abcdef0123456789abcdef";
     const PATH: &str = "fedcba9876543210fedcba9876543210";
 
@@ -557,11 +631,11 @@ mod tests {
     fn hello_says_protocol_4_with_the_window() {
         assert_eq!(
             value(&hello(4, "0.10.31", true, "PC", Some(WINDOW))),
-            json!({"t": "hello", "protocol": 4, "app": "0.10.31", "canEdit": true, "name": "PC", "window": WINDOW, "receipts": 1, "draft": 1})
+            json!({"t": "hello", "protocol": 4, "app": "0.10.31", "canEdit": true, "name": "PC", "window": WINDOW, "receipts": 1, "draft": 1, "files": 1})
         );
         assert_eq!(
             value(&hello(3, "0.10.31", true, "PC", Some(WINDOW))),
-            json!({"t": "hello", "protocol": 3, "app": "0.10.31", "canEdit": true, "name": "PC", "receipts": 1}),
+            json!({"t": "hello", "protocol": 3, "app": "0.10.31", "canEdit": true, "name": "PC", "receipts": 1, "files": 1}),
             "protocol 3 has no window"
         );
     }
@@ -775,7 +849,8 @@ mod tests {
                 drawing_key: None,
                 check: None,
                 expected_revision: None,
-                draft: None
+                draft: None,
+                inline: false
             })
         );
         assert!(matches!(parse(r#"{"t":"req","id":"1","session":"s","tool":"t"}"#), ServerFrame::Request(r) if r.arguments == json!({})));

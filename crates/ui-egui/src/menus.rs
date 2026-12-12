@@ -150,6 +150,9 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.dialog.qselect", "Quick Select...", &[], None),
     ("ui.dialog.parameters", "Parameters Manager", &["Window", "Parameters Manager"], None),
     ("ui.dialog.dsettings", "Drafting Settings...", &[], None),
+    // Master V3 V3-PF-01/07: frame times to a CSV on the user's computer (zoom/pan lag evidence).
+    ("perfrecord", "Record Performance", &["Help", "Record Performance"], None),
+    ("ui.cui.shortcuts", "Customization Shortcuts...", &["Tools", "Customize", "Customization Shortcuts..."], None),
     ("ui.dialog.about", "About UbotCAD", &["Help", "About UbotCAD"], None),
     ("ui.dialog.notifications", "Notifications", &["Help", "Notifications"], None),
     ("ui.account", "Account...", &["Help", "Account..."], None),
@@ -434,9 +437,10 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
             let title = app.session.state().map(|s| s.title.clone()).ok();
             let name = app.ui.save_format.suggested_name(title.as_deref());
             if let Some(p) = app.services.pick_save.as_ref().and_then(|f| f(&name)) {
-                let result = app.session.execute("saveas", &saveas_params(&app.ui, &app.session, &p)).map_err(|e| e.to_string());
+                let result = app.session.execute("saveas", &saveas_params(&app.ui, &p)).map_err(|e| e.to_string());
                 if let Ok(saved) = &result {
                     app.record_drawing_save(saved);
+                    app.saved_file(&p);
                 }
                 return Some(result);
             }
@@ -458,6 +462,9 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
                 Ok(_) => crate::tf!("Plotted to {path}", path = path),
                 Err(e) => e.clone(),
             });
+            if r.is_ok() {
+                app.saved_file(&path);
+            }
             r
         }
         "ui.sample" => {
@@ -703,6 +710,12 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
         // CUILOAD/MENULOAD typed alone or from Tools ▸ Customize: the host's picker. With a path,
         // in a script or as JSON they keep the command-line and JSON forms.
         "cuiload" | "menuload" if params.is_null() && crate::cui::browse(app) => Ok(Value::Null),
+        // PERFRECORD: starts recording frame times, or stops and writes the recording.
+        "perfrecord" => app.perf_record(params.get("seconds").and_then(Value::as_f64)),
+        "ui.cui.shortcuts" => {
+            crate::cui::open_shortcuts(app, params.get("group").and_then(Value::as_str));
+            Ok(Value::Null)
+        }
         "appload" | "ap" if params.is_null() => {
             crate::appload::open(app);
             Ok(Value::Null)
@@ -767,13 +780,13 @@ fn shortcut_hint(app: &CadApp, id: &str) -> String {
         .unwrap_or_else(|| UI_COMMANDS.iter().find(|c| c.0 == id).map(|c| crate::i18n::t(c.1).to_string()).unwrap_or_else(|| id.to_string()))
 }
 
-/// SAVEAS parameters for a path picked in the Save dialog: a drawing that has no file yet is saved
-/// in the default save version; one opened from a file keeps that file's version.
-fn saveas_params(ui: &crate::UiState, session: &cadcraft_engine::Session, path: &str) -> Value {
-    let untitled = session.state().is_ok_and(|s| s.path.is_none());
+/// SAVEAS parameters for a path picked in the Save dialog: the engine writes it in the default
+/// save version (`Session::save_version`, kept in step with Options), whatever file the drawing
+/// came from.
+fn saveas_params(ui: &crate::UiState, path: &str) -> Value {
     match crate::SaveVersion::parse(&ui.save_version) {
-        Some(v) if untitled => json!({ "path": path, "version": v.year() }),
-        _ => json!({ "path": path }),
+        Some(v) => json!({ "path": path, "version": v.year() }),
+        None => json!({ "path": path }),
     }
 }
 
@@ -1146,6 +1159,16 @@ pub fn shortcuts(app: &mut CadApp, ctx: &egui::Context) {
             _ if focused => continue,
             _ => id.as_str(),
         };
+        // A key assigned from a loaded customization file runs its macro (V3-CU-02); once the file
+        // is unloaded the key says so instead of running a macro nobody loaded.
+        if id.starts_with(crate::cui::RUN_COMMAND) || id.starts_with(crate::cui::RUN_TYPED) {
+            if !crate::cui::shortcut_loaded(app, id) {
+                app.session.echo(crate::tl!("This key ran a macro of a customization file that is not loaded now."));
+            } else if let Some(Err(e)) = crate::cui::route(app, id) {
+                app.session.echo(e);
+            }
+            continue;
+        }
         // ISOPLANE (F5, Ctrl+E) switches the plane without cancelling the active command.
         if id == "isoplane" {
             if let Some(m) = app.session.execute(id, &json!({})).ok().and_then(|v| v.get("message").and_then(Value::as_str).map(str::to_string)) {

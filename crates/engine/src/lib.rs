@@ -38,6 +38,7 @@ pub mod sheetplan;
 pub mod snap;
 pub mod spatial;
 pub mod sysvars;
+pub mod telex;
 pub mod ucs;
 pub mod undoctl;
 pub mod units;
@@ -833,6 +834,10 @@ pub struct Session {
     pub draft_before: Option<u64>,
     /// Drawing saves the host has accepted but not yet confirmed.
     pub(crate) pending_stores: Vec<cmd::file::PendingStore>,
+    /// The version Save and Save As write a DWG or DXF file in when the save asks for none (the
+    /// front end's Options > Default save version, as AutoCAD's "Save as" format). `None` keeps
+    /// the drawing's own version (`$ACADVER`).
+    pub save_version: Option<cmd::file::Version>,
 }
 
 impl Default for Session {
@@ -903,6 +908,7 @@ impl Session {
             print_profile_store: Box::new(sheetplan::profile::MemoryPrintProfileStore::default()),
             lisp: lisp::LispState::default(),
             lisp_last: None,
+            save_version: None,
             hatch_picks: None,
             hatch_pick_style: None,
             ai_picks: Vec::new(),

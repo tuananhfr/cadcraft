@@ -36,7 +36,7 @@ impl Outcome {
     }
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Ledger(Mutex<VecDeque<(String, Instant, Outcome)>>);
 
 impl Ledger {

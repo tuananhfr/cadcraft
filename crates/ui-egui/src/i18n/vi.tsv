@@ -640,7 +640,7 @@ menu	Help	Trợ giúp
 	 or [	 hoặc [
 	 · landscape	 · ngang
 	+  |  Top  |  2D Wireframe	+  |  Trên  |  Khung dây 2D
-	A drawing opened from a file keeps that file's format.	Bản vẽ mở từ tệp giữ định dạng của tệp đó.
+	A drawing opened from a file keeps that file's format.	Bản vẽ mở từ tệp giữ loại tệp (DWG hoặc DXF) của tệp đó.
 	A recovery copy of the open drawing with unsaved changes was autosaved.	Đã tự động lưu bản sao phục hồi của bản vẽ đang mở có thay đổi chưa lưu.
 	A variable name starts with a letter and has only letters, digits and _	Tên biến bắt đầu bằng chữ cái và chỉ chứa chữ cái, chữ số và _
 	A workspace you saved.	Không gian làm việc bạn đã lưu.
@@ -764,7 +764,7 @@ menu	Help	Trợ giúp
 	Draw with	Vẽ bằng
 	Drawing Recovery	Phục hồi bản vẽ
 	Drawing Units	Đơn vị bản vẽ
-	Drawings with no file yet are saved in the default version. 0 minutes turns automatic save off.	Bản vẽ chưa có tệp được lưu theo phiên bản mặc định. 0 phút sẽ tắt tự động lưu.
+	Save and Save As write DWG and DXF files in the default version. 0 minutes turns automatic save off.	Lưu và Lưu thành ghi tệp DWG, DXF theo phiên bản mặc định. 0 phút sẽ tắt tự động lưu.
 	E	Đ
 	Edit Block Definition	Sửa định nghĩa khối
 	Edit attribute {tag}	Sửa thuộc tính khối {tag}
@@ -5284,7 +5284,17 @@ echo	Zoomed to the main drawing; {n} objects far from it are left out of view. Z
 	Đang tải ảnh…	Đang tải ảnh…
 	Không tải được {name}: {reason}	Không tải được {name}: {reason}
 	Không xem được ảnh {name}.	Không xem được ảnh {name}.
-	Lưu về máy…	Lưu về máy…
+	Tải về…	Tải về…
+	Mở ngay	Mở ngay
+	Thử lại	Thử lại
+	Không mở được tệp này ở đây.	Không mở được tệp này ở đây.
+	Không ghi được nhật ký kiểm ở đây.	Không ghi được nhật ký kiểm ở đây.
+	Đã kiểm trên máy này	Đã kiểm trên máy này
+	Cần kiểm: kết quả AI	Cần kiểm: kết quả AI
+	Tôi đã kiểm	Tôi đã kiểm
+	Mở ngay hoặc tải tệp về để kiểm trước.	Mở ngay hoặc tải tệp về để kiểm trước.
+	Không ghi được nhật ký kiểm: {error}	Không ghi được nhật ký kiểm: {error}
+	Tệp tải về bị thiếu hoặc hỏng (không khớp kích thước/mã kiểm). Thử lại.	Tệp tải về bị thiếu hoặc hỏng (không khớp kích thước/mã kiểm). Thử lại.
 	Đã lưu {name}.	Đã lưu {name}.
 	Không lưu được {name}: {error}	Không lưu được {name}: {error}
 	Nội dung này chỉ xem được trên web.	Nội dung này chỉ xem được trên web.
@@ -5510,6 +5520,8 @@ echo	at most {MAX_JSON_PICKS} picks	tối đa {MAX_JSON_PICKS} chỉ trỏ
 	PDF Import	Nhập PDF
 	PDF import is not available in this build.	Không nhập được PDF trong bản dựng này.
 	This page has no vector lines (a scanned PDF); place a picture of it as an underlay instead.	Trang này không có nét vẽ (PDF scan); hãy đặt ảnh chụp trang làm ảnh nền.
+	This page has no vector lines, and its text is in a font that can't be read back; nothing was imported.	Trang này không có nét vẽ, còn chữ thì dùng phông không đọc ngược ra được; không nhập được gì.
+	This page is blank: it has no lines, text or pictures to import.	Trang này trống: không có nét, chữ hay ảnh nào để nhập.
 	`data` (a base64 PDF) is required	cần `data` (tệp PDF dạng base64)
 	`page` must be a page number from 1	`page` phải là số trang từ 1 trở lên
 	Enter a page number from 1 to {pages}.	Nhập số trang từ 1 đến {pages}.
@@ -5519,7 +5531,7 @@ echo	at most {MAX_JSON_PICKS} picks	tối đa {MAX_JSON_PICKS} chỉ trỏ
 	PDF page is too large to import	Trang PDF quá lớn để nhập
 	the PDF has {count} page(s); there is no page {page}	tệp PDF có {count} trang; không có trang {page}
 	the PDF cannot be read: {e}	không đọc được tệp PDF: {e}
-echo	PDF: {n} paths imported; {t} text blocks and {i} images skipped.	PDF: đã nhập {n} nét; bỏ qua {t} khối chữ và {i} ảnh.
+echo	PDF: {n} paths and {x} texts imported; {t} text blocks and {i} images skipped.	PDF: đã nhập {n} nét và {x} chữ; bỏ qua {t} khối chữ và {i} ảnh.
 echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc được {path}: chọn tệp bằng Insert > Nhập PDF...
 	Đính kèm…	Đính kèm…
 	Đính kèm ảnh, PDF hoặc bản vẽ (Ctrl+V để dán ảnh)	Đính kèm ảnh, PDF hoặc bản vẽ (Ctrl+V để dán ảnh)
@@ -6140,6 +6152,14 @@ echo	`at` (where the sections go) is required	cần `at` (điểm chèn mặt c�
 echo	VMC: select a section VMC drew	VMC: chọn một mặt cắt do VMC vẽ
 echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triển khai thủ công!	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triển khai thủ công!
 	Chọn các đoạn COLUMN, BEAM và CENTER_LINE cắt dọc dầm	Chọn các đoạn COLUMN, BEAM và CENTER_LINE cắt dọc dầm
+	Đã lưu {name}	Đã lưu {name}
+	Mở file	Mở file
+	Không mở được: {error}	Không mở được: {error}
+	Không gửi kèm tệp này	Không gửi kèm tệp này
+	Thả để mở bản vẽ hoặc nhập nét PDF	Thả để mở bản vẽ hoặc nhập nét PDF
+	Thả vào đây để đính kèm cho trợ lý	Thả vào đây để đính kèm cho trợ lý
+	Đang tải lên {percent}%	Đang tải lên {percent}%
+	{name} quá lớn để mở ở đây ({size}).	{name} quá lớn để mở ở đây ({size}).
 	No font here draws these characters: {chars}. Add a font that has them with Tools > Fonts... > Add font file.	Không phông chữ nào ở máy này vẽ được các ký tự: {chars}. Thêm phông có các ký tự đó bằng Công cụ > Phông chữ... > Thêm tệp phông chữ...
 	Load an unreviewed LISP file?	Tải tệp LISP chưa được duyệt?
 	{name} has not been loaded in UbotCAD before, or it has changed since.	{name} chưa từng được tải trong UbotCAD, hoặc đã thay đổi kể từ lần tải trước.
@@ -6161,7 +6181,7 @@ echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triể
 	{path}: the browser reads files it is given, not paths	{path}: trình duyệt chỉ đọc tệp được đưa vào, không đọc theo đường dẫn
 	`group` is required	cần `group`
 	more than {MAX_GROUPS} customization files are loaded: unload one first	đã nạp hơn {MAX_GROUPS} tệp tùy biến: hãy gỡ bớt một tệp trước
-	Customization group {name} loaded: {menus} menus, {toolbars} toolbars.	Đã nạp nhóm tùy biến {name}: {menus} menu, {toolbars} thanh công cụ.
+	Customization group {name} loaded: {menus} menus, {toolbars} toolbars, {tabs} ribbon tabs.	Đã nạp nhóm tùy biến {name}: {menus} menu, {toolbars} thanh công cụ, {tabs} tab ribbon.
 	{n} keyboard shortcuts in the file are listed, not assigned: UbotCAD's own shortcuts stay.	{n} phím tắt trong tệp chỉ được liệt kê, không gán: phím tắt của UbotCAD giữ nguyên.
 	{n} macros do not run in UbotCAD (they are shown greyed): {}	{n} macro không chạy trong UbotCAD (hiện màu xám): {}
 	{name}: no customization group of this name is loaded	{name}: chưa nạp nhóm tùy biến nào tên này
@@ -6226,3 +6246,31 @@ echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triể
 	AI Draft Panel	Bảng bản nháp AI
 	Apply Part of AI Draft	Áp dụng một phần bản nháp AI
 	The drawing is shown as it was before the AI draft: show the draft (After) to edit.	Bản vẽ đang hiện như trước bản nháp AI: chọn Sau để chỉnh sửa.
+	Seconds to record: a number from 1 to {max}.	Số giây ghi: một số từ 1 đến {max}.
+	Recording frame times for {seconds} s: zoom, pan and work as usual. Type PERFRECORD again to stop early.	Đang ghi thời gian khung hình trong {seconds} giây: thu phóng, di chuyển và làm việc như bình thường. Gõ lại PERFRECORD để dừng sớm.
+	Recorded {frames} frames in {seconds} s. While working: half the frames took {p50} ms or less, 95% {p95} ms or less (target {target} ms); {stalls} stalls over {stall} ms.	Đã ghi {frames} khung hình trong {seconds} giây. Khi đang thao tác: một nửa số khung hình mất tối đa {p50} ms, 95% mất tối đa {p95} ms (mục tiêu {target} ms); {stalls} lần khựng quá {stall} ms.
+	No zoom, pan or cursor movement was recorded: record again while working in the drawing.	Chưa ghi được lần thu phóng, di chuyển hay rê chuột nào: hãy ghi lại trong lúc đang làm việc trên bản vẽ.
+	Saved to {path}. It holds frame times and the graphics card's name, no drawing: send it with the report if you choose.	Đã lưu vào {path}. Tệp chỉ có thời gian khung hình và tên card đồ hoạ, không có bản vẽ: gửi kèm báo cáo nếu bạn muốn.
+	The recording could not be saved: {error}	Không lưu được bản ghi: {error}
+	Record Performance	Ghi hiệu năng
+	Customization Shortcuts...	Phím tắt tùy biến...
+	Customization Shortcuts	Phím tắt tùy biến
+	Graphics cards in this computer: {cards}	Card đồ hoạ trong máy: {cards}
+	{typed} was read as {name}: Vietnamese typing (Unikey, EVKey) changed what was typed.	Đã hiểu {typed} là {name}: bộ gõ tiếng Việt (Unikey, EVKey) đã đổi chữ vừa gõ.
+	{typed} may be {names}: Vietnamese typing (Unikey, EVKey) changed what was typed. Turn it off or type the command again.	{typed} có thể là {names}: bộ gõ tiếng Việt (Unikey, EVKey) đã đổi chữ vừa gõ. Hãy tắt bộ gõ hoặc gõ lại lệnh.
+	Stopped: {count} pasted lines were not run.	Đã dừng: {count} dòng đã dán chưa chạy.
+	Pasted {count} lines: they run one by one. Esc stops them.	Đã dán {count} dòng: các dòng chạy lần lượt. Bấm Esc để dừng.
+	Only the first {count} pasted lines run.	Chỉ {count} dòng dán đầu tiên được chạy.
+	No loaded customization file has keyboard shortcuts.	Không tệp tùy biến nào đã nạp có phím tắt.
+	Keyboard shortcuts in {file}. None is assigned until you choose: a ticked key that a UbotCAD command uses moves to the file's macro.	Phím tắt trong {file}. Chưa phím nào được gán cho tới khi bạn chọn: phím được đánh dấu mà một lệnh UbotCAD đang dùng sẽ chuyển sang macro của tệp.
+	Key	Phím
+	Runs	Chạy
+	Free	Còn trống
+	Already assigned	Đã gán
+	Used by {command}	Đang dùng cho {command}
+	Macro does not run in UbotCAD	Macro không chạy trong UbotCAD
+	Assign Ticked Keys	Gán các phím đã đánh dấu
+	{count} keyboard shortcuts of {file} assigned.	Đã gán {count} phím tắt của {file}.
+	This key ran a macro of a customization file that is not loaded now.	Phím này chạy macro của một tệp tùy biến hiện chưa được nạp.
+	UbotCAD closed unexpectedly last time. A report was saved on this computer, nothing was sent: {path}	Lần trước UbotCAD đã đóng bất thường. Báo cáo được lưu trên máy này, không gửi đi đâu: {path}
+	Choose one of this flyout's buttons on its tool bar.	Hãy chọn một nút của nút xổ này trên thanh công cụ.

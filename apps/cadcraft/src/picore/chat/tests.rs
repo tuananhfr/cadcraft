@@ -561,6 +561,112 @@ fn upload_sends_files_upload_and_follows_progress() {
     wait_for(&chat, "ready", |chat| upload_status(chat, key) == Some(UploadStatus::Ready("f1".into())));
 }
 
+/// pi-core's tus routes for one file, as the gateway answers them (or a pi-core without device uploads: 404).
+/// Method, URL and headers of one request.
+type Call = (String, String, Vec<(String, String)>);
+
+struct Tus {
+    calls: std::sync::Mutex<Vec<Call>>,
+    sha256: String,
+    here: bool,
+}
+
+const UPLOAD_ID: &str = "0b5f2c3e-8d7a-4c11-9f00-1234567890ab";
+
+impl super::upload::HttpClient for Tus {
+    fn send(&self, method: &str, url: &str, headers: &[(&str, String)], body: Option<&[u8]>) -> Result<super::upload::HttpResponse, String> {
+        self.calls.lock().unwrap().push((method.to_owned(), url.to_owned(), headers.iter().map(|(n, v)| ((*n).to_owned(), v.clone())).collect()));
+        let mut response = super::upload::HttpResponse::new(404, Vec::new());
+        if !self.here {
+            return Ok(response);
+        }
+        match method {
+            "POST" => {
+                response.status = 201;
+                response.headers.push(("location".into(), format!("/api/uploads/{UPLOAD_ID}")));
+            }
+            "PATCH" => {
+                response.status = 204;
+                response.headers.push(("upload-offset".into(), body.map_or(0, <[u8]>::len).to_string()));
+            }
+            "GET" => {
+                response.status = 200;
+                let file = json!({"id": "f9", "name": "Mat bang.pdf", "mime": "application/pdf", "size": 8, "extractStatus": "pending", "sha256": self.sha256});
+                response.body = file.to_string().into_bytes();
+            }
+            _ => {}
+        }
+        Ok(response)
+    }
+}
+
+/// Like [`online`], with pi-core's uploads answered by `tus`.
+fn online_with(tus: Arc<Tus>) -> (TcpListener, DesktopAssistant, Peer) {
+    let (listener, server) = listen();
+    let timing = super::upload::Timing { request: Duration::from_secs(1), retry: vec![Duration::from_millis(10)] };
+    let chat = DesktopAssistant::with_uploads(egui::Context::default(), fast(), Some(tus), timing);
+    chat.connect(&server, "device-token-1", WINDOW);
+    let (mut peer, _) = Peer::accept(&listener);
+    wait_for(&chat, "online", |chat| chat.state() == ChatLink::Online);
+    for _ in 0..3 {
+        let frame = peer.next_within(&chat, Duration::from_secs(10)).unwrap();
+        match frame["method"].as_str().unwrap() {
+            "sessions.list" => peer.reply(&frame, json!({"sessions": []})),
+            "agents.cad" => peer.reply(&frame, json!({"agents": [{"id": "a1", "name": "CAD"}], "defaultId": "a1"})),
+            "projects.cad" => peer.reply(&frame, json!({"projects": []})),
+            other => panic!("unexpected start-up request {other}"),
+        }
+    }
+    wait_for(&chat, "the agents", |chat| chat.agents().loaded);
+    (listener, chat, peer)
+}
+
+fn file_on_disk(bytes: &[u8]) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("cadcraft-chat-upload-{}-{}", std::process::id(), super::uuid_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Mat bang.pdf");
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+#[test]
+fn a_file_on_disk_goes_up_through_tus_with_the_device_token_and_the_window() {
+    use sha2::Digest;
+    let bytes = b"%PDF-1.7";
+    let sha256: String = sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
+    let tus = Arc::new(Tus { calls: Default::default(), sha256, here: true });
+    let (_listener, chat, mut peer) = online_with(tus.clone());
+    let key = chat.upload_file(&file_on_disk(bytes));
+    assert_eq!(upload_status(&chat, key), Some(UploadStatus::Uploading));
+    wait_for(&chat, "processing", |chat| upload_status(chat, key) == Some(UploadStatus::Processing));
+    let calls = tus.calls.lock().unwrap().clone();
+    let (method, url, headers) = &calls[0];
+    assert_eq!(method, "POST");
+    assert!(url.ends_with("/api/uploads"), "{url}");
+    let header = |name: &str| headers.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone());
+    assert_eq!(header("authorization").as_deref(), Some("Bearer device-token-1"));
+    let window = {
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD.encode(WINDOW)
+    };
+    assert!(header("upload-metadata").unwrap().contains(&format!("window {window}")));
+    assert_eq!(calls.iter().map(|(m, ..)| m.as_str()).collect::<Vec<_>>(), ["POST", "PATCH", "GET"]);
+    peer.event(json!({"type": "file.progress", "fileId": "f9", "status": "ready", "done": 1, "total": 1}));
+    wait_for(&chat, "ready", |chat| upload_status(chat, key) == Some(UploadStatus::Ready("f9".into())));
+}
+
+#[test]
+fn a_pi_core_without_device_uploads_gets_the_file_on_the_chat_socket() {
+    let tus = Arc::new(Tus { calls: Default::default(), sha256: String::new(), here: false });
+    let (_listener, chat, mut peer) = online_with(tus);
+    let key = chat.upload_file(&file_on_disk(&[1, 2, 3]));
+    let request = peer.expect(&chat, "files.upload");
+    assert_eq!(request["params"]["data"], "AQID");
+    assert_eq!(request["params"]["name"], "Mat bang.pdf");
+    // On the socket now: a dropped connection fails it as any socket upload.
+    assert_eq!(upload_status(&chat, key), Some(UploadStatus::Uploading));
+}
+
 #[test]
 fn a_failed_extraction_fails_the_upload() {
     let (_listener, chat, mut peer) = online();

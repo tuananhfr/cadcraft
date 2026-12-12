@@ -411,13 +411,33 @@ impl ProjectChoice {
     }
 }
 
-/// A file's bytes, fetched over the chat connection once and kept.
+/// A file's bytes, fetched over the chat connection once and kept. Ready and on-disk files have been
+/// checked against the size (and the SHA-256, when pi-core sent one) pi-core announced.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileFetch {
     Pending,
     /// The bytes and their MIME type.
     Ready(Arc<[u8]>, String),
+    /// A file too large for the chat connection, coming down by its signed link: bytes so far of `total`.
+    Downloading {
+        done: u64,
+        total: u64,
+    },
+    /// A large file, downloaded and checked, in the app's cache folder (never held in memory), and its MIME type.
+    OnDisk(std::path::PathBuf, String),
     Failed(String),
+}
+
+impl FileFetch {
+    /// Still on its way: nothing can be done with it yet.
+    pub fn fetching(&self) -> bool {
+        matches!(self, FileFetch::Pending | FileFetch::Downloading { .. })
+    }
+}
+
+/// What a result card says of a file whose size or SHA-256 did not match what pi-core announced.
+pub fn corrupt_file_text() -> String {
+    crate::tl!("Tệp tải về bị thiếu hoặc hỏng (không khớp kích thước/mã kiểm). Thử lại.").to_owned()
 }
 
 /// How a file the user added to the next message is getting to pi-core.
@@ -441,5 +461,7 @@ pub struct Upload {
     /// Empty until pi-core has stored it.
     pub mime: String,
     pub size: u64,
+    /// Bytes pi-core has confirmed while [`UploadStatus::Uploading`] (a file sent from disk in parts).
+    pub sent: u64,
     pub status: UploadStatus,
 }

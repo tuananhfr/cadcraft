@@ -1267,7 +1267,7 @@
 	Automatic save every	Автозбереження кожні
 	min	хв
 	Automatic save file location	Папка файлів автозбереження
-	Drawings with no file yet are saved in the default version. 0 minutes turns automatic save off.	Креслення, що ще не мають файлу, зберігаються в типовій версії. 0 хвилин вимикає автозбереження.
+	Save and Save As write DWG and DXF files in the default version. 0 minutes turns automatic save off.	Зберегти та Зберегти як записують файли DWG і DXF у типовій версії. 0 хвилин вимикає автозбереження.
 	Time-sensitive right-click: a quick click is Enter, holding opens the menu	Клік правою кнопкою з урахуванням часу: швидкий клік — Enter, утримання відкриває меню
 	Turned off, a right-click while a command runs always opens the shortcut menu.	Якщо вимкнено, клік правою кнопкою під час команди завжди відкриває контекстне меню.
 	Hatch Pattern	Зразок штрихування
@@ -4558,7 +4558,17 @@ echo	A save to UbotCAD Cloud is still in progress; try again when it finishes.	�
 	Đang tải ảnh…	Завантаження зображення…
 	Không tải được {name}: {reason}	Не вдалося завантажити {name}: {reason}
 	Không xem được ảnh {name}.	Не вдалося показати зображення {name}.
-	Lưu về máy…	Зберегти на комп'ютер…
+	Tải về…	Завантажити…
+	Mở ngay	Відкрити зараз
+	Thử lại	Спробувати ще раз
+	Không mở được tệp này ở đây.	Цей файл тут не можна відкрити.
+	Không ghi được nhật ký kiểm ở đây.	Тут не можна записати журнал перевірки.
+	Đã kiểm trên máy này	Перевірено на цьому комп’ютері
+	Cần kiểm: kết quả AI	Потребує перевірки: результат ШІ
+	Tôi đã kiểm	Я перевірив
+	Mở ngay hoặc tải tệp về để kiểm trước.	Спершу відкрийте або завантажте файл, щоб перевірити його.
+	Không ghi được nhật ký kiểm: {error}	Не вдалося записати журнал перевірки: {error}
+	Tệp tải về bị thiếu hoặc hỏng (không khớp kích thước/mã kiểm). Thử lại.	Завантажений файл неповний або пошкоджений (не збігається розмір або контрольна сума). Спробуйте ще раз.
 	Đã lưu {name}.	Збережено {name}.
 	Không lưu được {name}: {error}	Не вдалося зберегти {name}: {error}
 	Nội dung này chỉ xem được trên web.	Цей вміст можна переглянути лише у вебзастосунку.
@@ -4714,6 +4724,8 @@ echo	there is no plot styles folder that can be written here	тут немає �
 	PDF Import	Імпорт PDF
 	PDF import is not available in this build.	Імпорт PDF недоступний у цій збірці.
 	This page has no vector lines (a scanned PDF); place a picture of it as an underlay instead.	На цій сторінці немає векторних ліній (сканований PDF); натомість розмістіть її зображення як підкладку.
+	This page has no vector lines, and its text is in a font that can't be read back; nothing was imported.	На цій сторінці немає векторних ліній, а її текст набрано шрифтом, який не вдається прочитати; нічого не імпортовано.
+	This page is blank: it has no lines, text or pictures to import.	Ця сторінка порожня: на ній немає ліній, тексту чи зображень для імпорту.
 	`data` (a base64 PDF) is required	потрібен `data` (PDF у base64)
 	`page` must be a page number from 1	`page` має бути номером сторінки від 1
 	Enter a page number from 1 to {pages}.	Введіть номер сторінки від 1 до {pages}.
@@ -4723,7 +4735,7 @@ echo	there is no plot styles folder that can be written here	тут немає �
 	PDF page is too large to import	Сторінка PDF завелика для імпорту
 	the PDF has {count} page(s); there is no page {page}	PDF має сторінок: {count}; сторінки {page} немає
 	the PDF cannot be read: {e}	не вдалося прочитати PDF: {e}
-echo	PDF: {n} paths imported; {t} text blocks and {i} images skipped.	PDF: імпортовано ліній: {n}; пропущено текстових блоків: {t} і зображень: {i}.
+echo	PDF: {n} paths and {x} texts imported; {t} text blocks and {i} images skipped.	PDF: імпортовано ліній: {n}, текстів: {x}; пропущено текстових блоків: {t} і зображень: {i}.
 echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдалося прочитати {path}: виберіть файл через Insert > PDF Import...
 	Đính kèm…	Вкласти…
 	Đính kèm ảnh, PDF hoặc bản vẽ (Ctrl+V để dán ảnh)	Вкласти зображення, PDF або креслення (Ctrl+V вставляє зображення)
@@ -5043,6 +5055,14 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	Lấy thông số dầm	Зчитати параметри балки
 	Vẽ dầm	Накреслити балку
 	Chọn các đoạn COLUMN, BEAM và CENTER_LINE cắt dọc dầm	Виберіть відрізки COLUMN, BEAM і CENTER_LINE уздовж балки
+	Đã lưu {name}	Збережено {name}
+	Mở file	Відкрити файл
+	Không mở được: {error}	Не вдалося відкрити: {error}
+	Không gửi kèm tệp này	Цей файл не буде надіслано
+	Thả để mở bản vẽ hoặc nhập nét PDF	Відпустіть, щоб відкрити креслення або імпортувати лінії PDF
+	Thả vào đây để đính kèm cho trợ lý	Відпустіть тут, щоб вкласти для помічника
+	Đang tải lên {percent}%	Вивантаження {percent}%
+	{name} quá lớn để mở ở đây ({size}).	{name} завеликий, щоб відкрити тут ({size}).
 	No font here draws these characters: {chars}. Add a font that has them with Tools > Fonts... > Add font file.	Жоден шрифт на цьому комп'ютері не відображає символи: {chars}. Додайте шрифт, що їх містить, через Інструменти > Шрифти... > Додати файл шрифту...
 	Load an unreviewed LISP file?	Завантажити неперевірений файл LISP?
 	{name} has not been loaded in UbotCAD before, or it has changed since.	{name} ще не завантажувався в UbotCAD або змінився відтоді.
@@ -5102,3 +5122,32 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	AI Draft Panel	Панель чернетки ШІ
 	Apply Part of AI Draft	Застосувати частину чернетки ШІ
 	The drawing is shown as it was before the AI draft: show the draft (After) to edit.	Креслення показано таким, яким воно було до чернетки ШІ: виберіть «Після», щоб редагувати.
+	Seconds to record: a number from 1 to {max}.	Секунди запису: число від 1 до {max}.
+	Recording frame times for {seconds} s: zoom, pan and work as usual. Type PERFRECORD again to stop early.	Запис часу кадрів протягом {seconds} с: масштабуйте, панорамуйте й працюйте як зазвичай. Введіть PERFRECORD ще раз, щоб зупинити раніше.
+	Recorded {frames} frames in {seconds} s. While working: half the frames took {p50} ms or less, 95% {p95} ms or less (target {target} ms); {stalls} stalls over {stall} ms.	Записано {frames} кадрів за {seconds} с. Під час роботи: половина кадрів тривала не більше {p50} мс, 95% — не більше {p95} мс (ціль {target} мс); {stalls} затримок понад {stall} мс.
+	No zoom, pan or cursor movement was recorded: record again while working in the drawing.	Не записано жодного масштабування, панорамування чи руху курсора: запишіть ще раз під час роботи з кресленням.
+	Saved to {path}. It holds frame times and the graphics card's name, no drawing: send it with the report if you choose.	Збережено в {path}. Файл містить лише час кадрів і назву відеокарти, без креслення: надішліть його зі звітом, якщо бажаєте.
+	The recording could not be saved: {error}	Не вдалося зберегти запис: {error}
+	Record Performance	Записати продуктивність
+	Customization Shortcuts...	Комбінації клавіш налаштування...
+	Customization Shortcuts	Комбінації клавіш налаштування
+	Graphics cards in this computer: {cards}	Відеокарти цього комп'ютера: {cards}
+	{typed} was read as {name}: Vietnamese typing (Unikey, EVKey) changed what was typed.	{typed} прочитано як {name}: в'єтнамська розкладка (Unikey, EVKey) змінила введений текст.
+	{typed} may be {names}: Vietnamese typing (Unikey, EVKey) changed what was typed. Turn it off or type the command again.	{typed} може бути {names}: в'єтнамська розкладка (Unikey, EVKey) змінила введений текст. Вимкніть її або введіть команду ще раз.
+	Stopped: {count} pasted lines were not run.	Зупинено: {count} вставлених рядків не виконано.
+	Pasted {count} lines: they run one by one. Esc stops them.	Вставлено {count} рядків: вони виконуються по черзі. Esc зупиняє їх.
+	Only the first {count} pasted lines run.	Виконуються лише перші {count} вставлених рядків.
+	No loaded customization file has keyboard shortcuts.	Жоден завантажений файл налаштування не має комбінацій клавіш.
+	Keyboard shortcuts in {file}. None is assigned until you choose: a ticked key that a UbotCAD command uses moves to the file's macro.	Комбінації клавіш у {file}. Жодна не призначається, доки ви не оберете: позначена клавіша, яку використовує команда UbotCAD, перейде до макросу файлу.
+	Key	Клавіша
+	Runs	Виконує
+	Free	Вільна
+	Already assigned	Уже призначено
+	Used by {command}	Використовується командою {command}
+	Macro does not run in UbotCAD	Макрос не виконується в UbotCAD
+	Assign Ticked Keys	Призначити позначені клавіші
+	{count} keyboard shortcuts of {file} assigned.	Призначено {count} комбінацій клавіш з {file}.
+	This key ran a macro of a customization file that is not loaded now.	Ця клавіша запускала макрос файлу налаштування, який зараз не завантажено.
+	UbotCAD closed unexpectedly last time. A report was saved on this computer, nothing was sent: {path}	Минулого разу UbotCAD несподівано закрився. Звіт збережено на цьому комп'ютері, нічого не надіслано: {path}
+	Choose one of this flyout's buttons on its tool bar.	Оберіть одну з кнопок цього розкривного меню на панелі інструментів.
+	Customization group {name} loaded: {menus} menus, {toolbars} toolbars, {tabs} ribbon tabs.	Групу налаштувань {name} завантажено: меню — {menus}, панелей інструментів — {toolbars}, вкладок стрічки — {tabs}.

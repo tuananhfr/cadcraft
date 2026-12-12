@@ -368,7 +368,7 @@ fn files(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
         }
     });
     hint(ui, crate::tl!("A drawing opened from a file keeps that file's format."));
-    hint(ui, crate::tl!("Drawings with no file yet are saved in the default version. 0 minutes turns automatic save off."));
+    hint(ui, crate::tl!("Save and Save As write DWG and DXF files in the default version. 0 minutes turns automatic save off."));
     if cfg!(not(target_arch = "wasm32")) {
         hint(ui, crate::tl!("Plot, Export PDF and Publish open their save dialog in the PDF folder; empty: the dialog's own choice."));
     }

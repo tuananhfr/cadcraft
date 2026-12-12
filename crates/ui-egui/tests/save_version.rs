@@ -1,5 +1,6 @@
 //! The default save version (#421): File > Default Save Format > Version …, kept in the
-//! preferences, applied by the Save dialog to drawings that have no file yet.
+//! preferences, applied to every Save and Save As of a DWG or DXF file (a drawing opened from a
+//! newer file is saved in it too, as AutoCAD's Options > Open and Save > "Save as").
 
 use cadcraft_engine::Session;
 use cadcraft_engine::cmd::file::{IoHooks, SaveAs, set_io, set_write_as};
@@ -28,9 +29,15 @@ fn default_save_version_applies_to_new_drawings_and_persists() {
     // The Save dialog saves an untitled drawing in the default version …
     app.run("ui.saveas", Value::Null).unwrap();
     assert_eq!(std::fs::read(picked()).unwrap(), b"2010|false");
-    // … and a drawing that has a file in its own.
+    // … and a drawing that has a file too, also by Save (QSAVE, Ctrl+S): a drawing opened from a
+    // 2018 file is written as 2010 when 2010 is chosen.
     app.run("ui.saveas", Value::Null).unwrap();
-    assert_eq!(std::fs::read(picked()).unwrap(), b"plain");
+    assert_eq!(std::fs::read(picked()).unwrap(), b"2010|false");
+    app.run("qsave", Value::Null).unwrap();
+    assert_eq!(std::fs::read(picked()).unwrap(), b"2010|false", "Save keeps to the chosen version");
+    assert_eq!(app.run("ui.saveversion", json!({ "version": 2007 })).ok(), Some(json!({ "saveVersion": "2007" })));
+    app.run("qsave", Value::Null).unwrap();
+    assert_eq!(std::fs::read(picked()).unwrap(), b"2007|false", "a new choice applies to the next Save");
     let _ = std::fs::remove_file(picked());
 
     // Menu items, preferences (bad values ignored) and resetting the palettes.

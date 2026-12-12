@@ -1200,7 +1200,7 @@ menu	Modify	Edita
 	Automatic save every	Salvataggio automatico ogni
 	min	min
 	Automatic save file location	Percorso dei file di salvataggio automatico
-	Drawings with no file yet are saved in the default version. 0 minutes turns automatic save off.	I disegni non ancora salvati su file usano la versione predefinita. 0 minuti disattiva il salvataggio automatico.
+	Save and Save As write DWG and DXF files in the default version. 0 minutes turns automatic save off.	Salva e Salva con nome scrivono i file DWG e DXF nella versione predefinita. 0 minuti disattiva il salvataggio automatico.
 	Time-sensitive right-click: a quick click is Enter, holding opens the menu	Clic destro temporizzato: un clic rapido equivale a Invio, tenendo premuto si apre il menu
 	Turned off, a right-click while a command runs always opens the shortcut menu.	Se disattivato, un clic destro durante un comando apre sempre il menu di scelta rapida.
 	Hatch Pattern	Modello di tratteggio

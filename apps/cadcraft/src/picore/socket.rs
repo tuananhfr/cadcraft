@@ -3,9 +3,10 @@
 //! passed (the request runs on the egui thread, so it cannot be interrupted; its late result is
 //! dropped). Reconnects with backoff until stopped, revoked or replaced. Speaks protocol 6 until a
 //! server that predates it refuses the hello, then one protocol lower each time, for the life of
-//! the [`Config::protocol`]. Every connection says hello with the same window id. What became of
-//! each request goes in the window's [`Ledger`], which this thread reads to answer `receipt` frames
-//! at once, even while the egui thread is busy.
+//! the [`Config::protocol`]. Every connection says hello with the same window id. A request whose file is being
+//! downloaded or uploaded (PIH V06 B2c) sends `progress` frames instead, and waits up to [`Timing::transfer`] from
+//! when it arrived. What became of each request goes in the window's [`Ledger`], which this thread reads to answer
+//! `receipt` frames at once, even while the egui thread is busy.
 
 use std::collections::HashMap;
 use std::convert::Infallible;
@@ -45,6 +46,9 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Requests waiting for the egui thread; a server that sends more gets `busy`.
 const MAX_PENDING: usize = 64;
+/// A transfer gives up at [`Timing::transfer`] with its own error reply; the socket's `timeout` comes this much later,
+/// only for one that could not.
+const TRANSFER_GRACE: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug)]
 pub struct Timing {
@@ -55,6 +59,8 @@ pub struct Timing {
     pub idle: Duration,
     /// Nothing sent for this long sends a ping, so the gateway and proxies see the app is alive.
     pub ping: Duration,
+    /// How long a request with a file transfer running may take from when it arrived, in place of `reply`.
+    pub transfer: Duration,
 }
 
 impl Default for Timing {
@@ -66,9 +72,13 @@ impl Default for Timing {
             // Two and a half of the gateway's 30 s pings.
             idle: Duration::from_secs(75),
             ping: Duration::from_secs(30),
+            transfer: TRANSFER_LIMIT,
         }
     }
 }
+
+/// pi-core's own limit on a request with a transfer (`DEVICE_LINK_TTL_MS`).
+pub const TRANSFER_LIMIT: Duration = Duration::from_secs(15 * 60);
 
 const QUEUED: u8 = 0;
 const STARTED: u8 = 1;
@@ -79,6 +89,8 @@ pub struct Job {
     pub request: Request,
     /// The protocol of the connection it came on.
     pub protocol: u32,
+    /// When the socket read it: a transfer's 15 minutes count from here.
+    pub arrived: Instant,
     state: Arc<AtomicU8>,
 }
 
@@ -87,11 +99,51 @@ impl Job {
     pub fn begin(&self) -> bool {
         self.state.compare_exchange(QUEUED, STARTED, Ordering::AcqRel, Ordering::Acquire).is_ok()
     }
+
+    /// Whether pi-core still waits for this started request, for work that answers it later (PIH V06 B2c).
+    pub fn started(&self) -> Started {
+        Started(self.state.clone())
+    }
+
+    /// A request already begun, as if it came on a connection of `protocol`.
+    #[cfg(test)]
+    pub fn running(request: Request, protocol: u32) -> Box<Job> {
+        Box::new(Job { request, protocol, arrived: Instant::now(), state: Arc::new(AtomicU8::new(STARTED)) })
+    }
+}
+
+/// A started request's state, seen from a thread that answers it later.
+#[derive(Clone, Debug)]
+pub struct Started(Arc<AtomicU8>);
+
+impl Started {
+    /// False once the request timed out or its connection ended: pi-core was told it failed, so it must not run
+    /// now, and its reply would go nowhere.
+    pub fn live(&self) -> bool {
+        self.0.load(Ordering::Acquire) == STARTED
+    }
+
+    /// Ends it as the socket does on a timeout.
+    #[cfg(test)]
+    pub fn drop_it(&self) {
+        self.0.store(DROPPED, Ordering::Release);
+    }
 }
 
 /// Keeps a request that has not started from ever running; false when it already started.
 fn drop_queued(state: &AtomicU8) -> bool {
     state.compare_exchange(QUEUED, DROPPED, Ordering::AcqRel, Ordering::Acquire).is_ok()
+}
+
+/// pi-core gave up on `id` (a timeout, or its connection ended). Not started: it never runs, and is refused. Started:
+/// it stops being [`Started::live`], so a file transfer that would answer it later ends (PIH V06 B2c); it settles in
+/// the ledger when it ends.
+fn give_up(id: &str, state: &AtomicU8, ledger: &Ledger, now: Instant) {
+    if drop_queued(state) {
+        ledger.settle(id, Outcome::Refused, now);
+    } else {
+        state.store(DROPPED, Ordering::Release);
+    }
 }
 
 pub enum ToApp {
@@ -144,6 +196,13 @@ pub enum ToSocket {
     },
     /// Written only to a protocol-4 connection.
     Discarded(AiDiscard),
+    /// A request's file transfer is running: `bytes` of `total` so far. From the first one on, the request waits up
+    /// to [`Timing::transfer`] from when it arrived instead of [`Timing::reply`].
+    Progress {
+        id: String,
+        bytes: u64,
+        total: u64,
+    },
     Stop,
 }
 
@@ -368,16 +427,14 @@ fn connection(config: &Config, shared: &Shared, to_app: &Sender<ToApp>, from_app
     // after the model was told the call failed, and its retry would apply it twice. One that
     // already started settles in the ledger when it ends.
     let now = Instant::now();
-    for (id, (_, state)) in pending {
-        if drop_queued(&state) {
-            config.ledger.settle(&id, Outcome::Refused, now);
-        }
+    for (id, (_, state, _)) in pending {
+        give_up(&id, &state, &config.ledger, now);
     }
     end
 }
 
-/// Requests sent to the egui thread and not yet answered: id -> (reply deadline, state).
-type Pending = HashMap<String, (Instant, Arc<AtomicU8>)>;
+/// Requests sent to the egui thread and not yet answered: id -> (reply deadline, state, when it arrived).
+type Pending = HashMap<String, (Instant, Arc<AtomicU8>, Instant)>;
 
 /// The hello this connection opened with.
 #[derive(Clone, Copy)]
@@ -433,6 +490,13 @@ fn serve(
                         send(socket, &mut sent, Message::text(frame))?;
                     }
                 }
+                // Only for a request still waiting: pi-core ignores any other.
+                Ok(ToSocket::Progress { id, bytes, total }) => {
+                    if let Some((deadline, _, arrived)) = pending.get_mut(&id) {
+                        *deadline = (*arrived + timing.transfer + TRANSFER_GRACE).max(*deadline);
+                        send(socket, &mut sent, Message::text(protocol::progress(&id, bytes, total)))?;
+                    }
+                }
                 // An older pi-core refuses frames it does not know.
                 Ok(ToSocket::Discarded(discard)) => {
                     if greeting.protocol >= PROTOCOL_4 {
@@ -443,12 +507,10 @@ fn serve(
             }
         }
         let now = Instant::now();
-        let expired: Vec<String> = pending.iter().filter(|(_, (deadline, _))| *deadline <= now).map(|(id, _)| id.clone()).collect();
+        let expired: Vec<String> = pending.iter().filter(|(_, (deadline, ..))| *deadline <= now).map(|(id, _)| id.clone()).collect();
         for id in expired {
-            if let Some((_, state)) = pending.remove(&id) {
-                if drop_queued(&state) {
-                    ledger.settle(&id, Outcome::Refused, now);
-                }
+            if let Some((_, state, _)) = pending.remove(&id) {
+                give_up(&id, &state, ledger, now);
                 let timeout = Reply::refused(ErrorCode::Timeout, protocol::TIMEOUT_MESSAGE);
                 send(socket, &mut sent, Message::text(protocol::res(&id, &timeout, None, None, None)))?;
             }
@@ -487,8 +549,8 @@ fn serve(
                     }
                     ledger.received(&request.id, now);
                     let state = Arc::new(AtomicU8::new(QUEUED));
-                    pending.insert(request.id.clone(), (now + timing.reply, state.clone()));
-                    if to_app.send(ToApp::Job(Box::new(Job { request, protocol: greeting.protocol, state }))).is_err() {
+                    pending.insert(request.id.clone(), (now + timing.reply, state.clone(), now));
+                    if to_app.send(ToApp::Job(Box::new(Job { request, protocol: greeting.protocol, arrived: now, state }))).is_err() {
                         return Err(End::Stop);
                     }
                     wake();

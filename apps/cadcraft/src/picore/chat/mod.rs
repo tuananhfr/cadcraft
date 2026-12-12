@@ -8,11 +8,16 @@
 mod client;
 mod errors;
 mod frames;
+mod results;
+mod review_log;
 mod store;
+pub mod upload;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 
 use cadcraft_ui_egui::CadApp;
@@ -22,8 +27,22 @@ use cadcraft_ui_egui::assistant::{
 };
 
 use super::drawing_ref::path_hash;
+use super::files::{Meter, ResultFailure};
 use client::{FromClient, ToClient};
 use store::{Store, TabRef};
+use upload::{Failure as UploadFailure, HttpClient, UploadMsg};
+
+/// How long the download of a chat result file over 50 MiB may take.
+const LARGE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// The end of a chat result file's download: its id, and the checked file with its MIME type, or why not.
+type LargeDone = (String, Result<(PathBuf, String, String), ResultFailure>);
+
+/// A file going up through tus on a thread of its own.
+struct Sending {
+    cancel: Arc<AtomicBool>,
+    path: PathBuf,
+}
 
 struct Link {
     to_client: Sender<ToClient>,
@@ -40,6 +59,26 @@ struct Inner {
     /// Open tabs: id (`DocState::uid`) -> title.
     titles: HashMap<String, String>,
     take_over: bool,
+    /// This process's window, named on uploads so pi-core picks the panel's agent by its protocol.
+    window: Option<String>,
+    /// Upload threads by the store's key.
+    sending: HashMap<u64, Sending>,
+    upload_tx: Sender<UploadMsg>,
+    upload_rx: Receiver<UploadMsg>,
+    wake: upload::Wake,
+    /// Tests answer the uploads; `None` is the network.
+    http: Option<Arc<dyn HttpClient>>,
+    upload_timing: upload::Timing,
+    /// Chat result files over 50 MiB coming down, by file id.
+    large: HashMap<String, Arc<Meter>>,
+    large_tx: Sender<LargeDone>,
+    large_rx: Receiver<LargeDone>,
+    /// Where result files go ([`results::root`]).
+    results_root: PathBuf,
+    /// The "Tôi đã kiểm" log ([`review_log`]); `None` without a config folder.
+    review_log: Option<PathBuf>,
+    /// The log's marks (file id → SHA-256), read on first need.
+    reviewed: Option<HashMap<String, String>>,
 }
 
 pub struct DesktopAssistant {
@@ -54,8 +93,46 @@ impl DesktopAssistant {
     }
 
     fn with_timing(ctx: egui::Context, timing: client::Timing) -> Self {
-        let inner = Inner { store: Store::new(false), link: None, credentials: None, titles: HashMap::new(), take_over: false };
+        Self::with_uploads(ctx, timing, None, upload::Timing::default())
+    }
+
+    fn with_uploads(ctx: egui::Context, timing: client::Timing, http: Option<Arc<dyn HttpClient>>, upload_timing: upload::Timing) -> Self {
+        let (upload_tx, upload_rx) = std::sync::mpsc::channel();
+        let (large_tx, large_rx) = std::sync::mpsc::channel();
+        let repaint = ctx.clone();
+        let inner = Inner {
+            store: Store::new(false),
+            link: None,
+            credentials: None,
+            titles: HashMap::new(),
+            take_over: false,
+            window: None,
+            sending: HashMap::new(),
+            upload_tx,
+            upload_rx,
+            wake: Arc::new(move || repaint.request_repaint()),
+            http,
+            upload_timing,
+            large: HashMap::new(),
+            large_tx,
+            large_rx,
+            results_root: results::root(),
+            // Tests never touch the user's log.
+            review_log: if cfg!(test) { None } else { crate::config_dir().map(|dir| review_log::path_in(&dir)) },
+            reviewed: None,
+        };
         DesktopAssistant { ctx, timing, inner: RefCell::new(inner) }
+    }
+
+    /// A new store: the uploads in flight of the old one stop.
+    fn reset_store(inner: &mut Inner, paired: bool) {
+        for (_, sending) in inner.sending.drain() {
+            sending.cancel.store(true, Ordering::SeqCst);
+        }
+        for (_, meter) in inner.large.drain() {
+            meter.cancel();
+        }
+        inner.store = Store::new(paired);
     }
 
     /// Connects with the device socket's server and token as this process's `window`; the same
@@ -68,16 +145,17 @@ impl DesktopAssistant {
             return;
         }
         Self::close_link(&mut inner);
+        inner.window = Some(window.to_owned());
         // Another token may be another account: nothing of the last one stays.
         if inner.credentials.as_ref() != Some(&credentials) {
-            inner.store = Store::new(true);
+            Self::reset_store(&mut inner, true);
         }
         let url = match client::chat_url(server, window) {
             Ok(url) => url,
             Err(message) => {
                 log::warn!("pi-core chat: {message}");
                 inner.credentials = None;
-                inner.store = Store::new(false);
+                Self::reset_store(&mut inner, false);
                 return;
             }
         };
@@ -98,7 +176,7 @@ impl DesktopAssistant {
         let Ok(mut inner) = self.inner.try_borrow_mut() else { return };
         Self::close_link(&mut inner);
         inner.credentials = None;
-        inner.store = Store::new(false);
+        Self::reset_store(&mut inner, false);
     }
 
     fn close_link(inner: &mut Inner) {
@@ -152,7 +230,12 @@ impl DesktopAssistant {
     fn poll(&self) {
         let Ok(mut inner) = self.inner.try_borrow_mut() else { return };
         let inner = &mut *inner;
-        let Some(link) = &mut inner.link else { return };
+        Self::poll_uploads(inner);
+        Self::poll_large(inner);
+        let Some(link) = &mut inner.link else {
+            Self::flush(inner);
+            return;
+        };
         let mut revoked = false;
         while let Ok(message) = link.from_client.try_recv() {
             match message {
@@ -172,18 +255,149 @@ impl DesktopAssistant {
         if revoked {
             inner.link = None;
             inner.credentials = None;
-            inner.store = Store::new(false);
+            Self::reset_store(inner, false);
             return;
         }
         Self::flush(inner);
     }
 
     fn flush(inner: &mut Inner) {
+        Self::start_uploads(inner);
+        Self::start_large(inner);
         let frames = inner.store.take_outbox();
         if let Some(link) = &inner.link {
             for frame in frames {
                 let _ = link.to_client.send(ToClient::Send(frame));
             }
+        }
+    }
+
+    /// A thread for each file the store has for sending, with the chat's server and device token.
+    fn start_uploads(inner: &mut Inner) {
+        for transfer in inner.store.take_transfers() {
+            let Some((server, token)) = inner.credentials.clone() else {
+                inner.store.upload_finished(transfer.key, Err(store::OFFLINE.to_owned()));
+                continue;
+            };
+            let http = inner.http.clone().unwrap_or_else(|| {
+                Arc::new(upload::UreqHttp::new(server.starts_with("https://"), inner.upload_timing.request)) as Arc<dyn HttpClient>
+            });
+            let job = upload::Job {
+                key: transfer.key,
+                server,
+                token,
+                path: transfer.path.clone(),
+                name: transfer.name,
+                session_id: transfer.session_id,
+                agent_id: transfer.agent_id,
+                window: inner.window.clone(),
+                timing: inner.upload_timing.clone(),
+            };
+            let cancel = Arc::new(AtomicBool::new(false));
+            match upload::start(job, http, inner.upload_tx.clone(), cancel.clone(), inner.wake.clone()) {
+                Ok(()) => {
+                    inner.sending.insert(transfer.key, Sending { cancel, path: transfer.path });
+                }
+                Err(error) => {
+                    log::error!("pi-core chat: the upload thread did not start: {error}");
+                    inner.store.upload_finished(transfer.key, Err("Tệp này không đọc được.".to_owned()));
+                }
+            }
+        }
+    }
+
+    /// A thread for each chat result file over 50 MiB the store has for downloading, by its link when the link is on
+    /// the paired server, into the result folder.
+    fn start_large(inner: &mut Inner) {
+        for large in inner.store.take_large() {
+            let Some((server, token)) = inner.credentials.clone() else {
+                inner.store.large_finished(&large.id, Err(store::OFFLINE.to_owned()));
+                continue;
+            };
+            let Some(url) = super::files::result_link(&large.url, &server) else {
+                log::warn!("pi-core chat: a file link off the paired server was refused");
+                inner.store.large_finished(&large.id, Err(LINK_NOT_HERE.to_owned()));
+                continue;
+            };
+            let Some(to) = results::path_of(&inner.results_root, &large.id, &large.name) else {
+                inner.store.large_finished(&large.id, Err(BAD_ID.to_owned()));
+                continue;
+            };
+            let http = inner
+                .http
+                .clone()
+                .unwrap_or_else(|| Arc::new(upload::UreqHttp::new(server.starts_with("https://"), LARGE_TIMEOUT)) as Arc<dyn HttpClient>);
+            let meter = Arc::new(Meter::default());
+            let (id, size, mime) = (large.id.clone(), large.size, large.mime);
+            let (done, wake, heard) = (inner.large_tx.clone(), inner.wake.clone(), meter.clone());
+            let worker = std::thread::Builder::new().name("picore-result-download".into()).spawn(move || {
+                let outcome = match to.parent().map(std::fs::create_dir_all) {
+                    Some(Err(error)) => Err(ResultFailure::Failed(error.to_string())),
+                    _ => super::files::download_result(&url, &token, size, http.as_ref(), &to, &heard).map(|sha256| (to, mime, sha256)),
+                };
+                let _ = done.send((id, outcome));
+                wake();
+            });
+            match worker {
+                Ok(_) => {
+                    inner.large.insert(large.id, meter);
+                }
+                Err(error) => {
+                    log::error!("pi-core chat: the download thread did not start: {error}");
+                    inner.store.large_finished(&large.id, Err(NOT_DOWNLOADED.to_owned()));
+                }
+            }
+        }
+    }
+
+    fn poll_large(inner: &mut Inner) {
+        while let Ok((id, outcome)) = inner.large_rx.try_recv() {
+            // A download stopped with its store ends with nothing to show.
+            if inner.large.remove(&id).is_none() {
+                continue;
+            }
+            let outcome = outcome.map_err(|failure| match failure {
+                ResultFailure::Mismatch => cadcraft_ui_egui::assistant::corrupt_file_text(),
+                ResultFailure::Refused => LINK_REFUSED.to_owned(),
+                ResultFailure::Stopped => NOT_DOWNLOADED.to_owned(),
+                ResultFailure::Failed(why) => format!("{NOT_DOWNLOADED} ({why})"),
+            });
+            inner.store.large_finished(&id, outcome);
+        }
+    }
+
+    fn poll_uploads(inner: &mut Inner) {
+        while let Ok(message) = inner.upload_rx.try_recv() {
+            match message {
+                UploadMsg::Progress { key, sent } => {
+                    if inner.sending.contains_key(&key) {
+                        inner.store.upload_sent(key, sent);
+                    }
+                }
+                UploadMsg::Done { key, outcome } => {
+                    // A removed file's thread ends with nothing to show.
+                    let Some(sending) = inner.sending.remove(&key) else { continue };
+                    match outcome {
+                        Ok(file) => inner.store.upload_finished(key, Ok(file)),
+                        Err(UploadFailure::NotHere) => Self::upload_on_socket(inner, key, &sending.path),
+                        Err(UploadFailure::Cancelled) => {}
+                        Err(UploadFailure::Failed(why)) => inner.store.upload_finished(key, Err(why)),
+                    }
+                }
+            }
+        }
+    }
+
+    /// pi-core takes no device uploads: a file that fits goes as `files.upload` on the chat socket, as before.
+    fn upload_on_socket(inner: &mut Inner, key: u64, path: &Path) {
+        let fits = std::fs::metadata(path).is_ok_and(|meta| meta.len() <= store::UPLOAD_MAX_BYTES as u64);
+        if !fits {
+            inner.store.upload_finished(key, Err(store::UPLOAD_OLD_PICORE.to_owned()));
+            return;
+        }
+        match std::fs::read(path) {
+            Ok(bytes) => inner.store.upload_inline(key, &bytes),
+            Err(error) => inner.store.upload_finished(key, Err(format!("Không đọc được tệp: {error}"))),
         }
     }
 
@@ -195,6 +409,13 @@ impl DesktopAssistant {
         value
     }
 }
+
+const LINK_NOT_HERE: &str = "pi-core gửi liên kết tải tệp không thuộc máy chủ đã liên kết; không tải.";
+const BAD_ID: &str = "Mã tệp từ pi-core không hợp lệ.";
+const LINK_REFUSED: &str = "pi-core từ chối liên kết tải tệp (không hợp lệ hoặc đã hết hạn). Thử lại.";
+const NOT_DOWNLOADED: &str = "Không tải được tệp từ pi-core.";
+const NO_REVIEW_LOG: &str = "Máy này không có thư mục cấu hình UbotCAD để ghi nhật ký kiểm.";
+const NOT_CHECKED_YET: &str = "Mở ngay hoặc tải tệp về để kiểm trước.";
 
 /// A random (version 4) UUID for `agent.run`'s idempotency key.
 fn uuid_v4() -> String {
@@ -245,12 +466,26 @@ impl AssistantHost for DesktopAssistant {
         self.with_store(0, |store| store.upload(name, &bytes))
     }
 
+    fn upload_file(&self, path: &Path) -> u64 {
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string());
+        // Key 0 is never handed out, so a call made while the store is busy reads as no upload.
+        self.with_store(0, |store| match std::fs::metadata(path) {
+            Ok(meta) if meta.is_file() => store.upload_file(&name, path.to_path_buf(), meta.len()),
+            Ok(_) => store.upload_refused(&name, &format!("{name} không phải là tệp.")),
+            Err(error) => store.upload_refused(&name, &format!("Không đọc được {name}: {error}")),
+        })
+    }
+
     fn upload_state(&self, key: u64) -> Option<Upload> {
         self.inner.try_borrow().ok().and_then(|inner| inner.store.upload_state(key))
     }
 
     fn forget_upload(&self, key: u64) {
-        self.with_store((), |store| store.forget_upload(key));
+        let Ok(mut inner) = self.inner.try_borrow_mut() else { return };
+        if let Some(sending) = inner.sending.remove(&key) {
+            sending.cancel.store(true, Ordering::SeqCst);
+        }
+        inner.store.forget_upload(key);
     }
 
     fn stop(&self) {
@@ -290,7 +525,50 @@ impl AssistantHost for DesktopAssistant {
     }
 
     fn file(&self, file_id: &str) -> FileFetch {
-        self.with_store(FileFetch::Pending, |store| store.file(file_id))
+        match self.with_store(FileFetch::Pending, |store| store.file(file_id)) {
+            FileFetch::Downloading { total, .. } => {
+                let done = self.inner.try_borrow().ok().and_then(|inner| inner.large.get(file_id).map(|meter| meter.done())).unwrap_or(0);
+                FileFetch::Downloading { done, total }
+            }
+            fetch => fetch,
+        }
+    }
+
+    fn retry_file(&self, file_id: &str) {
+        self.with_store((), |store| store.retry_file(file_id));
+    }
+
+    fn local_copy(&self, file_id: &str, name: &str) -> Result<PathBuf, String> {
+        let root = self.inner.try_borrow().map(|inner| inner.results_root.clone()).map_err(|_| NOT_DOWNLOADED.to_owned())?;
+        self.with_store(Err(NOT_DOWNLOADED.to_owned()), |store| {
+            if let Some(path) = store.checked_on_disk(file_id) {
+                return Ok(path);
+            }
+            match store.file(file_id) {
+                FileFetch::Ready(bytes, _) => results::local_copy(&root, file_id, name, &bytes),
+                FileFetch::Failed(why) => Err(why),
+                FileFetch::Pending | FileFetch::Downloading { .. } | FileFetch::OnDisk(..) => Err(NOT_DOWNLOADED.to_owned()),
+            }
+        })
+    }
+
+    fn keeps_review_log(&self) -> bool {
+        self.inner.try_borrow().is_ok_and(|inner| inner.review_log.is_some())
+    }
+
+    fn checked(&self, file_id: &str) -> bool {
+        let Ok(mut inner) = self.inner.try_borrow_mut() else { return false };
+        let Some(path) = inner.review_log.clone() else { return false };
+        inner.reviewed.get_or_insert_with(|| review_log::read(&path)).contains_key(file_id)
+    }
+
+    fn mark_checked(&self, file_id: &str, name: &str) -> Result<(), String> {
+        let Ok(mut inner) = self.inner.try_borrow_mut() else { return Err(NOT_CHECKED_YET.to_owned()) };
+        let path = inner.review_log.clone().ok_or_else(|| NO_REVIEW_LOG.to_owned())?;
+        let (size, sha256) = inner.store.checked_bytes(file_id).ok_or_else(|| NOT_CHECKED_YET.to_owned())?;
+        review_log::append(&path, &review_log::Mark { id: file_id.to_owned(), name: name.to_owned(), size, sha256: sha256.clone() })?;
+        inner.reviewed.get_or_insert_with(|| review_log::read(&path)).insert(file_id.to_owned(), sha256);
+        Ok(())
     }
 
     fn take_over(&self) {

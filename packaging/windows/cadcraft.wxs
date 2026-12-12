@@ -116,6 +116,16 @@
         <RegistryValue Root="HKLM" Key="Software\UbotBuild\UbotCAD" Name="DesktopShortcutChoice" Value="[DESKTOPCHOICE]" Type="string" />
       </Component>
 
+      <!-- Master V3 V3-OB-01: when UbotCAD.exe itself crashes (a graphics driver, not a Rust panic: those write a text
+           report under the settings folder), Windows Error Reporting keeps a small dump in %LOCALAPPDATA%\CrashDumps (its
+           default folder), at most 5, on this computer only. Nothing is sent; the user decides whether to attach one. -->
+      <Component Id="CrashDumps" Guid="2E04C732-F46D-4687-AB17-B789376F5235" Bitness="always64">
+        <RegistryKey Root="HKLM" Key="Software\Microsoft\Windows\Windows Error Reporting\LocalDumps\UbotCAD.exe">
+          <RegistryValue Name="DumpType" Value="1" Type="integer" KeyPath="yes" />
+          <RegistryValue Name="DumpCount" Value="5" Type="integer" />
+        </RegistryKey>
+      </Component>
+
       <!-- UbotCAD's entry in Settings > Apps and Control Panel (Windows Installer's is hidden, ARPSYSTEMCOMPONENT). Uninstall
            starts UbotCAD's own uninstall window, which copies itself to %TEMP% and runs msiexec /x [ProductCode] with no
            interface of its own. It goes with the product, so an upgrade (which removes the old product first) writes it anew. -->

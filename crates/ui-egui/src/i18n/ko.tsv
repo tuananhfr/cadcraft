@@ -1189,7 +1189,7 @@
 	Automatic save every	자동 저장 간격
 	min	분
 	Automatic save file location	자동 저장 파일 위치
-	Drawings with no file yet are saved in the default version. 0 minutes turns automatic save off.	아직 파일로 저장하지 않은 도면은 기본 버전으로 저장됩니다. 0분으로 설정하면 자동 저장이 꺼집니다.
+	Save and Save As write DWG and DXF files in the default version. 0 minutes turns automatic save off.	저장 및 다른 이름으로 저장은 DWG, DXF 파일을 기본 버전으로 기록합니다. 0분으로 설정하면 자동 저장이 꺼집니다.
 	Time-sensitive right-click: a quick click is Enter, holding opens the menu	오른쪽 클릭 시간에 따라 동작 구분: 짧게 클릭하면 Enter, 길게 누르면 메뉴 열기
 	Turned off, a right-click while a command runs always opens the shortcut menu.	끄면 명령 실행 중 오른쪽 클릭 시 항상 바로 가기 메뉴가 열립니다.
 	Hatch Pattern	해치 패턴

@@ -23,4 +23,5 @@ pub use model::{
     Agent, AgentChoice, Approval, ApprovalDecision, ChatKind, ChatLink, ChatMessage, ChatSummary, CheckReport, CheckRow, CheckStatus, Conversation,
     DelegateCard, DelegateStatus, DelegateTask, FieldKind, FileFetch, FormCard, FormField, FormState, IndependentCheck, Ledger, LedgerCheck,
     LedgerCheckStatus, LedgerWrite, Project, ProjectChoice, ReadOnly, SearchHit, StepStatus, TabChat, Upload, UploadStatus, Verdict,
+    corrupt_file_text,
 };

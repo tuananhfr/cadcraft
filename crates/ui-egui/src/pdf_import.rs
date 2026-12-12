@@ -26,15 +26,29 @@ pub fn route(app: &mut CadApp, id: &str, _params: &Value) -> Option<Result<Value
         return Some(Ok(Value::Null));
     }
     let Some(path) = app.services.open_file(&PDF_KIND) else { return Some(Ok(json!({"cancelled": true}))) };
-    match read(&path) {
+    import_path(app, &path);
+    Some(Ok(Value::Null))
+}
+
+/// Whether file `name` is a PDF by its extension.
+pub fn is_pdf_name(name: &str) -> bool {
+    std::path::Path::new(name).extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+}
+
+/// Starts PDFIMPORT with the PDF at `path` (picked, dropped on the window or opened with the app),
+/// or says why it can't.
+pub fn import_path(app: &mut CadApp, path: &str) {
+    if !enabled() {
+        return app.open_failed(crate::tl!("PDF import is not available in this build.").to_owned());
+    }
+    match read(path) {
         Ok(bytes) => {
-            if let Err(error) = start(app, &crate::menus::file_name(&path), bytes) {
+            if let Err(error) = start(app, &crate::menus::file_name(path), bytes) {
                 app.open_failed(error);
             }
         }
         Err(error) => app.open_failed(crate::tf!("Can't read {path}: {error}", path = path, error = error)),
     }
-    Some(Ok(Value::Null))
 }
 
 /// Starts PDFIMPORT on the drawing in view with PDF file `name`: it asks for the page, where it

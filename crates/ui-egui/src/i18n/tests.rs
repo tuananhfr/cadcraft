@@ -1351,7 +1351,7 @@ fn every_marked_ui_literal_has_a_translation() {
 fn labels_have_vi_and_uk_rows() {
     let panel: BTreeSet<&str> =
         ui_literal_audit().translated.iter().filter(|(file, _, _)| file.starts_with("assistant/")).map(|(_, _, key)| key.as_str()).collect();
-    for key in ["Gửi", "Dừng", "Cho phép", "Luôn cho phép", "Từ chối", "Lưu về máy…", "Đang chờ người duyệt"] {
+    for key in ["Gửi", "Dừng", "Cho phép", "Luôn cho phép", "Từ chối", "Tải về…", "Đang chờ người duyệt"] {
         assert!(panel.contains(key), "the audit missed {key}");
     }
     let shell = ["PI CAD", "AI", "AI (pi-core) is drawing in {drawing}…"];

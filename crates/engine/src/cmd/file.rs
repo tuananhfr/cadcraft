@@ -59,14 +59,50 @@ pub(crate) fn merge_pdf() -> Option<MergePdfHook> {
     MERGE_PDF.get().copied()
 }
 
-/// The vector paths of one PDF page, for PDFIMPORT: each path's points in PDF points (the page's
-/// lower-left corner at the origin) and whether it is closed.
+/// The vector paths and text of one PDF page, for PDFIMPORT, in PDF points (the page's lower-left
+/// corner at the origin).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PdfPaths {
     pub pages: u32,
-    pub paths: Vec<(Vec<cadcraft_geom::Vec2>, bool)>,
+    pub paths: Vec<PdfShape>,
+    pub texts: Vec<PdfRun>,
     pub skipped_text: usize,
     pub skipped_images: usize,
+}
+
+/// One path of a PDF page: its points (a closed path does not repeat the first at the end), the
+/// bulge of each segment (that from point `i` to the next; 0 for a straight one), and how it is
+/// painted.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PdfShape {
+    pub points: Vec<cadcraft_geom::Vec2>,
+    pub bulges: Vec<f64>,
+    pub closed: bool,
+    /// A whole circle the path draws: its centre and radius.
+    pub circle: Option<(cadcraft_geom::Vec2, f64)>,
+    /// An arc of one circle the path draws: centre, radius, start and end angles (radians,
+    /// counter-clockwise).
+    pub arc: Option<(cadcraft_geom::Vec2, f64, f64, f64)>,
+    /// 8-bit RGB.
+    pub color: [u8; 3],
+    /// Line width on the page, points (0: the thinnest line).
+    pub width: f64,
+    /// Dash pattern on the page, points, dash then gap; empty for a solid line.
+    pub dash: Vec<f64>,
+    /// The PDF layer (optional content group) the path is in.
+    pub layer: Option<String>,
+}
+
+/// A run of text of a PDF page: the text, where its baseline starts, its height (points), its
+/// angle (radians, counter-clockwise), its colour and its PDF layer.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PdfRun {
+    pub value: String,
+    pub at: cadcraft_geom::Vec2,
+    pub height: f64,
+    pub rotation: f64,
+    pub color: [u8; 3],
+    pub layer: Option<String>,
 }
 
 /// Read the paths of a PDF page (1-based) from the file's bytes.
@@ -511,7 +547,7 @@ fn run_closeall(s: &mut Session, _p: &Value) -> Result<Value> {
 }
 
 pub(crate) fn save_to(s: &mut Session, path: &str) -> Result<(usize, FileLosses, Delivery)> {
-    let opts = SaveAs { version: None, binary: s.state()?.binary_dxf && is_dxf(path) };
+    let opts = SaveAs { version: default_version(s, path), binary: s.state()?.binary_dxf && is_dxf(path) };
     save_as(s, "save", path, &opts)
 }
 
@@ -807,7 +843,8 @@ fn run_save(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn run_saveas(s: &mut Session, p: &Value) -> Result<Value> {
     let path = str_param(p, "path").ok_or_else(|| bad("saveas", "`path` is required"))?.to_string();
-    let opts = save_options("saveas", p)?;
+    let mut opts = save_options("saveas", p)?;
+    opts.version = opts.version.or_else(|| default_version(s, &path));
     let (n, losses, delivery) = save_as(s, "saveas", &path, &opts)?;
     let mut r = saved(&path, n, delivery);
     report_losses(s, &mut r, &losses);
@@ -816,6 +853,14 @@ fn run_saveas(s: &mut Session, p: &Value) -> Result<Value> {
         r["binary"] = json!(opts.binary);
     }
     Ok(r)
+}
+
+/// The version Save and Save As write at `path` when the save asks for none: the session's
+/// default save version ([`Session::save_version`], Options > Default save version) for a DWG or
+/// DXF file. A template (DWT) keeps the drawing's own version, as do other files.
+fn default_version(s: &Session, path: &str) -> Option<Version> {
+    let ext = std::path::Path::new(path).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    s.save_version.filter(|_| matches!(ext.as_str(), "dwg" | "dxf" | ""))
 }
 
 /// The version a drawing is saved in at `path` when none is asked for: its `$ACADVER` (2018 by

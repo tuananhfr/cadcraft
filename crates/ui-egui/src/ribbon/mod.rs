@@ -20,6 +20,7 @@ pub fn visible_tabs(app: &CadApp) -> Vec<RibbonTab> {
         .iter()
         .filter(|tab| {
             tab.visible
+                && crate::cui::tab_loaded(app, &tab.id)
                 && tab.contextual.as_deref().is_none_or(|context| contexts.contains(&context))
                 && (tab.contextual.is_none() || tab.groups.iter().any(|group| group.commands.iter().any(|id| known(id))))
         })

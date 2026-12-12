@@ -29,6 +29,12 @@ pub trait AssistantHost {
     fn send(&self, text: &str, pointing: Option<Value>, files: &[String]);
     /// Starts uploading file `name` for the next message; returns the key its state is read by.
     fn upload(&self, name: &str, bytes: Arc<[u8]>) -> u64;
+    /// Starts uploading the file at `path` for the next message from disk (the desktop sends it in parts, up to 2 GB);
+    /// a host without its own way reads it and calls [`Self::upload`]. 0 when nothing started.
+    fn upload_file(&self, path: &std::path::Path) -> u64 {
+        let name = path.file_name().map_or_else(|| path.to_string_lossy().into_owned(), |name| name.to_string_lossy().into_owned());
+        std::fs::read(path).map_or(0, |bytes| self.upload(&name, bytes.into()))
+    }
     fn upload_state(&self, key: u64) -> Option<Upload>;
     /// Drops upload `key` (its chip was removed or sent).
     fn forget_upload(&self, key: u64);
@@ -54,6 +60,25 @@ pub trait AssistantHost {
     fn can_save_version(&self) -> bool;
     /// File `file_id`'s bytes: asked for on the first call, then kept.
     fn file(&self, file_id: &str) -> FileFetch;
+    /// Forgets file `file_id`'s failed fetch, so the next [`Self::file`] asks for it again ("Thử lại").
+    fn retry_file(&self, _file_id: &str) {}
+    /// A checked copy of file `file_id` in the app's cache folder, named after `name`, for "Mở ngay": the
+    /// downloaded file itself, or its bytes written there (a copy already there is used while it still matches).
+    fn local_copy(&self, _file_id: &str, _name: &str) -> Result<std::path::PathBuf, String> {
+        Err(crate::tl!("Không mở được tệp này ở đây.").to_owned())
+    }
+    /// Whether "Tôi đã kiểm" (PIH V06 ADR-V06-06) is offered: a host with a review log on this machine.
+    fn keeps_review_log(&self) -> bool {
+        false
+    }
+    /// The user marked file `file_id` as checked on this machine at some time: the record in the review log.
+    fn checked(&self, _file_id: &str) -> bool {
+        false
+    }
+    /// "Tôi đã kiểm": records the checked file `file_id` (its bytes as fetched and checked) in this machine's review log.
+    fn mark_checked(&self, _file_id: &str, _name: &str) -> Result<(), String> {
+        Err(crate::tl!("Không ghi được nhật ký kiểm ở đây.").to_owned())
+    }
     /// Takes the drawing connection back from another UbotCAD window (after [`ChatLink::Replaced`]).
     fn take_over(&self);
     /// Sends the answers to form card `instance_id`: per field `{status, value?}`, as pi-core's web sends them.

@@ -69,6 +69,12 @@ pub fn shortcut_commands(app: &mut CadApp, ctx: &egui::Context) -> Vec<&'static 
                 let h = hash(&text);
                 let html = ctx.data_mut(|d| d.remove_temp::<String>(html_id()));
                 let ours = ctx.data(|d| d.get_temp::<u64>(text_id())) == Some(h);
+                // Typing at the command line or answering a prompt: the text is typed there
+                // (Master V3 V3-IN-10), as AutoCAD pastes into its command line.
+                if !ours && !shift && crate::cmdline::takes_paste(app, &text) {
+                    crate::cmdline::paste(app, &text);
+                    continue;
+                }
                 if !ours && clipboard::load_system_text(&mut app.session, &text) {
                     ctx.data_mut(|d| d.insert_temp(text_id(), h));
                 } else if !ours && !app.session.sheet_paste.asked && clipboard::stash_sheet_text(&mut app.session, &text, html.as_deref()) {

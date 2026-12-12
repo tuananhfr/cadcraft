@@ -9,11 +9,13 @@
 //! an edit runs only while its drawing is at the revision the session last saw
 //! ([`CadApp::drawing_revision`]). Live Draft v1 (protocol 4 and later, a request with `draft`):
 //! a turn's writes stay a draft a person applies or rejects ([`draft`]).
+//! An `open` by link runs once [`super::files`] downloaded the file ([`Runner::run_with`]), and a `save` checks the size
+//! of its file against the way it goes back ([`super::files::save_route`]).
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use cadcraft_engine::cmd::file::base64_decode;
+use cadcraft_engine::cmd::file::{base64_decode, base64_encode};
 use cadcraft_engine::remote::{ERASE, with_confirmed};
 use cadcraft_mcp::{Backend, call_tool};
 use cadcraft_ui_egui::control::RenderJob;
@@ -23,6 +25,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::backend::AppBackend;
 use super::drafts::Book;
+use super::files::{self, TempFile};
 use super::protocol::{
     AMBIGUOUS_DRAWING_MESSAGE, BACKGROUND_PROMPT_MESSAGE, BUSY_MESSAGE, CHECK_READS_ONLY_MESSAGE, DRAWING_CLOSED_MESSAGE, DraftTag, ErrorCode,
     NO_DRAWING_MESSAGE, PROTOCOL_1, PROTOCOL_2, PROTOCOL_3, PROTOCOL_4, PROTOCOL_5, PROTOCOL_6, Reply, Request, SavedFile, TurnStatus,
@@ -47,7 +50,7 @@ pub const MAX_FILE_BYTES: usize = 50 * 1024 * 1024;
 const SAVE_FORMATS: &[&str] = &["dwg", "dxf", "pdf", "png", "svg", "xlsx", "docx"];
 const DEFAULT_STEM: &str = "Bản vẽ";
 const STEM_MAX_CHARS: usize = 100;
-const OPEN_NAME_MAX_CHARS: usize = 255;
+pub(super) const OPEN_NAME_MAX_CHARS: usize = 255;
 
 /// The headless service's tools, run through the same mapping as `cadcraft-cli mcp`.
 const MCP_TOOLS: &[&str] =
@@ -94,6 +97,17 @@ pub struct Runner {
     pub outbox: Vec<String>,
     /// The draft write the request being run ran: its drawing key, its `draft` and its tool.
     ran: Option<(String, DraftTag, String)>,
+    /// What the request in progress brings besides its arguments.
+    carried: Carried,
+}
+
+/// What a request brings besides its arguments (PIH V06 B2c).
+#[derive(Default)]
+struct Carried {
+    /// `save`: the bytes go back inline, whatever their size.
+    inline: bool,
+    /// `open {url}`: the file downloaded for it.
+    fetched: Option<TempFile>,
 }
 
 /// The active tab and the command waiting in it, if any.
@@ -139,7 +153,7 @@ fn text_result(value: &Value) -> Value {
     json!({"content": [{"type": "text", "text": serde_json::to_string_pretty(value).unwrap_or_default()}]})
 }
 
-fn error_result(message: &str) -> Value {
+pub(super) fn error_result(message: &str) -> Value {
     json!({"content": [{"type": "text", "text": message}], "isError": true})
 }
 
@@ -262,16 +276,17 @@ fn call(
     app: &mut CadApp,
     ctx: &egui::Context,
     opened: &mut OpenedFiles,
+    carried: &mut Carried,
     protocol: u32,
     tool: &str,
     args: &Value,
 ) -> (Reply, Option<u64>, Option<RenderJob>) {
     match tool {
         "open" => {
-            let (reply, created) = open(app, ctx, opened, args);
+            let (reply, created) = open(app, ctx, opened, args, carried.fetched.take());
             (reply, created, None)
         }
-        "save" => (save(app, ctx, protocol, args), None, None),
+        "save" => (save(app, ctx, protocol, args, carried.inline), None, None),
         _ => {
             let mut backend = AppBackend { app, ctx, render: None };
             let called = call_tool(&mut backend, tool, args);
@@ -288,7 +303,22 @@ fn call(
 }
 
 impl Runner {
+    /// [`Runner::run_with`] of a request that brings no file.
+    #[cfg(test)]
     pub fn run(&mut self, app: &mut CadApp, ctx: &egui::Context, protocol: u32, request: &Request) -> Answer {
+        self.run_with(app, ctx, protocol, request, None)
+    }
+
+    /// [`Runner::run`] of an `open {url}` whose file `fetched` holds; any other request takes none. The file is deleted
+    /// when the request ends.
+    pub fn run_with(&mut self, app: &mut CadApp, ctx: &egui::Context, protocol: u32, request: &Request, fetched: Option<TempFile>) -> Answer {
+        self.carried = Carried { inline: request.inline, fetched };
+        let answer = self.run_carried(app, ctx, protocol, request);
+        self.carried = Carried::default();
+        answer
+    }
+
+    fn run_carried(&mut self, app: &mut CadApp, ctx: &egui::Context, protocol: u32, request: &Request) -> Answer {
         if protocol < PROTOCOL_2 {
             let (reply, render) = self.run_v1(app, ctx, &request.session, &request.tool, &request.arguments);
             return Answer { render, ..Answer::untargeted(reply) };
@@ -395,7 +425,7 @@ impl Runner {
             _ => {}
         }
         if matches!(tool, "new_drawing" | "open") && protocol >= PROTOCOL_3 && request.background {
-            return open_in_background(app, ctx, &mut self.opened, protocol, tool, args);
+            return open_in_background(app, ctx, &mut self.opened, &mut self.carried, protocol, tool, args);
         }
         if matches!(tool, "new_drawing" | "open" | "list_commands") {
             // Opening a tab ends the command in progress, whichever tab it is in.
@@ -479,7 +509,8 @@ impl Runner {
                 turn::begin_edit(app, uid, root, from_turn.is_some(), now);
                 draft::attach(app, uid, root, draft, draft_base);
             }
-            with_confirmed(approved, || on_background_tab(app, ctx, protocol, index, group, tool, args))
+            let carried = &mut self.carried;
+            with_confirmed(approved, || on_background_tab(app, ctx, carried, protocol, index, group, tool, args))
         };
         if let (Some(root), Some(before)) = (group, &before) {
             turn::record_edit(app, uid, root, before, now);
@@ -510,7 +541,7 @@ impl Runner {
         args: &Value,
     ) -> (Reply, Option<u64>, Option<RenderJob>) {
         let before = if EDIT_TOOLS.contains(&tool) { tab_revision(app) } else { None };
-        let (reply, created, render) = call(app, ctx, &mut self.opened, protocol, tool, args);
+        let (reply, created, render) = call(app, ctx, &mut self.opened, &mut self.carried, protocol, tool, args);
         let after = tab_revision(app);
         let same_tab = matches!((before, after), (Some((uid, _)), Some((uid_after, _))) if uid == uid_after);
         // Also after an error reply: a refused line may still have drawn something.
@@ -559,6 +590,7 @@ impl Runner {
 fn on_background_tab(
     app: &mut CadApp,
     ctx: &egui::Context,
+    carried: &mut Carried,
     protocol: u32,
     index: usize,
     turn: Option<&str>,
@@ -572,7 +604,7 @@ fn on_background_tab(
         let _ = app.session.ai_group_touch(session);
     }
     // `open` never targets a tab, so it never runs here and has no files to note.
-    let (reply, _, render) = call(app, ctx, &mut OpenedFiles::default(), protocol, tool, args);
+    let (reply, _, render) = call(app, ctx, &mut OpenedFiles::default(), carried, protocol, tool, args);
     let left_waiting = app.session.prompting() || app.session.lisp_running();
     // Bounded: a transparent command ends first, then the command or routine around it.
     for _ in 0..4 {
@@ -611,14 +643,22 @@ fn mark(app: &mut CadApp, index: usize, owner: MarkOwner<'_>, args: &Value) -> R
 
 /// Protocol 3 `new_drawing` or `open` with `background`: the new tab opens behind the one the
 /// user sees, and the user's command in progress there goes on.
-fn open_in_background(app: &mut CadApp, ctx: &egui::Context, opened: &mut OpenedFiles, protocol: u32, tool: &str, args: &Value) -> Answer {
+fn open_in_background(
+    app: &mut CadApp,
+    ctx: &egui::Context,
+    opened: &mut OpenedFiles,
+    carried: &mut Carried,
+    protocol: u32,
+    tool: &str,
+    args: &Value,
+) -> Answer {
     // As on a background tab: a running routine cannot be set aside.
     if app.session.lisp_running() {
         return Answer::untargeted(Reply::refused(ErrorCode::Busy, BUSY_MESSAGE));
     }
     let home = active_uid(app);
     let parked = Parked::take(&mut app.session);
-    let (reply, created, _) = call(app, ctx, opened, protocol, tool, args);
+    let (reply, created, _) = call(app, ctx, opened, carried, protocol, tool, args);
     if let Some(home) = home.and_then(|uid| app.session.docs.iter().position(|doc| doc.uid == uid)) {
         app.session.active = home;
         parked.restore(&mut app.session);
@@ -626,19 +666,39 @@ fn open_in_background(app: &mut CadApp, ctx: &egui::Context, opened: &mut Opened
     Answer { drawing: created, ..Answer::untargeted(hide_reply_paths(app, reply)) }
 }
 
-/// `open {name, data}`: a new tab without a path, or the open tab already holding that file made
-/// active; returns it.
-fn open(app: &mut CadApp, ctx: &egui::Context, opened: &mut OpenedFiles, args: &Value) -> (Reply, Option<u64>) {
+/// `open {name, data}`, or `open {name, url, size, sha256}` with the file `fetched` downloaded and
+/// checked: a new tab without a path, or the open tab already holding that file made active;
+/// returns it.
+fn open(app: &mut CadApp, ctx: &egui::Context, opened: &mut OpenedFiles, args: &Value, fetched: Option<TempFile>) -> (Reply, Option<u64>) {
     let text = |key: &str| args.get(key).and_then(Value::as_str);
-    let (Some(name), Some(data)) = (text("name"), text("data")) else { return (bad_request("`open` needs `name` and `data`."), None) };
+    let by_link = args.get("url").is_some_and(|url| !url.is_null());
+    let Some(name) = text("name").filter(|_| by_link || text("data").is_some()) else {
+        return (bad_request("`open` needs `name` and `data`."), None);
+    };
     if name.trim().is_empty() || name.chars().count() > OPEN_NAME_MAX_CHARS {
         return (bad_request("The file name must have 1 to 255 characters."), None);
     }
-    if decoded_len(data) > MAX_FILE_BYTES {
-        return (bad_request("The file is larger than 50 MiB."), None);
-    }
-    // Data that does not decode goes on to the engine, which says what is wrong with it.
-    let bytes = base64_decode(data);
+    let (bytes, data) = if by_link {
+        // The engine's OPEN of contents takes base64 only: OPEN {path} is refused to pi-core's
+        // requests, and would give the tab the temp file's path.
+        let Some(fetched) = fetched else { return (Reply::Done { result: error_result(files::NOT_DOWNLOADED), file: None }, None) };
+        match std::fs::read(fetched.path()) {
+            Ok(bytes) => {
+                let data = base64_encode(&bytes);
+                (Some(bytes), data)
+            }
+            Err(error) => {
+                return (Reply::Done { result: error_result(&format!("The downloaded file could not be read: {error}")), file: None }, None);
+            }
+        }
+    } else {
+        let data = text("data").unwrap_or_default();
+        if decoded_len(data) > MAX_FILE_BYTES {
+            return (bad_request("The file is larger than 50 MiB."), None);
+        }
+        // Data that does not decode goes on to the engine, which says what is wrong with it.
+        (base64_decode(data), data.to_owned())
+    };
     if let Some(index) = bytes.as_deref().and_then(|bytes| opened.find(app, name, bytes)) {
         // As `document.switch` does: a command left waiting belongs to the tab it started in.
         app.session.cancel();
@@ -666,7 +726,7 @@ fn open(app: &mut CadApp, ctx: &egui::Context, opened: &mut OpenedFiles, args: &
 /// `save`: the bound tab's bytes in `format`, or from protocol 4 its `layout` printed to PDF, or an
 /// Excel workbook or Word document of a table ([`office`]). The tab keeps its own path and title,
 /// so the user's Ctrl+S still saves where it did.
-fn save(app: &mut CadApp, ctx: &egui::Context, protocol: u32, args: &Value) -> Reply {
+fn save(app: &mut CadApp, ctx: &egui::Context, protocol: u32, args: &Value, inline: bool) -> Reply {
     let Some(format) = args.get("format").and_then(Value::as_str).filter(|format| SAVE_FORMATS.contains(format)) else {
         return bad_request("`format` must be one of dwg, dxf, pdf, png, svg, xlsx, docx.");
     };
@@ -691,7 +751,7 @@ fn save(app: &mut CadApp, ctx: &egui::Context, protocol: u32, args: &Value) -> R
         }
     };
     if office::FORMATS.contains(&format) {
-        return office::save(app, ctx, format, args, &stem);
+        return office::save(app, ctx, format, args, &stem, inline);
     }
     if office::has_content(args) {
         return bad_request("`title`, `text`, `columns` and `rows` need format xlsx or docx.");
@@ -708,14 +768,15 @@ fn save(app: &mut CadApp, ctx: &egui::Context, protocol: u32, args: &Value) -> R
     let Some(data) = value.as_object_mut().and_then(|object| object.remove("data")).and_then(|data| data.as_str().map(str::to_owned)) else {
         return Reply::refused(ErrorCode::Internal, "The drawing could not be written.");
     };
-    if value.get("bytes").and_then(Value::as_u64).is_some_and(|bytes| bytes > MAX_FILE_BYTES as u64) {
-        return bad_request("The drawing is larger than 50 MiB in this format.");
+    let bytes = value.get("bytes").and_then(Value::as_u64).unwrap_or_else(|| decoded_len(&data) as u64);
+    if let Some(refusal) = files::route_refusal(files::save_route(format, bytes, inline), "The drawing is larger than 50 MiB in this format.") {
+        return bad_request(refusal);
     }
     let name = format!("{stem}.{format}");
     if let Some(object) = value.as_object_mut() {
         object.insert("name".into(), json!(name));
     }
-    Reply::Done { result: text_result(&value), file: Some(SavedFile { name, data }) }
+    Reply::Done { result: text_result(&value), file: Some(SavedFile::inline(name, data)) }
 }
 
 /// Every text part of `reply` with local paths cut to their file names: the tabs' own paths

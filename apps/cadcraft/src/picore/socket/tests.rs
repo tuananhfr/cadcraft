@@ -25,6 +25,7 @@ fn fast() -> Timing {
         backoff_max: Duration::from_millis(400),
         idle: Duration::from_secs(10),
         ping: Duration::from_secs(10),
+        transfer: Duration::from_secs(10),
     }
 }
 
@@ -139,6 +140,7 @@ fn sends_hello_first() {
     assert_eq!(hello["name"], "PC-1");
     assert!(hello["canEdit"].is_boolean());
     assert_eq!(hello["receipts"], 1, "this app answers receipts");
+    assert_eq!(hello["files"], 1, "this app opens by link and saves by upload");
     assert_eq!(wait_for(&picore, |s| matches!(s, PicoreStatus::Connected { .. })), PicoreStatus::Connected { email_or_name: "PC-1".into() });
     // Before the first drain the socket thread knows no tab yet.
     assert_eq!(read_state(&mut socket), json!({"t": "state", "canEdit": false, "active": false, "view": null}));
@@ -701,14 +703,15 @@ fn hello_3_falls_back_to_2_then_1() {
     picore.protocol.store(PROTOCOL_3, Ordering::Release);
     picore.connect(&server, "t", "PC");
     let (mut socket, _) = accept(&listener);
-    assert_eq!(read_hello(&mut socket)["protocol"], 3);
+    let protocol_and_files = |hello: Value| (hello["protocol"].clone(), hello["receipts"].clone(), hello["files"].clone());
+    assert_eq!(protocol_and_files(read_hello(&mut socket)), (json!(3), json!(1), json!(1)));
     refuse_protocol(&mut socket);
     let (mut second, _) = accept(&listener);
-    assert_eq!(read_hello(&mut second)["protocol"], 2);
+    assert_eq!(protocol_and_files(read_hello(&mut second)), (json!(2), json!(1), json!(1)), "the fallback keeps receipts and files");
     assert_eq!(read_state(&mut second)["view"], Value::Null, "protocol 2 still reports the tab in view");
     refuse_protocol(&mut second);
     let (mut third, _) = accept(&listener);
-    assert_eq!(read_hello(&mut third)["protocol"], 1);
+    assert_eq!(protocol_and_files(read_hello(&mut third)), (json!(1), json!(1), json!(1)), "the fallback keeps receipts and files");
     drop(third);
     let (mut fourth, _) = accept(&listener);
     assert_eq!(read_hello(&mut fourth)["protocol"], 1, "it stays on protocol 1");

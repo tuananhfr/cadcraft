@@ -580,12 +580,23 @@ const GROUP_GAP: f32 = 8.0;
 const MIN_GROUP_WIDTH: f32 = 90.0;
 const COMPACT_WIDTH: f32 = 76.0;
 
-fn resolve(id: &str) -> crate::toolbars::Command {
+fn resolve(ctx: &egui::Context, id: &str) -> crate::toolbars::Command {
     let mut command = crate::toolbars::resolve(id);
     if let Some(spec) = cadcraft_engine::find_command(id) {
         command.label = spec.label.to_string();
     }
+    // A loaded customization file's button is named as the file names it.
+    if let Some(named) = crate::cui::loaded_name(ctx, id) {
+        command.label = named.label;
+        command.known = true;
+    }
     command
+}
+
+/// The image a loaded customization file gives the button `id`.
+fn file_image(app: &mut CadApp, ctx: &egui::Context, id: &str) -> Option<egui::TextureHandle> {
+    let named = crate::cui::loaded_name(ctx, id)?;
+    crate::cui::file_icon(app, ctx, &named.sha, &named.icon)
 }
 
 /// The icon a large or small ribbon button paints, drawing one for commands no tool bar has.
@@ -634,7 +645,7 @@ fn group_columns(ui: &egui::Ui, group: &RibbonGroup, reduced: bool) -> Vec<Colum
             .enumerate()
             .map(|(index, commands)| {
                 let width = commands.iter().fold(metrics.column_width, |width, id| {
-                    let command = resolve(id);
+                    let command = resolve(ui.ctx(), id);
                     if command.icon.is_some() {
                         return width;
                     }
@@ -652,7 +663,7 @@ fn group_columns(ui: &egui::Ui, group: &RibbonGroup, reduced: bool) -> Vec<Colum
         .enumerate()
         .map(|(index, id)| {
             // The label may wrap once, so the button needs its longest word or about half of it.
-            let text = label(&resolve(id));
+            let text = label(&resolve(ui.ctx(), id));
             let measure = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), crate::theme::small(), ui.visuals().text_color()).size().x;
             let word = text.split_whitespace().map(measure).fold(0.0f32, f32::max);
             let wanted = word.max(measure(&text) * 0.55) + 12.0;
@@ -671,7 +682,8 @@ fn group_columns(ui: &egui::Ui, group: &RibbonGroup, reduced: bool) -> Vec<Colum
         return columns;
     }
     columns.extend(rest.chunks(ROWS).enumerate().map(|(index, commands)| {
-        let width = commands.iter().fold(0.0f32, |width, id| width.max(SMALL_ICON + 6.0 + text_width(&resolve(id), font.clone()) + padding));
+        let width =
+            commands.iter().fold(0.0f32, |width, id| width.max(SMALL_ICON + 6.0 + text_width(&resolve(ui.ctx(), id), font.clone()) + padding));
         Column { width: width.ceil().min(MAX_TEXT_WIDTH), start: large + index * ROWS, len: commands.len(), style: ButtonStyle::Small }
     }));
     columns
@@ -815,9 +827,11 @@ fn expanded_group(app: &mut CadApp, ui: &mut egui::Ui, tab: &RibbonTab, group: &
 /// A group squeezed out of the ribbon's width: one large button named after it, listing its commands.
 fn collapsed_group(app: &mut CadApp, ui: &mut egui::Ui, tab: &RibbonTab, group: &RibbonGroup, rect: egui::Rect) {
     let metrics = metrics(app.ws.effective.layout.density);
-    let icon = group.commands.iter().find_map(|id| tile_icon(id, &resolve(id)));
+    let icon = group.commands.iter().find_map(|id| tile_icon(id, &resolve(ui.ctx(), id)));
+    let image = if icon.is_none() { group.commands.iter().find_map(|id| file_image(app, ui.ctx(), id)) } else { None };
     let name = group_label(tab, group);
-    let response = tile(ui, icon, name, vec2(rect.width(), metrics.columns_height), true, large_icon(app.ws.effective.layout.density));
+    let response =
+        tile(ui, icon, image.as_ref(), name, vec2(rect.width(), metrics.columns_height), true, large_icon(app.ws.effective.layout.density));
     // Painted rather than typed: the UI fonts have no small down-pointing triangle.
     let chevron = egui::Rect::from_center_size(egui::pos2(response.rect.center().x, response.rect.bottom() - 6.0), vec2(10.0, 10.0));
     crate::icons::paint(ui.painter(), chevron, crate::icons::Icon::ChevronDown, !ui.is_enabled());
@@ -831,7 +845,15 @@ fn collapsed_group(app: &mut CadApp, ui: &mut egui::Ui, tab: &RibbonTab, group: 
 }
 
 /// A ribbon button painted by hand: a large icon over a two-line label, or a small icon beside one.
-fn tile(ui: &mut egui::Ui, icon: Option<crate::icons::Icon>, text: &str, size: egui::Vec2, large: bool, icon_side: f32) -> egui::Response {
+fn tile(
+    ui: &mut egui::Ui,
+    icon: Option<crate::icons::Icon>,
+    image: Option<&egui::TextureHandle>,
+    text: &str,
+    size: egui::Vec2,
+    large: bool,
+    icon_side: f32,
+) -> egui::Response {
     let t = Tokens::get();
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let enabled = ui.is_enabled();
@@ -841,10 +863,18 @@ fn tile(ui: &mut egui::Ui, icon: Option<crate::icons::Icon>, text: &str, size: e
         painter.rect_filled(rect, 3.0, fill);
     }
     let color = if enabled { t.text } else { t.text_faint.gamma_multiply(0.55) };
-    let paint_icon = |icon_rect: egui::Rect| match icon {
-        Some(icon) => crate::icons::paint(painter, icon_rect, icon, !enabled),
+    let paint_icon = |icon_rect: egui::Rect| match (image, icon) {
+        // A customization file's image, at its own size when it fits.
+        (Some(texture), _) => {
+            let size = texture.size_vec2();
+            let scale = (icon_rect.width() / size.x.max(1.0)).min(icon_rect.height() / size.y.max(1.0)).min(1.0);
+            let shown = egui::Rect::from_center_size(icon_rect.center(), size * scale);
+            let tint = if enabled { egui::Color32::WHITE } else { egui::Color32::from_white_alpha(110) };
+            painter.image(texture.id(), shown, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), tint);
+        }
+        (None, Some(icon)) => crate::icons::paint(painter, icon_rect, icon, !enabled),
         // Commands a host adds without an icon still get a square of the same weight.
-        None => {
+        (None, None) => {
             painter.rect_stroke(icon_rect.shrink(icon_rect.width() * 0.12), 3.0, egui::Stroke::new(1.2, color), egui::StrokeKind::Inside);
             let initial: String = text.chars().find(|ch| ch.is_alphanumeric()).into_iter().collect();
             painter.text(icon_rect.center(), egui::Align2::CENTER_CENTER, initial, egui::FontId::proportional(icon_rect.height() * 0.5), color);
@@ -887,9 +917,12 @@ enum ButtonStyle {
 fn button(app: &mut CadApp, ui: &mut egui::Ui, tab: &RibbonTab, group: &RibbonGroup, id: &str, style: ButtonStyle) {
     let metrics = metrics(app.ws.effective.layout.density);
     ui.push_id(id, |ui| {
-        let command = resolve(id);
+        let command = resolve(ui.ctx(), id);
         let label = label(&command);
-        let enabled = command.known && cadcraft_engine::find_command(id).is_none_or(|spec| (spec.enabled)(&app.session).is_ok());
+        let image = file_image(app, ui.ctx(), id);
+        // A customization file's macro that does not run shows greyed with its name.
+        let runs = !id.starts_with(crate::cui::UNSUPPORTED);
+        let enabled = runs && command.known && cadcraft_engine::find_command(id).is_none_or(|spec| (spec.enabled)(&app.session).is_ok());
         let response = ui
             .add_enabled_ui(enabled, |ui| {
                 if let ButtonStyle::Large | ButtonStyle::Small = style {
@@ -897,7 +930,7 @@ fn button(app: &mut CadApp, ui: &mut egui::Ui, tab: &RibbonTab, group: &RibbonGr
                     // Inside a group column the button fills it; in a menu it keeps a readable row width.
                     let width = if large || ui.available_width() < MENU_ROW_WIDTH * 2.0 { ui.available_width().max(1.0) } else { MENU_ROW_WIDTH };
                     let height = if large { metrics.columns_height } else { metrics.button_height };
-                    tile(ui, tile_icon(id, &command), &label, vec2(width, height), large, large_icon(app.ws.effective.layout.density))
+                    tile(ui, tile_icon(id, &command), image.as_ref(), &label, vec2(width, height), large, large_icon(app.ws.effective.layout.density))
                         .on_hover_text(label.as_str())
                 } else if matches!(style, ButtonStyle::Compact | ButtonStyle::Expanded)
                     && let Some(icon) = command.icon
@@ -923,7 +956,9 @@ fn button(app: &mut CadApp, ui: &mut egui::Ui, tab: &RibbonTab, group: &RibbonGr
                 }
             })
             .inner;
-        let response = if command.known {
+        let response = if !runs {
+            response.on_disabled_hover_text(crate::tl!("This menu item's macro does not run in UbotCAD."))
+        } else if command.known {
             response.on_disabled_hover_text(label.as_str())
         } else {
             response.on_disabled_hover_text(crate::toolbars::placeholder_reason(&command))

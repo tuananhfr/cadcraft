@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::*;
-use crate::cmd::clipboard::xlsx_write::zip_stored;
+use crate::cmd::clipboard::xlsx_write::{zip_stored, zip_stored_bytes};
 
 const MENU_GROUP: &str = r#"<?xml version="1.0"?>
 <MenuGroup Name="LPCTOOLS" DisplayName="LPC Tools">
@@ -33,7 +33,7 @@ const POP_MENUS: &str = r#"<?xml version="1.0"?>
 
 const TOOLBARS: &str = r#"<?xml version="1.0"?>
 <ToolbarRoot>
-  <Toolbar UID="T1"><Name>LPC</Name>
+  <Toolbar ToolbarOrient="floating" ToolbarVisible="show" xval="200" yval="150" UID="T1"><Name>LPC</Name>
     <ToolbarButton UID="B1"><Name>Vẽ 2 nét</Name><MenuItem><MacroRef MenuMacroID="M_LINE" /></MenuItem></ToolbarButton>
     <ToolbarButton IsSeparator="true" UID="B2" />
     <ToolbarButton UID="B3"><Name>Missing</Name><MenuItem><MacroRef MenuMacroID="M_NONE" /></MenuItem></ToolbarButton>
@@ -89,6 +89,7 @@ fn a_cuix_gives_menus_toolbars_and_shortcuts() {
     assert_eq!(items.len(), 2, "a submenu that opens itself is not followed");
     let bar = &g.toolbars[0];
     assert_eq!(bar.label, "LPC");
+    assert_eq!(bar.place, Some(BarPlace { dock: "floating".into(), shown: true, x: 200, y: 150 }));
     assert_eq!(action(&bar.items, "Vẽ 2 nét"), Action::Typed("_LINE 0,0 10,0  ".into()));
     assert!(matches!(action(&bar.items, "Missing"), Action::Unsupported(_)));
     assert_eq!(g.shortcuts.len(), 1);
@@ -193,6 +194,9 @@ fn lpc_structural_apps_cuix() {
     for command in ["\"TKT\"", "\"VD\""] {
         assert!(menu.contains(command), "{command} in {menu}");
     }
+    eprintln!("images {:?}", g.images.iter().map(|(k, v)| (k, v.len())).collect::<Vec<_>>());
+    eprintln!("toolbars {}", serde_json::to_string(&g.toolbars).unwrap());
+    assert!(!g.images.is_empty(), "its tool bar buttons carry their bitmaps");
 }
 
 /// A submenu opened from hundreds of places on every level would multiply; deep XML would
@@ -215,4 +219,148 @@ fn multiplying_menus_and_deep_xml_are_bounded() {
     assert!(count(&g.menus[0].items) <= MAX_TOTAL_ITEMS);
     let deep = format!("{}{}", "<a>".repeat(100_000), "</a>".repeat(100_000));
     assert!(parse(&zip_stored(&[("MenuGroup.cui", &deep)])).unwrap_err().contains("nested deeper"));
+}
+
+const FLYOUT_MACROS: &str = r#"<?xml version="1.0"?>
+<MenuGroup Name="FLY">
+  <MacroGroup Name="M">
+    <MenuMacro UID="M_A"><Macro type="Any"><Name>A</Name><Command>^C^CLINE</Command><SmallImage Name="RCDATA_16_LINE" /><LargeImage Name="Images\a32.BMP" /></Macro></MenuMacro>
+    <MenuMacro UID="M_B"><Macro type="Any"><Name>B</Name><Command>^C^CCIRCLE</Command><SmallImage Name="b.png" /></Macro></MenuMacro>
+    <MenuMacro UID="M_C"><Macro type="Any"><Name>C</Name><Command>^C^CARC</Command><SmallImage Name="missing.bmp" /></Macro></MenuMacro>
+    <MenuMacro UID="M_D"><Macro type="Any"><Name>D</Name><Command>^C^CPLINE</Command><SmallImage Name="big.bmp" /></Macro></MenuMacro>
+  </MacroGroup>
+</MenuGroup>"#;
+
+const FLYOUT_BARS: &str = r#"<?xml version="1.0"?>
+<ToolbarRoot>
+  <Toolbar UID="T_MAIN"><Alias>Main</Alias><Name>Main</Name>
+    <ToolbarButton UID="B_A"><Name>Line</Name><MenuItem><MacroRef MenuMacroID="M_A" /></MenuItem></ToolbarButton>
+    <ToolbarFlyout UID="F_1" ShowOwnIcon="false"><Name>Vẽ</Name><ToolbarReference ToolbarID="DRAW" /></ToolbarFlyout>
+    <ToolbarFlyout UID="F_2" ToolbarRef="Nowhere"><Name>Lost</Name></ToolbarFlyout>
+  </Toolbar>
+  <Toolbar UID="T_DRAW" ToolbarVisible="hide"><Alias>Draw</Alias><Name>Draw</Name>
+    <ToolbarButton UID="B_B"><Name>Circle</Name><MenuItem><MacroRef MenuMacroID="M_B" /></MenuItem></ToolbarButton>
+    <ToolbarButton IsSeparator="true" UID="B_S" />
+    <ToolbarButton UID="B_C"><Name>Arc</Name><MenuItem><MacroRef MenuMacroID="M_C" /></MenuItem></ToolbarButton>
+    <ToolbarButton UID="B_D"><Name>Pline</Name><MenuItem><MacroRef MenuMacroID="M_D" /></MenuItem></ToolbarButton>
+    <ToolbarFlyout UID="F_3"><Name>Back</Name><ToolbarReference>T_MAIN</ToolbarReference></ToolbarFlyout>
+  </Toolbar>
+</ToolbarRoot>"#;
+
+fn icon_of(item: &Item) -> &str {
+    match item {
+        Item::Action { icon, .. } => icon,
+        _ => "",
+    }
+}
+
+/// V3-CU-01: a button shows the image the file holds for its macro (the small one, else the
+/// large one; AutoCAD's own RCDATA images and images the file lacks leave it without), and a
+/// flyout opens the buttons of the tool bar it names, by id or alias, one level deep.
+#[test]
+fn tool_bar_buttons_get_their_images_and_flyouts_their_buttons() {
+    let big = vec![b'B'; MAX_IMAGE + 1];
+    let file = zip_stored_bytes(&[
+        ("MenuGroup.cui", FLYOUT_MACROS.as_bytes()),
+        ("ToolbarRoot.cui", FLYOUT_BARS.as_bytes()),
+        ("Images/A32.bmp", b"BM a32"),
+        ("B.PNG", b"\x89PNG b"),
+        ("big.bmp", &big),
+    ]);
+    let g = parse(&file).unwrap();
+    assert_eq!(g.images.keys().map(String::as_str).collect::<Vec<_>>(), ["a32.bmp", "b.png"], "an image too large is left out");
+    assert_eq!(g.images["a32.bmp"], b"BM a32");
+    let main = &g.toolbars[0].items;
+    assert_eq!(icon_of(&main[0]), "a32.bmp", "the large image when the small one is AutoCAD's own");
+    let Item::Sub { label, items } = &main[1] else { panic!("{main:?}") };
+    assert_eq!(label, "Vẽ");
+    assert_eq!(items.len(), 4, "separators are left out of a flyout: {items:?}");
+    assert_eq!(action(items, "Circle"), Action::Command("CIRCLE".into()));
+    assert_eq!(icon_of(&items[0]), "b.png");
+    assert_eq!(icon_of(&items[1]), "", "an image the file lacks");
+    assert!(matches!(action(items, "Back"), Action::Unsupported(why) if why.contains("inside a flyout")));
+    assert!(matches!(action(main, "Lost"), Action::Unsupported(why) if why.contains("nowhere")));
+    let Some(Item::Sub { items: back, .. }) = g.toolbars[1].items.last() else { panic!("{:?}", g.toolbars[1]) };
+    assert_eq!(action(back, "Line"), Action::Command("LINE".into()), "a flyout by the tool bar's id");
+    let json = serde_json::to_string(&g).unwrap();
+    assert!(!json.contains("BM a32"), "image bytes stay out of the report");
+}
+
+/// A file of many flyouts that each open a long tool bar stays bounded.
+#[test]
+fn many_flyouts_stay_bounded() {
+    let mut bars = String::from(r#"<ToolbarRoot><Toolbar UID="LONG"><Name>Long</Name>"#);
+    for i in 0..500 {
+        bars.push_str(&format!(r#"<ToolbarButton UID="L{i}"><Name>b{i}</Name></ToolbarButton>"#));
+    }
+    bars.push_str("</Toolbar>");
+    for t in 0..20 {
+        bars.push_str(&format!(r#"<Toolbar UID="F{t}"><Name>F{t}</Name>"#));
+        for i in 0..500 {
+            bars.push_str(&format!(r#"<ToolbarFlyout UID="X{t}_{i}"><ToolbarReference ToolbarID="LONG" /></ToolbarFlyout>"#));
+        }
+        bars.push_str("</Toolbar>");
+    }
+    bars.push_str("</ToolbarRoot>");
+    let g = parse(&zip_stored(&[("MenuGroup.cui", MENU_GROUP), ("ToolbarRoot.cui", &bars)])).unwrap();
+    fn count(items: &[Item]) -> usize {
+        items.iter().map(|i| 1 + if let Item::Sub { items, .. } = i { count(items) } else { 0 }).sum()
+    }
+    assert!(g.toolbars.iter().map(|b| count(&b.items)).sum::<usize>() <= MAX_TOTAL_ITEMS + g.toolbars.len());
+}
+
+const RIBBON: &str = r#"<?xml version="1.0"?>
+<RibbonRoot>
+  <RibbonPanelSourceCollection>
+    <RibbonPanelSource UID="P_STEEL" Text="Steel"><Name>Thép</Name>
+      <RibbonRow UID="R1">
+        <RibbonCommandButton UID="C1" Text="Thống kê" ButtonStyle="LargeWithText" MenuMacroID="M_TKT" />
+        <RibbonRowPanel UID="RP1">
+          <RibbonRow UID="R2"><RibbonCommandButton UID="C2" Text="" ButtonStyle="SmallWithText" MenuMacroID="M_CIRCLE" /></RibbonRow>
+          <RibbonRow UID="R3"><RibbonSeparator UID="S1" /><RibbonCommandButton UID="C3" Text="Gone" MenuMacroID="M_NONE" /></RibbonRow>
+        </RibbonRowPanel>
+        <RibbonSplitButton UID="SB" Text="Vẽ">
+          <RibbonCommandButton UID="C4" Text="Hai nét" MenuMacroID="M_LINE" />
+          <RibbonCommandButton UID="C5" Text="LISP" MenuMacroID="M_LISP" />
+        </RibbonSplitButton>
+      </RibbonRow>
+      <RibbonPanelBreak UID="B1" />
+      <RibbonRow UID="R4"><RibbonCommandButton UID="C6" Text="Slide-out" MenuMacroID="M_TKT" /></RibbonRow>
+    </RibbonPanelSource>
+    <RibbonPanelSource UID="P_ORPHAN" Text="Orphan"><RibbonRow><RibbonCommandButton UID="C7" MenuMacroID="M_TKT" /></RibbonRow></RibbonPanelSource>
+    <RibbonPanelSource UID="P_EMPTY" Text="Empty"><RibbonRow /></RibbonPanelSource>
+  </RibbonPanelSourceCollection>
+  <RibbonTabSourceCollection>
+    <RibbonTabSource Text="LPC" UID="T1"><Name>LPC Tools</Name>
+      <RibbonPanelSourceReference UID="X1" PanelId="P_STEEL" />
+      <RibbonPanelSourceReference UID="X2" PanelId="P_MISSING" />
+      <RibbonPanelSourceReference UID="X3" PanelId="P_EMPTY" />
+    </RibbonTabSource>
+    <RibbonTabSource Text="Nothing" UID="T2"><RibbonPanelSourceReference UID="X4" PanelId="P_EMPTY" /></RibbonTabSource>
+  </RibbonTabSourceCollection>
+</RibbonRoot>"#;
+
+/// V3-CU-01: a ribbon tab holds the panels it references, each panel its buttons in order with
+/// the leading large ones counted; a split button is a submenu; empty and unreferenced panels
+/// and tabs left without panels are not shown.
+#[test]
+fn ribbon_tabs_read_their_panels_and_buttons() {
+    let g = parse(&zip_stored(&[("MenuGroup.cui", MENU_GROUP), ("RibbonRoot.cui", RIBBON)])).unwrap();
+    assert_eq!(g.ribbon.len(), 1, "{:?}", g.ribbon);
+    let tab = &g.ribbon[0];
+    assert_eq!(tab.label, "LPC Tools");
+    assert_eq!(tab.panels.len(), 1, "a missing or empty panel is left out");
+    let panel = &tab.panels[0];
+    assert_eq!((panel.label.as_str(), panel.large), ("Thép", 1));
+    let items = &panel.items;
+    assert_eq!(action(items, "Thống kê"), Action::Command("TKT".into()));
+    assert_eq!(action(items, "Circle"), Action::Command("circle".into()), "no text: the macro's name");
+    assert!(matches!(items.get(2), Some(Item::Separator)));
+    assert!(matches!(action(items, "Gone"), Action::Unsupported(_)));
+    let Some(Item::Sub { label, items: split }) = items.get(4) else { panic!("{items:?}") };
+    assert_eq!(label, "Vẽ");
+    assert_eq!(action(split, "Hai nét"), Action::Typed("_LINE 0,0 10,0  ".into()));
+    assert!(matches!(action(split, "LISP"), Action::Unsupported(_)));
+    assert_eq!(action(items, "Slide-out"), Action::Command("TKT".into()), "the slide-out part follows the panel");
+    assert_eq!(items.len(), 6);
 }
