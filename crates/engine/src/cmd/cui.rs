@@ -18,7 +18,7 @@
 //! cap), XML with a document type declaration (where external entities live) is refused, and the
 //! element count and menu depth are bounded.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -44,6 +44,10 @@ const MAX_ITEMS: usize = 500;
 const MAX_TOTAL_ITEMS: usize = 20_000;
 /// Deepest XML element nesting read.
 const MAX_XML_DEPTH: usize = 128;
+/// Largest button image read (a 32×32 bitmap is 4 kB).
+pub const MAX_IMAGE: usize = 256 << 10;
+/// Most button images read from one file.
+const MAX_IMAGES: usize = 1_000;
 
 /// What a menu item or tool bar button does.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -66,7 +70,12 @@ pub enum Item {
         action: Action,
         #[serde(skip_serializing_if = "String::is_empty")]
         help: String,
+        /// The button image: a key of [`Group::images`] (empty when the file has none for it;
+        /// AutoCAD's own `RCDATA_…` images are not in the file).
+        #[serde(skip_serializing_if = "String::is_empty")]
+        icon: String,
     },
+    /// A submenu; on a tool bar, a flyout (the buttons of the tool bar it names).
     Sub {
         label: String,
         items: Vec<Item>,
@@ -131,6 +140,10 @@ pub struct Group {
     /// Macros counted, and those that do not run with why ("label: reason").
     pub macros: usize,
     pub unsupported: Vec<String>,
+    /// The button images the file holds, by [`image_key`] (BMP or PNG bytes as stored, each at
+    /// most [`MAX_IMAGE`]; the UI decodes them).
+    #[serde(skip)]
+    pub images: BTreeMap<String, Vec<u8>>,
 }
 
 /// The loaded customization files, in load order.
@@ -262,25 +275,67 @@ pub fn parse(bytes: &[u8]) -> std::result::Result<Group, String> {
     if bytes.len() > MAX_FILE {
         return Err(format!("the customization file is larger than {} MB", MAX_FILE >> 20));
     }
-    let roots: Vec<Node> = if bytes.starts_with(b"PK") {
-        let zip = Zip::open(bytes).map_err(|_| "not a customization file (.cuix): its ZIP directory can't be read".to_string())?;
-        if zip.names().count() > MAX_PARTS {
-            return Err(format!("the customization file has more than {MAX_PARTS} parts"));
+    if !bytes.starts_with(b"PK") {
+        // A .cui names images kept beside it; only a .cuix carries them.
+        return Ok(read_group(&[xml(bytes, "the .cui file")?], &|_| false));
+    }
+    let zip = Zip::open(bytes).map_err(|_| "not a customization file (.cuix): its ZIP directory can't be read".to_string())?;
+    if zip.names().count() > MAX_PARTS {
+        return Err(format!("the customization file has more than {MAX_PARTS} parts"));
+    }
+    let mut roots = Vec::new();
+    for part in PARTS {
+        if let Some(b) = zip.read_at_most(part, MAX_PART)? {
+            roots.push(xml(&b, part)?);
         }
-        let mut roots = Vec::new();
-        for part in PARTS {
-            if let Some(b) = zip.read_at_most(part, MAX_PART)? {
-                roots.push(xml(&b, part)?);
-            }
+    }
+    if roots.is_empty() {
+        return Err("not a customization file (.cuix): it has no MenuGroup.cui".into());
+    }
+    let stored: HashMap<String, String> = zip
+        .names()
+        .filter(|n| {
+            let n = n.to_ascii_lowercase();
+            n.ends_with(".bmp") || n.ends_with(".png")
+        })
+        .map(|n| (image_key(n), n.to_string()))
+        .collect();
+    let mut g = read_group(&roots, &|name| stored.contains_key(&image_key(name)));
+    let mut wanted = Vec::new();
+    for m in g.menus.iter().chain(&g.toolbars) {
+        icon_keys(&m.items, &mut wanted);
+    }
+    for key in wanted {
+        if g.images.len() >= MAX_IMAGES {
+            break;
         }
-        if roots.is_empty() {
-            return Err("not a customization file (.cuix): it has no MenuGroup.cui".into());
+        if g.images.contains_key(&key) {
+            continue;
         }
-        roots
-    } else {
-        vec![xml(bytes, "the .cui file")?]
-    };
-    Ok(read_group(&roots))
+        // An image too large or damaged leaves its button with its initials.
+        if let Some(entry) = stored.get(&key)
+            && let Ok(Some(b)) = zip.read_at_most(entry, MAX_IMAGE)
+        {
+            g.images.insert(key, b);
+        }
+    }
+    Ok(g)
+}
+
+/// How an image is looked up: its file name (no folder), lower case. A macro names
+/// `TKT.png`; the file may hold `Images/tkt.PNG`.
+pub fn image_key(name: &str) -> String {
+    name.trim().rsplit(['/', '\\']).next().unwrap_or_default().to_lowercase()
+}
+
+fn icon_keys(items: &[Item], out: &mut Vec<String>) {
+    for i in items {
+        match i {
+            Item::Action { icon, .. } if !icon.is_empty() => out.push(icon.clone()),
+            Item::Sub { items, .. } => icon_keys(items, out),
+            _ => {}
+        }
+    }
 }
 
 fn xml(bytes: &[u8], part: &str) -> std::result::Result<Node, String> {
@@ -359,9 +414,67 @@ struct Macro {
     name: String,
     help: String,
     action: Action,
+    icon: String,
 }
 
-fn read_group(roots: &[Node]) -> Group {
+/// Attributes of a flyout that say how it looks, not which tool bar it opens.
+const FLYOUT_LOOKS: [&str; 9] = ["UID", "IsSeparator", "ToolbarOrient", "ToolbarVisible", "xval", "yval", "rows", "ShowOwnIcon", "xlate"];
+
+/// The names a tool bar answers to: its id, aliases and name (lower case).
+fn bar_keys(tb: &Node) -> Vec<String> {
+    let mut keys: Vec<String> = tb.attr("UID").into_iter().map(str::to_string).collect();
+    keys.extend(tb.children("Alias").map(|a| a.text.clone()));
+    keys.push(text_of(tb, "Name"));
+    keys.into_iter().map(|k| k.trim().to_lowercase()).filter(|k| !k.is_empty()).collect()
+}
+
+/// What a flyout may name its tool bar by: the values of its attributes and of its child
+/// elements other than its name and macro (lower case).
+fn flyout_refs(k: &Node) -> Vec<String> {
+    let mut refs: Vec<String> = k.attrs.iter().filter(|(a, _)| !FLYOUT_LOOKS.contains(&a.as_str())).map(|(_, v)| v.clone()).collect();
+    for c in k.kids.iter().filter(|c| !matches!(c.name.as_str(), "Name" | "ModifiedRev" | "Revision" | "MenuItem")) {
+        refs.extend(c.attrs.iter().filter(|(a, _)| !FLYOUT_LOOKS.contains(&a.as_str())).map(|(_, v)| v.clone()));
+        refs.push(c.text.clone());
+    }
+    refs.into_iter().map(|r| r.trim().to_lowercase()).filter(|r| !r.is_empty()).collect()
+}
+
+/// The buttons of tool bar `tb`. A flyout becomes a [`Item::Sub`] of the buttons of the tool bar
+/// it names (one level: a flyout inside a flyout does not run).
+fn bar_items(tb: &Node, bars: &[&Node], item_of: &dyn Fn(&Node, String) -> Item, nested: bool, budget: &mut usize) -> Vec<Item> {
+    let mut items = Vec::new();
+    for k in &tb.kids {
+        if items.len() >= MAX_ITEMS || *budget == 0 {
+            break;
+        }
+        let item = match k.name.as_str() {
+            "ToolbarButton" if k.on("IsSeparator") => Item::Separator,
+            "ToolbarButton" => item_of(k, text_of(k, "Name")),
+            "ToolbarFlyout" => {
+                let own = label(&text_of(k, "Name"));
+                let refs = flyout_refs(k);
+                let target = bars.iter().copied().find(|tb| bar_keys(tb).iter().any(|key| refs.contains(key)));
+                let shown = match target {
+                    _ if nested => Err("a flyout inside a flyout is not shown".to_string()),
+                    None => Err(format!("its tool bar {} is not in this file", refs.first().map(String::as_str).unwrap_or("(unnamed)"))),
+                    Some(target) => {
+                        let items: Vec<Item> =
+                            bar_items(target, bars, item_of, true, budget).into_iter().filter(|i| !matches!(i, Item::Separator)).collect();
+                        let name = if own.is_empty() { label(&text_of(target, "Name")) } else { own.clone() };
+                        if items.is_empty() { Err("its tool bar has no buttons".to_string()) } else { Ok(Item::Sub { label: name, items }) }
+                    }
+                };
+                shown.unwrap_or_else(|why| Item::Action { label: own, action: Action::Unsupported(why), help: String::new(), icon: String::new() })
+            }
+            _ => continue,
+        };
+        *budget = budget.saturating_sub(1);
+        items.push(item);
+    }
+    items
+}
+
+fn read_group(roots: &[Node], has_image: &dyn Fn(&str) -> bool) -> Group {
     let mut g = Group::default();
     if let Some(mg) = find_all(roots, "MenuGroup").first() {
         g.name = mg.attr("Name").unwrap_or_default().trim().to_string();
@@ -384,18 +497,29 @@ fn read_group(roots: &[Node]) -> Group {
             g.unsupported.push(format!("{}: {why}", if name.is_empty() { &id } else { &name }));
         }
         g.macros += 1;
-        macros.insert(id, Macro { name, help: text_of(m, "HelpString"), action });
+        // The small image first (tool bars draw 16 px); the large one when only it is in the file.
+        let icon = ["SmallImage", "LargeImage"]
+            .iter()
+            .filter_map(|k| m.child(k).and_then(|i| i.attr("Name")))
+            .find(|n| has_image(n))
+            .map(image_key)
+            .unwrap_or_default();
+        macros.insert(id, Macro { name, help: text_of(m, "HelpString"), action, icon });
     }
     let item_of = |n: &Node, own_label: String| -> Item {
         let id = n.child("MenuItem").and_then(|mi| mi.child("MacroRef")).and_then(|r| r.attr("MenuMacroID")).unwrap_or_default();
         match macros.get(id) {
-            Some(m) => {
-                Item::Action { label: label(if own_label.is_empty() { &m.name } else { &own_label }), action: m.action.clone(), help: m.help.clone() }
-            }
+            Some(m) => Item::Action {
+                label: label(if own_label.is_empty() { &m.name } else { &own_label }),
+                action: m.action.clone(),
+                help: m.help.clone(),
+                icon: m.icon.clone(),
+            },
             None => Item::Action {
                 label: label(&own_label),
                 action: Action::Unsupported(format!("its macro {id} is not in the file")),
                 help: String::new(),
+                icon: String::new(),
             },
         }
     };
@@ -454,23 +578,10 @@ fn read_group(roots: &[Node]) -> Group {
         g.menus.push(Menu { label: label(&text_of(p, "Name")), items: menu_items(p, &by_uid, &item_of, &mut seen, 1, &mut budget), place: None });
     }
     // Tool bars.
-    for tb in find_all(roots, "Toolbar") {
-        let mut items = Vec::new();
-        for k in &tb.kids {
-            if items.len() >= MAX_ITEMS {
-                break;
-            }
-            match k.name.as_str() {
-                "ToolbarButton" if k.on("IsSeparator") => items.push(Item::Separator),
-                "ToolbarButton" => items.push(item_of(k, text_of(k, "Name"))),
-                "ToolbarFlyout" => items.push(Item::Action {
-                    label: label(&text_of(k, "Name")),
-                    action: Action::Unsupported("tool bar flyouts are not shown yet".into()),
-                    help: String::new(),
-                }),
-                _ => {}
-            }
-        }
+    let bars = find_all(roots, "Toolbar");
+    let mut budget = MAX_TOTAL_ITEMS;
+    for &tb in &bars {
+        let items = bar_items(tb, &bars, &item_of, false, &mut budget);
         g.toolbars.push(Menu { label: label(&text_of(tb, "Name")), items, place: Some(BarPlace::of(tb)) });
     }
     // Keyboard shortcuts: listed, not assigned.

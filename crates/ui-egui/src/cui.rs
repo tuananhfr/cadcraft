@@ -20,6 +20,9 @@ pub const RUN_COMMAND: &str = "cui.cmd:";
 pub const RUN_TYPED: &str = "cui.typed:";
 /// A greyed item: its macro does not run in UbotCAD.
 pub const UNSUPPORTED: &str = "cui.unsupported";
+/// A tool bar flyout, `cui.flyout:<n>` (the n-th item of its tool bar): it opens the buttons of
+/// the tool bar it names.
+pub const FLYOUT: &str = "cui.flyout:";
 
 /// CUILOAD's picker.
 pub const CUI_FILE: FileKind = FileKind { label: "Customization Files (CUIX, CUI)", extensions: &["cuix", "cui"] };
@@ -80,28 +83,85 @@ pub fn bar_loaded(app: &CadApp, id: &str) -> bool {
     !id.starts_with(BAR_PREFIX) || bar_of(app, id).is_some()
 }
 
-/// The buttons of a loaded tool bar: what each runs (as menu items run it), separators left out.
-fn bar_buttons(bar: &Menu) -> Vec<(String, String)> {
-    bar.items
-        .iter()
-        .filter_map(|item| match item {
-            Item::Action { label, action, .. } => {
-                let id = match action {
-                    Action::Command(name) => format!("{RUN_COMMAND}{name}"),
-                    Action::Typed(line) => format!("{RUN_TYPED}{line}"),
-                    Action::Unsupported(_) => UNSUPPORTED.to_string(),
-                };
-                let id = if id.chars().count() > MAX_BUTTON_ID { UNSUPPORTED.to_string() } else { id };
-                Some((id, label.clone()))
-            }
-            Item::Sub { .. } | Item::Separator => None,
-        })
-        .collect()
+/// One button of a loaded tool bar or flyout.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Button {
+    /// What it runs (as a menu item runs it), [`UNSUPPORTED`], or a [`FLYOUT`].
+    pub id: String,
+    pub label: String,
+    /// Its image in the file's [`Group::images`](cadcraft_engine::cmd::cui::Group), or empty.
+    pub icon: String,
+    pub help: String,
+}
+
+fn button_of(item: &Item, index: usize) -> Option<Button> {
+    match item {
+        Item::Action { label, action, icon, help } => {
+            let id = match action {
+                Action::Command(name) => format!("{RUN_COMMAND}{name}"),
+                Action::Typed(line) => format!("{RUN_TYPED}{line}"),
+                Action::Unsupported(_) => UNSUPPORTED.to_string(),
+            };
+            let id = if id.chars().count() > MAX_BUTTON_ID { UNSUPPORTED.to_string() } else { id };
+            Some(Button { id, label: label.clone(), icon: icon.clone(), help: help.clone() })
+        }
+        // A flyout looks like its first button until one is chosen.
+        Item::Sub { label, items } => Some(Button {
+            id: format!("{FLYOUT}{index}"),
+            label: label.clone(),
+            icon: items.iter().find_map(|i| if let Item::Action { icon, .. } = i { Some(icon.clone()) } else { None }).unwrap_or_default(),
+            help: String::new(),
+        }),
+        Item::Separator => None,
+    }
+}
+
+/// The buttons of a loaded tool bar, separators left out.
+fn bar_buttons(bar: &Menu) -> Vec<Button> {
+    bar.items.iter().enumerate().filter_map(|(index, item)| button_of(item, index)).collect()
+}
+
+/// The buttons of a loaded tool bar, in the order of its profile commands (`None` for any other bar).
+pub fn bar_button_list(app: &CadApp, id: &str) -> Option<Vec<Button>> {
+    bar_of(app, id).map(|(_, bar)| bar_buttons(bar))
 }
 
 /// The labels of a loaded tool bar's buttons, in the order of its profile commands.
 pub fn bar_labels(app: &CadApp, id: &str) -> Option<Vec<String>> {
-    bar_of(app, id).map(|(_, bar)| bar_buttons(bar).into_iter().map(|(_, label)| label).collect())
+    bar_button_list(app, id).map(|buttons| buttons.into_iter().map(|b| b.label).collect())
+}
+
+/// The buttons the flyout `flyout` (`cui.flyout:<n>`) of tool bar `bar_id` opens.
+pub fn flyout_buttons(app: &CadApp, bar_id: &str, flyout: &str) -> Vec<Button> {
+    let index = flyout.strip_prefix(FLYOUT).and_then(|n| n.parse::<usize>().ok());
+    let Some((_, bar)) = bar_of(app, bar_id) else { return Vec::new() };
+    match index.and_then(|n| bar.items.get(n)) {
+        Some(Item::Sub { items, .. }) => items.iter().filter_map(|item| button_of(item, usize::MAX)).filter(|b| !b.id.starts_with(FLYOUT)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Most decoded button images kept.
+const MAX_ICONS: usize = 2_000;
+
+/// The texture of image `icon` of the file that holds tool bar `bar_id`, decoded once per file
+/// version; `None` when it has none or it does not decode.
+pub fn icon_texture(app: &mut CadApp, ctx: &egui::Context, bar_id: &str, icon: &str) -> Option<egui::TextureHandle> {
+    if icon.is_empty() {
+        return None;
+    }
+    let (g, _) = bar_of(app, bar_id)?;
+    let key = format!("{}:{icon}", g.sha256);
+    if let Some(held) = app.cui_icons.get(&key) {
+        return held.clone();
+    }
+    let decoded = g.images.get(icon).and_then(|bytes| crate::cui_icon::decode(bytes));
+    let texture = decoded.map(|image| ctx.load_texture(format!("cui-icon-{key}"), image, egui::TextureOptions::LINEAR));
+    if app.cui_icons.len() >= MAX_ICONS {
+        app.cui_icons.clear();
+    }
+    app.cui_icons.insert(key, texture.clone());
+    texture
 }
 
 /// Puts each tool bar of a newly loaded customization file in the workspace profile, where the
@@ -122,7 +182,7 @@ pub fn sync_toolbars(app: &mut CadApp, ctx: &egui::Context) {
         .iter()
         .flat_map(|g| {
             g.toolbars.iter().enumerate().filter(|(_, bar)| !bar.items.is_empty()).map(|(index, bar)| {
-                let commands = bar_buttons(bar).into_iter().map(|(id, _)| id).collect();
+                let commands = bar_buttons(bar).into_iter().map(|b| b.id).collect();
                 (bar_id(&g.name, index), label_or(&bar.label, &g.display), commands, bar.place.clone())
             })
         })
@@ -205,6 +265,9 @@ pub fn entries(items: &[Item]) -> Vec<Entry> {
 /// Run a loaded menu item (`cui.cmd:…`, `cui.typed:…`); `None` for any other id.
 pub fn route(app: &mut CadApp, id: &str) -> Option<Result<Value, String>> {
     let line = id.strip_prefix(RUN_COMMAND).or_else(|| id.strip_prefix(RUN_TYPED));
+    if id.starts_with(FLYOUT) {
+        return Some(Err(crate::tl!("Choose one of this flyout's buttons on its tool bar.").to_string()));
+    }
     if id == UNSUPPORTED {
         return Some(Err(crate::tl!("This menu item's macro does not run in UbotCAD.").to_string()));
     }
@@ -440,19 +503,69 @@ mod tests {
                 place: None,
                 label: "LPC".into(),
                 items: vec![
-                    Item::Action { label: "Circle".into(), action: Action::Typed("_circle 0,0 5".into()), help: String::new() },
+                    Item::Action { label: "Circle".into(), action: Action::Typed("_circle 0,0 5".into()), help: String::new(), icon: String::new() },
                     Item::Separator,
-                    Item::Action { label: "LISP".into(), action: Action::Unsupported("runs AutoLISP".into()), help: String::new() },
+                    Item::Action {
+                        label: "LISP".into(),
+                        action: Action::Unsupported("runs AutoLISP".into()),
+                        help: String::new(),
+                        icon: String::new(),
+                    },
                 ],
             }],
             toolbars: vec![Menu {
                 place: None,
                 label: "Bar".into(),
-                items: vec![Item::Action { label: "Line".into(), action: Action::Command("line".into()), help: String::new() }],
+                items: vec![Item::Action { label: "Line".into(), action: Action::Command("line".into()), help: String::new(), icon: String::new() }],
             }],
             ..Group::default()
         });
         app
+    }
+
+    /// V3-CU-01: a flyout is one button whose list holds the buttons of the tool bar it names;
+    /// a button image the file holds is decoded once into a texture, a missing one gives none.
+    #[test]
+    fn a_flyout_lists_its_buttons_and_images_decode_once() {
+        use cadcraft_engine::cmd::cui::BarPlace;
+        let mut app = app_with_menu();
+        let ctx = egui::Context::default();
+        let red = [255, 0, 0];
+        app.session.cui.groups[0].images.insert("red.bmp".into(), crate::cui_icon::tests::bmp24(&[&[red, red], &[red, red]]));
+        app.session.cui.groups[0].images.insert("bad.bmp".into(), b"BM broken".to_vec());
+        let bar = &mut app.session.cui.groups[0].toolbars[0];
+        bar.place = Some(BarPlace { dock: "floating".into(), shown: true, x: 0, y: 0 });
+        bar.items.push(Item::Sub {
+            label: "Draw".into(),
+            items: vec![
+                Item::Action { label: "Circle".into(), action: Action::Command("circle".into()), help: "A circle".into(), icon: "red.bmp".into() },
+                Item::Action {
+                    label: "LISP".into(),
+                    action: Action::Unsupported("runs AutoLISP".into()),
+                    help: String::new(),
+                    icon: "bad.bmp".into(),
+                },
+            ],
+        });
+        sync_toolbars(&mut app, &ctx);
+        let id = "cui.bar.LPCTOOLS.0";
+        let held = app.ws.applied.toolbars.iter().find(|bar| bar.id == id).unwrap();
+        assert_eq!(held.commands, vec!["cui.cmd:line".to_string(), format!("{FLYOUT}1")]);
+        assert!(crate::toolbars::is_known(&format!("{FLYOUT}1")), "a flyout is not a placeholder");
+        let buttons = bar_button_list(&app, id).unwrap();
+        assert_eq!((buttons[1].label.as_str(), buttons[1].icon.as_str()), ("Draw", "red.bmp"), "a flyout shows its first button's image");
+        let listed = flyout_buttons(&app, id, &format!("{FLYOUT}1"));
+        assert_eq!(listed.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), ["cui.cmd:circle", UNSUPPORTED]);
+        assert!(flyout_buttons(&app, id, &format!("{FLYOUT}0")).is_empty(), "item 0 is a button, not a flyout");
+        assert!(flyout_buttons(&app, id, "cui.flyout:x").is_empty());
+
+        let texture = icon_texture(&mut app, &ctx, id, "red.bmp").unwrap();
+        assert_eq!(texture.size(), [2, 2]);
+        assert_eq!(icon_texture(&mut app, &ctx, id, "red.bmp").unwrap().id(), texture.id(), "decoded once");
+        assert!(icon_texture(&mut app, &ctx, id, "bad.bmp").is_none());
+        assert!(icon_texture(&mut app, &ctx, id, "").is_none());
+        assert!(icon_texture(&mut app, &ctx, "standard", "red.bmp").is_none());
+        assert!(route(&mut app, &format!("{FLYOUT}1")).unwrap().is_err(), "a flyout started by id says where to choose");
     }
 
     /// V3-CU-01: a loaded menu is on the menu bar, its tool bar under it, a macro that does not
@@ -524,6 +637,7 @@ mod tests {
             label: "LISP".into(),
             action: Action::Unsupported("runs AutoLISP".into()),
             help: String::new(),
+            icon: String::new(),
         });
         sync_toolbars(&mut app, &ctx);
         let id = "cui.bar.LPCTOOLS.0";

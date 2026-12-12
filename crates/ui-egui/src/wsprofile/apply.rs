@@ -401,6 +401,7 @@ pub(crate) fn command_known(id: &str) -> bool {
     crate::menus::is_ui_command(id)
         || id.starts_with(crate::cui::RUN_COMMAND)
         || id.starts_with(crate::cui::RUN_TYPED)
+        || id.starts_with(crate::cui::FLYOUT)
         || cadcraft_engine::command_specs().iter().any(|spec| spec.id == id || spec.aliases.contains(&id))
         || cadcraft_engine::cmd::registry::resolve_command(id).is_some()
 }

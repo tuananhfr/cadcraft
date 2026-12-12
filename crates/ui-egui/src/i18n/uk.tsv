@@ -5097,3 +5097,4 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	{count} keyboard shortcuts of {file} assigned.	Призначено {count} комбінацій клавіш з {file}.
 	This key ran a macro of a customization file that is not loaded now.	Ця клавіша запускала макрос файлу налаштування, який зараз не завантажено.
 	UbotCAD closed unexpectedly last time. A report was saved on this computer, nothing was sent: {path}	Минулого разу UbotCAD несподівано закрився. Звіт збережено на цьому комп'ютері, нічого не надіслано: {path}
+	Choose one of this flyout's buttons on its tool bar.	Оберіть одну з кнопок цього розкривного меню на панелі інструментів.
