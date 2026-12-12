@@ -43,7 +43,8 @@ pub const MAX_UPLOAD_BYTES: u64 = 2 << 30;
 const UPLOAD_FORMATS: &[&str] = &["dwg", "dxf", "pdf", "xlsx", "docx"];
 /// Where every signed device link points, on the paired server.
 const LINK_PREFIX: &str = "/api/files/";
-const TEMP_FOLDER: &str = "UbotCAD-picore";
+/// The app's temp folder for pi-core files, under the system's temp folder (also the chat's result files).
+pub const TEMP_FOLDER: &str = "UbotCAD-picore";
 
 pub const LINK_REFUSED: &str = "pi-core refused the file link (HTTP 403): it is invalid, has expired (links last 15 minutes) or was made for another computer. Open the file again.";
 pub const TOO_LARGE_INLINE: &str = "The file is too large to send inline (over 50 MiB).";
@@ -83,6 +84,16 @@ impl Meter {
 
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::SeqCst)
+    }
+
+    /// The bytes so far.
+    pub fn done(&self) -> u64 {
+        self.done.load(Ordering::Relaxed)
+    }
+
+    /// Stops the transfer at its next piece.
+    pub fn cancel(&self) {
+        self.stop.store(true, Ordering::SeqCst);
     }
 }
 
@@ -209,7 +220,7 @@ pub fn open_link(request: &Request) -> Result<Option<OpenLink>, String> {
         return Err("The file name must have 1 to 255 characters.".to_owned());
     }
     let Some(url) = args.get("url").and_then(Value::as_str) else { return Err("`url` must be text.".to_owned()) };
-    check_link(url)?;
+    check_link(url).map_err(|()| LINK_NOT_HERE.to_owned())?;
     let Some(size) = args.get("size").and_then(Value::as_u64) else { return Err("`size` must be a non-negative integer.".to_owned()) };
     if size > MAX_LINK_BYTES {
         return Err("The file is larger than 2 GiB.".to_owned());
@@ -219,17 +230,57 @@ pub fn open_link(request: &Request) -> Result<Option<OpenLink>, String> {
     Ok(Some(OpenLink { url: url.to_owned(), size, sha256: sha256.to_ascii_lowercase() }))
 }
 
+const LINK_NOT_HERE: &str = "`url` must be a path on the paired pi-core starting with /api/files/.";
+
 /// A link is a path on the paired server under `/api/files/`: never an address of its own (`https://…`, `//host`), never
 /// a way out of that path (`..`, also percent-encoded), never a backslash, space or control character.
-fn check_link(url: &str) -> Result<(), String> {
-    let refused = || Err("`url` must be a path on the paired pi-core starting with /api/files/.".to_owned());
+fn check_link(url: &str) -> Result<(), ()> {
     if !url.starts_with(LINK_PREFIX) || url.contains("..") || url.to_ascii_lowercase().contains("%2e") {
-        return refused();
+        return Err(());
     }
     if url.chars().any(|c| c == '\\' || c.is_whitespace() || c.is_control()) {
-        return refused();
+        return Err(());
     }
     Ok(())
+}
+
+/// The origin (`scheme://host[:port]`, lower case, without a default port) of an absolute `http(s)` address and the
+/// path after it; `None` for anything else, or an address with a user name.
+fn split_origin(url: &str) -> Option<(String, &str)> {
+    let (scheme, rest) = url.split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    let default_port = match scheme.as_str() {
+        "https" => ":443",
+        "http" => ":80",
+        _ => return None,
+    };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, path) = rest.split_at(end);
+    if authority.is_empty() || authority.contains(['@', '\\']) || authority.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    let authority = authority.to_ascii_lowercase();
+    let authority = authority.strip_suffix(default_port).unwrap_or(&authority);
+    Some((format!("{scheme}://{authority}"), path))
+}
+
+/// The address to download a chat result file too large for the socket from, by the `url` pi-core sent with its
+/// `SIZE_LIMIT` refusal: a path under `/api/files/` on the paired `server`, or an absolute address with the same origin
+/// as `server` and such a path. `None` for any other link (another host, `//host`, another path), which is never
+/// fetched.
+pub fn result_link(url: &str, server: &str) -> Option<String> {
+    let (origin, _) = split_origin(server.trim_end_matches('/'))?;
+    let path = if url.starts_with('/') {
+        url
+    } else {
+        let (link_origin, path) = split_origin(url)?;
+        if link_origin != origin {
+            return None;
+        }
+        path
+    };
+    check_link(path).ok()?;
+    Some(format!("{origin}{path}"))
 }
 
 /// How a saved file of `bytes` in `format` goes back.
@@ -301,9 +352,18 @@ pub fn split_upload(request: &Request, reply: Reply) -> Result<SaveUpload, Reply
 #[derive(Debug)]
 pub struct TempFile {
     path: PathBuf,
+    /// Moved where it stays ([`TempFile::keep`]): not deleted.
+    kept: bool,
 }
 
 impl TempFile {
+    /// Moves the file to `to` (replacing a file there) and keeps it there.
+    fn keep(mut self, to: &Path) -> std::io::Result<()> {
+        std::fs::rename(&self.path, to)?;
+        self.kept = true;
+        Ok(())
+    }
+
     /// A new empty file in `dir` (made if missing), open for writing.
     fn create(dir: &Path, extension: &str) -> std::io::Result<(TempFile, File)> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -313,7 +373,7 @@ impl TempFile {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let path = dir.join(format!("{}-{n}-{}.{extension}", std::process::id(), hex(&salt)));
         let file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
-        Ok((TempFile { path }, file))
+        Ok((TempFile { path, kept: false }, file))
     }
 
     /// A new file in `dir` holding `bytes`.
@@ -332,6 +392,9 @@ impl TempFile {
 
 impl Drop for TempFile {
     fn drop(&mut self) {
+        if self.kept {
+            return;
+        }
         if let Err(error) = std::fs::remove_file(&self.path)
             && error.kind() != std::io::ErrorKind::NotFound
         {
@@ -344,31 +407,50 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// `GET` of `link` on `server` with the device token, streamed to a temp file in `dir` while it is counted and hashed;
-/// the file only when it has exactly `size` bytes with that sha256. A redirect is not followed; any failure leaves no
-/// file behind.
-/// `meter` hears the bytes so far, and stops the download.
-pub fn download(server: &str, token: &str, link: &OpenLink, http: &dyn HttpClient, dir: &Path, meter: &Meter) -> Result<TempFile, String> {
-    let (temp, mut file) = TempFile::create(dir, "part").map_err(|e| format!("The file could not be stored for opening: {e}"))?;
+/// Why a streamed `GET` ended without a whole answer.
+enum StreamFailure {
+    /// The temp file could not be made or written.
+    Store(String),
+    Stopped,
+    /// More bytes came than announced.
+    TooMuch,
+    /// The connection failed.
+    Connection,
+}
+
+/// A `GET` streamed to a temp file: the file, its length and SHA-256 (lower-case hex), the answer (its body empty
+/// for a 200) and whether the file was flushed.
+struct Streamed {
+    temp: TempFile,
+    got: u64,
+    sha256: String,
+    response: upload::HttpResponse,
+    flushed: std::io::Result<()>,
+}
+
+/// `GET` of `url` with the device token, streamed to a temp file in `dir` while it is counted and hashed; stopped past
+/// `size` bytes. A redirect is not followed; a failure leaves no file behind. `meter` hears the bytes so far, and stops
+/// the download.
+fn stream(url: &str, token: &str, size: u64, http: &dyn HttpClient, dir: &Path, meter: &Meter) -> Result<Streamed, StreamFailure> {
+    let (temp, mut file) = TempFile::create(dir, "part").map_err(|e| StreamFailure::Store(e.to_string()))?;
     let mut hasher = Sha256::new();
     let mut got = 0u64;
     let mut stopped = None;
-    let url = format!("{server}{}", link.url);
-    let answer = http.get_streamed(&url, &[("Authorization", format!("Bearer {token}"))], &mut |chunk| {
+    let answer = http.get_streamed(url, &[("Authorization", format!("Bearer {token}"))], &mut |chunk| {
         got = got.saturating_add(chunk.len() as u64);
-        meter.set(got.min(link.size));
+        meter.set(got.min(size));
         let why = if meter.stopped() {
-            Some(TRANSFER_STOPPED.to_owned())
-        } else if got > link.size {
-            Some(format!("pi-core sent more than the {} bytes it announced; nothing was opened.", link.size))
+            Some(StreamFailure::Stopped)
+        } else if got > size {
+            Some(StreamFailure::TooMuch)
         } else {
             hasher.update(chunk);
-            file.write_all(chunk).err().map(|e| format!("The file could not be stored for opening: {e}"))
+            file.write_all(chunk).err().map(|e| StreamFailure::Store(e.to_string()))
         };
         match why {
             Some(why) => {
-                stopped = Some(why.clone());
-                Err(why)
+                stopped = Some(why);
+                Err("stopped".to_owned())
             }
             None => Ok(()),
         }
@@ -376,27 +458,81 @@ pub fn download(server: &str, token: &str, link: &OpenLink, http: &dyn HttpClien
     let flushed = file.flush();
     // Closed before `temp` may delete it.
     drop(file);
-    let response = match (stopped, answer) {
-        (Some(why), _) => return Err(why),
+    match (stopped, answer) {
+        (Some(why), _) => Err(why),
         (None, Err(error)) => {
             log::warn!("pi-core download: {error}");
-            return Err("The file could not be downloaded from pi-core (the connection failed); nothing was opened.".to_owned());
+            Err(StreamFailure::Connection)
         }
-        (None, Ok(response)) => response,
-    };
-    match response.status {
+        (None, Ok(response)) => Ok(Streamed { temp, got, sha256: hex(&hasher.finalize()), response, flushed }),
+    }
+}
+
+/// `GET` of `link` on `server` with the device token, streamed to a temp file in `dir` while it is counted and hashed;
+/// the file only when it has exactly `size` bytes with that sha256. A redirect is not followed; any failure leaves no
+/// file behind.
+/// `meter` hears the bytes so far, and stops the download.
+pub fn download(server: &str, token: &str, link: &OpenLink, http: &dyn HttpClient, dir: &Path, meter: &Meter) -> Result<TempFile, String> {
+    let url = format!("{server}{}", link.url);
+    let streamed = stream(&url, token, link.size, http, dir, meter).map_err(|failure| match failure {
+        StreamFailure::Store(e) => format!("The file could not be stored for opening: {e}"),
+        StreamFailure::Stopped => TRANSFER_STOPPED.to_owned(),
+        StreamFailure::TooMuch => format!("pi-core sent more than the {} bytes it announced; nothing was opened.", link.size),
+        StreamFailure::Connection => "The file could not be downloaded from pi-core (the connection failed); nothing was opened.".to_owned(),
+    })?;
+    match streamed.response.status {
         200 => {}
         403 => return Err(LINK_REFUSED.to_owned()),
         status => return Err(format!("pi-core did not send the file (HTTP {status}); nothing was opened.")),
     }
-    flushed.map_err(|e| format!("The file could not be stored for opening: {e}"))?;
-    if got != link.size {
-        return Err(format!("The downloaded file has {got} bytes, not the {} pi-core announced; nothing was opened.", link.size));
+    streamed.flushed.map_err(|e| format!("The file could not be stored for opening: {e}"))?;
+    if streamed.got != link.size {
+        return Err(format!("The downloaded file has {} bytes, not the {} pi-core announced; nothing was opened.", streamed.got, link.size));
     }
-    if hex(&hasher.finalize()) != link.sha256 {
+    if streamed.sha256 != link.sha256 {
         return Err("The downloaded file does not match its sha256; nothing was opened.".to_owned());
     }
-    Ok(temp)
+    Ok(streamed.temp)
+}
+
+/// Why a chat result file did not come down.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ResultFailure {
+    /// Its size or SHA-256 is not what pi-core announced.
+    Mismatch,
+    /// The link was refused (invalid or expired).
+    Refused,
+    Stopped,
+    Failed(String),
+}
+
+/// A chat result file too large for the socket, downloaded from `url` (already checked by [`result_link`]) with the
+/// device token into `to`'s folder, then moved to `to`: only when it has the `size` the chat announced and the answer's
+/// `content-length`, and the SHA-256 of its `x-content-sha256` when pi-core sent one. Returns the file's SHA-256.
+pub fn download_result(url: &str, token: &str, size: u64, http: &dyn HttpClient, to: &Path, meter: &Meter) -> Result<String, ResultFailure> {
+    let dir = to.parent().ok_or_else(|| ResultFailure::Failed("no folder".to_owned()))?;
+    let streamed = stream(url, token, size, http, dir, meter).map_err(|failure| match failure {
+        StreamFailure::Store(e) => ResultFailure::Failed(e),
+        StreamFailure::Stopped => ResultFailure::Stopped,
+        StreamFailure::TooMuch => ResultFailure::Mismatch,
+        StreamFailure::Connection => ResultFailure::Failed("connection".to_owned()),
+    })?;
+    match streamed.response.status {
+        200 => {}
+        403 => return Err(ResultFailure::Refused),
+        status => return Err(ResultFailure::Failed(format!("HTTP {status}"))),
+    }
+    streamed.flushed.map_err(|e| ResultFailure::Failed(e.to_string()))?;
+    let length = streamed.response.header("content-length").map(|length| length.trim().parse::<u64>());
+    if streamed.got != size || length.is_some_and(|length| length != Ok(size)) {
+        return Err(ResultFailure::Mismatch);
+    }
+    if streamed.response.header("x-content-sha256").is_some_and(|sha| !sha.trim().eq_ignore_ascii_case(&streamed.sha256)) {
+        return Err(ResultFailure::Mismatch);
+    }
+    let sha256 = streamed.sha256.clone();
+    streamed.temp.keep(to).map_err(|e| ResultFailure::Failed(e.to_string()))?;
+    Ok(sha256)
 }
 
 /// The device a save's upload goes up as.

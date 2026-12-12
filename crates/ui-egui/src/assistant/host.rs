@@ -60,6 +60,13 @@ pub trait AssistantHost {
     fn can_save_version(&self) -> bool;
     /// File `file_id`'s bytes: asked for on the first call, then kept.
     fn file(&self, file_id: &str) -> FileFetch;
+    /// Forgets file `file_id`'s failed fetch, so the next [`Self::file`] asks for it again ("Thử lại").
+    fn retry_file(&self, _file_id: &str) {}
+    /// A checked copy of file `file_id` in the app's cache folder, named after `name`, for "Mở ngay": the
+    /// downloaded file itself, or its bytes written there (a copy already there is used while it still matches).
+    fn local_copy(&self, _file_id: &str, _name: &str) -> Result<std::path::PathBuf, String> {
+        Err(crate::tl!("Không mở được tệp này ở đây.").to_owned())
+    }
     /// Takes the drawing connection back from another UbotCAD window (after [`ChatLink::Replaced`]).
     fn take_over(&self);
     /// Sends the answers to form card `instance_id`: per field `{status, value?}`, as pi-core's web sends them.

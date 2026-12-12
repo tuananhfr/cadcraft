@@ -259,3 +259,100 @@ fn the_agents_are_not_asked_again_offline() {
     store.reload_agents(std::time::Instant::now() + std::time::Duration::from_secs(600));
     assert!(asked_methods(&mut store).is_empty());
 }
+
+fn frames_of(store: &mut Store, method: &str) -> Vec<Value> {
+    store.take_outbox().iter().map(|frame| serde_json::from_str::<Value>(frame).unwrap()).filter(|frame| frame["method"] == method).collect()
+}
+
+/// Opens chat `s1`, whose history shows the files `(id, name, size)` as attachments.
+fn chat_with_files(store: &mut Store, files: &[(&str, &str, u64)]) {
+    store.open_chat(Some("s1"));
+    let attachments: Vec<Value> =
+        files.iter().map(|(id, name, size)| json!({"id": id, "name": name, "mime": "application/acad", "size": size})).collect();
+    let history = frames_of(store, "sessions.history").pop().expect("the history is read");
+    reply(
+        store,
+        &history,
+        json!({"sessionKey": "web:u1:s1", "approvals": [], "messages": [{"role": "user", "content": "Gửi tệp", "attachments": attachments}]}),
+    );
+    if let Some(attach) = frames_of(store, "sessions.attach").pop() {
+        reply(store, &attach, json!({"active": null}));
+    }
+}
+
+#[test]
+fn a_result_file_over_50_mib_comes_down_by_its_link_and_is_checked_on_use() {
+    use cadcraft_ui_egui::assistant::{FileFetch, corrupt_file_text};
+    let mut store = online();
+    let size = 80 << 20;
+    chat_with_files(&mut store, &[("big", "mo-hinh.dwg", size)]);
+    assert_eq!(store.file("big"), FileFetch::Pending);
+    let read = frames_of(&mut store, "files.read").pop().expect("files.read");
+    let refused = super::super::frames::Failure {
+        code: "SIZE_LIMIT".into(),
+        message: "File is larger than 50 MiB".into(),
+        url: Some("/api/files/big/signed?sig=x".into()),
+    };
+    store.on_frame(Incoming::Res { id: read["id"].as_str().unwrap().to_owned(), outcome: Err(refused) });
+    assert_eq!(store.file("big"), FileFetch::Downloading { done: 0, total: size });
+    let large = store.take_large();
+    assert_eq!(large.len(), 1);
+    assert_eq!(
+        (large[0].id.as_str(), large[0].url.as_str(), large[0].size, large[0].name.as_str()),
+        ("big", "/api/files/big/signed?sig=x", size, "mo-hinh.dwg")
+    );
+    assert!(frames_of(&mut store, "files.read").is_empty(), "asked once");
+
+    let dir = std::env::temp_dir().join(format!("ubotcad-store-large-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("mo-hinh.dwg");
+    std::fs::write(&path, b"AC1032").unwrap();
+    store.large_finished("big", Ok((path.clone(), "application/acad".into())));
+    assert_eq!(store.file("big"), FileFetch::OnDisk(path.clone(), "application/acad".into()));
+    assert_eq!(store.checked_on_disk("big"), Some(path.clone()));
+    store.large_finished("big", Err("late".into()));
+    assert_eq!(store.file("big"), FileFetch::OnDisk(path.clone(), "application/acad".into()), "a finished file stays");
+
+    // Changed on disk since it was checked: not used, and fetched again after "Thử lại".
+    std::fs::write(&path, b"AC1032 changed").unwrap();
+    assert_eq!(store.checked_on_disk("big"), None);
+    assert_eq!(store.file("big"), FileFetch::Failed(corrupt_file_text()));
+    store.retry_file("big");
+    assert_eq!(store.file("big"), FileFetch::Pending);
+    assert_eq!(frames_of(&mut store, "files.read").len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_large_file_without_an_announced_size_is_not_downloaded() {
+    use cadcraft_ui_egui::assistant::FileFetch;
+    let mut store = online();
+    assert_eq!(store.file("x"), FileFetch::Pending);
+    let read = frames_of(&mut store, "files.read").pop().unwrap();
+    let refused = super::super::frames::Failure { code: "SIZE_LIMIT".into(), message: String::new(), url: Some("/api/files/x/signed".into()) };
+    store.on_frame(Incoming::Res { id: read["id"].as_str().unwrap().to_owned(), outcome: Err(refused) });
+    assert!(matches!(store.file("x"), FileFetch::Failed(_)));
+    assert!(store.take_large().is_empty());
+}
+
+#[test]
+fn a_checked_file_is_not_fetched_again_when_the_history_or_the_connection_comes_back() {
+    use cadcraft_ui_egui::assistant::{FileFetch, corrupt_file_text};
+    let mut store = online();
+    chat_with_files(&mut store, &[("f1", "a.dwg", 3), ("f2", "b.dwg", 3)]);
+    store.file("f1");
+    store.file("f2");
+    let reads = frames_of(&mut store, "files.read");
+    assert_eq!(reads.len(), 2);
+    reply(&mut store, &reads[0], json!({"name": "a.dwg", "mime": "application/acad", "size": 3, "data": "AQID"}));
+    reply(&mut store, &reads[1], json!({"name": "b.dwg", "mime": "application/acad", "size": 4, "data": "AQID"}));
+    assert_eq!(store.file("f1"), FileFetch::Ready(vec![1u8, 2, 3].into(), "application/acad".into()));
+    assert_eq!(store.file("f2"), FileFetch::Failed(corrupt_file_text()), "the size pi-core announced is checked");
+    chat_with_files(&mut store, &[("f1", "a.dwg", 3), ("f2", "b.dwg", 3)]);
+    store.connected();
+    store.take_outbox();
+    assert_eq!(store.file("f1"), FileFetch::Ready(vec![1u8, 2, 3].into(), "application/acad".into()));
+    assert!(frames_of(&mut store, "files.read").is_empty(), "a checked file is kept for the session");
+    store.retry_file("f1");
+    assert!(frames_of(&mut store, "files.read").is_empty(), "only a failure is retried");
+}

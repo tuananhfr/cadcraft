@@ -8,6 +8,7 @@
 mod client;
 mod errors;
 mod frames;
+mod results;
 mod store;
 pub mod upload;
 
@@ -25,9 +26,16 @@ use cadcraft_ui_egui::assistant::{
 };
 
 use super::drawing_ref::path_hash;
+use super::files::{Meter, ResultFailure};
 use client::{FromClient, ToClient};
 use store::{Store, TabRef};
 use upload::{Failure as UploadFailure, HttpClient, UploadMsg};
+
+/// How long the download of a chat result file over 50 MiB may take.
+const LARGE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// The end of a chat result file's download: its id, and the checked file with its MIME type, or why not.
+type LargeDone = (String, Result<(PathBuf, String), ResultFailure>);
 
 /// A file going up through tus on a thread of its own.
 struct Sending {
@@ -60,6 +68,12 @@ struct Inner {
     /// Tests answer the uploads; `None` is the network.
     http: Option<Arc<dyn HttpClient>>,
     upload_timing: upload::Timing,
+    /// Chat result files over 50 MiB coming down, by file id.
+    large: HashMap<String, Arc<Meter>>,
+    large_tx: Sender<LargeDone>,
+    large_rx: Receiver<LargeDone>,
+    /// Where result files go ([`results::root`]).
+    results_root: PathBuf,
 }
 
 pub struct DesktopAssistant {
@@ -79,6 +93,7 @@ impl DesktopAssistant {
 
     fn with_uploads(ctx: egui::Context, timing: client::Timing, http: Option<Arc<dyn HttpClient>>, upload_timing: upload::Timing) -> Self {
         let (upload_tx, upload_rx) = std::sync::mpsc::channel();
+        let (large_tx, large_rx) = std::sync::mpsc::channel();
         let repaint = ctx.clone();
         let inner = Inner {
             store: Store::new(false),
@@ -93,6 +108,10 @@ impl DesktopAssistant {
             wake: Arc::new(move || repaint.request_repaint()),
             http,
             upload_timing,
+            large: HashMap::new(),
+            large_tx,
+            large_rx,
+            results_root: results::root(),
         };
         DesktopAssistant { ctx, timing, inner: RefCell::new(inner) }
     }
@@ -101,6 +120,9 @@ impl DesktopAssistant {
     fn reset_store(inner: &mut Inner, paired: bool) {
         for (_, sending) in inner.sending.drain() {
             sending.cancel.store(true, Ordering::SeqCst);
+        }
+        for (_, meter) in inner.large.drain() {
+            meter.cancel();
         }
         inner.store = Store::new(paired);
     }
@@ -201,6 +223,7 @@ impl DesktopAssistant {
         let Ok(mut inner) = self.inner.try_borrow_mut() else { return };
         let inner = &mut *inner;
         Self::poll_uploads(inner);
+        Self::poll_large(inner);
         let Some(link) = &mut inner.link else {
             Self::flush(inner);
             return;
@@ -232,6 +255,7 @@ impl DesktopAssistant {
 
     fn flush(inner: &mut Inner) {
         Self::start_uploads(inner);
+        Self::start_large(inner);
         let frames = inner.store.take_outbox();
         if let Some(link) = &inner.link {
             for frame in frames {
@@ -271,6 +295,66 @@ impl DesktopAssistant {
                     inner.store.upload_finished(transfer.key, Err("Tệp này không đọc được.".to_owned()));
                 }
             }
+        }
+    }
+
+    /// A thread for each chat result file over 50 MiB the store has for downloading, by its link when the link is on
+    /// the paired server, into the result folder.
+    fn start_large(inner: &mut Inner) {
+        for large in inner.store.take_large() {
+            let Some((server, token)) = inner.credentials.clone() else {
+                inner.store.large_finished(&large.id, Err(store::OFFLINE.to_owned()));
+                continue;
+            };
+            let Some(url) = super::files::result_link(&large.url, &server) else {
+                log::warn!("pi-core chat: a file link off the paired server was refused");
+                inner.store.large_finished(&large.id, Err(LINK_NOT_HERE.to_owned()));
+                continue;
+            };
+            let Some(to) = results::path_of(&inner.results_root, &large.id, &large.name) else {
+                inner.store.large_finished(&large.id, Err(BAD_ID.to_owned()));
+                continue;
+            };
+            let http = inner
+                .http
+                .clone()
+                .unwrap_or_else(|| Arc::new(upload::UreqHttp::new(server.starts_with("https://"), LARGE_TIMEOUT)) as Arc<dyn HttpClient>);
+            let meter = Arc::new(Meter::default());
+            let (id, size, mime) = (large.id.clone(), large.size, large.mime);
+            let (done, wake, heard) = (inner.large_tx.clone(), inner.wake.clone(), meter.clone());
+            let worker = std::thread::Builder::new().name("picore-result-download".into()).spawn(move || {
+                let outcome = match to.parent().map(std::fs::create_dir_all) {
+                    Some(Err(error)) => Err(ResultFailure::Failed(error.to_string())),
+                    _ => super::files::download_result(&url, &token, size, http.as_ref(), &to, &heard).map(|_| (to, mime)),
+                };
+                let _ = done.send((id, outcome));
+                wake();
+            });
+            match worker {
+                Ok(_) => {
+                    inner.large.insert(large.id, meter);
+                }
+                Err(error) => {
+                    log::error!("pi-core chat: the download thread did not start: {error}");
+                    inner.store.large_finished(&large.id, Err(NOT_DOWNLOADED.to_owned()));
+                }
+            }
+        }
+    }
+
+    fn poll_large(inner: &mut Inner) {
+        while let Ok((id, outcome)) = inner.large_rx.try_recv() {
+            // A download stopped with its store ends with nothing to show.
+            if inner.large.remove(&id).is_none() {
+                continue;
+            }
+            let outcome = outcome.map_err(|failure| match failure {
+                ResultFailure::Mismatch => cadcraft_ui_egui::assistant::corrupt_file_text(),
+                ResultFailure::Refused => LINK_REFUSED.to_owned(),
+                ResultFailure::Stopped => NOT_DOWNLOADED.to_owned(),
+                ResultFailure::Failed(why) => format!("{NOT_DOWNLOADED} ({why})"),
+            });
+            inner.store.large_finished(&id, outcome);
         }
     }
 
@@ -317,6 +401,11 @@ impl DesktopAssistant {
         value
     }
 }
+
+const LINK_NOT_HERE: &str = "pi-core gửi liên kết tải tệp không thuộc máy chủ đã liên kết; không tải.";
+const BAD_ID: &str = "Mã tệp từ pi-core không hợp lệ.";
+const LINK_REFUSED: &str = "pi-core từ chối liên kết tải tệp (không hợp lệ hoặc đã hết hạn). Thử lại.";
+const NOT_DOWNLOADED: &str = "Không tải được tệp từ pi-core.";
 
 /// A random (version 4) UUID for `agent.run`'s idempotency key.
 fn uuid_v4() -> String {
@@ -426,7 +515,31 @@ impl AssistantHost for DesktopAssistant {
     }
 
     fn file(&self, file_id: &str) -> FileFetch {
-        self.with_store(FileFetch::Pending, |store| store.file(file_id))
+        match self.with_store(FileFetch::Pending, |store| store.file(file_id)) {
+            FileFetch::Downloading { total, .. } => {
+                let done = self.inner.try_borrow().ok().and_then(|inner| inner.large.get(file_id).map(|meter| meter.done())).unwrap_or(0);
+                FileFetch::Downloading { done, total }
+            }
+            fetch => fetch,
+        }
+    }
+
+    fn retry_file(&self, file_id: &str) {
+        self.with_store((), |store| store.retry_file(file_id));
+    }
+
+    fn local_copy(&self, file_id: &str, name: &str) -> Result<PathBuf, String> {
+        let root = self.inner.try_borrow().map(|inner| inner.results_root.clone()).map_err(|_| NOT_DOWNLOADED.to_owned())?;
+        self.with_store(Err(NOT_DOWNLOADED.to_owned()), |store| {
+            if let Some(path) = store.checked_on_disk(file_id) {
+                return Ok(path);
+            }
+            match store.file(file_id) {
+                FileFetch::Ready(bytes, _) => results::local_copy(&root, file_id, name, &bytes),
+                FileFetch::Failed(why) => Err(why),
+                FileFetch::Pending | FileFetch::Downloading { .. } | FileFetch::OnDisk(..) => Err(NOT_DOWNLOADED.to_owned()),
+            }
+        })
     }
 
     fn take_over(&self) {

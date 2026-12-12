@@ -153,6 +153,10 @@ impl Store {
                 chat.error = Some(failure.shown());
                 self.post_next(generation);
             }
+            (Asked::File(file_id), Err(failure)) if frames::large_file_link(&failure).is_some() => {
+                let url = frames::large_file_link(&failure).unwrap_or_default().to_owned();
+                self.fetch_large(file_id, &url);
+            }
             (Asked::File(file_id), outcome) => {
                 let fetch = match outcome.map_err(|failure| failure.shown()).and_then(|payload| frames::file(&payload)) {
                     Ok((bytes, mime)) => FileFetch::Ready(Arc::from(bytes), mime),

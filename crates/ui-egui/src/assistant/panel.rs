@@ -65,6 +65,12 @@ pub struct State {
     images: HashMap<String, Option<egui::TextureHandle>>,
     /// Files whose save dialog waits for their bytes.
     saving: HashSet<String>,
+    /// Files whose "Mở ngay" waits for their bytes.
+    opening: HashSet<String>,
+    /// Result files the user pressed a button on: their cards show how the fetch goes.
+    fetched: HashSet<String>,
+    /// What "Mở ngay" opens once the panel has the app again.
+    open_now: Option<result_file::Opening>,
     parsed: HashMap<u64, Rc<Vec<Block>>>,
     pub(crate) pointing: pointing::Pointing,
     pub(super) review: review::Review,
@@ -382,7 +388,7 @@ fn viewer_window(ctx: &egui::Context, app: &mut CadApp, state: &mut State, host:
     let action = viewer::show(ctx, &mut open, texture.as_ref());
     match action {
         Some(ViewerAction::Close) => return,
-        Some(ViewerAction::Save) => save(app, state, host, &open.id, &open.name),
+        Some(ViewerAction::Save) => result_file::save(app, state, host, &open.id, &open.name),
         Some(ViewerAction::Underlay) => {
             if app.session.state().is_err() {
                 state.notify(crate::tl!("Mở một bản vẽ trước."));
@@ -479,6 +485,9 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         check::apply(app, action);
     }
     viewer_window(ui.ctx(), app, &mut state, host.as_ref());
+    if let Some(opening) = state.open_now.take() {
+        result_file::run(app, &mut state, opening);
+    }
     if let Some(path) = state.saved_path.take() {
         app.saved_file(&path);
     }
@@ -696,10 +705,11 @@ fn conversation(
                 tool_step(ui, state, (chat_id.clone(), i), name, drawing_title.as_deref(), *ok, detail);
             }
             ChatMessage::File { id, name, mime, size } => {
-                if mime.starts_with("image/") {
+                // A picture too large to come inline is a card like any other file.
+                if mime.starts_with("image/") && !matches!(host.file(id), FileFetch::Downloading { .. } | FileFetch::OnDisk(..)) {
                     image(ui, state, host, id, name, mime);
                 } else {
-                    file(ui, app, state, host, id, name, *size);
+                    result_file::show(ui, app, state, host, id, name, *size);
                 }
             }
             ChatMessage::Form(card) => {
@@ -839,7 +849,7 @@ fn texture(ctx: &egui::Context, state: &mut State, host: &dyn AssistantHost, id:
 fn image(ui: &mut egui::Ui, state: &mut State, host: &dyn AssistantHost, id: &str, name: &str, mime: &str) {
     let t = crate::theme::Tokens::get();
     match host.file(id) {
-        FileFetch::Pending => {
+        FileFetch::Pending | FileFetch::Downloading { .. } | FileFetch::OnDisk(..) => {
             ui.add(egui::Label::new(RichText::new(crate::tl!("Đang tải ảnh…")).color(t.text_dim)).wrap());
         }
         FileFetch::Failed(reason) => {
@@ -870,50 +880,6 @@ pub(super) fn size_text(bytes: u64) -> String {
         format!("{:.0} KB", n / KB)
     } else {
         format!("{:.1} MB", n / KB / KB)
-    }
-}
-
-/// A file the assistant made: its name and a button that saves it where the user picks.
-fn file(ui: &mut egui::Ui, app: &CadApp, state: &mut State, host: &dyn AssistantHost, id: &str, name: &str, size: u64) {
-    // Pressed before the bytes arrived: the dialog opens once they are here.
-    if state.saving.contains(id) {
-        save(app, state, host, id, name);
-    }
-    let waiting = state.saving.contains(id);
-    ui.horizontal_wrapped(|ui| {
-        ui.label(format!("{name} · {}", size_text(size)));
-        if ui.add_enabled(!waiting, egui::Button::new(crate::tl!("Lưu về máy…"))).clicked() {
-            save(app, state, host, id, name);
-        }
-        if waiting {
-            ui.add(egui::Spinner::new().size(12.0));
-        }
-    });
-}
-
-fn save(app: &CadApp, state: &mut State, host: &dyn AssistantHost, id: &str, name: &str) {
-    let bytes = match host.file(id) {
-        FileFetch::Pending => {
-            state.saving.insert(id.to_owned());
-            return;
-        }
-        FileFetch::Failed(reason) => {
-            state.saving.remove(id);
-            state.notify(crate::tf!("Không tải được {name}: {reason}", name = name, reason = reason));
-            return;
-        }
-        FileFetch::Ready(bytes, _) => bytes,
-    };
-    state.saving.remove(id);
-    // pi-core names the file; only its last part may suggest where it goes.
-    let suggested = std::path::Path::new(name).file_name().map_or_else(|| name.to_owned(), |file| file.to_string_lossy().into_owned());
-    let Some(path) = app.services.pick_save.as_ref().and_then(|pick| pick(&suggested)) else { return };
-    match cadcraft_engine::cmd::file::store_file(COMMAND, &path, &bytes) {
-        Ok(()) => {
-            state.notify(crate::tf!("Đã lưu {name}.", name = suggested));
-            state.saved_path = Some(path);
-        }
-        Err(error) => state.notify(crate::tf!("Không lưu được {name}: {error}", name = suggested, error = error)),
     }
 }
 
@@ -1028,5 +994,6 @@ fn input(ui: &mut egui::Ui, app: &mut CadApp, state: &mut State, host: &dyn Assi
     ui.painter().hline(ui.max_rect().x_range(), ui.max_rect().top(), Stroke::new(1.0, t.border));
 }
 
+mod result_file;
 #[cfg(test)]
 pub(crate) mod tests;

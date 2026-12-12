@@ -5284,7 +5284,11 @@ echo	Zoomed to the main drawing; {n} objects far from it are left out of view. Z
 	Đang tải ảnh…	Đang tải ảnh…
 	Không tải được {name}: {reason}	Không tải được {name}: {reason}
 	Không xem được ảnh {name}.	Không xem được ảnh {name}.
-	Lưu về máy…	Lưu về máy…
+	Tải về…	Tải về…
+	Mở ngay	Mở ngay
+	Thử lại	Thử lại
+	Không mở được tệp này ở đây.	Không mở được tệp này ở đây.
+	Tệp tải về bị thiếu hoặc hỏng (không khớp kích thước/mã kiểm). Thử lại.	Tệp tải về bị thiếu hoặc hỏng (không khớp kích thước/mã kiểm). Thử lại.
 	Đã lưu {name}.	Đã lưu {name}.
 	Không lưu được {name}: {error}	Không lưu được {name}: {error}
 	Nội dung này chỉ xem được trên web.	Nội dung này chỉ xem được trên web.
