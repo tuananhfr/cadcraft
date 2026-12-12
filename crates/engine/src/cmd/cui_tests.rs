@@ -308,3 +308,59 @@ fn many_flyouts_stay_bounded() {
     }
     assert!(g.toolbars.iter().map(|b| count(&b.items)).sum::<usize>() <= MAX_TOTAL_ITEMS + g.toolbars.len());
 }
+
+const RIBBON: &str = r#"<?xml version="1.0"?>
+<RibbonRoot>
+  <RibbonPanelSourceCollection>
+    <RibbonPanelSource UID="P_STEEL" Text="Steel"><Name>Thép</Name>
+      <RibbonRow UID="R1">
+        <RibbonCommandButton UID="C1" Text="Thống kê" ButtonStyle="LargeWithText" MenuMacroID="M_TKT" />
+        <RibbonRowPanel UID="RP1">
+          <RibbonRow UID="R2"><RibbonCommandButton UID="C2" Text="" ButtonStyle="SmallWithText" MenuMacroID="M_CIRCLE" /></RibbonRow>
+          <RibbonRow UID="R3"><RibbonSeparator UID="S1" /><RibbonCommandButton UID="C3" Text="Gone" MenuMacroID="M_NONE" /></RibbonRow>
+        </RibbonRowPanel>
+        <RibbonSplitButton UID="SB" Text="Vẽ">
+          <RibbonCommandButton UID="C4" Text="Hai nét" MenuMacroID="M_LINE" />
+          <RibbonCommandButton UID="C5" Text="LISP" MenuMacroID="M_LISP" />
+        </RibbonSplitButton>
+      </RibbonRow>
+      <RibbonPanelBreak UID="B1" />
+      <RibbonRow UID="R4"><RibbonCommandButton UID="C6" Text="Slide-out" MenuMacroID="M_TKT" /></RibbonRow>
+    </RibbonPanelSource>
+    <RibbonPanelSource UID="P_ORPHAN" Text="Orphan"><RibbonRow><RibbonCommandButton UID="C7" MenuMacroID="M_TKT" /></RibbonRow></RibbonPanelSource>
+    <RibbonPanelSource UID="P_EMPTY" Text="Empty"><RibbonRow /></RibbonPanelSource>
+  </RibbonPanelSourceCollection>
+  <RibbonTabSourceCollection>
+    <RibbonTabSource Text="LPC" UID="T1"><Name>LPC Tools</Name>
+      <RibbonPanelSourceReference UID="X1" PanelId="P_STEEL" />
+      <RibbonPanelSourceReference UID="X2" PanelId="P_MISSING" />
+      <RibbonPanelSourceReference UID="X3" PanelId="P_EMPTY" />
+    </RibbonTabSource>
+    <RibbonTabSource Text="Nothing" UID="T2"><RibbonPanelSourceReference UID="X4" PanelId="P_EMPTY" /></RibbonTabSource>
+  </RibbonTabSourceCollection>
+</RibbonRoot>"#;
+
+/// V3-CU-01: a ribbon tab holds the panels it references, each panel its buttons in order with
+/// the leading large ones counted; a split button is a submenu; empty and unreferenced panels
+/// and tabs left without panels are not shown.
+#[test]
+fn ribbon_tabs_read_their_panels_and_buttons() {
+    let g = parse(&zip_stored(&[("MenuGroup.cui", MENU_GROUP), ("RibbonRoot.cui", RIBBON)])).unwrap();
+    assert_eq!(g.ribbon.len(), 1, "{:?}", g.ribbon);
+    let tab = &g.ribbon[0];
+    assert_eq!(tab.label, "LPC Tools");
+    assert_eq!(tab.panels.len(), 1, "a missing or empty panel is left out");
+    let panel = &tab.panels[0];
+    assert_eq!((panel.label.as_str(), panel.large), ("Thép", 1));
+    let items = &panel.items;
+    assert_eq!(action(items, "Thống kê"), Action::Command("TKT".into()));
+    assert_eq!(action(items, "Circle"), Action::Command("circle".into()), "no text: the macro's name");
+    assert!(matches!(items.get(2), Some(Item::Separator)));
+    assert!(matches!(action(items, "Gone"), Action::Unsupported(_)));
+    let Some(Item::Sub { label, items: split }) = items.get(4) else { panic!("{items:?}") };
+    assert_eq!(label, "Vẽ");
+    assert_eq!(action(split, "Hai nét"), Action::Typed("_LINE 0,0 10,0  ".into()));
+    assert!(matches!(action(split, "LISP"), Action::Unsupported(_)));
+    assert_eq!(action(items, "Slide-out"), Action::Command("TKT".into()), "the slide-out part follows the panel");
+    assert_eq!(items.len(), 6);
+}

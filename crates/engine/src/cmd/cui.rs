@@ -92,6 +92,23 @@ pub struct Menu {
     pub place: Option<BarPlace>,
 }
 
+/// A ribbon tab of a customization file.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct RibbonTab {
+    pub label: String,
+    pub panels: Vec<RibbonPanel>,
+}
+
+/// A ribbon panel: its buttons in order (rows read left to right, top to bottom; a split button
+/// is a [`Item::Sub`]).
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct RibbonPanel {
+    pub label: String,
+    pub items: Vec<Item>,
+    /// How many leading buttons are large (icon over label).
+    pub large: usize,
+}
+
 /// Where a customization file shows one of its tool bars when it is first loaded.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct BarPlace {
@@ -136,6 +153,8 @@ pub struct Group {
     pub sha256: String,
     pub menus: Vec<Menu>,
     pub toolbars: Vec<Menu>,
+    /// The ribbon tabs, with their panels.
+    pub ribbon: Vec<RibbonTab>,
     pub shortcuts: Vec<Shortcut>,
     /// Macros counted, and those that do not run with why ("label: reason").
     pub macros: usize,
@@ -214,6 +233,7 @@ fn report_json(g: &Group) -> Value {
         "sha256": g.sha256,
         "menus": g.menus.iter().map(|m| m.label.clone()).collect::<Vec<_>>(),
         "toolbars": g.toolbars.iter().map(|m| m.label.clone()).collect::<Vec<_>>(),
+        "ribbon": g.ribbon.iter().map(|t| t.label.clone()).collect::<Vec<_>>(),
         "shortcuts": g.shortcuts,
         "macros": g.macros,
         "unsupported": g.unsupported,
@@ -238,8 +258,8 @@ pub fn load(s: &mut Session, path: &str, bytes: &[u8]) -> std::result::Result<Gr
         }
         None => s.cui.groups.push(group.clone()),
     }
-    let (name, menus, toolbars) = (group.name.clone(), group.menus.len(), group.toolbars.len());
-    s.echo(format!("Customization group {name} loaded: {menus} menus, {toolbars} toolbars."));
+    let (name, menus, toolbars, tabs) = (group.name.clone(), group.menus.len(), group.toolbars.len(), group.ribbon.len());
+    s.echo(format!("Customization group {name} loaded: {menus} menus, {toolbars} toolbars, {tabs} ribbon tabs."));
     if !group.shortcuts.is_empty() {
         let n = group.shortcuts.len();
         s.echo(format!("{n} keyboard shortcuts in the file are listed, not assigned: UbotCAD's own shortcuts stay."));
@@ -268,7 +288,7 @@ pub fn unload(s: &mut Session, name: &str) -> std::result::Result<String, String
 // Reading
 
 /// The parts a .cuix holds that UbotCAD reads.
-const PARTS: [&str; 4] = ["MenuGroup.cui", "PopMenuRoot.cui", "ToolbarRoot.cui", "AcceleratorRoot.cui"];
+const PARTS: [&str; 5] = ["MenuGroup.cui", "PopMenuRoot.cui", "ToolbarRoot.cui", "AcceleratorRoot.cui", "RibbonRoot.cui"];
 
 /// Read a .cuix (ZIP) or a .cui (one XML document) into a group (without path and hash).
 pub fn parse(bytes: &[u8]) -> std::result::Result<Group, String> {
@@ -304,6 +324,9 @@ pub fn parse(bytes: &[u8]) -> std::result::Result<Group, String> {
     let mut wanted = Vec::new();
     for m in g.menus.iter().chain(&g.toolbars) {
         icon_keys(&m.items, &mut wanted);
+    }
+    for panel in g.ribbon.iter().flat_map(|tab| &tab.panels) {
+        icon_keys(&panel.items, &mut wanted);
     }
     for key in wanted {
         if g.images.len() >= MAX_IMAGES {
@@ -506,8 +529,7 @@ fn read_group(roots: &[Node], has_image: &dyn Fn(&str) -> bool) -> Group {
             .unwrap_or_default();
         macros.insert(id, Macro { name, help: text_of(m, "HelpString"), action, icon });
     }
-    let item_of = |n: &Node, own_label: String| -> Item {
-        let id = n.child("MenuItem").and_then(|mi| mi.child("MacroRef")).and_then(|r| r.attr("MenuMacroID")).unwrap_or_default();
+    let macro_item = |id: &str, own_label: String| -> Item {
         match macros.get(id) {
             Some(m) => Item::Action {
                 label: label(if own_label.is_empty() { &m.name } else { &own_label }),
@@ -522,6 +544,10 @@ fn read_group(roots: &[Node], has_image: &dyn Fn(&str) -> bool) -> Group {
                 icon: String::new(),
             },
         }
+    };
+    let item_of = |n: &Node, own_label: String| -> Item {
+        let id = n.child("MenuItem").and_then(|mi| mi.child("MacroRef")).and_then(|r| r.attr("MenuMacroID")).unwrap_or_default();
+        macro_item(id, own_label)
     };
     // Menus.
     let pops = find_all(roots, "PopMenu");
@@ -596,7 +622,69 @@ fn read_group(roots: &[Node], has_image: &dyn Fn(&str) -> bool) -> Group {
         stack.extend(n.kids.iter());
     }
     g.shortcuts.sort_by(|a, b| a.keys.cmp(&b.keys));
+    g.ribbon = read_ribbon(roots, &macro_item);
     g
+}
+
+/// Most ribbon tabs and panels read from one file.
+const MAX_RIBBON: usize = 100;
+
+/// The ribbon tabs of a file: each tab's panels, found by the ids its references name; a panel
+/// no tab names is not shown (as in AutoCAD).
+fn read_ribbon(roots: &[Node], macro_item: &dyn Fn(&str, String) -> Item) -> Vec<RibbonTab> {
+    let panels = find_all(roots, "RibbonPanelSource");
+    let by_uid: HashMap<&str, &Node> = panels.iter().copied().filter_map(|p| p.attr("UID").map(|u| (u, p))).collect();
+    let name_of = |n: &Node| {
+        let name = text_of(n, "Name");
+        label(if name.is_empty() { n.attr("Text").unwrap_or_default() } else { &name })
+    };
+    let mut budget = MAX_TOTAL_ITEMS;
+    let mut tabs = Vec::new();
+    for tab in find_all(roots, "RibbonTabSource").into_iter().take(MAX_RIBBON) {
+        let mut out = RibbonTab { label: name_of(tab), panels: Vec::new() };
+        for reference in tab.children("RibbonPanelSourceReference").take(MAX_RIBBON) {
+            let Some(panel) = reference.attr("PanelId").and_then(|id| by_uid.get(id)) else { continue };
+            let mut items = Vec::new();
+            ribbon_items(panel, macro_item, &mut items, &mut budget);
+            let large = items.iter().take_while(|i| matches!(i, (_, true))).count();
+            let items: Vec<Item> = items.into_iter().map(|(item, _)| item).collect();
+            if !items.is_empty() {
+                out.panels.push(RibbonPanel { label: name_of(panel), items, large });
+            }
+        }
+        if !out.panels.is_empty() {
+            tabs.push(out);
+        }
+    }
+    tabs
+}
+
+/// The buttons under `n` in document order, each with whether it is large. A split button is a
+/// [`Item::Sub`] of the buttons it holds; labels, combo boxes and galleries are left out.
+fn ribbon_items(n: &Node, macro_item: &dyn Fn(&str, String) -> Item, out: &mut Vec<(Item, bool)>, budget: &mut usize) {
+    for k in &n.kids {
+        if out.len() >= MAX_ITEMS || *budget == 0 {
+            return;
+        }
+        let large = k.attr("ButtonStyle").is_some_and(|s| s.trim().to_ascii_lowercase().starts_with("large"));
+        match k.name.as_str() {
+            "RibbonCommandButton" => {
+                *budget -= 1;
+                out.push((macro_item(k.attr("MenuMacroID").unwrap_or_default(), k.attr("Text").unwrap_or_default().to_string()), large));
+            }
+            "RibbonSplitButton" => {
+                let mut held = Vec::new();
+                ribbon_items(k, macro_item, &mut held, budget);
+                let items: Vec<Item> = held.into_iter().map(|(item, _)| item).filter(|i| !matches!(i, Item::Sub { .. })).collect();
+                if !items.is_empty() {
+                    *budget = budget.saturating_sub(1);
+                    out.push((Item::Sub { label: label(k.attr("Text").unwrap_or_default()), items }, large));
+                }
+            }
+            "RibbonSeparator" => out.push((Item::Separator, false)),
+            _ => ribbon_items(k, macro_item, out, budget),
+        }
+    }
 }
 
 /// What a macro does in UbotCAD. `^C^C` (cancel) and a leading `*` (repeat) are dropped; `;` is

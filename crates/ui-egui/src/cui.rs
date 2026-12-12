@@ -7,11 +7,12 @@
 //! CUILOAD typed alone or chosen from Tools ▸ Customize opens the host's file picker; with a path,
 //! in a script or as a JSON call it keeps the command-line and JSON forms.
 
-use cadcraft_engine::cmd::cui::{Action, Item, Menu};
+use cadcraft_engine::cmd::cui::{Action, Item, Menu, RibbonPanel};
 use serde_json::Value;
 
 use crate::menus::Entry;
 use crate::popup::Centered as _;
+use crate::wsprofile::schema::{RibbonGroup, RibbonTab};
 use crate::{CadApp, FileKind};
 
 /// A menu item that types `name` at `Command:` after Esc.
@@ -147,11 +148,17 @@ const MAX_ICONS: usize = 2_000;
 /// The texture of image `icon` of the file that holds tool bar `bar_id`, decoded once per file
 /// version; `None` when it has none or it does not decode.
 pub fn icon_texture(app: &mut CadApp, ctx: &egui::Context, bar_id: &str, icon: &str) -> Option<egui::TextureHandle> {
+    let sha = bar_of(app, bar_id)?.0.sha256.clone();
+    file_icon(app, ctx, &sha, icon)
+}
+
+/// The texture of image `icon` of the loaded file whose hash is `sha`.
+pub fn file_icon(app: &mut CadApp, ctx: &egui::Context, sha: &str, icon: &str) -> Option<egui::TextureHandle> {
     if icon.is_empty() {
         return None;
     }
-    let (g, _) = bar_of(app, bar_id)?;
-    let key = format!("{}:{icon}", g.sha256);
+    let g = app.session.cui.groups.iter().find(|g| g.sha256 == sha)?;
+    let key = format!("{sha}:{icon}");
     if let Some(held) = app.cui_icons.get(&key) {
         return held.clone();
     }
@@ -164,6 +171,143 @@ pub fn icon_texture(app: &mut CadApp, ctx: &egui::Context, bar_id: &str, icon: &
     texture
 }
 
+/// A loaded file's ribbon tab in the workspace profile is `cui.tab.<GROUP>.<n>`.
+pub const TAB_PREFIX: &str = "cui.tab.";
+
+fn tab_id(group: &str, index: usize) -> String {
+    format!("{TAB_PREFIX}{}.{index}", group_key(group))
+}
+
+/// False for a customization file's ribbon tab while the file is not loaded; true for every
+/// other tab.
+pub fn tab_loaded(app: &CadApp, id: &str) -> bool {
+    let Some((group, index)) = id.strip_prefix(TAB_PREFIX).and_then(|rest| rest.rsplit_once('.')) else { return true };
+    let Ok(index) = index.parse::<usize>() else { return false };
+    app.session.cui.groups.iter().any(|g| group_key(&g.name) == group && index < g.ribbon.len())
+}
+
+/// The buttons of a ribbon panel, a split button's buttons in its place. A macro that does not
+/// run gets an id of its own (`cui.unsupported:…`), so two greyed buttons stay two buttons.
+fn panel_buttons(group: &str, tab: usize, index: usize, panel: &RibbonPanel) -> (Vec<Button>, usize) {
+    let mut out = Vec::new();
+    let mut large = 0;
+    for (position, item) in panel.items.iter().enumerate() {
+        let items: Vec<&Item> = match item {
+            Item::Sub { items, .. } => items.iter().collect(),
+            other => vec![other],
+        };
+        for item in items {
+            let Some(mut button) = button_of(item, 0) else { continue };
+            if button.id == UNSUPPORTED {
+                button.id = format!("{UNSUPPORTED}:{}.{tab}.{index}.{}", group_key(group), out.len());
+            }
+            if out.len() >= MAX_PANEL_BUTTONS {
+                return (out, large);
+            }
+            if position < panel.large {
+                large += 1;
+            }
+            out.push(button);
+        }
+    }
+    (out, large)
+}
+
+/// Most buttons kept in one ribbon panel (the profile's array limit is 500).
+const MAX_PANEL_BUTTONS: usize = 500;
+
+/// What a loaded file's button is called and drawn with, for the ribbon (its buttons are
+/// command ids like UbotCAD's own).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Named {
+    pub label: String,
+    pub icon: String,
+    /// The hash of the file that holds the image.
+    pub sha: String,
+}
+
+const NAMES: &str = "cui.names";
+
+fn names_of(app: &CadApp) -> std::collections::HashMap<String, Named> {
+    let mut names = std::collections::HashMap::new();
+    for g in &app.session.cui.groups {
+        let mut add = |button: Button| {
+            if !button.id.starts_with(FLYOUT) && button.id != UNSUPPORTED {
+                names.entry(button.id).or_insert(Named { label: button.label, icon: button.icon, sha: g.sha256.clone() });
+            }
+        };
+        for (t, tab) in g.ribbon.iter().enumerate() {
+            for (p, panel) in tab.panels.iter().enumerate() {
+                panel_buttons(&g.name, t, p, panel).0.into_iter().for_each(&mut add);
+            }
+        }
+        for bar in &g.toolbars {
+            bar_buttons(bar).into_iter().for_each(&mut add);
+        }
+    }
+    names
+}
+
+/// The name and image a loaded file gives the ribbon button `id`.
+pub fn loaded_name(ctx: &egui::Context, id: &str) -> Option<Named> {
+    if !id.starts_with("cui.") {
+        return None;
+    }
+    let names: Option<std::sync::Arc<std::collections::HashMap<String, Named>>> = ctx.data(|data| data.get_temp(egui::Id::new(NAMES)));
+    names?.get(id).cloned()
+}
+
+/// Puts each ribbon tab of a loaded file in the workspace profile after the others, its panels
+/// as groups; a tab the profile already holds keeps its place and gets the file's panels.
+fn sync_ribbon(app: &mut CadApp) {
+    let wanted: Vec<(String, String, Vec<RibbonGroup>)> = app
+        .session
+        .cui
+        .groups
+        .iter()
+        .flat_map(|g| {
+            g.ribbon.iter().enumerate().map(|(t, tab)| {
+                let groups = tab
+                    .panels
+                    .iter()
+                    .enumerate()
+                    .map(|(p, panel)| {
+                        let (buttons, large) = panel_buttons(&g.name, t, p, panel);
+                        RibbonGroup {
+                            id: format!("p{p}"),
+                            label: panel.label.clone(),
+                            commands: buttons.into_iter().map(|b| b.id).collect(),
+                            large: Some(u32::try_from(large).unwrap_or(0)),
+                            ..RibbonGroup::default()
+                        }
+                    })
+                    .collect();
+                (tab_id(&g.name, t), label_or(&tab.label, &g.display), groups)
+            })
+        })
+        .collect();
+    if wanted.is_empty() {
+        return;
+    }
+    // After every tab shown now (the shipped ones are not in the user's own layer).
+    let shown = app.ws.effective.layout.ribbon.tabs.iter().map(|tab| tab.order).max();
+    let result = crate::wsprofile::edit_layout(app, |layout| {
+        for (id, label, groups) in wanted {
+            if let Some(held) = layout.ribbon.tabs.iter_mut().find(|tab| tab.id == id) {
+                held.groups = groups;
+                continue;
+            }
+            let last = layout.ribbon.tabs.iter().map(|tab| tab.order).chain(shown).max();
+            let order = last.map_or(0, |order| order.saturating_add(1));
+            layout.ribbon.tabs.push(RibbonTab { id, label, order, groups, ..RibbonTab::default() });
+        }
+        Ok(())
+    });
+    if let Err(error) = result {
+        app.session.echo(error);
+    }
+}
+
 /// Puts each tool bar of a newly loaded customization file in the workspace profile, where the
 /// file says (floating at its position, or on an edge), shown or hidden as the file says. A bar
 /// the profile already holds keeps where the user put it; only its buttons follow the file. Runs
@@ -171,9 +315,13 @@ pub fn icon_texture(app: &mut CadApp, ctx: &egui::Context, bar_id: &str, icon: &
 pub fn sync_toolbars(app: &mut CadApp, ctx: &egui::Context) {
     let loaded: Vec<String> = app.session.cui.groups.iter().map(|g| format!("{}:{}", g.name, g.sha256)).collect();
     if loaded == app.cui_bars_synced {
+        ctx.data_mut(|data| data.insert_temp(egui::Id::new(NAMES), app.cui_names.clone()));
         return;
     }
     app.cui_bars_synced = loaded;
+    app.cui_names = std::sync::Arc::new(names_of(app));
+    ctx.data_mut(|data| data.insert_temp(egui::Id::new(NAMES), app.cui_names.clone()));
+    sync_ribbon(app);
     let content = ctx.content_rect();
     let wanted: Vec<(String, String, Vec<String>, Option<cadcraft_engine::cmd::cui::BarPlace>)> = app
         .session
@@ -268,7 +416,7 @@ pub fn route(app: &mut CadApp, id: &str) -> Option<Result<Value, String>> {
     if id.starts_with(FLYOUT) {
         return Some(Err(crate::tl!("Choose one of this flyout's buttons on its tool bar.").to_string()));
     }
-    if id == UNSUPPORTED {
+    if id.starts_with(UNSUPPORTED) {
         return Some(Err(crate::tl!("This menu item's macro does not run in UbotCAD.").to_string()));
     }
     let line = line?.to_string();
@@ -521,6 +669,74 @@ mod tests {
             ..Group::default()
         });
         app
+    }
+
+    /// V3-CU-01: a loaded file's ribbon tab joins the ribbon after the others, its panels as
+    /// groups of the file's buttons (a split button's in its place, a macro that does not run
+    /// with an id of its own), named as the file names them; unloaded, the tab is hidden and
+    /// kept; loaded again, it keeps its place.
+    #[test]
+    fn a_loaded_ribbon_tab_joins_the_ribbon() {
+        use cadcraft_engine::cmd::cui::{RibbonPanel, RibbonTab as FileTab};
+        let mut app = app_with_menu();
+        let ctx = egui::Context::default();
+        let lisp =
+            || Item::Action { label: "LISP".into(), action: Action::Unsupported("runs AutoLISP".into()), help: String::new(), icon: String::new() };
+        app.session.cui.groups[0].ribbon = vec![FileTab {
+            label: "LPC".into(),
+            panels: vec![RibbonPanel {
+                label: "Thép".into(),
+                large: 1,
+                items: vec![
+                    Item::Action { label: "Thống kê TKT".into(), action: Action::Command("TKT".into()), help: String::new(), icon: String::new() },
+                    Item::Separator,
+                    Item::Sub {
+                        label: "Vẽ".into(),
+                        items: vec![
+                            Item::Action {
+                                label: "Vòng".into(), action: Action::Command("circle".into()), help: String::new(), icon: String::new()
+                            },
+                            lisp(),
+                        ],
+                    },
+                    lisp(),
+                ],
+            }],
+        }];
+        sync_toolbars(&mut app, &ctx);
+        let id = "cui.tab.LPCTOOLS.0";
+        let tab = app.ws.applied.ribbon.tabs.iter().find(|tab| tab.id == id).unwrap().clone();
+        assert_eq!(tab.label, "LPC");
+        assert!(app.ws.applied.ribbon.tabs.iter().all(|other| other.id == id || other.order < tab.order), "after the other tabs");
+        let group = &tab.groups[0];
+        assert_eq!(group.label, "Thép");
+        assert_eq!(group.large, Some(1));
+        assert_eq!(
+            group.commands,
+            ["cui.cmd:TKT", "cui.cmd:circle", "cui.unsupported:LPCTOOLS.0.0.2", "cui.unsupported:LPCTOOLS.0.0.3"].map(String::from).to_vec()
+        );
+        assert!(crate::ribbon::visible_tabs(&app).iter().any(|tab| tab.id == id));
+        assert_eq!(loaded_name(&ctx, "cui.cmd:circle").map(|n| n.label), Some("Vòng".to_string()));
+        assert_eq!(loaded_name(&ctx, "cui.unsupported:LPCTOOLS.0.0.3").map(|n| n.label), Some("LISP".to_string()));
+        assert!(loaded_name(&ctx, "line").is_none());
+        assert!(route(&mut app, "cui.unsupported:LPCTOOLS.0.0.3").unwrap().is_err());
+
+        let group = app.session.cui.groups.remove(0);
+        sync_toolbars(&mut app, &ctx);
+        assert!(!tab_loaded(&app, id));
+        assert!(!crate::ribbon::visible_tabs(&app).iter().any(|tab| tab.id == id), "hidden while unloaded");
+        assert!(app.ws.applied.ribbon.tabs.iter().any(|tab| tab.id == id), "kept in the profile");
+        assert!(loaded_name(&ctx, "cui.cmd:circle").is_none());
+
+        let mut group = group;
+        group.sha256 = "changed".into();
+        group.ribbon[0].panels[0].items.truncate(1);
+        app.session.cui.groups.push(group);
+        sync_toolbars(&mut app, &ctx);
+        let again = app.ws.applied.ribbon.tabs.iter().find(|tab| tab.id == id).unwrap();
+        assert_eq!(again.order, tab.order);
+        assert_eq!(again.groups[0].commands, vec!["cui.cmd:TKT".to_string()]);
+        assert!(tab_loaded(&app, id) && tab_loaded(&app, "home") && !tab_loaded(&app, "cui.tab.LPCTOOLS.x"));
     }
 
     /// V3-CU-01: a flyout is one button whose list holds the buttons of the tool bar it names;

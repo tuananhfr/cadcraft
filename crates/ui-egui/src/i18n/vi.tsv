@@ -6175,7 +6175,7 @@ echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triể
 	{path}: the browser reads files it is given, not paths	{path}: trình duyệt chỉ đọc tệp được đưa vào, không đọc theo đường dẫn
 	`group` is required	cần `group`
 	more than {MAX_GROUPS} customization files are loaded: unload one first	đã nạp hơn {MAX_GROUPS} tệp tùy biến: hãy gỡ bớt một tệp trước
-	Customization group {name} loaded: {menus} menus, {toolbars} toolbars.	Đã nạp nhóm tùy biến {name}: {menus} menu, {toolbars} thanh công cụ.
+	Customization group {name} loaded: {menus} menus, {toolbars} toolbars, {tabs} ribbon tabs.	Đã nạp nhóm tùy biến {name}: {menus} menu, {toolbars} thanh công cụ, {tabs} tab ribbon.
 	{n} keyboard shortcuts in the file are listed, not assigned: UbotCAD's own shortcuts stay.	{n} phím tắt trong tệp chỉ được liệt kê, không gán: phím tắt của UbotCAD giữ nguyên.
 	{n} macros do not run in UbotCAD (they are shown greyed): {}	{n} macro không chạy trong UbotCAD (hiện màu xám): {}
 	{name}: no customization group of this name is loaded	{name}: chưa nạp nhóm tùy biến nào tên này

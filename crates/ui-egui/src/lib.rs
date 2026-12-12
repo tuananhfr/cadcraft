@@ -505,6 +505,8 @@ pub struct CadApp {
     pub(crate) cui_bars_synced: Vec<String>,
     /// Decoded button images of loaded customization files, by "sha256:image".
     pub(crate) cui_icons: std::collections::HashMap<String, Option<egui::TextureHandle>>,
+    /// The names and images loaded files give their buttons, by command id (for the ribbon).
+    pub(crate) cui_names: std::sync::Arc<std::collections::HashMap<String, cui::Named>>,
     /// Every graphics adapter wgpu found, as "name (type)", for About and PERFRECORD.
     pub(crate) gpu_adapters: Vec<String>,
     /// A close request waiting for "Save changes?" answers ([`closing`]).
@@ -603,6 +605,7 @@ impl CadApp {
             cui_keys: None,
             cui_bars_synced: Vec::new(),
             cui_icons: std::collections::HashMap::new(),
+            cui_names: std::sync::Arc::default(),
             gpu_adapters: Vec::new(),
             closing: None,
             autosave: None,

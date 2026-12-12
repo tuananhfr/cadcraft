@@ -41,8 +41,8 @@ submenus, tool bars (shown as *Toolbars ▸ name* under the file's first menu), 
 
 Not run, and listed in the load report and greyed in the menu: macros with AutoLISP (`^P(…)`),
 DIESEL (`$M=`), pauses (`\`), other control codes, a flyout inside a flyout or naming a tool
-bar of another file. Not read yet: ribbon, quick access tool bar, workspaces, the images of a
-.cui (kept beside it, not inside), double-click actions, `LSPFiles.cui` (load LISP with APPLOAD,
+bar of another file. Not read yet: quick access tool bar, workspaces, ribbon combo boxes and
+galleries, the images of a .cui (kept beside it, not inside), double-click actions, `LSPFiles.cui` (load LISP with APPLOAD,
 where it is reviewed). Tool bars are drawn as window tool bars (see the third slice).
 
 Safety: read in memory (nothing is extracted, so part names cannot escape a folder). Each part is
@@ -74,7 +74,8 @@ so V3-FI-04/06 need the hardware matrix, not a code change.
   (V3-UP-01).
 - Zoom lag: PERFRECORD from the Dell while zooming and panning the drawing that lags (the CSV and
   About's graphics line), then a WPR + PresentMon trace if the CSV points at the GPU or the driver.
-- CUILOAD: ribbon, workspaces; a flyout's own image (`ShowOwnIcon`); images in menus.
+- CUILOAD: workspaces; a flyout's own image (`ShowOwnIcon`); images in menus; a ribbon panel's
+  slide-out part is shown in line with the rest.
 
 ## Third slice: CUILOAD tool bars
 
@@ -82,3 +83,4 @@ so V3-FI-04/06 need the hardware matrix, not a code change.
 |---|---|---|---|
 | V3-CU-01/03 | A loaded file's tool bars are window tool bars (`cui.bar.<GROUP>.<n>` in the workspace profile): floating where the file puts them (`ToolbarOrient`, `xval`/`yval`, `ToolbarVisible`), or on the edge it names; dock, float, lock and Window ▸ Toolbars work as on UbotCAD's own bars. Buttons carry the file's names (two letters on the button, the name in the tip) and run the macro as the menu item does; a macro that does not run is a greyed button. While the file is unloaded the bar is neither drawn nor listed; a reload keeps where the user moved it, and its buttons follow the file. | `engine/src/cmd/cui.rs` `BarPlace`; `ui-egui/src/cui.rs` `sync_toolbars`, `bar_loaded`, `bar_labels`; `toolbars/render.rs`, `toolbars/menu.rs` | `cui_tests` `a_cuix_gives_menus_toolbars_and_shortcuts`; `cui` `a_loaded_tool_bar_floats_and_keeps_its_place` |
 | V3-CU-01 | Button images: a .cuix's own BMP or PNG images (told by their bytes, not their name; LPC's `.png` names are bitmaps) are drawn on the buttons: the small image, or the large one when the small one is AutoCAD's built-in `RCDATA_…`. A bitmap without alpha loses the background its corners share (flood from the edge, so the same grey inside the drawing stays). Each image at most 256 kB and 256 px a side; a damaged one leaves the button's initials. Flyouts: a `ToolbarFlyout` becomes one button (the last button chosen from it, with a corner mark) that opens the buttons of the tool bar it names, by id, alias or name; in the overflow menu it is a submenu. | `engine/src/cmd/cui.rs` `Group::images`, `image_key`, `bar_items`; `ui-egui/src/cui_icon.rs`; `ui-egui/src/cui.rs` `flyout_buttons`, `icon_texture`; `toolbars/render.rs` `flyout_button` | `cui_tests` `tool_bar_buttons_get_their_images_and_flyouts_their_buttons`, `many_flyouts_stay_bounded`; `cui_icon` (5 tests, hostile bitmaps and a PNG bomb); `cui` `a_flyout_lists_its_buttons_and_images_decode_once` |
+| V3-CU-01 | Ribbon: each `RibbonTabSource` becomes a ribbon tab after UbotCAD's own (`cui.tab.<GROUP>.<n>` in the workspace profile), its referenced `RibbonPanelSource`s as groups. Buttons keep the file's text and image (large ones first, as `ButtonStyle` says); a split button's buttons stand in its place; a macro that does not run is a greyed button with its name. The tab hides while the file is unloaded and keeps its place when it is loaded again; the load report counts ribbon tabs. | `engine/src/cmd/cui.rs` `RibbonTab`, `read_ribbon`; `ui-egui/src/cui.rs` `sync_ribbon`, `tab_loaded`, `loaded_name`; `ribbon/render.rs`, `ribbon/mod.rs` | `cui_tests` `ribbon_tabs_read_their_panels_and_buttons`; `cui` `a_loaded_ribbon_tab_joins_the_ribbon` |
