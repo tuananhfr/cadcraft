@@ -295,6 +295,53 @@ impl TurnLedger {
     }
 }
 
+/// The undo step label of a partial apply of a draft (AI Draft v2).
+pub const APPLY_PART_LABEL: &str = "Apply Part of AI Draft";
+
+/// How a partial apply went: what it took back and which objects it took back.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PartReport {
+    /// Objects put back as the turn found them (an added one gone, a changed or removed one as it
+    /// was).
+    pub reverted: Vec<Handle>,
+}
+
+/// Puts back in `doc` each object of `ledger` that `revert` names, as the turn found it.
+fn put_back(doc: &mut Drawing, ledger: &TurnLedger, revert: impl Fn(&Handle) -> bool) {
+    for h in ledger.created.iter().filter(|h| revert(h)) {
+        doc.model.remove(*h);
+    }
+    for (h, was) in ledger.before.iter().filter(|(h, _)| revert(h)) {
+        if !doc.model.replace((**was).clone()) {
+            // CHSPACE may have moved it to a layout; a handle lives in one space only.
+            doc.remove_entity(*h);
+            doc.model.push((**was).clone());
+        }
+    }
+}
+
+/// Drops the layers the turn added that nothing uses any more (never `0` or the current one).
+fn drop_unused_layers(doc: &mut Drawing, ledger: &TurnLedger) {
+    let used = crate::cmd::used_layers(doc);
+    let current = doc.header.str("CLAYER", "0");
+    doc.layers.retain(|l| {
+        !ledger.added_layers.contains(&l.name)
+            || l.name == "0"
+            || l.name.eq_ignore_ascii_case(&current)
+            || used.contains(&l.name.to_ascii_lowercase())
+    });
+}
+
+/// `doc` becomes tab `st`'s drawing as one undo step `label` back to `previous`.
+fn set_with_undo(st: &mut crate::DocState, label: &str, previous: Arc<Drawing>, doc: Drawing) {
+    let selection = st.selection.clone();
+    st.push_undo(Snapshot { label: label.into(), doc: previous, selection });
+    let doc = Arc::new(doc);
+    st.selection.retain(|h| doc.entity(*h).is_some());
+    st.doc = doc;
+    st.revision += 1;
+}
+
 /// How a discard went: `exact` when it undid the turn's own undo steps, `partial` when the turn
 /// changed things outside model space that stay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -331,8 +378,9 @@ fn refused(why: &str) -> EngineError {
 }
 
 impl Session {
-    /// Takes back the turn `ledger` recorded on tab `uid`, as one step the user can undo.
-    pub fn ai_turn_discard(&mut self, uid: u64, ledger: &TurnLedger) -> Result<DiscardReport> {
+    /// Why the turn on tab `uid` cannot be taken back now, in part or whole: a command or routine
+    /// runs there, the Block Editor holds its drawing, or an AI turn draws in it.
+    pub fn ai_turn_busy(&self, uid: u64) -> Result<usize> {
         let index = self.docs.iter().position(|d| d.uid == uid).ok_or(EngineError::NoDocument)?;
         if index == self.active && (self.running.is_some() || self.lisp_running() || self.lisp_waiting()) {
             return Err(refused(BUSY));
@@ -345,6 +393,48 @@ impl Session {
         if st.ai_group.is_some() {
             return Err(refused(OTHER_TURN));
         }
+        Ok(index)
+    }
+
+    /// Keeps the objects `keep` names of the turn `ledger` recorded on tab `uid` and takes the
+    /// turn's other objects back, as one step the user can undo (AI Draft v2 "Áp dụng phần đã
+    /// chọn"). `keep` should be closed over what its objects need
+    /// ([`crate::live_draft::scope::Scope::close`]). The person's own edits stay, as for a discard;
+    /// so do the turn's changes outside model space (blocks, layers in use, styles), but a group
+    /// loses the members taken back and gets back the ones put back.
+    pub fn ai_turn_apply_part(&mut self, uid: u64, ledger: &TurnLedger, keep: &BTreeSet<Handle>) -> Result<PartReport> {
+        let index = self.ai_turn_busy(uid)?;
+        let summary = ledger.summary();
+        let reverted: BTreeSet<Handle> =
+            summary.added.iter().chain(&summary.changed).chain(&summary.erased).filter(|h| !keep.contains(h)).copied().collect();
+        if reverted.is_empty() {
+            return Ok(PartReport::default());
+        }
+        let gone: BTreeSet<Handle> = summary.added.iter().filter(|h| !keep.contains(h)).copied().collect();
+        let back: BTreeSet<Handle> = summary.erased.iter().filter(|h| !keep.contains(h)).copied().collect();
+        let st = self.docs.get_mut(index).ok_or(EngineError::NoDocument)?;
+        let previous = st.doc.clone();
+        let mut doc = (*previous).clone();
+        put_back(&mut doc, ledger, |h| reverted.contains(h));
+        // A group follows its members: those taken back leave it, those put back return to it.
+        for group in &mut doc.groups {
+            group.members.retain(|h| !gone.contains(h));
+            if let Some(was) = ledger.base.groups.iter().find(|g| g.name.eq_ignore_ascii_case(&group.name)) {
+                let returning: Vec<Handle> = was.members.iter().filter(|h| back.contains(h) && !group.members.contains(h)).copied().collect();
+                group.members.extend(returning);
+            }
+        }
+        let base_groups = &ledger.base.groups;
+        doc.groups.retain(|g| !g.members.is_empty() || base_groups.iter().any(|was| was.name.eq_ignore_ascii_case(&g.name)));
+        drop_unused_layers(&mut doc, ledger);
+        set_with_undo(st, APPLY_PART_LABEL, previous, doc);
+        Ok(PartReport { reverted: reverted.into_iter().collect() })
+    }
+
+    /// Takes back the turn `ledger` recorded on tab `uid`, as one step the user can undo.
+    pub fn ai_turn_discard(&mut self, uid: u64, ledger: &TurnLedger) -> Result<DiscardReport> {
+        let index = self.ai_turn_busy(uid)?;
+        let st = self.docs.get(index).ok_or(EngineError::NoDocument)?;
         let objects = ledger.summary().len();
         let exact = !ledger.interleaved
             && Arc::ptr_eq(&st.doc, &ledger.last)
@@ -361,35 +451,14 @@ impl Session {
         let st = self.docs.get_mut(index).ok_or(EngineError::NoDocument)?;
         let previous = st.doc.clone();
         let mut doc = (*previous).clone();
-        for h in &ledger.created {
-            doc.model.remove(*h);
-        }
-        for (h, was) in &ledger.before {
-            if !doc.model.replace((**was).clone()) {
-                // CHSPACE may have moved it to a layout; a handle lives in one space only.
-                doc.remove_entity(*h);
-                doc.model.push((**was).clone());
-            }
-        }
+        put_back(&mut doc, ledger, |_| true);
         // Drafting at a scale is the turn's; the base's annotation scale comes back with the rest.
         match ledger.base.header.get(CANNOSCALE) {
             Some(v) => doc.header.set(CANNOSCALE, v.clone()),
             None => drop(doc.header.vars.remove(CANNOSCALE)),
         }
-        let used = crate::cmd::used_layers(&doc);
-        let current = doc.header.str("CLAYER", "0");
-        doc.layers.retain(|l| {
-            !ledger.added_layers.contains(&l.name)
-                || l.name == "0"
-                || l.name.eq_ignore_ascii_case(&current)
-                || used.contains(&l.name.to_ascii_lowercase())
-        });
-        let selection = st.selection.clone();
-        st.push_undo(Snapshot { label: DISCARD_LABEL.into(), doc: previous, selection });
-        let doc = Arc::new(doc);
-        st.selection.retain(|h| doc.entity(*h).is_some());
-        st.doc = doc;
-        st.revision += 1;
+        drop_unused_layers(&mut doc, ledger);
+        set_with_undo(st, DISCARD_LABEL, previous, doc);
         Ok(DiscardReport { exact: false, objects, partial: ledger.outside_model })
     }
 }

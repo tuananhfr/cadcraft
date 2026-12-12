@@ -344,3 +344,52 @@ fn conflicts_lists_objects_the_user_changed() {
     s.execute("move", &json!({"handles": [c.hex()], "delta": [10, 0]})).unwrap();
     assert_eq!(turn.conflicts(s.doc().unwrap()), vec![c]);
 }
+
+// ---------------- AI Draft v2: partial apply ----------------
+
+fn circles(s: &Session) -> Vec<Handle> {
+    s.doc().unwrap().model.iter().filter(|e| matches!(e.kind, EntityKind::Circle(_))).map(|e| e.handle).collect()
+}
+
+#[test]
+fn a_partial_apply_keeps_the_chosen_objects_and_takes_the_rest_back_in_one_step() {
+    use std::collections::BTreeSet;
+    let mut s = metric();
+    let uid = tab(&s);
+    let l = users_line(&mut s, [0.0, 0.0], [100.0, 0.0]);
+    let mut turn = ledger(&s);
+    ai_circle(&mut s, &mut turn, 0.0);
+    ai_circle(&mut s, &mut turn, 20.0);
+    let [a, b] = circles(&s)[..] else { panic!("two circles") };
+    ai_edit(&mut s, &mut turn, "move", json!({"handles": [l.hex()], "delta": [50, 50]}));
+    ai_edit(&mut s, &mut turn, "group", json!({"name": "PAIR", "handles": [a.hex(), b.hex()]}));
+    assert!(s.ai_group_end(uid, "s"));
+    let mine = users_line(&mut s, [0.0, 300.0], [10.0, 300.0]);
+    let steps = undo_len(&s);
+    let report = s.ai_turn_apply_part(uid, &turn, &BTreeSet::from([a])).unwrap();
+    assert_eq!(report.reverted, vec![l, b].into_iter().collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>());
+    assert_eq!(circles(&s), vec![a], "the kept circle stays, the other goes");
+    assert_eq!(line_start(&s, l), Vec2::new(0.0, 0.0), "the move left out is taken back");
+    assert!(s.doc().unwrap().model.contains(mine), "the person's own line stays");
+    let group = s.doc().unwrap().groups.iter().find(|g| g.name == "PAIR").cloned().unwrap();
+    assert_eq!(group.members, vec![a], "the group follows its members");
+    assert_eq!(undo_len(&s), steps + 1, "one undo step");
+    s.undo().unwrap();
+    assert_eq!(circles(&s).len(), 2, "one undo brings the whole draft back");
+    assert_eq!(line_start(&s, l), Vec2::new(50.0, 50.0));
+    let all: BTreeSet<Handle> = turn.summary().added.into_iter().chain(turn.summary().changed).collect();
+    assert_eq!(s.ai_turn_apply_part(uid, &turn, &all).unwrap().reverted, Vec::<Handle>::new(), "keeping all changes nothing");
+    assert_eq!(undo_len(&s), steps);
+}
+
+#[test]
+fn a_partial_apply_while_a_command_runs_is_refused() {
+    let mut s = metric();
+    let uid = tab(&s);
+    let mut turn = ledger(&s);
+    ai_circle(&mut s, &mut turn, 0.0);
+    assert!(s.ai_group_end(uid, "s"));
+    s.start("line").unwrap();
+    assert_eq!(disabled_text(s.ai_turn_apply_part(uid, &turn, &Default::default())), "Finish the running command, then discard.");
+    assert_eq!(count(&s, "circle"), 1);
+}

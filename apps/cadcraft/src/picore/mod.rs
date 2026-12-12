@@ -307,7 +307,10 @@ impl Picore {
                 }
                 socket::ToApp::Replaced => self.runner.turns_cut(app),
                 socket::ToApp::TurnEnd { session, status, draft } => self.runner.turn_end(app, &session, status, draft),
-                socket::ToApp::DraftDecide { turn, decision, preview_hash } => self.runner.draft_decide(app, &turn, decision, &preview_hash),
+                socket::ToApp::DraftDecide { id, turn, model, decision, preview_hash } => {
+                    let asked = runner::Asked { id: &id, run: &turn, model: model.as_deref(), decision, preview_hash: &preview_hash };
+                    self.runner.draft_decide(app, asked);
+                }
             }
         }
         // Live Draft v1: the decisions and drafts of this frame, after the replies.

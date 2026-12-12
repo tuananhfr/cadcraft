@@ -53,7 +53,9 @@ pub(crate) fn paint(app: &CadApp, ctx: &egui::Context, painter: &egui::Painter, 
         return;
     }
     let (mut handles, mut erased) = (Vec::new(), Vec::new());
-    for turn in app.ai_turns.iter().filter(|turn| turn.uid == st.uid && turn.highlight) {
+    // A draft that waits on the person has its own marks (`ai_draft_marks`).
+    let waiting = |turn: &AiTurn| turn.draft_pending() && turn.status != crate::AiTurnStatus::Open;
+    for turn in app.ai_turns.iter().filter(|turn| turn.uid == st.uid && turn.highlight && !waiting(turn)) {
         let (more, gone) = drawn(turn);
         handles.extend(more);
         erased.extend(gone);

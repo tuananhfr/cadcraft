@@ -185,6 +185,11 @@ pub struct Tokens {
     pub compare_area: Color32,
     /// What a pi-core agent's turn created or changed; unlike the selection and COMPARE colours.
     pub ai_highlight: Color32,
+    /// AI Draft v2 marks on the drawing and the panel's badges: added, changed, removed (each also
+    /// drawn with its own sign and line pattern, never by colour alone).
+    pub draft_added: Color32,
+    pub draft_changed: Color32,
+    pub draft_removed: Color32,
     /// The points and regions the user points the AI at; unlike the selection, COMPARE and AI colours.
     pub ai_pointing: Color32,
     pub window_stroke: Color32,
@@ -249,6 +254,9 @@ impl Tokens {
         compare_other: Color32::from_rgb(0xff, 0x5c, 0x5c),
         compare_area: Color32::from_rgb(0xff, 0xb4, 0x3c),
         ai_highlight: Color32::from_rgb(0xff, 0x4f, 0xd8),
+        draft_added: Color32::from_rgb(0x4c, 0xd9, 0x7b),
+        draft_changed: Color32::from_rgb(0xff, 0xb3, 0x40),
+        draft_removed: Color32::from_rgb(0xff, 0x6b, 0x6b),
         ai_pointing: Color32::from_rgb(0x3d, 0xd6, 0xff),
         window_stroke: Color32::from_rgb(0x6f, 0xa8, 0xff),
         crossing_stroke: Color32::from_rgb(0x7f, 0xe0, 0x7f),
@@ -328,6 +336,9 @@ impl Tokens {
             axis_y: mix(bg, Color32::from_rgb(0x30, 0xb0, 0x40), 0.55),
             ai_highlight: if light { Color32::from_rgb(0xb8, 0x10, 0x96) } else { Tokens::DARK.ai_highlight },
             ai_pointing: if light { Color32::from_rgb(0x00, 0x7a, 0xa3) } else { Tokens::DARK.ai_pointing },
+            draft_added: if light { Color32::from_rgb(0x15, 0x80, 0x3d) } else { Tokens::DARK.draft_added },
+            draft_changed: if light { Color32::from_rgb(0xa8, 0x5f, 0x00) } else { Tokens::DARK.draft_changed },
+            draft_removed: if light { Color32::from_rgb(0xc0, 0x1c, 0x1c) } else { Tokens::DARK.draft_removed },
             canvas_ink: if light { Color32::from_rgb(0x47, 0x50, 0x5c) } else { Tokens::DARK.canvas_ink },
             crosshair: if light { Color32::from_rgb(0x20, 0x20, 0x20) } else { Tokens::DARK.crosshair },
             ..self

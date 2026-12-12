@@ -13,6 +13,8 @@ use serde_json::{Map, Value, json};
 use crate::ai_turn::ModelDiff;
 use crate::hash::sha256_hex;
 
+pub mod scope;
+
 /// Ids of each kind a `draft` frame lists; the counts and the hash cover them all.
 pub const MAX_IDS: usize = 200;
 /// The `idem` ledger keeps the last this many keys…
@@ -218,14 +220,69 @@ impl By {
     }
 }
 
-/// The `draft_decided` frame. `decision`: `apply`, `reject` or `stale`; a stale one carries the
-/// draft as it is now.
-pub fn decided_frame(turn: &str, decision: &str, preview_hash: &str, revision: &str, by: By, draft: Option<Value>) -> String {
-    let mut body = json!({"turn": turn, "decision": decision, "preview_hash": preview_hash, "revision": revision, "by": by.as_str()});
-    if let (Some(draft), Value::Object(fields)) = (draft, &mut body) {
-        fields.insert("draft".into(), draft);
+/// Why a decision from the chat was not carried out (AI Draft v2): nothing changed and the draft
+/// stays as it was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Blocked {
+    /// Taking the AI's part back would also take back the person's own later edits of its objects.
+    PersonEdited,
+    /// A command is running on that tab, or the turn still draws.
+    Busy,
+    /// No draft of that turn (on that tab) waits.
+    NoDraft,
+}
+
+impl Blocked {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Blocked::PersonEdited => "person_edited",
+            Blocked::Busy => "busy",
+            Blocked::NoDraft => "no_draft",
+        }
     }
-    frame("draft_decided", body)
+}
+
+/// What a partial apply kept of each kind (AI Draft v2 `applied`): the changes that reached the
+/// drawing, what the dependency closure added included.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Applied {
+    pub added: usize,
+    pub changed: usize,
+    pub removed: usize,
+}
+
+/// The optional fields of a `draft_decided` frame.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DecidedExtra {
+    /// The `id` of the `draft_decide` this answers.
+    pub id: Option<String>,
+    /// With `apply`: the part a person kept, when they applied only some of the changes.
+    pub applied: Option<Applied>,
+    /// With `blocked`.
+    pub reason: Option<Blocked>,
+    /// With `stale`: the draft as it is now.
+    pub draft: Option<Value>,
+}
+
+/// The `draft_decided` frame. `decision`: `apply`, `reject`, `stale` or `blocked`.
+pub fn decided_frame(turn: &str, decision: &str, preview_hash: &str, revision: &str, by: By, extra: DecidedExtra) -> String {
+    let mut body = Map::new();
+    for (key, value) in [("turn", turn), ("decision", decision), ("preview_hash", preview_hash), ("revision", revision), ("by", by.as_str())] {
+        body.insert(key.into(), json!(value));
+    }
+    if let Some(id) = extra.id.filter(|id| !id.is_empty()) {
+        body.insert("id".into(), json!(id));
+    }
+    if let Some(applied) = extra.applied {
+        body.insert("applied".into(), json!({"added": applied.added, "changed": applied.changed, "removed": applied.removed}));
+    }
+    if let Some(reason) = extra.reason {
+        body.insert("reason".into(), json!(reason.as_str()));
+    }
+    if let Some(draft) = extra.draft {
+        body.insert("draft".into(), draft);
+    }
+    frame("draft_decided", Value::Object(body))
 }
 
 /// The `idem` ledger of one drawing: the reply each write with an idempotency key got, so a resend
@@ -326,7 +383,8 @@ impl Ledger {
 pub struct AuditEntry {
     /// Milliseconds since 1970.
     pub ts: u64,
-    /// `command` (a write with a `draft`), `draft.proposed`, `draft.applied`, `draft.rejected`, `draft.stale`.
+    /// `command` (a write with a `draft`), `draft.proposed`, `draft.applied`, `draft.rejected`, `draft.stale`,
+    /// `draft.blocked`.
     pub kind: String,
     pub turn: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -420,12 +478,25 @@ mod tests {
             serde_json::from_str::<Value>(&frame("draft", json!({"turn": "a", "model": "1", "empty": true}))).unwrap(),
             json!({"t": "draft", "turn": "a", "model": "1", "empty": true})
         );
-        let stale = decided_frame("a", "stale", "h", "9", By::Chat, Some(json!({"model": "1"})));
+        let stale = decided_frame("a", "stale", "h", "9", By::Chat, DecidedExtra { draft: Some(json!({"model": "1"})), ..DecidedExtra::default() });
         assert_eq!(
             serde_json::from_str::<Value>(&stale).unwrap(),
             json!({"t": "draft_decided", "turn": "a", "decision": "stale", "preview_hash": "h", "revision": "9", "by": "chat", "draft": {"model": "1"}})
         );
-        assert!(!decided_frame("a", "apply", "h", "9", By::App, None).contains("draft\":"), "no draft unless stale");
+        assert!(!decided_frame("a", "apply", "h", "9", By::App, DecidedExtra::default()).contains("draft\":"), "no draft unless stale");
+        let blocked = DecidedExtra { id: Some("d1".into()), reason: Some(Blocked::NoDraft), ..DecidedExtra::default() };
+        assert_eq!(
+            serde_json::from_str::<Value>(&decided_frame("a", "blocked", "h", "9", By::Chat, blocked)).unwrap(),
+            json!({"t": "draft_decided", "turn": "a", "decision": "blocked", "preview_hash": "h", "revision": "9", "by": "chat", "id": "d1", "reason": "no_draft"})
+        );
+        let part = DecidedExtra { applied: Some(Applied { added: 2, changed: 0, removed: 1 }), ..DecidedExtra::default() };
+        assert_eq!(
+            serde_json::from_str::<Value>(&decided_frame("a", "apply", "h", "9", By::App, part)).unwrap()["applied"],
+            json!({"added": 2, "changed": 0, "removed": 1})
+        );
+        assert!(
+            !decided_frame("a", "apply", "h", "9", By::App, DecidedExtra { id: Some(String::new()), ..DecidedExtra::default() }).contains("\"id\"")
+        );
     }
 
     #[test]

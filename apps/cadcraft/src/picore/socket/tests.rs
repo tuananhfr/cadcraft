@@ -1023,7 +1023,10 @@ fn live_draft_over_the_wire() {
     assert_eq!(draft["counts"]["added"], 1);
     let hash = draft["preview_hash"].as_str().unwrap().to_owned();
     socket
-        .send(Message::text(json!({"t": "draft_decide", "id": "d1", "turn": "run-1", "decision": "reject", "preview_hash": hash}).to_string()))
+        .send(Message::text(
+            json!({"t": "draft_decide", "id": "d1", "turn": "run-1", "model": draft["model"], "decision": "reject", "preview_hash": hash})
+                .to_string(),
+        ))
         .unwrap();
     drain_until(&mut picore, &mut app, &|app| app.ai_turns.is_empty());
     let decided = next_frame(&mut socket);
@@ -1031,6 +1034,7 @@ fn live_draft_over_the_wire() {
         (decided["t"].as_str(), decided["decision"].as_str(), decided["by"].as_str(), decided["preview_hash"].as_str()),
         (Some("draft_decided"), Some("reject"), Some("chat"), Some(hash.as_str()))
     );
+    assert_eq!(decided["id"], "d1", "the answer names the draft_decide it answers");
     assert_eq!(app.session.state().unwrap().doc.entity_count(), 0, "the chat rejected the AI's circle");
     picore.disconnect();
 }

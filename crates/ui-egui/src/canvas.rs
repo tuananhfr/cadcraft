@@ -303,7 +303,10 @@ fn prim_color32(prim: &cadcraft_render::DPrim, bg: Rgb) -> Color32 {
 /// yet, is built at once.
 fn ensure_list(app: &mut CadApp, xf: &Xf, views: &[(Bounds2, f64)], ctx: &egui::Context) {
     let px = 1.0 / xf.scale;
+    // AI Draft v2 "Trước": the drawing as it was before the draft is drawn in its place.
+    let before = ai_draft_marks::shown_drawing(app);
     let Ok(st) = app.session.state() else { return };
+    let doc = before.unwrap_or_else(|| st.doc.clone());
     // Rebuild when the drawing changes, the zoom moves by more than 2x (tessellation band) or a
     // view leaves the area the list was built for.
     let band = |px: f64| px.max(1e-300).log2().floor() as i32;
@@ -326,7 +329,7 @@ fn ensure_list(app: &mut CadApp, xf: &Xf, views: &[(Bounds2, f64)], ctx: &egui::
         s.finish()
     };
     let (lwdisplay, transparency_display) = (app.session.settings.lwdisplay, app.session.settings.transparency_display);
-    let key: ListKey = (st.uid, st.revision, band(px), lod_band, lwdisplay, transparency_display, std::sync::Arc::as_ptr(&st.doc) as usize, vp_view);
+    let key: ListKey = (st.uid, st.revision, band(px), lod_band, lwdisplay, transparency_display, std::sync::Arc::as_ptr(&doc) as usize, vp_view);
     // A background build that finished: use it unless the drawing has changed since it started
     // (or the list was dropped to force a rebuild).
     if let Some(job) = &app.canvas.job {
@@ -384,7 +387,7 @@ fn ensure_list(app: &mut CadApp, xf: &Xf, views: &[(Bounds2, f64)], ctx: &egui::
         cancel: None,
         near: None,
         fill_loops: false,
-        fade_except: refedit_keep(&st.doc),
+        fade_except: refedit_keep(&doc),
     };
     if view_only {
         let t = Tokens::get();
@@ -397,14 +400,14 @@ fn ensure_list(app: &mut CadApp, xf: &Xf, views: &[(Bounds2, f64)], ctx: &egui::
             device: app.canvas.gpu_device.clone(),
         });
         let window = opts.view;
-        let req = rebuild::Request { doc: st.doc.clone(), space: st.space.clone(), opts: opts.clone(), mesh };
+        let req = rebuild::Request { doc: doc.clone(), space: st.space.clone(), opts: opts.clone(), mesh };
         if let Some(job) = rebuild::spawn(req, key, window, ctx) {
             app.canvas.job = Some(job);
             return;
         }
     }
     let space = st.space.clone();
-    app.canvas.list = Some(cadcraft_render::build(&st.doc, &space, &opts));
+    app.canvas.list = Some(cadcraft_render::build(&doc, &space, &opts));
     app.canvas.key = key;
     app.canvas.window = opts.view;
     app.canvas.list_gen = app.canvas.list_gen.wrapping_add(1);
@@ -2021,11 +2024,14 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     app.canvas.draw_ms = crate::now_ms() - t0;
     compare::paint(app, ui.ctx(), &painter, &xf_paper, rect);
     ai_highlight::paint(app, ui.ctx(), &painter, &xf_paper, rect);
+    ai_draft_marks::paint(app, ui.ctx(), &painter, &xf_paper, rect);
     ai_marks::paint(app, ui.ctx(), &painter, &xf_paper, rect);
     ai_pointing::paint(app, &painter, &xf_paper, rect);
     blockedit::paint(app, ui.ctx(), &painter, &xf_paper, rect);
     blockedit::refedit_bar(app, ui.ctx(), rect);
     crate::ai_draft::bar(app, ui.ctx(), rect);
+    ai_draft_marks::legend(app, ui.ctx(), rect);
+    crate::ai_draft::panel::show(app, ui.ctx(), rect);
     // Constraint bars and dynamic dimensional constraints (model space, or inside a viewport).
     if sheet.is_none() || active_vp.is_some() {
         let clip = match &active_vp {
@@ -3094,6 +3100,7 @@ pub(crate) mod tests {
 }
 
 /// What the pi-core agent drew, over the tab it drew in.
+pub(crate) mod ai_draft_marks;
 pub(crate) mod ai_highlight;
 /// The places the pi-core agent marked for the user, over the tab of its turn.
 pub(crate) mod ai_marks;

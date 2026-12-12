@@ -40,7 +40,7 @@ mod reopen;
 mod target;
 mod turn;
 
-pub use draft::replay_edited;
+pub use draft::{Asked, replay_edited};
 
 /// Largest drawing file, decoded, in either direction.
 pub const MAX_FILE_BYTES: usize = 50 * 1024 * 1024;

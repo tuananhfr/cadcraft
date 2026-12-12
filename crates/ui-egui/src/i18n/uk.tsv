@@ -5071,3 +5071,34 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	Bỏ các thay đổi của AI trong lượt này; các sửa của bạn vẫn giữ.	Відкинути зміни ШІ цього ходу; ваші власні зміни залишаться.
 	Bản nháp AI trong {title} chưa được quyết định	Чернетку ШІ в {title} ще не вирішено
 	Các thay đổi của AI là bản nháp cho đến khi bạn áp dụng hoặc từ chối.	Зміни ШІ залишаються чернеткою, доки ви їх не застосуєте або не відхилите.
+	Bản nháp AI	Чернетка ШІ
+	Bỏ thêm {n} thay đổi gắn với phần đã bỏ.	Також вилучено змін, пов'язаних із вилученим: {n}.
+	Chi tiết	Докладно
+	Giữ các thay đổi đã chọn, hoàn lại phần còn lại thành một bước hoàn tác.	Залишити вибрані зміни, решту повернути одним кроком скасування.
+	Giữ thay đổi này khi áp dụng phần đã chọn.	Залишити цю зміну під час застосування вибраного.
+	Giữ thêm {n} thay đổi mà phần đã chọn cần (kích thước, mặt cắt gắn với hình).	Також залишено змін, потрібних вибраному (розміри, штрихування, прив'язані до геометрії): {n}.
+	Giữ {kept}/{all} thay đổi	Залишити змін: {kept}/{all}
+	Kèm theo {n} thay đổi liên quan.	Разом із пов'язаними змінами: {n}.
+	Kết thúc lệnh đang chạy rồi xem Trước.	Завершіть поточну команду, потім відкрийте «До».
+	Mở bảng Bản nháp AI: xem từng thay đổi và chọn phần áp dụng.	Відкрити панель чернетки ШІ: переглянути кожну зміну й вибрати, що застосувати.
+	Sau	Після
+	Thêm mới (nét liền)	Додано (суцільна лінія)
+	Trước	До
+	Xem bản vẽ như hiện tại, có bản nháp.	Показати креслення як зараз, із чернеткою.
+	Xem bản vẽ như trước bản nháp; không sửa được.	Показати креслення як до чернетки; редагування недоступне.
+	`keep` phải là danh sách mã đối tượng (hex).	`keep` має бути списком дескрипторів об'єктів (hex).
+	`{key}` phải là true hoặc false.	`{key}` має бути true або false.
+	Áp dụng phần đã chọn	Застосувати вибране
+	Đang xem Trước: bản vẽ không sửa được cho đến khi chọn Sau.	Показано «До»: креслення не можна редагувати, доки не виберете «Після».
+	Đang xem: Sau (có bản nháp)	Показано: Після (із чернеткою)
+	Đang xem: Trước (bản vẽ trước bản nháp)	Показано: До (креслення до чернетки)
+	Đã sửa (nét đứt)	Змінено (штрихова лінія)
+	Đã xoá (bóng mờ nét đứt)	Видалено (бліда штрихова тінь)
+	Đã áp dụng một phần bản nháp AI: giữ {kept}, hoàn lại {reverted}.	Чернетку ШІ застосовано частково: залишено {kept}, повернуто {reverted}.
+	Đóng bảng; nút Chi tiết trên thanh bản nháp mở lại.	Закрити панель; кнопка «Докладно» на панелі чернетки відкриє її знову.
+	… và {n} thay đổi nữa	… і ще змін: {n}
+	Apply Selected Part of AI Draft	Застосувати вибрану частину чернетки ШІ
+	Show Drawing Before AI Draft	Показати креслення до чернетки ШІ
+	AI Draft Panel	Панель чернетки ШІ
+	Apply Part of AI Draft	Застосувати частину чернетки ШІ
+	The drawing is shown as it was before the AI draft: show the draft (After) to edit.	Креслення показано таким, яким воно було до чернетки ШІ: виберіть «Після», щоб редагувати.

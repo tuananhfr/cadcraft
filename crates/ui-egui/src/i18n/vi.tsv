@@ -6195,3 +6195,34 @@ echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triể
 	Bỏ các thay đổi của AI trong lượt này; các sửa của bạn vẫn giữ.	Bỏ các thay đổi của AI trong lượt này; các sửa của bạn vẫn giữ.
 	Bản nháp AI trong {title} chưa được quyết định	Bản nháp AI trong {title} chưa được quyết định
 	Các thay đổi của AI là bản nháp cho đến khi bạn áp dụng hoặc từ chối.	Các thay đổi của AI là bản nháp cho đến khi bạn áp dụng hoặc từ chối.
+	Bản nháp AI	Bản nháp AI
+	Bỏ thêm {n} thay đổi gắn với phần đã bỏ.	Bỏ thêm {n} thay đổi gắn với phần đã bỏ.
+	Chi tiết	Chi tiết
+	Giữ các thay đổi đã chọn, hoàn lại phần còn lại thành một bước hoàn tác.	Giữ các thay đổi đã chọn, hoàn lại phần còn lại thành một bước hoàn tác.
+	Giữ thay đổi này khi áp dụng phần đã chọn.	Giữ thay đổi này khi áp dụng phần đã chọn.
+	Giữ thêm {n} thay đổi mà phần đã chọn cần (kích thước, mặt cắt gắn với hình).	Giữ thêm {n} thay đổi mà phần đã chọn cần (kích thước, mặt cắt gắn với hình).
+	Giữ {kept}/{all} thay đổi	Giữ {kept}/{all} thay đổi
+	Kèm theo {n} thay đổi liên quan.	Kèm theo {n} thay đổi liên quan.
+	Kết thúc lệnh đang chạy rồi xem Trước.	Kết thúc lệnh đang chạy rồi xem Trước.
+	Mở bảng Bản nháp AI: xem từng thay đổi và chọn phần áp dụng.	Mở bảng Bản nháp AI: xem từng thay đổi và chọn phần áp dụng.
+	Sau	Sau
+	Thêm mới (nét liền)	Thêm mới (nét liền)
+	Trước	Trước
+	Xem bản vẽ như hiện tại, có bản nháp.	Xem bản vẽ như hiện tại, có bản nháp.
+	Xem bản vẽ như trước bản nháp; không sửa được.	Xem bản vẽ như trước bản nháp; không sửa được.
+	`keep` phải là danh sách mã đối tượng (hex).	`keep` phải là danh sách mã đối tượng (hex).
+	`{key}` phải là true hoặc false.	`{key}` phải là true hoặc false.
+	Áp dụng phần đã chọn	Áp dụng phần đã chọn
+	Đang xem Trước: bản vẽ không sửa được cho đến khi chọn Sau.	Đang xem Trước: bản vẽ không sửa được cho đến khi chọn Sau.
+	Đang xem: Sau (có bản nháp)	Đang xem: Sau (có bản nháp)
+	Đang xem: Trước (bản vẽ trước bản nháp)	Đang xem: Trước (bản vẽ trước bản nháp)
+	Đã sửa (nét đứt)	Đã sửa (nét đứt)
+	Đã xoá (bóng mờ nét đứt)	Đã xoá (bóng mờ nét đứt)
+	Đã áp dụng một phần bản nháp AI: giữ {kept}, hoàn lại {reverted}.	Đã áp dụng một phần bản nháp AI: giữ {kept}, hoàn lại {reverted}.
+	Đóng bảng; nút Chi tiết trên thanh bản nháp mở lại.	Đóng bảng; nút Chi tiết trên thanh bản nháp mở lại.
+	… và {n} thay đổi nữa	… và {n} thay đổi nữa
+	Apply Selected Part of AI Draft	Áp dụng phần đã chọn của bản nháp AI
+	Show Drawing Before AI Draft	Xem bản vẽ trước bản nháp AI
+	AI Draft Panel	Bảng bản nháp AI
+	Apply Part of AI Draft	Áp dụng một phần bản nháp AI
+	The drawing is shown as it was before the AI draft: show the draft (After) to edit.	Bản vẽ đang hiện như trước bản nháp AI: chọn Sau để chỉnh sửa.

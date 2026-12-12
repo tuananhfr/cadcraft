@@ -9,7 +9,7 @@
 //! root chat's run (`req.draft.turn`) to pi-core. `turn_end` names the chat; the app maps it to the
 //! run it saw.
 
-use cadcraft_engine::live_draft::{AuditEntry, By, Decision, decided_frame, frame};
+use cadcraft_engine::live_draft::{AuditEntry, Blocked, By, DecidedExtra, Decision, decided_frame, frame};
 use cadcraft_ui_egui::{AiDraft, AiTurnStatus, CadApp};
 use serde_json::{Value, json};
 
@@ -50,8 +50,27 @@ pub fn attach(app: &mut CadApp, uid: u64, root: &str, tag: Option<&DraftTag>, ba
     let Some(tag) = tag else { return };
     let turn = app.ai_turn_mut(uid, root);
     if turn.draft.is_none() {
-        turn.draft = Some(AiDraft { turn: tag.turn.clone(), base_revision: base.unwrap_or_default(), proposed: None });
+        turn.draft = Some(AiDraft { turn: tag.turn.clone(), base_revision: base.unwrap_or_default(), ..AiDraft::default() });
     }
+}
+
+/// The revision now of the tab turn `index` drew on (0 when it is gone).
+fn revision_of(app: &mut CadApp, index: usize) -> u64 {
+    let uid = app.ai_turns.get(index).map(|turn| turn.uid);
+    uid.and_then(|uid| app.drawing_revision(uid)).unwrap_or_default()
+}
+
+/// pi-core's `draft_decide`, as the runner reads it.
+#[derive(Clone, Copy, Debug)]
+pub struct Asked<'a> {
+    /// The request's id, echoed in the answer (empty: none given).
+    pub id: &'a str,
+    /// The root chat's run the draft is named by.
+    pub run: &'a str,
+    /// The draft's tab id, when pi-core names it.
+    pub model: Option<&'a str>,
+    pub decision: Decision,
+    pub preview_hash: &'a str,
 }
 
 fn audit_entry(kind: &str, turn: &str) -> AuditEntry {
@@ -181,28 +200,50 @@ impl Runner {
         }
     }
 
-    /// pi-core's `draft_decide`: decides the draft of `run` whose preview is `preview_hash`, or,
-    /// when none is (the person changed the drawing since), answers `stale` with the draft as it is.
-    pub fn draft_decide(&mut self, app: &mut CadApp, run: &str, decision: Decision, preview_hash: &str) {
+    /// pi-core's `draft_decide`: decides the draft of `run` (on tab `model`, when named) whose
+    /// preview is `preview_hash`. When none is (the person changed the drawing since), the answer
+    /// is `stale` with the draft as it is; when there is no such draft, or it cannot be decided now,
+    /// `blocked` with the reason (AI Draft v2). Every answer echoes the request's `id`; nothing
+    /// changes unless the draft is decided.
+    pub fn draft_decide(&mut self, app: &mut CadApp, asked: Asked<'_>) {
+        let Asked { id, run, model, decision, preview_hash } = asked;
         let of_run: Vec<usize> = app
             .ai_turns
             .iter()
             .enumerate()
-            .filter(|(_, turn)| turn.draft.as_ref().is_some_and(|draft| draft.turn == run))
+            .filter(|(_, turn)| turn.draft_pending() && turn.draft.as_ref().is_some_and(|draft| draft.turn == run))
+            .filter(|(_, turn)| model.is_none_or(|model| model == turn.uid.to_string()))
+            .filter(|(_, turn)| app.session.docs.iter().any(|doc| doc.uid == turn.uid))
             .map(|(index, _)| index)
             .collect();
+        let answer = |extra: DecidedExtra| DecidedExtra { id: Some(id.to_owned()), ..extra };
+        if of_run.is_empty() {
+            let revision = model.and_then(|model| model.parse::<u64>().ok()).and_then(|uid| app.drawing_revision(uid));
+            let revision = revision.map(|revision| revision.to_string()).unwrap_or_default();
+            self.blocked(app, None, Asked { id, run, model, decision, preview_hash }, &revision, Blocked::NoDraft);
+            return;
+        }
         for &index in &of_run {
             if app.ai_draft_report(index).is_some_and(|report| report.preview_hash() == preview_hash) {
+                if let Some(reason) = app.ai_draft_blocked(index, decision) {
+                    let revision = revision_of(app, index);
+                    self.blocked(app, Some(index), Asked { id, run, model, decision, preview_hash }, &revision.to_string(), reason);
+                    return;
+                }
                 match app.ai_draft_decide(index, decision, By::Chat) {
                     Ok(_) => {
+                        if let Some(decided) = app.ai_draft_out.last_mut() {
+                            decided.id = Some(id.to_owned()).filter(|id| !id.is_empty());
+                        }
                         self.decided(app);
-                        return;
                     }
                     Err(error) => {
                         log::warn!("pi-core: the draft could not be decided: {error}");
-                        break;
+                        let revision = revision_of(app, index);
+                        self.blocked(app, Some(index), Asked { id, run, model, decision, preview_hash }, &revision.to_string(), Blocked::Busy);
                     }
                 }
+                return;
             }
         }
         let proposed_here = |index: &usize| {
@@ -212,7 +253,14 @@ impl Runner {
         let report = current.and_then(|index| app.ai_draft_report(index));
         let revision = report.as_ref().map(|report| report.revision.clone()).unwrap_or_default();
         let body = report.as_ref().filter(|report| !report.is_empty()).map(cadcraft_engine::live_draft::Report::body);
-        self.outbox.push(decided_frame(run, "stale", preview_hash, &revision, By::Chat, body));
+        self.outbox.push(decided_frame(
+            run,
+            "stale",
+            preview_hash,
+            &revision,
+            By::Chat,
+            answer(DecidedExtra { draft: body, ..DecidedExtra::default() }),
+        ));
         if let (Some(index), Some(report)) = (current, &report) {
             let new_hash = report.preview_hash();
             if let Some(draft) = app.ai_turns.get_mut(index).and_then(|turn| turn.draft.as_mut()) {
@@ -231,6 +279,25 @@ impl Runner {
         }
     }
 
+    /// Answers `blocked` with `reason`: nothing changed, the draft stays as it was. Audited under
+    /// the draft's drawing when there is one, else under the tab pi-core named.
+    fn blocked(&mut self, app: &CadApp, index: Option<usize>, asked: Asked<'_>, revision: &str, reason: Blocked) {
+        let extra = DecidedExtra { id: Some(asked.id.to_owned()), reason: Some(reason), ..DecidedExtra::default() };
+        self.outbox.push(decided_frame(asked.run, "blocked", asked.preview_hash, revision, By::Chat, extra));
+        let uid = index.and_then(|index| app.ai_turns.get(index)).map(|turn| turn.uid).or_else(|| asked.model.and_then(|model| model.parse().ok()));
+        let Some(uid) = uid.filter(|uid| app.session.docs.iter().any(|doc| doc.uid == *uid)) else { return };
+        self.book.audit(
+            &drawing_key(app, uid),
+            AuditEntry {
+                preview_hash: Some(asked.preview_hash.to_owned()),
+                decision: Some(asked.decision.as_str().into()),
+                outcome: Some(reason.as_str().into()),
+                by: Some(By::Chat.as_str().into()),
+                ..audit_entry("draft.blocked", asked.run)
+            },
+        );
+    }
+
     /// The decisions made since the last call ([`CadApp::ai_draft_out`]): each is audited and goes
     /// to pi-core as `draft_decided`, after the draft itself when pi-core has not seen it as decided.
     pub fn decided(&mut self, app: &mut CadApp) {
@@ -247,13 +314,15 @@ impl Runner {
                 self.book.audit(&key, AuditEntry { preview_hash: Some(hash.clone()), ..audit_entry("draft.proposed", &report.turn) });
             }
             let decision = decided.decision.as_str();
-            self.outbox.push(decided_frame(&report.turn, decision, &hash, &decided.revision.to_string(), decided.by, None));
+            let extra = DecidedExtra { id: decided.id.clone(), applied: decided.applied, ..DecidedExtra::default() };
+            self.outbox.push(decided_frame(&report.turn, decision, &hash, &decided.revision.to_string(), decided.by, extra));
             let kind = if decided.decision == Decision::Apply { "draft.applied" } else { "draft.rejected" };
             self.book.audit(
                 &key,
                 AuditEntry {
                     preview_hash: Some(hash),
                     decision: Some(decision.into()),
+                    outcome: decided.applied.map(|_| "partial".to_owned()),
                     by: Some(decided.by.as_str().into()),
                     ..audit_entry(kind, &report.turn)
                 },

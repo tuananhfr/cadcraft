@@ -11,6 +11,9 @@ pub trait EditPolicy: Send + Sync {
     fn check(&self) -> std::result::Result<(), String>;
 }
 
+/// The refusal of an edit while the drawing before an AI draft is shown.
+pub const BEFORE_SHOWN: &str = "The drawing is shown as it was before the AI draft: show the draft (After) to edit.";
+
 /// Ids that never change drawing content (files, view, plot, settings, read-only inquiry).
 #[rustfmt::skip]
 const VIEW_ONLY_IDS: &[&str] = &[
@@ -74,14 +77,27 @@ impl Session {
     }
 
     pub(crate) fn check_edit(&self) -> Result<()> {
+        self.check_draft_before()?;
         match &self.edit_policy {
             Some(p) => p.check().map_err(EngineError::Unlicensed),
             None => Ok(()),
         }
     }
 
+    /// Refuses while the tab in view shows its drawing before an AI draft ([`Session::draft_before`]).
+    pub(crate) fn check_draft_before(&self) -> Result<()> {
+        let active = self.docs.get(self.active).map(|st| st.uid);
+        if self.draft_before.is_some() && self.draft_before == active {
+            return Err(EngineError::Other(BEFORE_SHOWN.into()));
+        }
+        Ok(())
+    }
+
     /// Gate for `execute`/`start` only: input to a command that already started is never checked.
     pub(crate) fn gate(&self, spec: &CommandSpec, params: &Value) -> Result<()> {
+        if crate::UNDO_HISTORY_IDS.contains(&spec.id) {
+            self.check_draft_before()?;
+        }
         if is_view_only(spec, params) { Ok(()) } else { self.check_edit() }
     }
 }
@@ -90,6 +106,23 @@ impl Session {
 mod tests {
     use super::VIEW_ONLY_IDS;
     use crate::find_command;
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn the_drawing_before_an_ai_draft_refuses_edits_and_undo() {
+        let mut s = crate::Session::empty();
+        s.new_drawing(true);
+        s.execute("line", &serde_json::json!({"points": [[0.0, 0.0], [10.0, 0.0]]})).unwrap();
+        let uid = s.state().unwrap().uid;
+        s.draft_before = Some(uid);
+        let refused = s.execute("circle", &serde_json::json!({"center": [0.0, 0.0], "radius": 5.0})).unwrap_err();
+        assert_eq!(refused.to_string(), super::BEFORE_SHOWN);
+        assert!(s.execute("u", &serde_json::json!({})).is_err(), "undo too");
+        assert!(s.execute("regen", &serde_json::json!({})).is_ok(), "the view still works");
+        assert_eq!(s.doc().unwrap().entity_count(), 1);
+        s.draft_before = Some(uid + 1);
+        assert!(s.execute("circle", &serde_json::json!({"center": [0.0, 0.0], "radius": 5.0})).is_ok(), "another tab's before is not this one");
+    }
 
     #[test]
     fn view_only_ids_exist_in_registry() {

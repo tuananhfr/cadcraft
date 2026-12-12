@@ -1738,6 +1738,11 @@ fn draft_req(root: &str, run: &str, idem: &str, base: Option<u64>, args: Value) 
     Request { turn: Some(root.into()), draft: Some(Box::new(draft)), ..request("c1", "execute", args, None) }
 }
 
+/// pi-core's chat card decides run `run-1`'s draft, as `draft_decide` `id`.
+fn decide(runner: &mut Runner, app: &mut CadApp, id: &str, model: Option<&str>, decision: Decision, hash: &str) {
+    runner.draft_decide(app, Asked { id, run: "run-1", model, decision, preview_hash: hash });
+}
+
 fn go4(runner: &mut Runner, app: &mut CadApp, request: &Request) -> Answer {
     runner.run(app, &egui::Context::default(), PROTOCOL_4, request)
 }
@@ -1933,7 +1938,7 @@ fn the_chat_decides_only_the_draft_it_saw() {
     for text in ["line", "0,100", "100,100", ""] {
         app.cmdline(text);
     }
-    runner.draft_decide(&mut app, "run-1", Decision::Apply, &seen);
+    decide(&mut runner, &mut app, "d1", None, Decision::Apply, &seen);
     let frames = sent(&mut runner);
     assert_eq!(frames.len(), 1);
     let stale = &frames[0];
@@ -1943,7 +1948,7 @@ fn the_chat_decides_only_the_draft_it_saw() {
     assert_ne!(now, seen);
     assert_eq!(app.ai_turns.len(), 1, "nothing changed");
     assert_eq!(entities(&app, index), 2);
-    runner.draft_decide(&mut app, "run-1", Decision::Reject, &now);
+    decide(&mut runner, &mut app, "d2", None, Decision::Reject, &now);
     let frames = sent(&mut runner);
     assert_eq!(frames.len(), 1, "pi-core has this draft from the stale answer");
     assert_eq!(
@@ -1994,4 +1999,108 @@ fn a_check_and_protocol_3_never_draft() {
     done(&old.reply);
     assert!(!old.draft && old.revision.is_none());
     assert!(app.ai_turns.iter().all(|turn| turn.draft.is_none()));
+}
+
+// ---------------- AI Draft v2 ----------------
+
+/// Run `run-1` draws a circle on the active tab and ends; the hash pi-core was proposed.
+fn proposed_circle(runner: &mut Runner, app: &mut CadApp, x: f64) -> String {
+    done(&go4(runner, app, &draft_req("root", "run-1", &format!("c{x}"), None, circle_at(x))).reply);
+    runner.turn_end(app, "root", None, true);
+    sent(runner)[0]["preview_hash"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn a_chat_decision_echoes_its_id_and_names_the_tab() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let uid = app.session.docs[app.session.active].uid.to_string();
+    let hash = proposed_circle(&mut runner, &mut app, 0.0);
+    decide(&mut runner, &mut app, "d-9", Some(&uid), Decision::Apply, &hash);
+    let frames = sent(&mut runner);
+    assert_eq!(frames.len(), 1);
+    assert_eq!((frames[0]["decision"].as_str(), frames[0]["id"].as_str()), (Some("apply"), Some("d-9")));
+    assert!(frames[0].get("applied").is_none(), "a whole apply has no `applied`");
+    assert!(app.ai_turns.is_empty());
+}
+
+#[test]
+fn no_draft_left_or_another_tab_is_blocked_not_stale() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    let hash = proposed_circle(&mut runner, &mut app, 0.0);
+    decide(&mut runner, &mut app, "d1", Some("999999"), Decision::Reject, &hash);
+    let frames = sent(&mut runner);
+    assert_eq!(frames.len(), 1);
+    let blocked = &frames[0];
+    assert_eq!(
+        (blocked["decision"].as_str(), blocked["reason"].as_str(), blocked["id"].as_str(), blocked["preview_hash"].as_str()),
+        (Some("blocked"), Some("no_draft"), Some("d1"), Some(hash.as_str()))
+    );
+    assert!(blocked.get("draft").is_none());
+    assert_eq!((app.ai_turns.len(), entities(&app, index)), (1, 1), "nothing changed");
+    app.run("ui.aidraft.apply", json!({})).unwrap();
+    runner.decided(&mut app);
+    sent(&mut runner);
+    decide(&mut runner, &mut app, "d2", None, Decision::Reject, &hash);
+    let frames = sent(&mut runner);
+    assert_eq!((frames[0]["decision"].as_str(), frames[0]["reason"].as_str()), (Some("blocked"), Some("no_draft")), "decided already");
+    assert_eq!(entities(&app, index), 1);
+    assert!(audit_kinds(&runner, &app).contains(&"draft.blocked:no_draft".to_owned()));
+}
+
+#[test]
+fn a_reject_while_a_command_runs_or_before_turn_end_is_busy() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    let hash = proposed_circle(&mut runner, &mut app, 0.0);
+    app.session.start("line").unwrap();
+    decide(&mut runner, &mut app, "d1", None, Decision::Reject, &hash);
+    let frames = sent(&mut runner);
+    assert_eq!((frames[0]["decision"].as_str(), frames[0]["reason"].as_str(), frames[0]["id"].as_str()), (Some("blocked"), Some("busy"), Some("d1")));
+    assert_eq!((app.ai_turns.len(), entities(&app, index)), (1, 1), "the draft stays as it was");
+    assert!(app.session.running.is_some(), "the person's command goes on");
+    app.session.cancel();
+    // The same run draws on into its draft: no turn_end for that yet.
+    done(&go4(&mut runner, &mut app, &draft_req("root", "run-1", "again", None, circle_at(30.0))).reply);
+    let now = app.ai_draft_report(0).unwrap().preview_hash();
+    decide(&mut runner, &mut app, "d2", None, Decision::Apply, &now);
+    let frames = sent(&mut runner);
+    assert_eq!((frames[0]["decision"].as_str(), frames[0]["reason"].as_str()), (Some("blocked"), Some("busy")));
+}
+
+#[test]
+fn a_reject_that_would_undo_the_persons_edit_of_an_ai_object_is_blocked() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    proposed_circle(&mut runner, &mut app, 0.0);
+    let circle = *model(&app, app.session.active).iter().next().unwrap();
+    app.session.execute("move", &json!({"handles": [circle.hex()], "delta": [5, 5]})).unwrap();
+    let now = app.ai_draft_report(0).unwrap().preview_hash();
+    decide(&mut runner, &mut app, "d1", None, Decision::Reject, &now);
+    let frames = sent(&mut runner);
+    assert_eq!((frames[0]["decision"].as_str(), frames[0]["reason"].as_str()), (Some("blocked"), Some("person_edited")));
+    assert_eq!(app.ai_turns.len(), 1);
+    decide(&mut runner, &mut app, "d2", None, Decision::Apply, &now);
+    let frames = sent(&mut runner);
+    assert_eq!(frames.last().unwrap()["decision"], "apply", "applying keeps everything: the chat may");
+}
+
+#[test]
+fn a_partial_apply_in_the_window_says_what_was_applied() {
+    let (mut runner, mut app) = (Runner::default(), app());
+    let index = app.session.active;
+    done(&go4(&mut runner, &mut app, &draft_req("root", "run-1", "a", None, circle_at(0.0))).reply);
+    done(&go4(&mut runner, &mut app, &draft_req("root", "run-1", "b", None, circle_at(40.0))).reply);
+    runner.turn_end(&mut app, "root", None, true);
+    let proposed = sent(&mut runner)[0]["preview_hash"].clone();
+    let first = *model(&app, index).iter().next().unwrap();
+    app.run("ui.aidraft.apply_selected", json!({"keep": [first.hex()]})).unwrap();
+    assert_eq!(entities(&app, index), 1);
+    runner.decided(&mut app);
+    let frames = sent(&mut runner);
+    assert_eq!(frames.len(), 1, "pi-core has this draft");
+    assert_eq!(frames[0]["decision"], "apply");
+    assert_eq!(frames[0]["preview_hash"], proposed, "the hash of the draft the person chose from");
+    assert_eq!(frames[0]["applied"], json!({"added": 1, "changed": 0, "removed": 0}));
+    assert!(frames[0].get("id").is_none(), "no draft_decide to answer");
+    assert_eq!(audit_kinds(&runner, &app).last().map(String::as_str), Some("draft.applied:partial"));
 }

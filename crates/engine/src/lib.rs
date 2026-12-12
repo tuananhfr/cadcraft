@@ -827,6 +827,10 @@ pub struct Session {
     /// The points and regions AIPICK picked for the AI assistant, until the panel takes them.
     pub(crate) ai_picks: Vec<cmd::aipick::AiPick>,
     pub(crate) edit_policy: Option<Box<dyn EditPolicy>>,
+    /// AI Draft v2 "Trước": the tab (`DocState::uid`) that shows its drawing as it was before an AI
+    /// draft. Every edit and undo there is refused meanwhile: what is shown is not what it would
+    /// change.
+    pub draft_before: Option<u64>,
     /// Drawing saves the host has accepted but not yet confirmed.
     pub(crate) pending_stores: Vec<cmd::file::PendingStore>,
 }
@@ -903,6 +907,7 @@ impl Session {
             hatch_pick_style: None,
             ai_picks: Vec::new(),
             edit_policy: None,
+            draft_before: None,
             pending_stores: Vec::new(),
         }
     }
@@ -1273,7 +1278,8 @@ impl Session {
         let id = if find_command(&dashed).is_some() { dashed } else { cmd::resolve_alias(&lower) };
         // A routine's (defun c:V …) comes before the alias V (AutoCAD reads acad.pgp aliases
         // last), not before a command's own name or a prefixed `_V` / `.V`.
-        let lisp_over_alias = !transparent && !name.starts_with(['_', '.', '-']) && find_command(&lower).is_none() && self.lisp_command(&lower).is_some();
+        let lisp_over_alias =
+            !transparent && !name.starts_with(['_', '.', '-']) && find_command(&lower).is_none() && self.lisp_command(&lower).is_some();
         // A command of an app NETLOAD loaded (TD, VD…) comes before a routine and an alias of the
         // same name, as a .NET command does in AutoCAD; a command's own name still comes first.
         let net = (!transparent && !name.starts_with('-') && find_command(&lower).is_none()).then(|| cmd::netlpc::find(self, &lower)).flatten();

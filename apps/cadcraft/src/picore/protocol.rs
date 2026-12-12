@@ -377,9 +377,11 @@ pub enum ServerFrame {
         draft: bool,
     },
     /// Live Draft v1: decide the draft of `turn` whose preview is `preview_hash` (pi-core's chat card).
+    /// AI Draft v2: `model`, the tab id of the draft, when pi-core names it.
     DraftDecide {
         id: String,
         turn: String,
+        model: Option<String>,
         decision: Decision,
         preview_hash: String,
     },
@@ -415,9 +417,14 @@ pub fn parse(text: &str) -> ServerFrame {
             };
             let decision = frame.get("decision").and_then(Value::as_str).and_then(Decision::parse);
             let hash = text("preview_hash").filter(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+            // A `model` that is no tab id names no draft: it is kept, so the answer is `no_draft`.
+            let model = match frame.get("model") {
+                None | Some(Value::Null) => None,
+                Some(_) => Some(text("model").unwrap_or_default()),
+            };
             match (text("turn"), decision, hash) {
                 (Some(turn), Some(decision), Some(preview_hash)) => {
-                    ServerFrame::DraftDecide { id: text("id").unwrap_or_default(), turn, decision, preview_hash }
+                    ServerFrame::DraftDecide { id: text("id").unwrap_or_default(), turn, model, decision, preview_hash }
                 }
                 _ => ServerFrame::Ignored,
             }
@@ -861,7 +868,24 @@ mod tests {
         let hash = "a".repeat(64);
         assert_eq!(
             parse(&json!({"t": "draft_decide", "id": "d1", "turn": "run-1", "decision": "reject", "preview_hash": hash}).to_string()),
-            ServerFrame::DraftDecide { id: "d1".into(), turn: "run-1".into(), decision: Decision::Reject, preview_hash: hash.clone() }
+            ServerFrame::DraftDecide { id: "d1".into(), turn: "run-1".into(), model: None, decision: Decision::Reject, preview_hash: hash.clone() }
+        );
+        assert_eq!(
+            parse(&json!({"t": "draft_decide", "id": "d2", "turn": "run-1", "model": "7", "decision": "apply", "preview_hash": hash}).to_string()),
+            ServerFrame::DraftDecide {
+                id: "d2".into(),
+                turn: "run-1".into(),
+                model: Some("7".into()),
+                decision: Decision::Apply,
+                preview_hash: hash.clone()
+            }
+        );
+        assert!(
+            matches!(
+                parse(&json!({"t": "draft_decide", "turn": "run-1", "model": 7, "decision": "apply", "preview_hash": hash}).to_string()),
+                ServerFrame::DraftDecide { model: Some(model), .. } if model.is_empty()
+            ),
+            "a model that is not a string names no tab"
         );
         for bad in [
             json!({"t": "draft_decide", "turn": "run-1", "decision": "stale", "preview_hash": hash}),

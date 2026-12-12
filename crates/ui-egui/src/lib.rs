@@ -13,7 +13,6 @@ pub mod ai_draft;
 pub mod aliasdlg;
 pub mod animation;
 pub mod appload;
-pub mod cui;
 pub mod assistant;
 pub mod autohide;
 pub mod autosave;
@@ -26,6 +25,7 @@ pub mod cloud_save;
 pub mod cmdline;
 pub mod context_menu;
 pub mod control;
+pub mod cui;
 pub mod customize;
 pub mod datalinkdlg;
 pub mod dialogs;
@@ -390,7 +390,7 @@ impl AiTurn {
 }
 
 /// Live Draft v1: what makes an AI turn a draft (pi-core's `req.draft`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AiDraft {
     /// The root chat's run (`req.draft.turn`), as pi-core names the draft.
     pub turn: String,
@@ -398,6 +398,9 @@ pub struct AiDraft {
     pub base_revision: u64,
     /// The `preview_hash` pi-core was last sent in a `draft` frame.
     pub proposed: Option<String>,
+    /// AI Draft v2: the changes (model-space handles) the person unchecked in the "Bản nháp AI"
+    /// panel; all others are kept by "Áp dụng phần đã chọn".
+    pub left_out: std::collections::BTreeSet<cadcraft_engine::doc::Handle>,
 }
 
 /// A person's decision about a draft, for the host to tell pi-core (`draft_decided`) and to audit.
@@ -413,6 +416,10 @@ pub struct AiDraftDecided {
     pub revision: u64,
     /// The drawing's key (`doc.agent.key`), under which its records are kept.
     pub drawing_key: Option<String>,
+    /// AI Draft v2: with `Apply`, what reached the drawing when the person applied only part of it.
+    pub applied: Option<cadcraft_engine::live_draft::Applied>,
+    /// AI Draft v2: the `id` of pi-core's `draft_decide` this decision answers.
+    pub id: Option<String>,
 }
 
 /// The marks of the latest independent check of one tab; they are not part of any turn.
@@ -475,6 +482,8 @@ pub struct CadApp {
     pub ai_draft_out: Vec<AiDraftDecided>,
     /// The question about a draft asked before a save or a close ([`ai_draft`]).
     pub(crate) ai_draft_ask: Option<ai_draft::Ask>,
+    /// The "Bản nháp AI" panel's view state (AI Draft v2, [`ai_draft::panel`]).
+    pub ai_draft_panel: ai_draft::panel::State,
     /// Each tab's drawing revision as pi-core sees it ([`CadApp::drawing_revision`]).
     pub revisions: ai_draft::Revisions,
     /// The "Pi Cad" panel's draft, chat list and other view state ([`assistant::panel`]).
@@ -592,6 +601,7 @@ impl CadApp {
             ai_discards: Vec::new(),
             ai_draft_out: Vec::new(),
             ai_draft_ask: None,
+            ai_draft_panel: ai_draft::panel::State::default(),
             revisions: ai_draft::Revisions::default(),
             assistant: assistant::panel::State::default(),
             cmd: cmdline::CmdLine::default(),

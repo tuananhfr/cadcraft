@@ -107,9 +107,12 @@ pub enum ToApp {
         status: Option<TurnStatus>,
         draft: bool,
     },
-    /// Live Draft v1: pi-core's chat card decides a draft.
+    /// Live Draft v1: pi-core's chat card decides a draft. AI Draft v2: `id` is echoed in the
+    /// answer; `model` names the draft's tab.
     DraftDecide {
+        id: String,
         turn: String,
+        model: Option<String>,
         decision: Decision,
         preview_hash: String,
     },
@@ -503,9 +506,9 @@ fn serve(
                     }
                     wake();
                 }
-                ServerFrame::DraftDecide { turn, decision, preview_hash, .. } => {
+                ServerFrame::DraftDecide { id, turn, model, decision, preview_hash } => {
                     if greeting.protocol >= PROTOCOL_4 {
-                        if to_app.send(ToApp::DraftDecide { turn, decision, preview_hash }).is_err() {
+                        if to_app.send(ToApp::DraftDecide { id, turn, model, decision, preview_hash }).is_err() {
                             return Err(End::Stop);
                         }
                         wake();
