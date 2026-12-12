@@ -5288,6 +5288,12 @@ echo	Zoomed to the main drawing; {n} objects far from it are left out of view. Z
 	Mở ngay	Mở ngay
 	Thử lại	Thử lại
 	Không mở được tệp này ở đây.	Không mở được tệp này ở đây.
+	Không ghi được nhật ký kiểm ở đây.	Không ghi được nhật ký kiểm ở đây.
+	Đã kiểm trên máy này	Đã kiểm trên máy này
+	Cần kiểm: kết quả AI	Cần kiểm: kết quả AI
+	Tôi đã kiểm	Tôi đã kiểm
+	Mở ngay hoặc tải tệp về để kiểm trước.	Mở ngay hoặc tải tệp về để kiểm trước.
+	Không ghi được nhật ký kiểm: {error}	Không ghi được nhật ký kiểm: {error}
 	Tệp tải về bị thiếu hoặc hỏng (không khớp kích thước/mã kiểm). Thử lại.	Tệp tải về bị thiếu hoặc hỏng (không khớp kích thước/mã kiểm). Thử lại.
 	Đã lưu {name}.	Đã lưu {name}.
 	Không lưu được {name}: {error}	Không lưu được {name}: {error}

@@ -307,7 +307,8 @@ fn a_result_file_over_50_mib_comes_down_by_its_link_and_is_checked_on_use() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("mo-hinh.dwg");
     std::fs::write(&path, b"AC1032").unwrap();
-    store.large_finished("big", Ok((path.clone(), "application/acad".into())));
+    store.large_finished("big", Ok((path.clone(), "application/acad".into(), "cd".repeat(32))));
+    assert_eq!(store.checked_bytes("big"), Some((6, "cd".repeat(32))));
     assert_eq!(store.file("big"), FileFetch::OnDisk(path.clone(), "application/acad".into()));
     assert_eq!(store.checked_on_disk("big"), Some(path.clone()));
     store.large_finished("big", Err("late".into()));

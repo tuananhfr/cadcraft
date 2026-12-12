@@ -67,6 +67,18 @@ pub trait AssistantHost {
     fn local_copy(&self, _file_id: &str, _name: &str) -> Result<std::path::PathBuf, String> {
         Err(crate::tl!("Không mở được tệp này ở đây.").to_owned())
     }
+    /// Whether "Tôi đã kiểm" (PIH V06 ADR-V06-06) is offered: a host with a review log on this machine.
+    fn keeps_review_log(&self) -> bool {
+        false
+    }
+    /// The user marked file `file_id` as checked on this machine at some time: the record in the review log.
+    fn checked(&self, _file_id: &str) -> bool {
+        false
+    }
+    /// "Tôi đã kiểm": records the checked file `file_id` (its bytes as fetched and checked) in this machine's review log.
+    fn mark_checked(&self, _file_id: &str, _name: &str) -> Result<(), String> {
+        Err(crate::tl!("Không ghi được nhật ký kiểm ở đây.").to_owned())
+    }
     /// Takes the drawing connection back from another UbotCAD window (after [`ChatLink::Replaced`]).
     fn take_over(&self);
     /// Sends the answers to form card `instance_id`: per field `{status, value?}`, as pi-core's web sends them.

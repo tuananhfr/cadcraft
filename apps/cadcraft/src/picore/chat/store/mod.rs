@@ -106,7 +106,8 @@ pub struct Store {
     /// Files over 50 MiB for the host to download by their links.
     large: Vec<LargeFile>,
     /// Downloaded files as they were checked, by file id.
-    on_disk: HashMap<String, super::results::Checked>,
+    /// Result files on disk as checked, with the SHA-256 they were checked against.
+    on_disk: HashMap<String, (super::results::Checked, String)>,
     next_upload: u64,
     uploads: HashMap<u64, Upload>,
     /// pi-core file id -> local upload key.

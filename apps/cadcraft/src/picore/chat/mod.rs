@@ -9,6 +9,7 @@ mod client;
 mod errors;
 mod frames;
 mod results;
+mod review_log;
 mod store;
 pub mod upload;
 
@@ -35,7 +36,7 @@ use upload::{Failure as UploadFailure, HttpClient, UploadMsg};
 const LARGE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 /// The end of a chat result file's download: its id, and the checked file with its MIME type, or why not.
-type LargeDone = (String, Result<(PathBuf, String), ResultFailure>);
+type LargeDone = (String, Result<(PathBuf, String, String), ResultFailure>);
 
 /// A file going up through tus on a thread of its own.
 struct Sending {
@@ -74,6 +75,10 @@ struct Inner {
     large_rx: Receiver<LargeDone>,
     /// Where result files go ([`results::root`]).
     results_root: PathBuf,
+    /// The "Tôi đã kiểm" log ([`review_log`]); `None` without a config folder.
+    review_log: Option<PathBuf>,
+    /// The log's marks (file id → SHA-256), read on first need.
+    reviewed: Option<HashMap<String, String>>,
 }
 
 pub struct DesktopAssistant {
@@ -112,6 +117,9 @@ impl DesktopAssistant {
             large_tx,
             large_rx,
             results_root: results::root(),
+            // Tests never touch the user's log.
+            review_log: if cfg!(test) { None } else { crate::config_dir().map(|dir| review_log::path_in(&dir)) },
+            reviewed: None,
         };
         DesktopAssistant { ctx, timing, inner: RefCell::new(inner) }
     }
@@ -325,7 +333,7 @@ impl DesktopAssistant {
             let worker = std::thread::Builder::new().name("picore-result-download".into()).spawn(move || {
                 let outcome = match to.parent().map(std::fs::create_dir_all) {
                     Some(Err(error)) => Err(ResultFailure::Failed(error.to_string())),
-                    _ => super::files::download_result(&url, &token, size, http.as_ref(), &to, &heard).map(|_| (to, mime)),
+                    _ => super::files::download_result(&url, &token, size, http.as_ref(), &to, &heard).map(|sha256| (to, mime, sha256)),
                 };
                 let _ = done.send((id, outcome));
                 wake();
@@ -406,6 +414,8 @@ const LINK_NOT_HERE: &str = "pi-core gửi liên kết tải tệp không thuộ
 const BAD_ID: &str = "Mã tệp từ pi-core không hợp lệ.";
 const LINK_REFUSED: &str = "pi-core từ chối liên kết tải tệp (không hợp lệ hoặc đã hết hạn). Thử lại.";
 const NOT_DOWNLOADED: &str = "Không tải được tệp từ pi-core.";
+const NO_REVIEW_LOG: &str = "Máy này không có thư mục cấu hình UbotCAD để ghi nhật ký kiểm.";
+const NOT_CHECKED_YET: &str = "Mở ngay hoặc tải tệp về để kiểm trước.";
 
 /// A random (version 4) UUID for `agent.run`'s idempotency key.
 fn uuid_v4() -> String {
@@ -540,6 +550,25 @@ impl AssistantHost for DesktopAssistant {
                 FileFetch::Pending | FileFetch::Downloading { .. } | FileFetch::OnDisk(..) => Err(NOT_DOWNLOADED.to_owned()),
             }
         })
+    }
+
+    fn keeps_review_log(&self) -> bool {
+        self.inner.try_borrow().is_ok_and(|inner| inner.review_log.is_some())
+    }
+
+    fn checked(&self, file_id: &str) -> bool {
+        let Ok(mut inner) = self.inner.try_borrow_mut() else { return false };
+        let Some(path) = inner.review_log.clone() else { return false };
+        inner.reviewed.get_or_insert_with(|| review_log::read(&path)).contains_key(file_id)
+    }
+
+    fn mark_checked(&self, file_id: &str, name: &str) -> Result<(), String> {
+        let Ok(mut inner) = self.inner.try_borrow_mut() else { return Err(NOT_CHECKED_YET.to_owned()) };
+        let path = inner.review_log.clone().ok_or_else(|| NO_REVIEW_LOG.to_owned())?;
+        let (size, sha256) = inner.store.checked_bytes(file_id).ok_or_else(|| NOT_CHECKED_YET.to_owned())?;
+        review_log::append(&path, &review_log::Mark { id: file_id.to_owned(), name: name.to_owned(), size, sha256: sha256.clone() })?;
+        inner.reviewed.get_or_insert_with(|| review_log::read(&path)).insert(file_id.to_owned(), sha256);
+        Ok(())
     }
 
     fn take_over(&self) {
