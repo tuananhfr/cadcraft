@@ -323,6 +323,7 @@ pub fn sync_toolbars(app: &mut CadApp, ctx: &egui::Context) {
     ctx.data_mut(|data| data.insert_temp(egui::Id::new(NAMES), app.cui_names.clone()));
     sync_ribbon(app);
     let content = ctx.content_rect();
+    let drawing = app.canvas.rect;
     let wanted: Vec<(String, String, Vec<String>, Option<cadcraft_engine::cmd::cui::BarPlace>)> = app
         .session
         .cui
@@ -344,7 +345,7 @@ pub fn sync_toolbars(app: &mut CadApp, ctx: &egui::Context) {
                 held.commands = commands;
                 continue;
             }
-            bars.push(new_bar(bars, id, label, commands, place, content, cascade));
+            bars.push(new_bar(bars, id, label, commands, place, content, drawing, cascade));
         }
         Ok(())
     });
@@ -353,6 +354,7 @@ pub fn sync_toolbars(app: &mut CadApp, ctx: &egui::Context) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn new_bar(
     bars: &[crate::wsprofile::schema::ToolbarState],
     id: String,
@@ -360,6 +362,7 @@ fn new_bar(
     commands: Vec<String>,
     place: Option<cadcraft_engine::cmd::cui::BarPlace>,
     content: egui::Rect,
+    drawing: Option<egui::Rect>,
     cascade: usize,
 ) -> crate::wsprofile::schema::ToolbarState {
     use crate::wsprofile::schema::{Dock, ToolbarState};
@@ -372,11 +375,14 @@ fn new_bar(
         _ => Dock::Floating,
     };
     let row = if dock == Dock::Floating { 0 } else { crate::toolbars::docked(bars, dock).last().map_or(0, |bar| bar.row.saturating_add(1)) };
-    // The file's pixels, as a share of the window (a file without a position, or a window not yet
-    // laid out, gets a cascade from the upper left).
-    let step = cascade.min(8) as f32 * 0.03;
-    let share = |pixels: i32, across: f32, fallback: f32| {
-        if pixels > 0 && across > 1.0 { (pixels as f32 / across).clamp(0.0, 0.9) } else { fallback + step }
+    // The file's position is on AutoCAD's screen, whose ribbon is not UbotCAD's: the bar goes
+    // there but inside the drawing area, never over the ribbon or the panels (a file without a
+    // position gets a cascade from the area's upper left). Stored as a share of the window.
+    let area = drawing.filter(|area| area.is_positive()).map_or(content, |area| area.intersect(content));
+    let step = cascade.min(8) as f32 * 24.0;
+    let along = |pixels: i32, low: f32, high: f32, origin: f32, across: f32| {
+        let wanted = if pixels > 0 { pixels as f32 } else { low + 16.0 + step };
+        if across > 1.0 { ((wanted.clamp(low + 8.0, (high - 120.0).max(low + 8.0)) - origin) / across).clamp(0.0, 0.9) } else { 0.15 }
     };
     ToolbarState {
         id,
@@ -384,8 +390,8 @@ fn new_bar(
         dock,
         row,
         visible: place.shown,
-        x_ratio: share(place.x, content.width(), 0.15),
-        y_ratio: share(place.y, content.height(), 0.15),
+        x_ratio: along(place.x, area.left(), area.right(), content.left(), content.width()),
+        y_ratio: along(place.y, area.top(), area.bottom(), content.top(), content.height()),
         commands,
         ..ToolbarState::default()
     }
@@ -669,6 +675,25 @@ mod tests {
             ..Group::default()
         });
         app
+    }
+
+    /// AutoCAD's screen position of a floating bar lands inside UbotCAD's drawing area: never on
+    /// the ribbon above it nor past its right or bottom edge.
+    #[test]
+    fn a_file_tool_bar_floats_inside_the_drawing_area() {
+        use cadcraft_engine::cmd::cui::BarPlace;
+        let content = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1000.0, 800.0));
+        let drawing = egui::Rect::from_min_max(egui::pos2(40.0, 230.0), egui::pos2(800.0, 700.0));
+        let place = |x, y| Some(BarPlace { dock: "floating".into(), shown: true, x, y });
+        let bar = new_bar(&[], "b".into(), "B".into(), Vec::new(), place(200, 200), content, Some(drawing), 0);
+        assert!((bar.x_ratio - 0.2).abs() < 1e-6, "{}", bar.x_ratio);
+        assert!(bar.y_ratio * 800.0 >= 238.0 - 1e-3, "below the ribbon: {}", bar.y_ratio);
+        let far = new_bar(&[], "b".into(), "B".into(), Vec::new(), place(5000, 5000), content, Some(drawing), 0);
+        assert!(far.x_ratio * 1000.0 <= 680.0 + 1e-3 && far.y_ratio * 800.0 <= 580.0 + 1e-3, "{far:?}");
+        let unplaced = new_bar(&[], "b".into(), "B".into(), Vec::new(), place(0, 0), content, Some(drawing), 1);
+        assert!(unplaced.y_ratio * 800.0 > 230.0, "a cascade from the area's corner");
+        let before_layout = new_bar(&[], "b".into(), "B".into(), Vec::new(), place(200, 200), content, None, 0);
+        assert!((before_layout.y_ratio - 0.25).abs() < 1e-6);
     }
 
     /// V3-CU-01: a loaded file's ribbon tab joins the ribbon after the others, its panels as
