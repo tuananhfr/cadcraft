@@ -2027,6 +2027,7 @@ fn a_chat_decision_echoes_its_id_and_names_the_tab() {
 fn no_draft_left_or_another_tab_is_blocked_not_stale() {
     let (mut runner, mut app) = (Runner::default(), app());
     let index = app.session.active;
+    let uid = app.session.docs[index].uid.to_string();
     let hash = proposed_circle(&mut runner, &mut app, 0.0);
     decide(&mut runner, &mut app, "d1", Some("999999"), Decision::Reject, &hash);
     let frames = sent(&mut runner);
@@ -2041,7 +2042,8 @@ fn no_draft_left_or_another_tab_is_blocked_not_stale() {
     app.run("ui.aidraft.apply", json!({})).unwrap();
     runner.decided(&mut app);
     sent(&mut runner);
-    decide(&mut runner, &mut app, "d2", None, Decision::Reject, &hash);
+    // pi-core always names the draft's tab: the refusal is audited under it.
+    decide(&mut runner, &mut app, "d2", Some(&uid), Decision::Reject, &hash);
     let frames = sent(&mut runner);
     assert_eq!((frames[0]["decision"].as_str(), frames[0]["reason"].as_str()), (Some("blocked"), Some("no_draft")), "decided already");
     assert_eq!(entities(&app, index), 1);
