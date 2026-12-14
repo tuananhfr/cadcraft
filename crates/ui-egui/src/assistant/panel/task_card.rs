@@ -23,7 +23,7 @@ impl TaskCards {
             }
             let state = get("state");
             running |= state == "RUNNING";
-            let can_edit = matches!(state, "NEW" | "CLARIFY");
+            let can_edit = matches!(state, "NEW" | "CLARIFY" | "BLOCKED");
             let mut action = None;
             let mut values = json!({});
             ui.push_id((chat, id), |ui| {
