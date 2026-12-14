@@ -81,8 +81,9 @@ pub fn shortcut_commands(app: &mut CadApp, ctx: &egui::Context) -> Vec<&'static 
                     // The first spreadsheet paste asks how (Master V2 §C1); the dialog pastes.
                     crate::sheetpaste::open(app, ctx, true);
                     continue;
-                } else if !ours && clipboard::load_sheet_text(&mut app.session, &text, html.as_deref()) {
-                    ctx.data_mut(|d| d.insert_temp(text_id(), h));
+                } else if !ours {
+                    // Equal text can have different formatting on the next Excel copy.
+                    clipboard::load_sheet_text(&mut app.session, &text, html.as_deref());
                 }
                 out.push(if shift { "pasteblock" } else { "pasteclip" });
             }

@@ -113,6 +113,7 @@ AutoCAD 2012/2014/2017 64-bit. Các DLL kiểm phiên bản qua `HKCU\STTS` và 
 Trong UbotCAD các app viết lại sẵn bên trong (`crates/engine/src/cmd/netlpc`); NETLOAD nhận đúng các tệp
 của bộ LPC, bản `CAD13_later` lẫn `CAD12_previous`:
 
+- CUILOAD `StructuralApps.cuix` → mở `Column template.dwg` và chọn Cột/Vách → Vẽ cột VC. Các lệnh LPC tích hợp có nút trong nhóm STRUCTURALAPPS dùng được khi nhóm đang nạp. Không chạy DLL bên ngoài. Lệnh LISP trùng tên vẫn được ưu tiên nếu chưa NETLOAD. CUIUNLOAD gỡ liên kết tạm, giữ công cụ đã nạp riêng.
 - NETLOAD thẳng `VD.dll`, `TK.dll`… (hộp chọn tệp như "Choose .NET Assembly" của AutoCAD) → có lệnh của app.
 - Theo hướng dẫn: NETLOAD `Setup_CAD13later.dll` (hoặc `Setup_CAD12previous.dll`) → `SAYHELLO` → menu
   `StructuralApps` lên thanh menu (LoadApps / Dầm / Cột/Vách / Sàn / Khác / About, nhãn như `.cuix`) và
@@ -128,3 +129,8 @@ của bộ LPC, bản `CAD13_later` lẫn `CAD12_previous`:
 | Làm danh mục | VLX `Lam khung ten`; khung tên `Khungten` (KYHIEU, TENBANVE1/2, LANPHATHANH) trong FILE GOC A3 | `DATAEXTRACTION {blocks: "Khungten", tags: "KYHIEU,TENBANVE1,TENBANVE2,LANPHATHANH", at}` đã chèn được bảng | Lệnh danh mục bản vẽ: STT, ký hiệu, tên (ghép 2 dòng), lần phát hành, sắp theo ký hiệu | Nhỏ (2–3 ngày) | Mẫu bảng danh mục của LPC; quy tắc khi trùng ký hiệu (FILE GOC A3 có `KC-01` ×3, `KC-02` ×4, 10 khung chỉ `KC-`) |
 | Rải thép sàn | .NET `RTS`, `SHT`, `SHTT`; VLX `Ve thep san chay suot`; block `ST-2Lop`, `ST-Duong`, `ST-DuongG`, `ST-Am`, `ST-AmM`, `ST-SH1`, `ST-SH2`, lớp `ST-Slab/Drop/Beam/Open` | Không | Rải thép theo biên ô sàn, đánh số hiệu | Lớn (3–4 tuần) | Quy tắc rải (khoảng cách, neo, nối, lớp trên/dưới), LISP anh Văn, Slab template.dwg + bản vẽ đã rải đúng |
 | Rải thép gia cường | VD.dll có kiểm "gia cường gối/nhịp vượt 50% thép chạy dọc" (dầm); thép gia cường sàn không có trong bộ | Không | Thép gia cường lỗ mở/mũ cột theo vùng chọn | Vừa–lớn (2–3 tuần) | LISP anh Văn hoặc quy tắc; FILE GOC A3 có các tờ "MẶT BẰNG THÉP GIA CƯỜNG", "THÉP MŨ CỘT" làm mẫu kết quả |
+
+## UbotCAD 0.10.65 — menu ngoài và bảng Excel
+
+- CUILOAD nhận lời gọi đơn dạng `(command "rccdraw")`. Chỉ bấm nút mới tra cứu lệnh đã đăng ký. Không chạy mã LISP trong file CUIX, không thay thế RCC bằng VC. Nếu thiếu lệnh, xem EXT_COMMAND_MISSING trên dòng lệnh. Cần bộ mở rộng phù hợp để thực hiện nghiệp vụ.
+- Dán bằng Ctrl+V và chọn bảng giữ định dạng. Nếu đã chọn kiểu block, dùng PASTESPEC để đổi lại trước khi dán. Ô chưa tô màu dùng nền trắng, viền thiếu dùng lưới xám. Nhấp đúp trong ô để sửa, Enter để lưu, Esc để hủy. Ô gộp dùng ô đầu. Bảng CAD không yêu cầu Excel và không đồng bộ ngược với tệp nguồn.

@@ -6160,7 +6160,7 @@ echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triể
 	Thả vào đây để đính kèm cho trợ lý	Thả vào đây để đính kèm cho trợ lý
 	Đang tải lên {percent}%	Đang tải lên {percent}%
 	{name} quá lớn để mở ở đây ({size}).	{name} quá lớn để mở ở đây ({size}).
-	No font here draws these characters: {chars}. Add a font that has them with Tools > Fonts... > Add font file.	Không phông chữ nào ở máy này vẽ được các ký tự: {chars}. Thêm phông có các ký tự đó bằng Công cụ > Phông chữ... > Thêm tệp phông chữ...
+	No font here draws these characters: {chars}. Add a font that has them with Tools > Fonts... > Add font file.	Không phông chữ nào ở máy này vẽ được các ký tự: {chars}. Thêm phông có các ký tự đó bằng Công cụ > Phông chữ... > Thêm tệp phông chữ.
 	Load an unreviewed LISP file?	Tải tệp LISP chưa được duyệt?
 	{name} has not been loaded in UbotCAD before, or it has changed since.	{name} chưa từng được tải trong UbotCAD, hoặc đã thay đổi kể từ lần tải trước.
 	A LISP routine can change your drawings and the files on this computer. Load it only if it comes from someone you trust.	Chương trình LISP có thể thay đổi bản vẽ và các tệp trên máy tính này. Chỉ tải khi tệp đến từ người bạn tin cậy.
@@ -6298,3 +6298,17 @@ echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triể
 	an opening moves only along its wall; use edit with wall and at to place it in another wall	ô cửa chỉ trượt dọc tường hiện tại; dùng edit với wall và at để chuyển sang tường khác
 	changing an opening's wall also requires `at`	đổi tường chứa ô cửa cần chỉ định thêm `at`
 	`units` must be mm, cm, m, in or ft	`units` phải là mm, cm, m, in hoặc ft
+	Go To Objects	Đi tới đối tượng
+	Session Events	Sự kiện trong phiên
+	Take Off Selection	Bóc khối lượng vùng chọn
+	StructuralApps: UbotCAD uses built-in LPC tools for supported menu commands. No external DLL was run.	StructuralApps dùng công cụ LPC tích hợp trong UbotCAD cho các lệnh được hỗ trợ. Không chạy DLL bên ngoài.
+	a flyout inside a flyout is not shown	không hiển thị menu con lồng trong menu bật ra
+	its tool bar {bar} is not in this file	tệp này không có thanh công cụ {bar}
+	its tool bar has no buttons	thanh công cụ này không có nút nào
+	zoom.object is missing	thiếu lệnh zoom.object
+	zoom is missing	thiếu lệnh zoom
+	give exactly one of `handles`, `layer`, `layout` or `window`	chỉ nhập một trong các tham số `handles`, `layer`, `layout` hoặc `window`
+	give `handles` or `layer`, not both	chỉ nhập một trong hai tham số `handles` hoặc `layer`
+	EXT_COMMAND_MISSING: {name} is not registered. Load the matching extension before using this button.	EXT_COMMAND_MISSING · Chưa đăng ký lệnh {name}. Hãy nạp tiện ích tương ứng trước khi dùng nút này.
+	Drawing changed. Reopen the cell to edit it.	Bản vẽ đã thay đổi. Hãy mở lại ô để sửa.
+	Row {row}, column {col}	Hàng {row}, cột {col}

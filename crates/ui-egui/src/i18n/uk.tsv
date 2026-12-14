@@ -5063,7 +5063,7 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	Thả vào đây để đính kèm cho trợ lý	Відпустіть тут, щоб вкласти для помічника
 	Đang tải lên {percent}%	Вивантаження {percent}%
 	{name} quá lớn để mở ở đây ({size}).	{name} завеликий, щоб відкрити тут ({size}).
-	No font here draws these characters: {chars}. Add a font that has them with Tools > Fonts... > Add font file.	Жоден шрифт на цьому комп'ютері не відображає символи: {chars}. Додайте шрифт, що їх містить, через Інструменти > Шрифти... > Додати файл шрифту...
+	No font here draws these characters: {chars}. Add a font that has them with Tools > Fonts... > Add font file.	Жоден шрифт на цьому комп'ютері не відображає символи: {chars}. Додайте шрифт, що їх містить, через Інструменти > Шрифти... > Додати файл шрифту.
 	Load an unreviewed LISP file?	Завантажити неперевірений файл LISP?
 	{name} has not been loaded in UbotCAD before, or it has changed since.	{name} ще не завантажувався в UbotCAD або змінився відтоді.
 	A LISP routine can change your drawings and the files on this computer. Load it only if it comes from someone you trust.	Програма LISP може змінювати ваші креслення та файли на цьому комп'ютері. Завантажуйте її, лише якщо вона від того, кому ви довіряєте.
@@ -5175,3 +5175,7 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	an opening moves only along its wall; use edit with wall and at to place it in another wall	проріз рухається лише вздовж своєї стіни; використайте edit із wall та at, щоб перемістити його на іншу стіну
 	changing an opening's wall also requires `at`	для зміни стіни прорізу також потрібно вказати `at`
 	`units` must be mm, cm, m, in or ft	`units` має бути mm, cm, m, in або ft
+	Go To Objects	Перейти до об’єктів
+	Session Events	Події сеансу
+	Take Off Selection	Обчислити обсяги вибраного
+	StructuralApps: UbotCAD uses built-in LPC tools for supported menu commands. No external DLL was run.	Для підтримуваних команд StructuralApps UbotCAD використовує вбудовані інструменти LPC. Зовнішні DLL не запускалися.

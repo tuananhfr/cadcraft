@@ -55,6 +55,8 @@ const MAX_IMAGES: usize = 1_000;
 pub enum Action {
     /// Starts the command (or LISP command, or alias) of this name, after Esc.
     Command(String),
+    /// Literal (command "name") only. Never evaluate LISP or fall back to an alias.
+    NamedCall(String),
     /// Types this line at the command line, after Esc (spaces end the inputs; two in a row are
     /// Enter, as `;;` is in the macro).
     Typed(String),
@@ -260,6 +262,9 @@ pub fn load(s: &mut Session, path: &str, bytes: &[u8]) -> std::result::Result<Gr
     }
     let (name, menus, toolbars, tabs) = (group.name.clone(), group.menus.len(), group.toolbars.len(), group.ribbon.len());
     s.echo(format!("Customization group {name} loaded: {menus} menus, {toolbars} toolbars, {tabs} ribbon tabs."));
+    if name.eq_ignore_ascii_case("STRUCTURALAPPS") {
+        s.echo("StructuralApps: UbotCAD uses built-in LPC tools for supported menu commands. No external DLL was run.");
+    }
     if !group.shortcuts.is_empty() {
         let n = group.shortcuts.len();
         s.echo(format!("{n} keyboard shortcuts in the file are listed, not assigned: UbotCAD's own shortcuts stay."));
@@ -701,6 +706,16 @@ pub fn action_of(macro_text: &str) -> Action {
                 break;
             }
         }
+    }
+    if let Some(inner) = m.strip_prefix('(').and_then(|v| v.strip_suffix(')'))
+        && let Some((op, arg)) = inner.trim().split_once(char::is_whitespace)
+        && op.eq_ignore_ascii_case("command")
+        && let Some(name) = arg.trim().strip_prefix('"').and_then(|v| v.strip_suffix('"'))
+        && (1..=128).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        && name.bytes().any(|b| b.is_ascii_alphabetic())
+    {
+        return Action::NamedCall(name.to_string());
     }
     if m.contains('(') || m.to_ascii_uppercase().contains("^P") {
         return Action::Unsupported("runs AutoLISP: load the routine with APPLOAD instead".into());

@@ -42,6 +42,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         crate::vcdlg::DIALOG => crate::vcdlg::dialog(app, ctx, &mut open),
         crate::vddlg::DIALOG => crate::vddlg::dialog(app, ctx, &mut open),
         crate::vddlg::DIALOG_VMC => crate::vddlg::dialog_vmc(app, ctx, &mut open),
+        crate::sheetcell::DIALOG => crate::sheetcell::dialog(app, ctx, &mut open),
         crate::sheetpaste::DIALOG => crate::sheetpaste::dialog(app, ctx, &mut open),
         crate::datalinkdlg::DIALOG => crate::datalinkdlg::dialog(app, ctx, &mut open),
         "about" => about(app, ctx, &mut open),
@@ -476,6 +477,10 @@ pub(crate) fn blocks_body(ui: &mut egui::Ui, app: &mut CadApp) {
 fn insert_block(app: &mut CadApp, name: &str) {
     app.start("insert");
     if app.session.running.as_ref().is_none_or(|r| r.id != "insert") {
+        return;
+    }
+    // A stale palette selection should leave INSERT at its name prompt.
+    if !app.session.doc().is_ok_and(|d| d.block(name).is_some()) {
         return;
     }
     if let Err(e) = app.session.input(cadcraft_engine::Input::Text(name.to_string())) {

@@ -1585,6 +1585,17 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     };
     // A clipped active viewport's outline (picks and its heavy border follow it).
     let active_clip = app.session.state().ok().and_then(|st| st.active_viewport().and_then(|(h, v)| cadcraft_render::viewport_clip(&st.doc, h, &v)));
+    // Check the whole area of a cell, including its empty interior.
+    if inside
+        && dbl_primary
+        && app.session.running.is_none()
+        && app.ui.dialog.is_none()
+        && let Some(hp) = hover_pos
+        && crate::sheetcell::open(app, xf.to_world(hp))
+    {
+        app.canvas.drag_window = false;
+        return;
+    }
     // Double-click a viewport to work inside it; double-click the sheet outside it to return.
     if inside
         && dbl_primary

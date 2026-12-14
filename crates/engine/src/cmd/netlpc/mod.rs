@@ -88,11 +88,32 @@ fn specs() -> &'static [CommandSpec] {
     })
 }
 
-/// The command `name` of an app NETLOAD has loaded in this session.
+/// A StructuralApps menu may expose only the built-in tools its buttons actually name.
+/// This grants no file access, registration, or execution of external assemblies.
+fn menu_tool(s: &Session, app: &App, name: &str) -> bool {
+    use super::cui::{Action, Item};
+    fn names(items: &[Item], name: &str) -> bool {
+        items.iter().any(|item| match item {
+            Item::Action { action: Action::Command(id), .. } => id.eq_ignore_ascii_case(name),
+            Item::Sub { items, .. } => names(items, name),
+            _ => false,
+        })
+    }
+    if app.dll == setup::SETUP || (app.dll == setup::DEMAND && !name.ends_with("load") && name != "netloadall" && name != "aboutst") {
+        return false;
+    }
+    s.cui.groups.iter().any(|g| {
+        g.name.eq_ignore_ascii_case("STRUCTURALAPPS")
+            && (g.menus.iter().chain(&g.toolbars).any(|m| names(&m.items, name))
+                || g.ribbon.iter().flat_map(|t| &t.panels).any(|p| names(&p.items, name)))
+    }) && !s.lisp_defines_command(name)
+}
+
+/// Explicit NETLOAD takes priority. Menu tools last only while the group is present.
 pub fn find(s: &Session, name: &str) -> Option<&'static CommandSpec> {
     let l = name.trim_start_matches(['_', '.']).to_ascii_lowercase();
     let app = APPS.iter().find(|a| a.commands.contains(&l.as_str()))?;
-    s.netlpc.loaded.contains(app.dll).then(|| specs().iter().find(|c| c.id == l)).flatten()
+    if s.netlpc.loaded.contains(app.dll) || menu_tool(s, app, &l) { specs().iter().find(|c| c.id == l) } else { None }
 }
 
 /// The loaded apps' commands, for command lists.

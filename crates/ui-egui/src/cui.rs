@@ -17,6 +17,7 @@ use crate::{CadApp, FileKind};
 
 /// A menu item that types `name` at `Command:` after Esc.
 pub const RUN_COMMAND: &str = "cui.cmd:";
+const NAMED_CALL: &str = "cui.cmd:call:";
 /// A menu item that types a line after Esc.
 pub const RUN_TYPED: &str = "cui.typed:";
 /// A greyed item: its macro does not run in UbotCAD.
@@ -100,6 +101,7 @@ fn button_of(item: &Item, index: usize) -> Option<Button> {
         Item::Action { label, action, icon, help } => {
             let id = match action {
                 Action::Command(name) => format!("{RUN_COMMAND}{name}"),
+                Action::NamedCall(name) => format!("{NAMED_CALL}{name}"),
                 Action::Typed(line) => format!("{RUN_TYPED}{line}"),
                 Action::Unsupported(_) => UNSUPPORTED.to_string(),
             };
@@ -407,6 +409,7 @@ pub fn entries(items: &[Item]) -> Vec<Entry> {
             Item::Action { label, action, .. } => {
                 let (id, enabled) = match action {
                     Action::Command(name) => (format!("{RUN_COMMAND}{name}"), true),
+                    Action::NamedCall(name) => (format!("{NAMED_CALL}{name}"), true),
                     Action::Typed(line) => (format!("{RUN_TYPED}{line}"), true),
                     Action::Unsupported(_) => (UNSUPPORTED.to_string(), false),
                 };
@@ -425,7 +428,21 @@ pub fn route(app: &mut CadApp, id: &str) -> Option<Result<Value, String>> {
     if id.starts_with(UNSUPPORTED) {
         return Some(Err(crate::tl!("This menu item's macro does not run in UbotCAD.").to_string()));
     }
-    let line = line?.to_string();
+    let line = if let Some(name) = id.strip_prefix(NAMED_CALL) {
+        let key = name.to_ascii_lowercase();
+        if cadcraft_engine::find_command(&key).is_none()
+            && cadcraft_engine::cmd::netlpc::find(&app.session, &key).is_none()
+            && !app.session.lisp_defines_command(&key)
+        {
+            return Some(Err(crate::tf!(
+                "EXT_COMMAND_MISSING: {name} is not registered. Load the matching extension before using this button.",
+                name = name
+            )));
+        }
+        name.to_string()
+    } else {
+        line?.to_string()
+    };
     // ^C^C: whatever runs is cancelled first, as the macro's own Esc does.
     app.session.cancel();
     app.cmd.buffer.clear();
@@ -497,6 +514,7 @@ pub fn key_rows(active: &std::collections::BTreeMap<String, String>, group: &cad
         .map(|sc| {
             let target = match &sc.action {
                 Action::Command(name) => Some(format!("{RUN_COMMAND}{name}")),
+                Action::NamedCall(name) => Some(format!("{NAMED_CALL}{name}")),
                 Action::Typed(line) => Some(format!("{RUN_TYPED}{line}")),
                 Action::Unsupported(_) => None,
             };
@@ -571,6 +589,7 @@ pub fn apply_shortcuts(app: &mut CadApp, rows: &[KeyRow]) -> Result<usize, Strin
 pub fn shortcut_loaded(app: &CadApp, id: &str) -> bool {
     app.session.cui.groups.iter().flat_map(|g| g.shortcuts.iter()).any(|sc| match &sc.action {
         Action::Command(name) => id.strip_prefix(RUN_COMMAND) == Some(name.as_str()),
+        Action::NamedCall(name) => id.strip_prefix(NAMED_CALL) == Some(name.as_str()),
         Action::Typed(line) => id.strip_prefix(RUN_TYPED) == Some(line.as_str()),
         Action::Unsupported(_) => false,
     })
@@ -647,6 +666,109 @@ mod tests {
     use super::*;
     use cadcraft_engine::Session;
     use cadcraft_engine::cmd::cui::Group;
+
+    #[test]
+    fn structuralapps_vc_opens_the_column_form_without_netload() {
+        let mut app = CadApp::new(Session::new(), crate::Services::default());
+        let mut menu = Menu::default();
+        menu.items.push(Item::Action {
+            label: "Column".into(),
+            action: cadcraft_engine::cmd::cui::action_of("^C^CVC"),
+            help: String::new(),
+            icon: String::new(),
+        });
+        app.session.cui.groups.push(Group { name: "STRUCTURALAPPS".into(), menus: vec![menu], ..Group::default() });
+        route(&mut app, "cui.cmd:VC").unwrap().unwrap();
+        assert_eq!(app.ui.dialog.as_deref(), Some(crate::vcdlg::DIALOG));
+        assert!(app.session.netlpc.loaded.is_empty());
+    }
+
+    /// Run separately with an authorized local LPC fixture. Never write to the original DWG.
+    #[test]
+    #[ignore = "requires NETLPC_CUIX and NETLPC_TEMPLATE"]
+    fn structuralapps_local_column_workflow() {
+        use cadcraft_engine::cmd::{file, netlpc::vc};
+        use serde_json::json;
+        fn column_id(items: &[Entry]) -> Option<String> {
+            items.iter().find_map(|item| match item {
+                Entry::Sub { children, .. } => column_id(children),
+                Entry::Item { label, id, enabled: true, .. } if label.contains("VC") && id.eq_ignore_ascii_case("cui.cmd:VC") => Some(id.clone()),
+                _ => None,
+            })
+        }
+        file::set_io(file::IoHooks {
+            read: |b, name| cadcraft_io::read(b, name).map_err(|e| e.to_string()),
+            write: |_, _| Err("read only".into()),
+            plot: None,
+        });
+        let mut app = CadApp::new(Session::new(), crate::Services::default());
+        let dwg = std::env::var("NETLPC_TEMPLATE").unwrap();
+        let path = std::env::var("NETLPC_CUIX").unwrap();
+        app.session.execute("open", &json!({"path":dwg})).unwrap();
+        let report = app.session.execute("cuiload", &json!({"path":path})).unwrap();
+        let id = menus(&app).iter().find_map(|(_, items)| column_id(items)).unwrap();
+        route(&mut app, &id).unwrap().unwrap();
+        assert_eq!(app.ui.dialog.as_deref(), Some(crate::vcdlg::DIALOG));
+        assert!(app.session.netlpc.loaded.is_empty());
+        let n = app.session.doc().unwrap().model.len();
+        app.ui.dialog = None;
+        app.session.netlpc.vc = vc::Form {
+            name: "C1".into(),
+            qty: "4".into(),
+            base: "-1.5".into(),
+            stories: ["3600", "3300", "3300", "3300", "3300"]
+                .into_iter()
+                .enumerate()
+                .map(|(i, h)| vc::Story { name: (i + 1).to_string(), height: h.into(), change: false })
+                .collect(),
+            ..Default::default()
+        };
+        app.start("vc");
+        assert_eq!(app.cmdline("200000,0"), None);
+        let count = app.session.doc().unwrap().model.len() - n;
+        println!("CUIX {} -> {id} -> VC form -> {count} new entities", report["sha256"]);
+        assert_eq!(count, 10, "{:?}", app.session.log);
+        let doc = app.session.doc().unwrap();
+        let (bytes, dropped) = cadcraft_io::write_reported(doc, "column.dwg", &Default::default()).unwrap();
+        let reopened = cadcraft_io::read(&bytes, "column.dwg").unwrap();
+        println!("DWG model entities {} -> {}, conversion report {dropped:?}", doc.model.len(), reopened.model.len());
+        assert_eq!(reopened.model.len(), doc.model.len());
+        app.session.cmdline("U").unwrap();
+        assert_eq!(app.session.doc().unwrap().model.len(), n);
+    }
+
+    #[test]
+    fn named_calls_require_a_registered_command() {
+        let mut app = CadApp::new(Session::new(), crate::Services::default());
+        let id = "cui.cmd:call:rccdraw";
+        assert!(route(&mut app, id).unwrap().unwrap_err().contains("EXT_COMMAND_MISSING"));
+        app.session.cmdline(r#"(defun c:rccdraw () (princ "loaded-tool") (princ))"#).unwrap();
+        route(&mut app, id).unwrap().unwrap();
+        assert!(app.session.log.iter().any(|s| s.contains("loaded-tool")));
+    }
+
+    #[test]
+    #[ignore = "requires the local KETCAUSOFT_CUIX fixture"]
+    fn ketcausoft_local_menu() {
+        let mut app = CadApp::new(Session::new(), crate::Services::default());
+        let path = std::env::var("KETCAUSOFT_CUIX").unwrap();
+        let report = app.session.execute("cuiload", &serde_json::json!({"path":path})).unwrap();
+        let tree = menus(&app);
+        fn rcc(items: &[Entry]) -> Option<String> {
+            items.iter().find_map(|e| match e {
+                Entry::Sub { children, .. } => rcc(children),
+                Entry::Item { label, id, enabled: true, .. } if label.starts_with("RCC -") => Some(id.clone()),
+                _ => None,
+            })
+        }
+        let id = tree.iter().find_map(|(_, items)| rcc(items)).unwrap();
+        println!("{} macros {}, unsupported {:?}, RCC id {}", report["sha256"], report["macros"], report["unsupported"], id);
+        assert_eq!(id, "cui.cmd:call:rccdraw");
+        assert_eq!(report["unsupported"].as_array().unwrap().len(), 2);
+        crate::menus::activate(&mut app, &id);
+        assert!(app.session.log.iter().any(|s| s.contains("EXT_COMMAND_MISSING") && s.contains("rccdraw")));
+        assert!(app.session.doc().unwrap().model.is_empty());
+    }
 
     fn app_with_menu() -> CadApp {
         let mut app = CadApp::new(Session::new(), crate::Services::default());

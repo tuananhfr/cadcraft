@@ -45,6 +45,31 @@ const ACCELERATORS: &str = r#"<?xml version="1.0"?>
   <Accelerator UID="A1"><Name>TKT</Name><MenuItem><MacroRef MenuMacroID="M_TKT" /></MenuItem><AcceleratorShortcutKey>CTRL+SHIFT+T</AcceleratorShortcutKey></Accelerator>
 </AcceleratorRoot>"#;
 
+#[test]
+fn structuralapps_commands_follow_menu_lifetime_and_respect_lisp() {
+    use crate::cmd::netlpc::find;
+    let mut s = Session::new();
+    let xml = MENU_GROUP.replace("LPCTOOLS", "StructuralApps").replace("^C^CTKT", "^C^CVC");
+    let package = |text: &str| zip_stored(&[("MenuGroup.cui", text), ("PopMenuRoot.cui", POP_MENUS)]);
+    assert!(find(&s, "vc").is_none());
+    load(&mut s, "other.cuix", &package(&xml.replace("StructuralApps", "Other"))).unwrap();
+    assert!(find(&s, "vc").is_none());
+    load(&mut s, "test.cuix", &package(&xml)).unwrap();
+    assert!(find(&s, "_.Vc").is_some());
+    assert!(find(&s, "vd").is_none());
+    assert!(s.netlpc.loaded.is_empty());
+    load(&mut s, "test.cuix", &package(&xml.replace("^C^CVC", "^C^CVCLOAD"))).unwrap();
+    assert!(find(&s, "vc").is_none());
+    s.execute("vcload", &serde_json::Value::Null).unwrap();
+    unload(&mut s, "StructuralApps").unwrap();
+    assert!(find(&s, "vcload").is_none());
+    assert!(find(&s, "vc").is_some(), "explicitly loaded tool stays available");
+    let mut s = Session::new();
+    s.cmdline("(defun c:vc () (princ))").unwrap();
+    load(&mut s, "test.cuix", &package(&xml)).unwrap();
+    assert!(find(&s, "vc").is_none());
+}
+
 fn cuix() -> Vec<u8> {
     zip_stored(&[("MenuGroup.cui", MENU_GROUP), ("PopMenuRoot.cui", POP_MENUS), ("ToolbarRoot.cui", TOOLBARS), ("AcceleratorRoot.cui", ACCELERATORS)])
 }
@@ -61,6 +86,11 @@ fn action(items: &[Item], label_is: &str) -> Action {
 
 #[test]
 fn macros_become_commands_typed_lines_or_unsupported() {
+    assert_eq!(action_of(r#"(command "rccdraw")"#), Action::NamedCall("rccdraw".into()));
+    assert_eq!(action_of(r#"^C^C(COMMAND "Import_CTK")"#), Action::NamedCall("Import_CTK".into()));
+    for bad in [r#"(command "a" "b")"#, r#"(command "a")(load "b")"#, r#"(command "copytext""#, r#"(command "a"))"#, r#"(command "a;b")"#] {
+        assert!(matches!(action_of(bad), Action::Unsupported(_)));
+    }
     assert_eq!(action_of("^C^CTKT"), Action::Command("TKT".into()));
     assert_eq!(action_of("*^C^C_.circle"), Action::Command("circle".into()));
     assert_eq!(action_of("^C^C_LINE;0,0;10,0;;"), Action::Typed("_LINE 0,0 10,0  ".into()));

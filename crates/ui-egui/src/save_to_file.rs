@@ -90,6 +90,10 @@ mod tests {
         static NEXT_CASE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let case = NEXT_CASE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         set_io(IoHooks { read: |_, _| Err("no reader in tests".into()), write: |d, _| Ok(cadcraft_io::write_dxf(d).into_bytes()), plot: None });
+        // QSAVE can request a specific drawing version, as it does on desktop.
+        cadcraft_engine::cmd::file::set_write_as(|d, name, o| {
+            cadcraft_io::write_with(d, name, &cadcraft_io::SaveOptions { version: o.version, binary: o.binary }).map_err(|e| e.to_string())
+        });
         let mut app = CadApp::new(Session::empty(), Services::default());
         let mut paths = Vec::new();
         for t in titles {

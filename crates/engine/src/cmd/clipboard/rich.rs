@@ -180,6 +180,26 @@ impl RichTable {
     pub fn cell(&self, r: usize, c: usize) -> Option<&RichCell> {
         self.cells.get(r).and_then(|row| row.get(c))
     }
+    /// Excel omits its default white sheet and screen grid from clipboard HTML.
+    /// Apply only to editable clipboard tables, before resolving shared borders.
+    pub fn spreadsheet_defaults(&mut self) {
+        if self.styles.is_empty() {
+            self.styles.push(RichStyle::default());
+        }
+        for style in &mut self.styles {
+            if style.fill.is_none() {
+                style.fill = Some(Rgb(255, 255, 255));
+                if style.color == Some(Rgb(255, 255, 255)) {
+                    style.color = Some(Rgb(0, 0, 0));
+                }
+            }
+            for edge in &mut style.borders {
+                let border = edge.get_or_insert(Edge { width_cpt: 1, color: Some(Rgb(160, 165, 172)), double: false });
+                border.color.get_or_insert(Rgb(0, 0, 0));
+            }
+        }
+    }
+
     pub fn style(&self, i: usize) -> RichStyle {
         self.styles.get(i).cloned().unwrap_or_default()
     }

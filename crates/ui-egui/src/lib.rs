@@ -50,6 +50,7 @@ pub mod pdf_import;
 pub mod perfrec;
 pub mod prsdlg;
 pub mod rtsdlg;
+mod sheetcell;
 pub mod sheetpaste;
 pub mod spacemouse;
 pub mod ssdlg;
@@ -550,6 +551,8 @@ pub struct CadApp {
     pub(crate) lisp_reviews: std::collections::VecDeque<(String, String)>,
     /// PERFRECORD in progress.
     pub(crate) perf_rec: Option<perfrec::Recorder>,
+    /// Pending TABLE cell edit, bound to the originating drawing revision.
+    pub(crate) sheet_cell: Option<sheetcell::Editor>,
     /// The keyboard shortcuts of a loaded customization file, before any is assigned (V3-CU-02).
     pub(crate) cui_keys: Option<cui::KeysDialog>,
     /// The loaded customization files (name:sha256) whose tool bars are in the profile.
@@ -657,6 +660,7 @@ impl CadApp {
             startup_suite_ran: false,
             lisp_reviews: Default::default(),
             perf_rec: None,
+            sheet_cell: None,
             cui_keys: None,
             cui_bars_synced: Vec::new(),
             cui_icons: std::collections::HashMap::new(),
@@ -847,7 +851,12 @@ impl CadApp {
     /// Start a command as if typed (interactive when it has prompts).
     pub fn start(&mut self, name: &str) {
         self.sync_save_version();
-        if menus::run_ui_command(self, name, &Value::Null).is_some() {
+        if let Some(result) = menus::run_ui_command(self, name, &Value::Null) {
+            if name.starts_with(cui::RUN_COMMAND)
+                && let Err(message) = result
+            {
+                self.session.echo(message);
+            }
             return;
         }
         let aliases = cadcraft_engine::cmd::file::pgp::aliases();
