@@ -38,6 +38,8 @@ pub(crate) struct Fake {
     pub(crate) upload_states: RefCell<HashMap<u64, Upload>>,
     pub(crate) forgotten: RefCell<Vec<u64>>,
     opened: RefCell<Vec<Option<String>>>,
+    cards: RefCell<Vec<Value>>,
+    actions: RefCell<Vec<Value>>,
     stops: Cell<usize>,
     decisions: RefCell<Vec<(String, ApprovalDecision)>>,
     take_overs: Cell<usize>,
@@ -55,6 +57,12 @@ pub(crate) struct Fake {
 }
 
 impl AssistantHost for Fake {
+    fn task_cards(&self) -> (Vec<Value>, bool) {
+        (self.cards.borrow().clone(), false)
+    }
+    fn task_action(&self, action: Value) {
+        self.actions.borrow_mut().push(action);
+    }
     fn state(&self) -> ChatLink {
         self.link.get()
     }
@@ -1596,6 +1604,38 @@ fn show_card(fake: &Fake, card: FormCard) {
 /// The card's "Gửi": the input below the chat has one too.
 fn card_send<'a>(h: &'a Harness<'_, CadApp>) -> egui_kittest::Node<'a> {
     h.query_all_by_label("Gửi").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap()
+}
+
+#[test]
+fn cad_task_card_confirms_only_after_missing_fields_are_resolved() {
+    for ready in [false, true] {
+        let fake = online();
+        fake.cards.borrow_mut().push(json!({"id":"task1","revision":2,"title":"TSK-0179","state":"CLARIFY","canConfirm":ready}));
+        let mut h = harness(app_with(&fake), 400.0);
+        assert_eq!(h.query_by_role_and_label(Role::Button, "Xác nhận").is_some(), ready);
+        assert!(h.query_by_label("Bắt đầu").is_none());
+        if ready {
+            h.get_by_role_and_label(Role::Button, "Xác nhận").click();
+            h.run_steps(2);
+            assert_eq!(*fake.actions.borrow(), [json!({"action":"confirm","taskId":"task1","revision":2,"values":{}})]);
+        }
+    }
+}
+
+#[test]
+fn cad_task_card_fields_and_confirmation_are_visible_without_editing() {
+    let fake = online();
+    fake.cards.borrow_mut().push(json!({"id":"task1","revision":1,"title":"TSK-0179","state":"NEW","status":"Chờ xác nhận","drawing":"Test.dwg",
+        "fields":[{"key":"pih_0179_1","label":"DWG/DXF","value":"Test.dwg"},{"key":"pih_0179_2","label":"layer profile","value":"LPC"},{"key":"pih_0179_3","label":"phạm vi","value":"Tầng 1"}]}));
+    let mut h = harness(app_with(&fake), 400.0);
+    for label in ["TSK-0179", "DWG/DXF", "layer profile", "LPC", "phạm vi", "Tầng 1", "Chỉnh sửa"] {
+        assert!(h.query_by_label(label).is_some(), "{label}");
+    }
+    assert!(h.query_by_label("Bắt đầu").is_none());
+    assert!(fake.actions.borrow().is_empty());
+    h.get_by_role_and_label(Role::Button, "Xác nhận").click();
+    h.run_steps(2);
+    assert_eq!(*fake.actions.borrow(), [json!({"action":"confirm","taskId":"task1","revision":1,"values":{}})]);
 }
 
 #[test]

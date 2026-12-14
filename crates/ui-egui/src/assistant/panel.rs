@@ -22,6 +22,8 @@ use super::{AssistantHost, approval, attachments, chat_list, check, delegate, fo
 use crate::docking::Panel;
 use crate::{CadApp, FileKind};
 
+mod task_card;
+
 pub const COMMAND: &str = "ui.panel.assistant";
 
 /// What the "Đính kèm…" picker offers.
@@ -49,6 +51,7 @@ const PICKER_WIDTH: f32 = 140.0;
 pub struct State {
     /// A file from the chat just saved where the user chose; the app's card offers to open it.
     saved_path: Option<String>,
+    tasks: task_card::TaskCards,
     /// What is typed for the next message, on [`Self::draft_tab`].
     draft: String,
     /// The tab (`DocState::uid`, `None` with no drawing open) `draft` belongs to; `None` before the first frame.
@@ -754,6 +757,7 @@ fn conversation(
         });
         ui.add_space(6.0);
     }
+    state.tasks.show(ui, host, &chat_id, writable && !chat.running);
     for card in &chat.approvals {
         ui.push_id(&card.id, |ui| {
             if let Some(decision) = approval::card(ui, card) {
