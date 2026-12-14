@@ -91,7 +91,8 @@ fn architectural_ticks_stay_ticks_after_dxf_and_dwg_reopen() {
             if tick_size == 0.0 {
                 // ArchTick is a heavy diagonal parallelogram (two triangles per end),
                 // unlike a closed arrow (one triangle per end).
-                assert_eq!(geometry.fills.len(), 12, "{name}: keep both architectural tick shapes");
+                assert_eq!(geometry.fills.len(), 4, "{name}: two triangles per architectural tick");
+                assert!(geometry.fills.iter().all(|triangle| triangle.len() == 3), "{name}");
                 continue;
             }
             assert!(geometry.fills.is_empty(), "{name}: architectural ticks must not become filled arrows");
