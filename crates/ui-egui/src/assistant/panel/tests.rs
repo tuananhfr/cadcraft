@@ -1608,9 +1608,10 @@ fn card_send<'a>(h: &'a Harness<'_, CadApp>) -> egui_kittest::Node<'a> {
 
 #[test]
 fn cad_task_card_confirms_only_after_missing_fields_are_resolved() {
-    for ready in [false, true] {
+    for (state, ready) in [("CLARIFY", false), ("CLARIFY", true), ("BLOCKED", false), ("BLOCKED", true)] {
         let fake = online();
-        fake.cards.borrow_mut().push(json!({"id":"task1","revision":2,"title":"TSK-0179","state":"CLARIFY","canConfirm":ready}));
+        fake.cards.borrow_mut().push(json!({"id":"task1","revision":2,"title":"TSK-0179","state":state,"canConfirm":ready}));
+
         let mut h = harness(app_with(&fake), 400.0);
         assert_eq!(h.query_by_role_and_label(Role::Button, "Xác nhận").is_some(), ready);
         assert!(h.query_by_label("Bắt đầu").is_none());
