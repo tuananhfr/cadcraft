@@ -387,7 +387,16 @@ fn update(s: &mut Session, h: Handle, chosen: bool) -> Result<Updated> {
     let file = link_file(id, &link.path, host.as_deref(), chosen)?;
     let mut out = Updated::default();
     let handle = json!({ "handle": h.hex() });
-    match load(id, &link, &file)? {
+    let loaded = load(id, &link, &file)?;
+    if !chosen
+        && let Linked::Excel(o) = &loaded
+        && let Some(EntityKind::Table(t))=s.doc()?.entity(h).map(|e|&e.kind)
+        // Never erase a previously calculated value on an incomplete save.
+        && o.missing_results.iter().any(|&(r,c)|t.cells.get(link.start_row.saturating_add(r)).and_then(|row|row.get(c)).is_some_and(|cell|!cell.text.is_empty()))
+    {
+        return Err(bad(id, "Save calculated formula results in Excel Office before updating."));
+    }
+    match loaded {
         Linked::Text(data) => {
             edit(s, &handle, id, |t| {
                 fill(t, link.start_row, &data);
@@ -402,7 +411,8 @@ fn update(s: &mut Session, h: Handle, chosen: bool) -> Result<Updated> {
             })?;
             (out.sheet, out.range, out.notes) = (Some(o.sheet), Some(o.range), o.notes);
         }
-        Linked::Excel(o) => {
+        Linked::Excel(mut o) => {
+            o.table.spreadsheet_defaults();
             let base = {
                 let d = s.doc()?;
                 match d.entity(h).map(|e| &e.kind) {
@@ -538,6 +548,45 @@ fn run_update(s: &mut Session, p: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linked_formula_uses_saved_results_and_keeps_previous_on_incomplete_save() {
+        use crate::cmd::clipboard::xlsx_write::zip_stored;
+        let book = |n: usize, v: &str| {
+            let xml =
+                format!(r#"<worksheet><sheetData><row r="1"><c r="A1"><v>{n}</v></c><c r="B1"><f>A1*2</f>{v}</c></row></sheetData></worksheet>"#);
+            zip_stored(&[
+                (
+                    "xl/workbook.xml",
+                    r#"<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Test" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+                ),
+                (
+                    "xl/_rels/workbook.xml.rels",
+                    r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+                ),
+                ("xl/worksheets/sheet1.xml", &xml),
+            ])
+        };
+        let p = std::env::temp_dir().join(format!("cc-linked-formula-{}.xlsx", std::process::id()));
+        std::fs::write(&p, book(5, "<v>10</v>")).unwrap();
+        let mut s = Session::new();
+        let h = s.execute("table", &json!({"at":[0,0],"rows":1,"cols":2})).unwrap()["handle"].clone();
+        s.execute("datalink", &json!({"handle":h,"path":p,"startRow":0,"range":"A1:B1"})).unwrap();
+        let values = |s: &Session| {
+            let e = s.doc().unwrap().entity(Handle::parse_hex(h.as_str().unwrap()).unwrap()).unwrap();
+            let EntityKind::Table(t) = &e.kind else { return Vec::new() };
+            t.cells[0].iter().map(|c| c.text.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(values(&s), ["5", "10"]);
+        assert!(s.execute("tabledit", &json!({"handle":h,"row":0,"col":0,"text":"8"})).is_err());
+        std::fs::write(&p, book(8, "<v>16</v>")).unwrap();
+        assert_eq!(s.execute("datalinkupdate", &json!({"handle":h})).unwrap()["updated"], 1);
+        assert_eq!(values(&s), ["8", "16"]);
+        std::fs::write(&p, book(9, "")).unwrap();
+        assert_eq!(s.execute("datalinkupdate", &json!({"handle":h})).unwrap()["updated"], 0);
+        assert_eq!(values(&s), ["8", "16"]);
+        let _ = std::fs::remove_file(p);
+    }
 
     #[test]
     fn csv_parsing() {

@@ -1,8 +1,13 @@
 //! Edit a TABLE cell using the engine's undoable TABLEDIT operation.
 use crate::{CadApp, popup::Centered as _};
+use cadcraft_engine::cmd::clipboard::xlsx;
 use cadcraft_engine::doc::{EntityKind, Handle, mtext_literal};
 use cadcraft_geom::Vec2;
 use serde_json::json;
+use std::{
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 
 pub const DIALOG: &str = "sheet.cell";
 
@@ -12,6 +17,7 @@ pub struct Editor {
     handle: Handle,
     row: usize,
     col: usize,
+    link: Option<cadcraft_engine::doc::DataLink>,
     original: String,
     text: String,
     focus: bool,
@@ -47,7 +53,18 @@ fn pick(app: &CadApp, at: Vec2) -> Option<Editor> {
     }
     let cell = t.cells.get(r).and_then(|row| row.get(c));
     let original = cell.map(|v| v.formula.clone().unwrap_or_else(|| cadcraft_fonts::plain_mtext(&v.text))).unwrap_or_default();
-    Some(Editor { uid: state.uid, revision: state.revision, handle: h, row: r, col: c, text: original.clone(), original, focus: true, error: None })
+    Some(Editor {
+        link: t.data_link.clone().filter(|l| r >= l.start_row && xlsx::is_workbook(&l.path)),
+        uid: state.uid,
+        revision: state.revision,
+        handle: h,
+        row: r,
+        col: c,
+        text: original.clone(),
+        original,
+        focus: true,
+        error: None,
+    })
 }
 
 pub fn open(app: &mut CadApp, at: Vec2) -> bool {
@@ -70,29 +87,158 @@ fn apply(app: &mut CadApp, cell: &Editor) -> Result<(), String> {
     Ok(())
 }
 
+/// Only an explicit Open action starts a one-shot refresh for this drawing and table.
+pub struct Return {
+    uid: u64,
+    revision: u64,
+    handle: Handle,
+    path: PathBuf,
+    modified: SystemTime,
+    away: bool,
+}
+
+fn refresh(app: &mut CadApp, h: Handle) -> Result<(), String> {
+    let result = app.run("datalinkupdate", json!({"handle":h.hex()}))?;
+    if result["updated"].as_u64() != Some(1) {
+        return Err(crate::i18n::echo(result["message"].as_str().unwrap_or_default()).to_string());
+    }
+    app.session.echo(crate::tl!("Table updated from Excel Office.").to_string());
+    Ok(())
+}
+
+pub fn on_return(app: &mut CadApp, ctx: &egui::Context) {
+    let Some(pending) = app.sheet_return.as_mut() else { return };
+    if !ctx.input(|i| i.focused) {
+        pending.away = true;
+        return;
+    }
+    if !pending.away || app.ui.dialog.is_some() || app.session.prompting() || app.session.lisp_busy() {
+        return;
+    }
+    let Some(mut pending) = app.sheet_return.take() else { return };
+    if !app.session.state().is_ok_and(|s| s.uid == pending.uid && s.revision == pending.revision) {
+        app.session.echo(crate::tl!("Drawing changed. Use Refresh from Excel Office to update the table.").to_string());
+        return;
+    }
+    if std::fs::metadata(&pending.path).and_then(|m| m.modified()).ok() == Some(pending.modified) {
+        pending.away = false;
+        app.sheet_return = Some(pending);
+        return;
+    }
+    if let Err(e) = refresh(app, pending.handle) {
+        app.session.echo(e);
+    }
+}
+
+fn open_workbook(app: &mut CadApp, cell: &Editor) -> Result<(), String> {
+    let Some(link) = &cell.link else { return Ok(()) };
+    let host = app.session.state().ok().and_then(|s| s.path.as_deref()).map(Path::new);
+    let path = cadcraft_engine::doc_path::resolve(&link.path, host).map_err(|e| e.to_string())?;
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("xlsx")) || !path.is_file() {
+        return Err(crate::tl!("Choose an existing .xlsx file to open in ERPCons Sheets.").into());
+    }
+    let modified = std::fs::metadata(&path).and_then(|m| m.modified()).map_err(|e| e.to_string())?;
+    let exe = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .map(|p| p.join("Programs/ERPCons/Sheets/sheetsErpcons.exe"))
+        .filter(|p| p.is_absolute() && p.is_file())
+        .ok_or_else(|| crate::tl!("ERPCons Sheets is not installed at the expected location.").to_string())?;
+    std::process::Command::new(exe).arg(&path).spawn().map_err(|e| e.to_string())?;
+    app.sheet_return = Some(Return { uid: cell.uid, revision: cell.revision, handle: cell.handle, path, modified, away: false });
+    Ok(())
+}
+
+fn preview(app: &CadApp, cell: &Editor, ui: &mut egui::Ui) {
+    let Some(EntityKind::Table(t)) = app.session.doc().ok().and_then(|d| d.entity(cell.handle)).map(|e| &e.kind) else { return };
+    let start = cell.col.saturating_sub(1).min(t.col_widths.len().saturating_sub(3));
+    let top = cell.row.saturating_sub(1).min(t.cells.len().saturating_sub(3));
+    egui::Grid::new("sheet-preview").striped(true).show(ui, |ui| {
+        ui.label("");
+        for c in start..(start + 3).min(t.col_widths.len()) {
+            ui.strong(xlsx::col_name(c));
+        }
+        ui.end_row();
+        for (r, row) in t.cells.iter().enumerate().skip(top).take(3) {
+            ui.strong((r + 1).to_string());
+            for (c, v) in row.iter().enumerate().skip(start).take(3) {
+                let s = cadcraft_fonts::plain_mtext(&v.text).replace('\n', " ");
+                let mut label = egui::RichText::new(&s).size(15.0);
+                if (r, c) == (cell.row, cell.col) {
+                    label = label.strong().background_color(ui.visuals().selection.bg_fill);
+                }
+                ui.add_sized([138.0, 24.0], egui::Label::new(label).truncate()).on_hover_text(s);
+            }
+            ui.end_row();
+        }
+    });
+}
+
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let Some(mut cell) = app.sheet_cell.take() else {
         *open = false;
         return;
     };
     let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-    let mut save = false;
+    let (mut save, mut link, mut launch, mut reload) = (false, false, false, false);
     egui::Window::new(crate::tl!("Edit Table Cell")).id(egui::Id::new(DIALOG)).open(open).centered(ctx).collapsible(false).show(ctx, |ui| {
-        ui.label(crate::tf!("Row {row}, column {col}", row = cell.row + 1, col = cell.col + 1));
-        save = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-        let response = ui.add(egui::TextEdit::multiline(&mut cell.text).desired_rows(3).desired_width(360.0));
-        if cell.focus {
-            response.request_focus();
-            cell.focus = false;
+        ui.set_width(490.0);
+        preview(app, &cell, ui);
+        ui.separator();
+        ui.strong(format!(
+            "{}{}  ·  {}",
+            xlsx::col_name(cell.col),
+            cell.row + 1,
+            crate::tf!("Row {row}, column {col}", row = cell.row + 1, col = cell.col + 1)
+        ));
+        if let Some(source) = &cell.link {
+            ui.label(egui::RichText::new(&cell.original).size(18.0));
+            ui.label(&source.path);
+            ui.strong(format!("{}  {}", source.sheet.as_deref().unwrap_or_default(), source.range.as_deref().unwrap_or_default()));
+            ui.label(crate::tl!("Edit in Sheets and save. Return to CAD to refresh the calculated values."));
+            ui.horizontal_wrapped(|ui| {
+                launch = ui.button(crate::tl!("Open in ERPCons Sheets")).clicked();
+                reload = ui.button(crate::tl!("Refresh from Excel Office")).clicked();
+            });
+        } else {
+            ui.label(crate::tl!("Local edits do not update Excel formulas. Link the original file to edit in Sheets."));
+            save = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+            let response =
+                ui.add(egui::TextEdit::multiline(&mut cell.text).font(egui::FontId::proportional(18.0)).desired_rows(2).desired_width(480.0));
+            if cell.focus {
+                response.request_focus();
+                cell.focus = false;
+            }
         }
         if let Some(e) = &cell.error {
             ui.colored_label(ui.visuals().error_fg_color, e);
         }
-        ui.horizontal(|ui| {
-            save |= ui.button(crate::tl!("OK")).clicked();
+        ui.horizontal_wrapped(|ui| {
+            link = ui.add_enabled(cell.original == cell.text, egui::Button::new(crate::tl!("Link Excel Office..."))).clicked();
+            if cell.link.is_none() {
+                save |= ui.button(crate::tl!("OK")).clicked();
+            }
             cancel |= ui.button(crate::tl!("Cancel")).clicked();
         });
     });
+    if *open && !cancel && (link || launch || reload) {
+        let result = if !app.session.state().is_ok_and(|s| s.uid == cell.uid && s.revision == cell.revision) {
+            Err(crate::tl!("Drawing changed. Reopen the cell to edit it.").to_string())
+        } else if link {
+            crate::datalinkdlg::from_cell(app, ctx, cell.handle);
+            Ok(())
+        } else if launch {
+            open_workbook(app, &cell)
+        } else {
+            refresh(app, cell.handle)
+        };
+        match result {
+            Ok(()) => {
+                *open = false;
+                return;
+            }
+            Err(e) => cell.error = Some(e),
+        }
+    }
     if cancel || !*open {
         *open = false;
         return;
@@ -121,6 +267,35 @@ mod tests {
         cmd::clipboard,
         doc::color::{Color, Rgb},
     };
+    #[test]
+    fn focus_return_refreshes_only_the_original_drawing_once() {
+        use cadcraft_engine::cmd::clipboard::xlsx_write::{Out, workbook};
+        let p = std::env::temp_dir().join(format!("cc-return-{}.xlsx", std::process::id()));
+        let save = |v| std::fs::write(&p, workbook("Test", &[], &[vec![Out::Num(v)]])).unwrap();
+        save(2.0);
+        let mut app = CadApp::new(Session::new(), crate::Services::default());
+        let h = app.session.execute("table", &json!({"at":[0,0],"rows":1,"cols":1})).unwrap()["handle"].clone();
+        app.session.execute("datalink", &json!({"handle":h,"path":p,"startRow":0,"range":"A1"})).unwrap();
+        let at = Vec2::new(0.1, -0.1);
+        let cell = pick(&app, at).unwrap();
+        assert!(cell.link.is_some());
+        let pending =
+            |uid| Return { uid, revision: cell.revision, handle: cell.handle, path: p.clone(), modified: SystemTime::UNIX_EPOCH, away: true };
+        let ctx = egui::Context::default();
+        ctx.input_mut(|i| i.focused = true);
+        app.ui.dialog = None;
+        save(3.0);
+        app.sheet_return = Some(pending(cell.uid + 1));
+        on_return(&mut app, &ctx);
+        assert!(app.sheet_return.is_none(), "stale focus return should be discarded");
+        assert_eq!(pick(&app, at).unwrap().text, "2");
+        app.sheet_return = Some(pending(cell.uid));
+        on_return(&mut app, &ctx);
+        assert_eq!(pick(&app, at).unwrap().text, "3");
+        assert!(app.sheet_return.is_none());
+        let _ = std::fs::remove_file(p);
+    }
+
     #[test]
     fn merged_excel_cell_edit_targets_the_anchor() {
         let mut app = CadApp::new(Session::new(), crate::Services::default());

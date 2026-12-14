@@ -6312,3 +6312,19 @@ echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triể
 	EXT_COMMAND_MISSING: {name} is not registered. Load the matching extension before using this button.	EXT_COMMAND_MISSING · Chưa đăng ký lệnh {name}. Hãy nạp tiện ích tương ứng trước khi dùng nút này.
 	Drawing changed. Reopen the cell to edit it.	Bản vẽ đã thay đổi. Hãy mở lại ô để sửa.
 	Row {row}, column {col}	Hàng {row}, cột {col}
+	No unique match. Choose a worksheet and enter the original range.	Không tìm được vùng duy nhất. Chọn đúng trang tính và nhập vùng gốc, ví dụ B2:F20.
+	Workbook exceeds 32 MB.	Tệp Excel vượt quá 32 MB.
+	Find pasted range	Tìm vùng đã dán
+	Check the range before linking. Excel will replace the pasted values.	Kiểm tra vùng trước khi liên kết. Dữ liệu từ Excel sẽ thay thế các ô đã dán.
+	For formulas, double-click the pasted table and link the original Excel Office file.	Để giữ công thức, nhấp đúp vào bảng sau khi dán và liên kết tệp Excel Office gốc.
+	Table updated from Excel Office.	Đã cập nhật bảng từ Excel Office.
+	Drawing changed. Use Refresh from Excel Office to update the table.	Bản vẽ đã thay đổi. Chọn Cập nhật từ Excel Office để đọc lại bảng.
+	Choose an existing .xlsx file to open in ERPCons Sheets.	Chọn tệp .xlsx có trên máy để mở trong ERPCons Sheets.
+	ERPCons Sheets is not installed at the expected location.	Không tìm thấy ERPCons Sheets trong thư mục cài đặt mặc định.
+	Edit in Sheets and save. Return to CAD to refresh the calculated values.	Sửa số trong Sheets, nhấn Ctrl+S rồi quay lại CAD để cập nhật kết quả công thức.
+	Open in ERPCons Sheets	Mở trong ERPCons Sheets
+	Refresh from Excel Office	Cập nhật từ Excel Office
+	Local edits do not update Excel formulas. Link the original file to edit in Sheets.	Sửa tại đây chỉ thay đổi ô trong CAD. Để tính lại công thức, hãy liên kết tệp gốc và sửa trong Sheets.
+	Link Excel Office...	Liên kết Excel Office...
+	Save calculated formula results in Excel Office before updating.	Hãy lưu kết quả tính công thức trong Excel Office trước khi cập nhật.
+	Edit linked cells in Excel Office, then refresh the table.	Sửa ô đã liên kết trong Excel Office rồi cập nhật bảng.

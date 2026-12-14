@@ -242,6 +242,9 @@ fn run_set(s: &mut Session, p: &Value) -> Result<Value> {
             .find(|&(ar, ac, rs, cs)| r >= ar && r < ar + rs && c >= ac && c < ac + cs)
             .map(|(ar, ac, ..)| (ar, ac))
             .unwrap_or((r, c));
+        if t.data_link.as_ref().is_some_and(|l| r >= l.start_row && super::clipboard::xlsx::is_workbook(&l.path)) {
+            return Err("Edit linked cells in Excel Office, then refresh the table.".into());
+        }
         if let Some(cell) = t.cells.get_mut(r).and_then(|row| row.get_mut(c)) {
             match formula {
                 Some(f) => cell.formula = Some(if f.starts_with('=') { f } else { format!("={f}") }),

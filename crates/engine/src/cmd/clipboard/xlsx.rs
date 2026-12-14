@@ -35,6 +35,10 @@ pub struct Opened {
     /// The sheet read and the cells taken from it (`A1:F20`).
     pub sheet: String,
     pub range: String,
+    /// Original worksheet coordinates before hiding rows and columns.
+    pub visible_rows: Vec<usize>,
+    pub visible_cols: Vec<usize>,
+    pub missing_results: Vec<(usize, usize)>,
     /// The workbook's sheets, in order.
     pub sheets: Vec<String>,
     /// What couldn't be kept as it is in Excel.
@@ -1374,6 +1378,7 @@ pub fn read(bytes: &[u8], sheet: Option<&str>, range: Option<&str>) -> Result<Op
     }
     let row_at: HashMap<usize, usize> = rows.iter().enumerate().map(|(i, r)| (*r, i)).collect();
     let col_at: HashMap<usize, usize> = cols.iter().enumerate().map(|(i, c)| (*c, i)).collect();
+    let mut missing_results = Vec::new();
     let mut t = RichTable { source: Source::Xlsx, truncated, ..RichTable::default() };
     let mut index: HashMap<RichStyle, usize> = HashMap::new();
     let default_style = t.intern(styles.xfs.first().map(|x| x.0.clone()).unwrap_or_default(), &mut index);
@@ -1409,8 +1414,9 @@ pub fn read(bytes: &[u8], sheet: Option<&str>, range: Option<&str>) -> Result<Op
                 None => cell.display = x.value.clone().unwrap_or_default(),
             },
         }
-        if x.formula.is_some() && x.value.as_deref().is_none_or(|v| v.trim().is_empty()) {
+        if x.formula.is_some() && x.value.as_deref().is_none_or(|v| x.kind != "str" && v.trim().is_empty()) {
             notes.no_value += 1;
+            missing_results.push((r, c));
         }
         if let Some(slot) = t.cells.get_mut(r).and_then(|row| row.get_mut(c)) {
             *slot = cell;
@@ -1452,7 +1458,7 @@ pub fn read(bytes: &[u8], sheet: Option<&str>, range: Option<&str>) -> Result<Op
         out_notes.push(format!("Only the first {MAX_ROWS} rows and {MAX_COLS} columns are read."));
     }
     let range = format!("{}{}:{}{}", col_name(c0), r0 + 1, col_name(c1), r1 + 1);
-    Ok(Opened { table: t, sheet: chosen.0.clone(), range, sheets: names, notes: out_notes })
+    Ok(Opened { table: t, visible_rows: rows, visible_cols: cols, missing_results, sheet: chosen.0.clone(), range, sheets: names, notes: out_notes })
 }
 
 #[cfg(test)]

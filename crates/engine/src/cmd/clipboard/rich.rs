@@ -967,6 +967,24 @@ pub fn from_html(html: &str) -> Option<RichTable> {
                 {
                     apply(&mut st, &[("text-align".to_string(), a.to_string())]);
                 }
+                // Some spreadsheet apps specify widths on cells instead of a colgroup.
+                if cs == 1
+                    && col < MAX_COLS
+                    && col_pt.get(col).copied().flatten().is_none()
+                    && let Some(w) = inline
+                        .iter()
+                        .rev()
+                        .find(|(k, _)| k == "width")
+                        .and_then(|(_, v)| css_length_pt(v))
+                        .or_else(|| attr(tag, "width").and_then(css_length_pt))
+                    && w.is_finite()
+                    && w > 0.0
+                {
+                    if col_pt.len() <= col {
+                        col_pt.resize(col + 1, None);
+                    }
+                    col_pt[col] = Some(w);
+                }
                 if row_pt.get(r).copied().flatten().is_none()
                     && let Some(h) = inline
                         .iter()
@@ -1616,7 +1634,7 @@ pub fn to_table(rt: &RichTable, opts: &Options, base: &TableStyle, at: Vec2) -> 
                     .flat_map(|x| x.display.lines().map(|l| l.chars().count()).collect::<Vec<_>>())
                     .max()
                     .unwrap_or(0)
-                    .clamp(3, 40) as f64;
+                    .clamp(3, 17) as f64;
                 (chars * char_w * 2.0 + 2.0 * margin_h).max(DEFAULT_COL_PT * k * 0.5)
             }
         })
@@ -1661,7 +1679,7 @@ pub fn to_table(rt: &RichTable, opts: &Options, base: &TableStyle, at: Vec2) -> 
         })
         .collect();
     let formulas = rt.formulas();
-    if formulas > 0 {
+    if formulas > 0 && rt.source != Source::Xlsx {
         notes.push(format!("{formulas} formula cells are pasted as their values (the source formulas are not recalculated in CAD)."));
     }
     if rt.overflow_merges > 0 {

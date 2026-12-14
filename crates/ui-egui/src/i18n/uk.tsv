@@ -5182,3 +5182,19 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	EXT_COMMAND_MISSING: {name} is not registered. Load the matching extension before using this button.	EXT_COMMAND_MISSING · Команду {name} не зареєстровано. Завантажте відповідне розширення, перш ніж скористатися цією кнопкою.
 	Drawing changed. Reopen the cell to edit it.	Креслення змінено. Щоб відредагувати комірку, відкрийте її знову.
 	Row {row}, column {col}	Рядок {row}, стовпець {col}
+	No unique match. Choose a worksheet and enter the original range.	Немає однозначного збігу. Виберіть аркуш і введіть діапазон.
+	Workbook exceeds 32 MB.	Книга перевищує 32 МБ.
+	Find pasted range	Знайти вставлений діапазон
+	Check the range before linking. Excel will replace the pasted values.	Перевірте діапазон перед зв’язуванням. Excel замінить вставлені значення.
+	For formulas, double-click the pasted table and link the original Excel Office file.	Для формул двічі клацніть вставлену таблицю й прив’яжіть вихідний файл Excel Office.
+	Table updated from Excel Office.	Таблицю оновлено з Excel Office.
+	Drawing changed. Use Refresh from Excel Office to update the table.	Креслення змінено. Виберіть Оновити з Excel Office.
+	Choose an existing .xlsx file to open in ERPCons Sheets.	Виберіть наявний файл .xlsx для ERPCons Sheets.
+	ERPCons Sheets is not installed at the expected location.	ERPCons Sheets не знайдено у стандартній папці.
+	Edit in Sheets and save. Return to CAD to refresh the calculated values.	Змініть дані у Sheets, збережіть і поверніться до CAD для оновлення значень.
+	Open in ERPCons Sheets	Відкрити в ERPCons Sheets
+	Refresh from Excel Office	Оновити з Excel Office
+	Local edits do not update Excel formulas. Link the original file to edit in Sheets.	Локальні зміни не оновлюють формули Excel. Прив’яжіть вихідний файл для змін у Sheets.
+	Link Excel Office...	Зв’язати з Excel Office...
+	Save calculated formula results in Excel Office before updating.	Перед оновленням збережіть результати формул в Excel Office.
+	Edit linked cells in Excel Office, then refresh the table.	Редагуйте зв’язані клітинки в Excel Office, потім оновіть таблицю.

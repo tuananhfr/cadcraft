@@ -21,6 +21,8 @@ struct State {
     ready: bool,
     table: Option<Handle>,
     linked: bool,
+    pasted: bool,
+    uid_revision: Option<(u64, u64)>,
     path: String,
     /// The path whose sheets are listed, and them (name, hidden).
     listed: String,
@@ -42,7 +44,8 @@ fn selected_table(app: &CadApp) -> Option<Handle> {
 }
 
 fn start_state(app: &CadApp) -> State {
-    let mut st = State { ready: true, table: selected_table(app), ..State::default() };
+    let mut st =
+        State { ready: true, table: selected_table(app), uid_revision: app.session.state().ok().map(|s| (s.uid, s.revision)), ..State::default() };
     if let Some(h) = st.table
         && let Ok(d) = app.session.doc()
         && let Some(EntityKind::Table(t)) = d.entity(h).map(|e| &e.kind)
@@ -55,6 +58,82 @@ fn start_state(app: &CadApp) -> State {
         st.plain = link.plain;
     }
     st
+}
+
+pub fn from_cell(app: &mut CadApp, ctx: &egui::Context, h: Handle) {
+    app.session.set_selection(vec![h]);
+    let mut st = start_state(app);
+    st.pasted = !st.linked;
+    ctx.data_mut(|d| d.insert_temp(state_id(), st));
+    app.ui.dialog = Some(DIALOG.into());
+}
+
+// Match only an exact, unique rectangle in the selected worksheet. Empty or
+// repeated selections and very expensive comparisons require an explicit range.
+fn locate(o: &xlsx::Opened, t: &cadcraft_engine::doc::Table) -> Option<String> {
+    if o.table.truncated {
+        return None;
+    }
+    let (nr, nc) = (t.cells.len(), t.col_widths.len());
+    let last_r = o.visible_rows.len().checked_sub(nr)?;
+    let last_c = o.visible_cols.len().checked_sub(nc)?;
+    let mut cells = Vec::new();
+    for (r, row) in t.cells.iter().enumerate() {
+        if row.len() != nc {
+            return None;
+        }
+        for (c, cell) in row.iter().enumerate() {
+            cells.push((r, c, cadcraft_fonts::plain_mtext(&cell.text).trim().to_string()));
+        }
+    }
+    let anchor = cells.iter().position(|(_, _, v)| !v.is_empty())?;
+    cells.swap(0, anchor);
+    let mut found = None;
+    let mut budget = 2_000_000usize;
+    for i in 0..=last_r {
+        'candidate: for j in 0..=last_c {
+            for (r, c, v) in &cells {
+                budget = budget.checked_sub(1)?;
+                if o.table.cell(i + r, j + c)?.display.trim() != v {
+                    continue 'candidate;
+                }
+            }
+            if found.is_some() {
+                return None;
+            }
+            found = Some(format!(
+                "{}{}:{}{}",
+                xlsx::col_name(o.visible_cols[j]),
+                o.visible_rows[i] + 1,
+                xlsx::col_name(o.visible_cols[j + nc - 1]),
+                o.visible_rows[i + nr - 1] + 1
+            ));
+        }
+    }
+    found
+}
+
+fn find_selection(app: &CadApp, st: &mut State) -> Result<(), String> {
+    let path = st.path.trim().trim_matches('"');
+    st.range.clear();
+    let bytes = read_book(path)?;
+    let o = xlsx::read(&bytes, (!st.sheet.is_empty()).then_some(st.sheet.as_str()), None)?;
+    st.sheet = o.sheet.clone();
+    let table = app.session.doc().ok().and_then(|d| d.entity(st.table?)).and_then(|e| match &e.kind {
+        EntityKind::Table(t) => Some(t),
+        _ => None,
+    });
+    st.range = table
+        .and_then(|t| locate(&o, t))
+        .ok_or_else(|| crate::tl!("No unique match. Choose a worksheet and enter the original range.").to_string())?;
+    Ok(())
+}
+
+fn read_book(path: &str) -> Result<Vec<u8>, String> {
+    if std::fs::metadata(path).is_ok_and(|m| m.len() > xlsx::MAX_FILE as u64) {
+        return Err(crate::tl!("Workbook exceeds 32 MB.").into());
+    }
+    std::fs::read(path).map_err(|e| e.to_string())
 }
 
 /// List the sheets of the workbook at `st.path` when it changed.
@@ -75,7 +154,7 @@ fn list_sheets(st: &mut State) {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn read_sheets(st: &mut State, path: &str) {
-    match std::fs::read(path) {
+    match read_book(path) {
         Ok(bytes) => match xlsx::sheet_names(&bytes) {
             Ok(names) => st.sheets = names,
             Err(e) => st.error = Some(e),
@@ -87,6 +166,20 @@ fn read_sheets(st: &mut State, path: &str) {
 /// Link: a new table first when none is selected; the result or the reason it failed.
 fn link(app: &mut CadApp, st: &State) -> Result<Value, String> {
     let path = st.path.trim().trim_matches('"').to_string();
+    if st.table.is_some() && st.uid_revision != app.session.state().ok().map(|s| (s.uid, s.revision)) {
+        return Err(crate::tl!("Drawing changed. Reopen the cell to edit it.").into());
+    }
+    if st.pasted && xlsx::is_workbook(&path) && st.range.trim().is_empty() {
+        return Err(crate::tl!("No unique match. Choose a worksheet and enter the original range.").into());
+    }
+    let mut sheet = st.sheet.trim().to_string();
+    if st.pasted && xlsx::is_workbook(&path) {
+        let book = xlsx::read(&read_book(&path)?, (!sheet.is_empty()).then_some(sheet.as_str()), Some(st.range.trim()))?;
+        if !book.missing_results.is_empty() {
+            return Err(crate::tl!("Save calculated formula results in Excel Office before updating.").into());
+        }
+        sheet = book.sheet;
+    }
     let handle = match st.table {
         Some(h) => h.hex(),
         None => {
@@ -96,8 +189,11 @@ fn link(app: &mut CadApp, st: &State) -> Result<Value, String> {
         }
     };
     let mut p = json!({ "handle": handle, "path": path, "keepFormat": !st.plain });
-    if !st.sheet.trim().is_empty() {
-        p["sheet"] = json!(st.sheet.trim());
+    if st.pasted {
+        p["startRow"] = json!(0);
+    }
+    if !sheet.is_empty() {
+        p["sheet"] = json!(sheet);
     }
     if !st.range.trim().is_empty() {
         p["range"] = json!(st.range.trim());
@@ -114,6 +210,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let has_picker = app.services.pick_open_kind.is_some() || app.services.pick_open.is_some();
     let web = cfg!(target_arch = "wasm32");
     let mut pick = false;
+    let mut search = false;
     let mut action: Option<&str> = None;
     egui::Window::new(crate::tl!("Data Link"))
         .id(egui::Id::new("Data Link"))
@@ -147,6 +244,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             list_sheets(&mut st);
             let workbook = xlsx::is_workbook(st.path.trim().trim_matches('"'));
             if workbook {
+                let previous=st.sheet.clone();
                 ui.horizontal(|ui| {
                     ui.label(crate::tl!("Worksheet"));
                     let first = crate::tl!("(the first visible worksheet)").to_string();
@@ -163,6 +261,10 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                     ui.label(crate::tl!("Cells"));
                     ui.add(egui::TextEdit::singleline(&mut st.range).hint_text(crate::tl!("A1:F20 — empty: the cells in use")).desired_width(180.0));
                 });
+                if st.pasted{
+                    search=previous!=st.sheet || ui.button(crate::tl!("Find pasted range")).clicked();
+                    ui.small(crate::tl!("Check the range before linking. Excel will replace the pasted values."));
+                }
                 let mut keep = !st.plain;
                 ui.checkbox(&mut keep, crate::tl!("Keep Excel's formatting (fills, fonts, borders, merged cells, column widths, row heights)"));
                 st.plain = !keep;
@@ -193,6 +295,13 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         });
     if pick && let Some(path) = app.services.open_file(&LINK_FILE) {
         st.path = path;
+        st.sheet.clear();
+        st.range.clear();
+        list_sheets(&mut st);
+        search = st.pasted && xlsx::is_workbook(&st.path);
+    }
+    if search {
+        st.error = find_selection(app, &mut st).err();
     }
     match action {
         Some("link") => match link(app, &st) {
@@ -246,6 +355,40 @@ mod tests {
         app.session.set_selection(vec![h]);
         let again = start_state(&app);
         assert_eq!((again.table, again.linked, again.range.as_str()), (Some(h), true, "A1:B2"));
+    }
+
+    #[test]
+    fn pasted_table_matches_unique_range_and_uses_source_dimensions() {
+        use cadcraft_engine::cmd::clipboard::{
+            self,
+            xlsx_write::{Out, workbook},
+        };
+        let mut app = CadApp::new(cadcraft_engine::Session::new(), crate::Services::default());
+        let html = r#"<table><tr><td style="width:40pt">5</td><td width="160">10</td></tr></table>"#;
+        assert!(clipboard::load_sheet_text(&mut app.session, "5\t10\r\n", Some(html)));
+        app.session.execute("pasteclip", &json!({"at":[0,0]})).unwrap();
+        let e = app.session.doc().unwrap().model.iter().next().unwrap();
+        let h = e.handle;
+        let EntityKind::Table(t) = &e.kind else { unreachable!() };
+        assert!((t.col_widths[1] / t.col_widths[0] - 3.0).abs() < 1e-6);
+        let row = vec![Out::Num(4.0), Out::Num(5.0), Out::Num(10.0)];
+        let dup = workbook("Test", &[], &[row.clone(), row.clone()]);
+        assert_eq!(locate(&xlsx::read(&dup, None, None).unwrap(), t), None);
+        let p = std::env::temp_dir().join(format!("cc-unique-{}.xlsx", std::process::id()));
+        std::fs::write(&p, workbook("Test", &["Header".into()], &[row])).unwrap();
+        app.session.set_selection(vec![h]);
+        let mut st = start_state(&app);
+        st.path = p.to_string_lossy().into_owned();
+        st.pasted = true;
+        assert!(link(&mut app, &st).is_err());
+        find_selection(&app, &mut st).unwrap();
+        assert_eq!((&*st.sheet, &*st.range), ("Test", "B2:C2"));
+        link(&mut app, &st).unwrap();
+        let EntityKind::Table(t) = &app.session.doc().unwrap().entity(h).unwrap().kind else { unreachable!() };
+        assert_eq!(t.cells.len(), 1);
+        assert_eq!(t.col_widths[0], t.col_widths[1]);
+        assert!(t.data_link.is_some());
+        let _ = std::fs::remove_file(p);
     }
 
     #[test]

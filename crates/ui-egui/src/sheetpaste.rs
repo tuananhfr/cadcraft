@@ -49,6 +49,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                 ui.label(RichText::new(crate::tf!("Cells on the clipboard: {rows} rows.", rows = rows)).color(t.text_dim));
             }
             ui.heading(crate::tl!("Paste as"));
+            ui.small(crate::tl!("For formulas, double-click the pasted table and link the original Excel Office file."));
             ui.radio_value(
                 &mut draft.paste_as,
                 PasteAs::Table,
