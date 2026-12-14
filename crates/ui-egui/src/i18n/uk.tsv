@@ -5179,3 +5179,6 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	Session Events	Події сеансу
 	Take Off Selection	Обчислити обсяги вибраного
 	StructuralApps: UbotCAD uses built-in LPC tools for supported menu commands. No external DLL was run.	Для підтримуваних команд StructuralApps UbotCAD використовує вбудовані інструменти LPC. Зовнішні DLL не запускалися.
+	EXT_COMMAND_MISSING: {name} is not registered. Load the matching extension before using this button.	EXT_COMMAND_MISSING · Команду {name} не зареєстровано. Завантажте відповідне розширення, перш ніж скористатися цією кнопкою.
+	Drawing changed. Reopen the cell to edit it.	Креслення змінено. Щоб відредагувати комірку, відкрийте її знову.
+	Row {row}, column {col}	Рядок {row}, стовпець {col}
