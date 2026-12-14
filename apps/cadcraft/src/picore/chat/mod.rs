@@ -492,6 +492,14 @@ impl AssistantHost for DesktopAssistant {
         self.with_store((), Store::stop);
     }
 
+    fn task_cards(&self) -> (Vec<serde_json::Value>, bool) {
+        self.inner.try_borrow().map(|inner| inner.store.task_cards()).unwrap_or_default()
+    }
+
+    fn task_action(&self, payload: serde_json::Value) {
+        self.with_store((), |store| store.task_action(payload));
+    }
+
     fn approve(&self, approval_id: &str, decision: ApprovalDecision) {
         self.with_store((), |store| store.approve(approval_id, decision));
     }

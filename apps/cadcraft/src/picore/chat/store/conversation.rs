@@ -59,6 +59,7 @@ pub(super) struct Chat {
     pub(super) streaming: Option<String>,
     pub(super) running: bool,
     pub(super) approvals: Vec<Approval>,
+    pub(super) task_cards: Vec<Value>,
     pub(super) loading: bool,
     pub(super) error: Option<String>,
     /// A new chat's first run is in flight: until it returns the session id, more texts wait.

@@ -78,6 +78,8 @@ impl Store {
                     return;
                 }
                 let history = frames::history(&payload);
+                let has_tasks = history.entries.iter().any(|entry| matches!(entry,Entry::Tool{name,..} if name=="assign_task"));
+                let task_chat = chat.id.clone();
                 chat.entries = history.entries;
                 chat.keep_live_checks();
                 chat.approvals = history.approvals;
@@ -86,6 +88,12 @@ impl Store {
                 chat.loading = false;
                 if !refresh && let Some(id) = chat.id.clone() {
                     self.ask(Asked::Attach { generation }, "sessions.attach", json!({"sessionId": id}));
+                }
+                if has_tasks
+                    && let Some(id) = task_chat
+                    && !self.asked.values().any(|a| matches!(a,Asked::Tasks(g) if *g==generation))
+                {
+                    self.ask(Asked::Tasks(generation), "sessions.cadTasks", json!({"sessionId":id,"action":"list"}));
                 }
                 // The ended run's answer is in place: a message that waited for it follows.
                 if refresh {
@@ -239,6 +247,19 @@ impl Store {
             (Asked::DrawingChat(_), Err(failure)) if failure.code == "not_found" => {}
             (Asked::List | Asked::Agents | Asked::Other | Asked::Renamed | Asked::Deleted(_) | Asked::DrawingChat(_), Err(failure)) => {
                 log::warn!("pi-core chat: {} ({})", failure.message, failure.code);
+            }
+            (Asked::Tasks(generation), Ok(payload)) => {
+                if let Some(chat) = self.chat_of(generation)
+                    && let Some(cards) = payload.get("tasks").and_then(Value::as_array)
+                {
+                    chat.task_cards = cards.clone();
+                    chat.error = None;
+                }
+            }
+            (Asked::Tasks(generation), Err(failure)) => {
+                if let Some(chat) = self.chat_of(generation) {
+                    chat.error = Some(failure.message);
+                }
             }
             (Asked::Other, Ok(_)) => {}
         }

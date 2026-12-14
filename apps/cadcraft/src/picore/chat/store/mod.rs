@@ -53,6 +53,7 @@ enum Asked {
     Upload(u64),
     /// `forms.submit` of the form card with this instance id.
     Form(String),
+    Tasks(u64),
     Renamed,
     /// `sessions.delete` of the chat with this id.
     Deleted(String),
@@ -176,6 +177,26 @@ impl Store {
         let id = format!("c{}", self.next_id);
         self.outbox.push(frames::request(&id, method, params));
         self.asked.insert(id, asked);
+    }
+
+    pub fn task_cards(&self) -> (Vec<Value>, bool) {
+        let Some(chat) = self.in_view() else { return (Vec::new(), false) };
+        (chat.task_cards.clone(), self.asked.values().any(|a| matches!(a,Asked::Tasks(g) if *g==chat.generation)))
+    }
+
+    pub fn task_action(&mut self, mut payload: Value) {
+        let Some(chat) = self.in_view() else { return };
+        if !self.online() || self.asked.values().any(|a| matches!(a,Asked::Tasks(g) if *g==chat.generation)) {
+            return;
+        }
+        let Some(id) = chat.id.clone() else { return };
+        let generation = chat.generation;
+        let Some(params) = payload.as_object_mut() else { return };
+        params.insert("sessionId".into(), json!(id));
+        if let Some(tab) = self.view.as_ref() {
+            params.insert("cadTab".into(), tab.cad_tab());
+        }
+        self.ask(Asked::Tasks(generation), "sessions.cadTasks", payload);
     }
 
     fn online(&self) -> bool {

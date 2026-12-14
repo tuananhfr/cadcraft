@@ -21,6 +21,10 @@ pub trait AssistantHost {
     fn tab_chats(&self) -> Vec<(u64, TabChat)>;
     /// The chat of the tab in view, if any.
     fn current(&self) -> Option<Conversation>;
+    fn task_cards(&self) -> (Vec<Value>, bool) {
+        (Vec::new(), false)
+    }
+    fn task_action(&self, _payload: Value) {}
     /// Opens chat `id` (its history, then its live run), or a new empty chat with `None`, on the tab in view.
     fn open_chat(&self, id: Option<&str>);
     /// Sends `text` in the chat of the tab in view, starting a new chat when it has none; mid-run it
