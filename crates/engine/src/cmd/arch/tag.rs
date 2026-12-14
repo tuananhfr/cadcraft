@@ -15,8 +15,7 @@ pub(crate) const APP: &str = "PICORE_ARCH";
 /// erase guard, even within the turn that adopted it.
 pub(crate) const ADOPTED: &str = "adopted";
 
-/// The field `adopt` sets (`false`) on a wall it takes back: it is left unfilled unless a batch
-/// gives `wall_fill`.
+/// The wall's explicit fill choice; `false` keeps it bare through later edits and recuts.
 pub(crate) const FILL: &str = "fill";
 
 /// A DXF string holds 255 bytes; pieces stay under that on a character boundary.

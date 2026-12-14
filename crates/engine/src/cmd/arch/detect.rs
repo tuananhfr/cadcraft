@@ -23,7 +23,7 @@ use crate::{Result, Session};
 
 const ID: &str = "drawing.detect";
 
-const PARAMS: &str = "{kinds?: [walls | axes | rooms] (default all), window?: [[x0,y0],[x1,y1]] (crossing), \
+const PARAMS: &str = "{kinds?: [walls | axes | rooms] (default all), units?: mm|cm|m|in|ft (read-only override when verified dimensions contradict INSUNITS; the drawing is not changed), window?: [[x0,y0],[x1,y1]] (crossing), \
                       layers?: [layer names] (the wall layers to read instead of those named for walls: WALL or TUONG, \
                       any case or accent), blocks?: bool (also inside block references), limit? (default 100, max 500 \
                       per list), cursor? (the previous page's next)} → {wallLayers: [names], walls: [{id (arch.apply's, \
@@ -61,6 +61,7 @@ enum Kind {
 }
 
 struct Params {
+    units: Option<(&'static str, i64)>,
     kinds: Vec<Kind>,
     window: Option<Bounds2>,
     layers: Option<Vec<String>>,
@@ -74,10 +75,20 @@ impl Params {
         let none = json!({});
         let p = if p.is_null() { &none } else { p };
         let Some(fields) = p.as_object() else { return Err(bad(ID, "the parameters must be an object")) };
-        if let Some(k) = fields.keys().find(|k| !["kinds", "window", "layers", "blocks", "limit", "cursor"].contains(&k.as_str())) {
+        if let Some(k) = fields.keys().find(|k| !["kinds", "units", "window", "layers", "blocks", "limit", "cursor"].contains(&k.as_str())) {
             return Err(bad(ID, format!("unknown parameter `{k}`")));
         }
-        Ok(Params { kinds: kinds(p)?, window: window(p)?, layers: names(p)?, blocks: blocks(p)?, limit: limit(p)?, cursor: cursor(p)? })
+        let units = given(p, "units")
+            .map(|v| match v.as_str() {
+                Some("mm") => Ok(("mm", 4)),
+                Some("cm") => Ok(("cm", 5)),
+                Some("m") => Ok(("m", 6)),
+                Some("in") => Ok(("in", 1)),
+                Some("ft") => Ok(("ft", 2)),
+                _ => Err(bad(ID, "`units` must be mm, cm, m, in or ft")),
+            })
+            .transpose()?;
+        Ok(Params { units, kinds: kinds(p)?, window: window(p)?, layers: names(p)?, blocks: blocks(p)?, limit: limit(p)?, cursor: cursor(p)? })
     }
 }
 
@@ -136,8 +147,19 @@ fn cursor(p: &Value) -> Result<usize> {
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let params = Params::parse(p)?;
-    let d = s.doc()?;
+    let original = s.doc()?;
+    // Legacy millimetre plans often retain the imperial template's INSUNITS. Only an explicit,
+    // verified override changes detection tolerances, on a copy; never rewrite the source header.
+    let overridden = params.units.map(|(_, code)| {
+        let mut copy = original.clone();
+        copy.header.set_i64("INSUNITS", code);
+        copy
+    });
+    let d = overridden.as_ref().unwrap_or(original);
     let mut page = Page::new(&params);
+    if let Some((name, _)) = params.units {
+        page.fixed("unitsOverride", json!(name));
+    }
     let wanted = |k: Kind| params.kinds.contains(&k);
     let layers = if wanted(Kind::Walls) || wanted(Kind::Rooms) { wall_layers(d, params.layers.as_deref()) } else { Vec::new() };
     // Merged before the window cuts them, so a wall crossing its edge keeps its gaps.

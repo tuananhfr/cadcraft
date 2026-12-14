@@ -2470,7 +2470,7 @@ fn pickbox_half(pickbox: f64) -> Option<f32> {
 
 fn draw_crosshair(app: &CadApp, p: &egui::Painter, rect: Rect, at: Pos2, pickbox: bool) {
     let st = Stroke::new(1.0, Tokens::get().crosshair);
-    let len = (rect.height() * app.session.settings.cursorsize as f32 / 100.0).max(12.0);
+    let len = (rect.size().length() * app.session.settings.cursorsize as f32 / 100.0).max(12.0);
     let pb = if pickbox { pickbox_half(app.session.settings.pickbox) } else { None };
     let gap = pb.unwrap_or(0.0);
     // Along the isometric plane's axes in isometric drafting.
@@ -2481,14 +2481,25 @@ fn draw_crosshair(app: &CadApp, p: &egui::Painter, rect: Rect, at: Pos2, pickbox
             p.line_segment([at + dir * gap, at + dir * len], st);
         }
     } else {
-        p.line_segment([pos2(at.x - len, at.y), pos2(at.x - gap, at.y)], st);
-        p.line_segment([pos2(at.x + gap, at.y), pos2(at.x + len, at.y)], st);
-        p.line_segment([pos2(at.x, at.y - len), pos2(at.x, at.y - gap)], st);
-        p.line_segment([pos2(at.x, at.y + gap), pos2(at.x, at.y + len)], st);
+        for segment in crosshair_lines(rect, at, app.session.settings.cursorsize, gap) {
+            p.line_segment(segment, st);
+        }
     }
     if let Some(pb) = pb {
         p.rect_stroke(Rect::from_center_size(at, vec2(pb * 2.0, pb * 2.0)), 0.0, st, egui::StrokeKind::Middle);
     }
+}
+
+fn crosshair_lines(rect: Rect, at: Pos2, size: f64, gap: f32) -> [[Pos2; 2]; 4] {
+    let fraction = if size.is_finite() { size.clamp(1.0, 100.0) as f32 / 100.0 } else { 0.05 };
+    let horizontal = (rect.width() * fraction).max(12.0);
+    let vertical = (rect.height() * fraction).max(12.0);
+    [
+        [pos2((at.x - horizontal).max(rect.left()), at.y), pos2(at.x - gap, at.y)],
+        [pos2(at.x + gap, at.y), pos2((at.x + horizontal).min(rect.right()), at.y)],
+        [pos2(at.x, (at.y - vertical).max(rect.top())), pos2(at.x, at.y - gap)],
+        [pos2(at.x, at.y + gap), pos2(at.x, (at.y + vertical).min(rect.bottom()))],
+    ]
 }
 
 /// The Dynamic Input tooltip beside the cursor, styled like the command line. At a point prompt
@@ -2867,6 +2878,21 @@ fn grip_at(app: &CadApp, xf: &Xf, hover: Option<Pos2>) -> Option<(Handle, usize)
 pub(crate) mod tests {
     use super::*;
     use cadcraft_render::DPrim;
+
+    #[test]
+    fn full_crosshair_reaches_every_canvas_edge_on_wide_screens() {
+        for size in [vec2(3440.0, 1440.0), vec2(1366.0, 768.0), vec2(768.0, 1366.0)] {
+            let rect = Rect::from_min_size(pos2(120.0, 80.0), size);
+            for at in [rect.center(), rect.min + vec2(30.0, 40.0), rect.max - vec2(25.0, 35.0)] {
+                let lines = crosshair_lines(rect, at, 100.0, 5.0);
+                assert_eq!(lines[0][0], pos2(rect.left(), at.y));
+                assert_eq!(lines[1][1], pos2(rect.right(), at.y));
+                assert_eq!(lines[2][0], pos2(at.x, rect.top()));
+                assert_eq!(lines[3][1], pos2(at.x, rect.bottom()));
+                assert_eq!(lines[0][1], pos2(at.x - 5.0, at.y));
+            }
+        }
+    }
 
     fn list(handles: &[u64]) -> DisplayList {
         let prim =

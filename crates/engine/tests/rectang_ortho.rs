@@ -6,6 +6,31 @@ use cadcraft_engine::{Input, Session};
 use cadcraft_geom::Vec2;
 use serde_json::json;
 
+#[test]
+fn a3_landscape_size_is_relative_to_the_first_corner() {
+    for input in ["420x297", "420X297", "420×297", "@420,297"] {
+        let mut s = Session::new();
+        s.cmdline("rec 1000,2000").unwrap();
+        s.cmdline(input).unwrap();
+        assert!(s.current_prompt().is_none(), "{input}");
+        let b = s.doc().unwrap().extents(&s.space());
+        assert_eq!(b.min, Vec2::new(1000.0, 2000.0), "{input}");
+        assert_eq!(b.max, Vec2::new(1420.0, 2297.0), "{input}");
+    }
+}
+
+#[test]
+fn rectangle_absolute_point_and_dimensions_option_remain_distinct() {
+    let mut s = Session::new();
+    s.cmdline("rec 100,100 420,297").unwrap();
+    let b = s.doc().unwrap().extents(&s.space());
+    assert_eq!(b.min, Vec2::new(100.0, 100.0));
+    assert_eq!(b.max, Vec2::new(420.0, 297.0));
+    s.cmdline("rec 1000,2000 d 420 297 1500,2500").unwrap();
+    assert!(s.current_prompt().is_none());
+    assert_eq!(s.doc().unwrap().extents(&s.space()).max, Vec2::new(1420.0, 2297.0));
+}
+
 /// Move the cursor to `raw` at the current prompt, as the canvas does.
 fn hover(s: &mut Session, raw: Vec2) -> Vec2 {
     let p = s.current_prompt().unwrap();

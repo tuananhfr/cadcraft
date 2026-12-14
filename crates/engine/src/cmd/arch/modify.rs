@@ -23,7 +23,7 @@ use crate::remote::guard_objects;
 use crate::{EngineError, Result};
 
 /// The error for an opening asked to leave its wall.
-const SLIDE_ONLY: &str = "an opening moves only along its wall; to put it in another wall, delete it and add a new one";
+const SLIDE_ONLY: &str = "an opening moves only along its wall; use edit with wall and at to place it in another wall";
 
 /// How far an opening's `move` may stray across its wall, as a part of the move's length (plus
 /// one drawing unit): a slide given by hand is seldom exactly along the wall.
@@ -33,6 +33,7 @@ const SLIDE_SLACK: f64 = 0.01;
 /// and `side` then go into the tag as given. A `mark` draws the opening's tag, or draws it again.
 #[derive(Deserialize)]
 struct OpeningFields {
+    wall: Option<String>,
     #[serde(rename = "type")]
     _kind: Option<OpeningKind>,
     width: Option<f64>,
@@ -182,13 +183,27 @@ impl Build for Edit {
                 let new = Shape::from_op(&op, old.id.clone(), old.seq)?;
                 // A path given is taken as given: only the walls that ended on the wall follow it.
                 let own = !self.fields.contains_key("path");
-                change_wall(cx, old, new, own, Vec2::ZERO, &mut touched)?
+                let made = change_wall(cx, old, new, own, Vec2::ZERO, &mut touched)?;
+                if let Some(fill) = op.fill {
+                    wall::set_fill(cx.doc, &self.id, fill)?;
+                }
+                made
             }
             Kind::Opening => {
                 let found = find(cx.doc, Kind::Opening, &self.id)?;
-                let (host, _) = host_of(cx.doc, &found.data, &self.id)?;
+                let (old_host, _) = host_of(cx.doc, &found.data, &self.id)?;
                 let fields = OpeningFields::deserialize(Value::Object(self.fields.clone())).map_err(|e| invalid(e.to_string()))?;
+                let host = match &fields.wall {
+                    Some(id) if id != &old_host.id => {
+                        if fields.at.is_none() {
+                            return Err(invalid("changing an opening's wall also requires `at`"));
+                        }
+                        wall_shape(cx.doc, id)?
+                    }
+                    _ => old_host.clone(),
+                };
                 let mut data = found.data;
+                data["wall"] = json!(host.id);
                 if let Some(w) = fields.width {
                     data["width"] = json!(positive("width", w)?);
                 }
@@ -213,7 +228,9 @@ impl Build for Edit {
                         data[key] = v.clone();
                     }
                 }
-                recut(cx, host, BTreeMap::from([(self.id.clone(), Some(data))]), &mut touched)?
+                let changes = [old_host, host].map(|shape| WallChange { id: shape.id.clone(), old: Some(shape.clone()), new: Some(shape) });
+                let walls = rebuild::component(cx.doc, &changes);
+                rebuild_walls(cx, &walls, &BTreeMap::new(), &BTreeMap::from([(self.id.clone(), Some(data))]), &mut touched)?
             }
             Kind::Room => {
                 let found = find(cx.doc, Kind::Room, &self.id)?;

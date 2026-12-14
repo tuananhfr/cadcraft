@@ -197,6 +197,8 @@ pub(crate) enum Bubbles {
 pub(crate) struct Wall {
     pub path: Vec<Loc>,
     pub thickness: f64,
+    /// An explicit choice for this new wall, without changing neighbouring walls' fills.
+    pub fill: Option<bool>,
     #[serde(default)]
     pub closed: bool,
     #[serde(default)]
@@ -379,8 +381,8 @@ pub(crate) struct Edit {
 impl Edit {
     fn check(&self) -> std::result::Result<(), String> {
         let known: &[&str] = match self.kind {
-            Kind::Wall => &["thickness", "path", "justify", "closed"],
-            Kind::Opening => &["type", "width", "at", "hinge", "side", "mark", "height", "sill"],
+            Kind::Wall => &["thickness", "path", "justify", "closed", "fill"],
+            Kind::Opening => &["wall", "type", "width", "at", "hinge", "side", "mark", "height", "sill"],
             Kind::Room => &["name", "boundary", "pick", "text_height"],
             Kind::Dims => &[],
         };

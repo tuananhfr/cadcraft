@@ -5151,3 +5151,27 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	UbotCAD closed unexpectedly last time. A report was saved on this computer, nothing was sent: {path}	Минулого разу UbotCAD несподівано закрився. Звіт збережено на цьому комп'ютері, нічого не надіслано: {path}
 	Choose one of this flyout's buttons on its tool bar.	Оберіть одну з кнопок цього розкривного меню на панелі інструментів.
 	Customization group {name} loaded: {menus} menus, {toolbars} toolbars, {tabs} ribbon tabs.	Групу налаштувань {name} завантажено: меню — {menus}, панелей інструментів — {toolbars}, вкладок стрічки — {tabs}.
+	Trim to Boundary	Обрізати за межею
+	Set Up Drawing Sheet	Налаштувати аркуш креслення
+	Select a line, circle or closed 2D polyline boundary.	Виберіть лінію, коло або замкнену 2D полілінію як межу.
+	Select a boundary object.	Виберіть об'єкт межі.
+	Select a boundary in the current space.	Виберіть межу в поточному просторі.
+	Pick a point away from the boundary.	Виберіть точку осторонь межі.
+	Too many boundary intersections; simplify the selection.	Забагато перетинів із межею; спростіть вибір.
+	Pick the side to trim	Виберіть бік для обрізання
+	Select a boundary object	Виберіть об'єкт межі
+	Unsupported drawing units.	Непідтримувані одиниці креслення.
+	Invalid sheet origin.	Неприпустимий початок аркуша.
+	Sheet dimensions or scale are out of range.	Розміри аркуша або масштаб поза допустимими межами.
+	Space must be model or paper.	Простір має бути model або paper.
+	Could not create the sheet layout.	Не вдалося створити компонування аркуша.
+	Create a paper layout	Створити компонування аркуша
+	Choose drawing units	Виберіть одиниці креслення
+	Enter model units per paper unit	Введіть кількість одиниць моделі на одиницю аркуша
+	Enter paper width	Введіть ширину аркуша
+	Enter paper height	Введіть висоту аркуша
+	Choose Yes or No.	Виберіть Так або Ні.
+	Missing command {id}	Відсутня команда {id}
+	an opening moves only along its wall; use edit with wall and at to place it in another wall	проріз рухається лише вздовж своєї стіни; використайте edit із wall та at, щоб перемістити його на іншу стіну
+	changing an opening's wall also requires `at`	для зміни стіни прорізу також потрібно вказати `at`
+	`units` must be mm, cm, m, in or ft	`units` має бути mm, cm, m, in або ft

@@ -42,6 +42,25 @@ fn frozen_layer_hidden() {
 }
 
 #[test]
+fn xline_and_ray_follow_the_layer_linetype_in_the_visible_window() {
+    for ray in [false, true] {
+        let mut d = Drawing::new_imperial();
+        d.linetypes.extend(cadcraft_doc::library::standard_linetypes());
+        d.layer_mut("0").unwrap().linetype = "DASHED".into();
+        let r = cadcraft_doc::RayLine { base: Vec3::ZERO, dir: Vec3::new(1.0, 0.0, 0.0) };
+        let h = d.add(&Space::Model, Common::default(), if ray { EntityKind::Ray(r) } else { EntityKind::XLine(r) }).unwrap();
+        for x in [0.0, 1000.0] {
+            let window = Bounds2::new(Vec2::new(x - 10.0, -5.0), Vec2::new(x + 10.0, 5.0));
+            let list = build(&d, &Space::Model, &Options { view: Some(window), ..Default::default() });
+            assert!(list.prims.len() > 5, "ray={ray}, x={x}");
+            assert!(list.bounds.is_empty(), "view strokes must not affect zoom extents");
+            assert!(list.prims.iter().all(|p| p.handle == h && p.kind == Kind::Polyline));
+            assert!(list.verts.iter().all(|v| window.contains(*v) && (!ray || v.x >= 0.0)));
+        }
+    }
+}
+
+#[test]
 fn text_produces_strokes() {
     let mut d = Drawing::new_imperial();
     d.add(
@@ -627,7 +646,8 @@ fn hatch_in_a_squashed_block_keeps_lines_that_show() {
     e.common = Common::default();
     blk.entities.push(e);
     d.blocks.insert("B".into(), std::sync::Arc::new(blk));
-    let ins = cadcraft_doc::Insert { clip: None,
+    let ins = cadcraft_doc::Insert {
+        clip: None,
         block: "B".into(),
         insert: Vec3::new(0.0, 0.0, 0.0),
         scale: Vec3::new(100.0, 1.0, 1.0),
@@ -671,7 +691,8 @@ fn block_entity(handle: u64, common: Common, kind: EntityKind) -> cadcraft_doc::
 }
 
 fn insert_of(block: &str) -> EntityKind {
-    EntityKind::Insert(cadcraft_doc::Insert { clip: None,
+    EntityKind::Insert(cadcraft_doc::Insert {
+        clip: None,
         block: block.into(),
         insert: Vec3::ZERO,
         scale: Vec3::new(1.0, 1.0, 1.0),

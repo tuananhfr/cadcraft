@@ -110,6 +110,8 @@ copyclip	cad.edit.copyclip
 count	cad.tools.count
 countlist	cad.other.countlist
 counttable	cad.other.counttable
+cuiload	cad.tools.cuiload
+cuiunload	cad.tools.cuiunload
 cutclip	cad.edit.cutclip
 dataextraction	cad.tools.dataextraction
 datalink	cad.insert.datalink
@@ -194,6 +196,7 @@ explode	cad.modify.explode
 export	cad.file.export
 exportpdf	cad.file.exportpdf
 extend	cad.modify.extend
+extrim	cad.other.extrim
 field	cad.insert.field
 fillet	cad.modify.fillet
 find	cad.edit.find
@@ -292,6 +295,8 @@ massprop	cad.tools.massprop
 matchprop	cad.modify.matchprop
 measure	cad.draw.measure
 measuregeom	cad.other.measuregeom
+menuload	cad.other.menuload
+menuunload	cad.other.menuunload
 mirror	cad.modify.mirror
 mleader	cad.dimension.mleader
 mleaderalign	cad.modify.mleaderalign
@@ -310,6 +315,7 @@ mspace	cad.other.mspace
 mtext	cad.draw.mtext
 mview	cad.other.mview
 mview.polygonal	cad.view.mview.polygonal
+mvsetup	cad.other.mvsetup
 ncopy	cad.modify.ncopy
 netload	cad.other.netload
 new	cad.file.new

@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::joins::{self, Band};
-use super::tag::{FILL, read_tag};
+use super::tag::{FILL, read_tag, set_field};
 use super::wall::Shape;
 use super::{Ctx, Role, column, invalid, loops, opening, units, wall};
 use crate::Result;
@@ -75,11 +75,22 @@ pub(crate) fn area<'a>(doc: &Drawing, made: impl Iterator<Item = &'a Handle>) ->
 
 /// Replace the tagged wall fills meeting `area` with fills of the wall faces there, unless `mode`
 /// is `none`; the walls in `bare` are left unfilled. Returns the new fills.
-pub(crate) fn refresh(cx: &mut Ctx, area: Bounds2, mode: &WallFill, bare: &BTreeSet<String>) -> Result<Vec<Handle>> {
+pub(crate) fn refresh(cx: &mut Ctx, area: Bounds2, mode: &WallFill, bare: &BTreeSet<String>, explicit: bool) -> Result<Vec<Handle>> {
     if area.is_empty() {
         return Ok(Vec::new());
     }
     let area = clear(cx.doc, area);
+    if explicit {
+        // Remember the choice on every face of each affected wall. Recutting an opening rebuilds
+        // these faces from their tags; a batch-local choice would disappear at the next edit.
+        let affected: BTreeSet<String> =
+            wall::wall_faces(cx.doc).into_iter().filter(|f| Bounds2::new(f.a, f.b).intersects(&area)).map(|f| f.wall).collect();
+        let handles: Vec<Handle> = wall::wall_faces(cx.doc).into_iter().filter(|f| affected.contains(&f.wall)).map(|f| f.handle).collect();
+        let enabled = !matches!(mode, WallFill::Mode(FillMode::None));
+        for h in handles {
+            cx.doc.modify_entity(h, |e| set_field(&mut e.common, FILL, Value::Bool(enabled)))?;
+        }
+    }
     let pattern = match mode {
         WallFill::Mode(FillMode::None) => return Ok(Vec::new()),
         WallFill::Mode(FillMode::Solid) => None,
@@ -96,22 +107,54 @@ pub(crate) fn refresh(cx: &mut Ctx, area: Bounds2, mode: &WallFill, bare: &BTree
     // A column closes the wall pieces it cut; its own outline keeps its poché, not a wall fill.
     let columns: Vec<Vec<Vec2>> = column::columns(cx.doc).into_iter().map(|c| c.outline).collect();
     segments.extend(column::edges(cx.doc).into_iter().filter(meets));
-    if segments.is_empty() {
-        return Ok(Vec::new());
-    }
-    if segments.len() > loops::MAX_SEGMENTS {
-        cx.warn(
-            "WALL_FILL_SKIPPED",
-            format!("the walls were not filled: more than {} wall lines lie around the batch; fill them with HATCH", loops::MAX_SEGMENTS),
-        );
-        return Ok(Vec::new());
-    }
     let bands: Vec<(Bounds2, Band)> = walls
         .values()
         .filter(|s| !bare.contains(&s.id))
         .flat_map(|s| joins::bands(s, &[None, None]))
         .map(|b| (Bounds2::from_points(b.corners), b))
         .collect();
+    // T/X joins remove the face shared by the two walls. Put back only the seam
+    // where a filled band's edge crosses a bare band, not whole band outlines:
+    // those would close unrelated door gaps and make them fillable faces.
+    let bare_bands: Vec<(Bounds2, Band)> = walls
+        .values()
+        .filter(|s| bare.contains(&s.id))
+        .flat_map(|s| joins::bands(s, &[None, None]))
+        .map(|b| (Bounds2::from_points(b.corners), b))
+        .filter(|(b, _)| b.intersects(&area))
+        .collect();
+    let mut pairs = 0usize;
+    let mut too_many = false;
+    'seams: for (fb, filled) in bands.iter().filter(|(b, _)| b.intersects(&area)) {
+        for (bb, bare) in &bare_bands {
+            pairs = pairs.saturating_add(1);
+            if pairs > 2_000_000 || segments.len() > loops::MAX_SEGMENTS {
+                too_many = true;
+                break 'seams;
+            }
+            if !fb.intersects(bb) {
+                continue;
+            }
+            for (a, b) in filled.corners.iter().zip(filled.corners.iter().cycle().skip(1)) {
+                if let Some((t0, t1)) = joins::clip(*a, *b, &bare.corners, 0.0) {
+                    let seam = (a.lerp(*b, t0), a.lerp(*b, t1));
+                    if seam.0.dist(seam.1) > 1e-8 && meets(&seam) {
+                        segments.push(seam);
+                    }
+                }
+            }
+        }
+    }
+    if segments.is_empty() {
+        return Ok(Vec::new());
+    }
+    if too_many || segments.len() > loops::MAX_SEGMENTS {
+        cx.warn(
+            "WALL_FILL_SKIPPED",
+            format!("the walls were not filled: more than {} wall lines lie around the batch; fill them with HATCH", loops::MAX_SEGMENTS),
+        );
+        return Ok(Vec::new());
+    }
     let eps = walls.values().map(|s| s.thickness).fold(f64::INFINITY, f64::min) * INSIDE;
     let scale = units::linetype_scale(cx.doc, cx.scale.k);
     let mut made = Vec::new();
@@ -140,7 +183,7 @@ pub(crate) fn refresh(cx: &mut Ctx, area: Bounds2, mode: &WallFill, bare: &BTree
     Ok(made)
 }
 
-/// The ids of the walls whose tag says `fill: false` (those `adopt` took back).
+/// The ids of walls explicitly left unfilled, including those `adopt` took back.
 pub(crate) fn unfilled(doc: &Drawing) -> BTreeSet<String> {
     doc.model
         .iter()

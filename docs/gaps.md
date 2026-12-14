@@ -1,5 +1,9 @@
 # Where CADCraft falls short of AutoCAD
 
+The [0.10.64 architectural feedback candidate](architecture-feedback-2026-12-14.md)
+tracks the shared desktop/web corrections, their validation and the original-file
+acceptance that remains, including missing Xrefs and the dynamic-text fixture.
+
 The UbotCAD 0.10.9 V6.6 candidate has a separate
 [A01–F07 and NAV01–10 register](ubotcad-v6-6-audit.md), including implementation
 evidence and the remaining hardware, drawing-golden and professional-review gaps.

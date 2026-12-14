@@ -78,6 +78,93 @@ fn fills(s: &Session) -> Vec<Hatch> {
         .collect()
 }
 
+#[test]
+fn no_wall_fill_survives_a_later_door_edit() {
+    let mut s = metric();
+    apply(&mut s, json!({"wall_fill": "none", "ops": [outer()]}));
+    assert!(fills(&s).is_empty());
+    apply(&mut s, json!([{"op": "opening", "type": "door", "at": [2000, 0], "width": 900}]));
+    assert!(fills(&s).is_empty(), "adding a door must keep the user's no-fill choice");
+    apply(&mut s, json!([{"op": "edit", "kind": "opening", "id": "o1", "width": 1000}]));
+    assert!(fills(&s).is_empty(), "editing a door must not recreate a removed wall hatch");
+}
+
+#[test]
+fn removing_wall_fill_is_remembered_but_can_be_explicitly_reenabled() {
+    let mut s = metric();
+    apply(&mut s, json!([outer()]));
+    assert!(!fills(&s).is_empty());
+    apply(&mut s, json!({"wall_fill": "none", "ops": [{"op": "edit", "kind": "wall", "id": "w1", "thickness": 200}]}));
+    assert!(fills(&s).is_empty());
+    apply(&mut s, json!([{"op": "opening", "type": "door", "at": [2000, 0], "width": 900}]));
+    assert!(fills(&s).is_empty(), "an explicit no-fill edit must outlive its batch");
+    apply(&mut s, json!({"wall_fill": "solid", "ops": [{"op": "edit", "kind": "opening", "id": "o1", "width": 1000}]}));
+    assert!(!fills(&s).is_empty(), "explicit fill still works after disabling it");
+    apply(&mut s, json!([{"op": "edit", "kind": "opening", "id": "o1", "width": 900}]));
+    assert!(!fills(&s).is_empty(), "the explicit re-enable is retained");
+}
+
+#[test]
+fn repointing_a_door_to_an_explicit_wall_heals_the_old_gap_and_keeps_its_id() {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([
+            {"op":"wall", "path":[[0,0],[6000,0]], "thickness":200},
+            {"op":"wall", "path":[[0,3000],[6000,3000]], "thickness":200},
+            {"op":"opening", "type":"door", "wall":"w1", "at":[2000,0], "width":900}
+        ]),
+    );
+    let before = face_at_y(&s, "w1", 100.0);
+    assert_eq!(before.len(), 2);
+    apply(&mut s, json!([{"op":"edit", "kind":"opening", "id":"o1", "wall":"w2", "at":[2500,3000]}]));
+    assert_one_line(&s, "w1", 100.0, 0.0, 6000.0);
+    assert_eq!(face_at_y(&s, "w2", 3100.0).len(), 2);
+    let openings = tagged(&s, "opening");
+    assert!(!openings.is_empty());
+    for h in openings {
+        let t = tag_of(&s, h).unwrap();
+        assert_eq!(t["id"], "o1");
+        assert_eq!(t["wall"], "w2");
+        assert_eq!(t["at"], json!([2500.0, 3000.0]));
+    }
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(face_at_y(&s, "w1", 100.0), before);
+    assert_one_line(&s, "w2", 3100.0, 0.0, 6000.0);
+}
+
+#[test]
+fn a_new_bare_wall_keeps_the_existing_wall_fill_at_their_join() {
+    let mut s = metric();
+    apply(&mut s, json!([{"op":"wall", "path":[[0,0],[6000,0]], "thickness":200}]));
+    let old_area = fill_area(&fills(&s));
+    assert!((old_area - 1_200_000.0).abs() < 1.0);
+    apply(&mut s, json!([{"op":"wall", "path":[[3000,0],[3000,3000]], "thickness":200,"fill":false}]));
+    let area = fill_area(&fills(&s));
+    assert!((area - old_area).abs() < 1.0, "new bare branch must not clear or extend the existing fill: {area}");
+    apply(&mut s, json!([{"op":"opening","type":"door","wall":"w2","at":[3000,1500],"width":900}]));
+    assert!((fill_area(&fills(&s)) - old_area).abs() < 1.0);
+}
+
+#[test]
+fn removing_one_walls_fill_does_not_clear_its_neighbours() {
+    let mut s = metric();
+    apply(
+        &mut s,
+        json!([
+            {"op":"wall","path":[[0,0],[6000,0]],"thickness":200},
+            {"op":"wall","path":[[3000,0],[3000,3000]],"thickness":200}
+        ]),
+    );
+    let filled = fill_area(&fills(&s));
+    apply(&mut s, json!([{"op":"edit","kind":"wall","id":"w2","fill":false}]));
+    assert!((fill_area(&fills(&s)) - 1_200_000.0).abs() < 1.0);
+    apply(&mut s, json!([{"op":"edit","kind":"wall","id":"w2","thickness":200}]));
+    assert!((fill_area(&fills(&s)) - 1_200_000.0).abs() < 1.0);
+    apply(&mut s, json!([{"op":"edit","kind":"wall","id":"w2","fill":true}]));
+    assert!((fill_area(&fills(&s)) - filled).abs() < 1.0);
+}
+
 /// The area the hatches cover: each outer loop less its holes.
 fn fill_area(hs: &[Hatch]) -> f64 {
     hs.iter()
@@ -419,7 +506,7 @@ fn moving_an_opening_off_its_wall_fails() {
     apply(&mut s, json!([door_on_w1()]));
     let n = count(&s);
     let e = fails(&mut s, json!([shift("opening", "o1", [0.0, 500.0])]));
-    assert!(e.contains("an opening moves only along its wall; to put it in another wall, delete it and add a new one"), "{e}");
+    assert!(e.contains("an opening moves only along its wall; use edit with wall and at to place it in another wall"), "{e}");
     assert_eq!(count(&s), n);
 }
 

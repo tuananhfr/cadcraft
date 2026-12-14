@@ -147,6 +147,34 @@ fn visibility_states_show_their_objects_on_references() {
 }
 
 #[test]
+fn an_aligned_label_keeps_its_position_when_a_dynamic_block_stretches_and_reopens() {
+    let mut s = Session::new();
+    let (leaf, side, _) = door(&mut s);
+    s.execute("text", &json!({"at":[10,10],"text":"NX-06","height":2,"justify":"MC","rotation":15})).unwrap();
+    s.execute("bparameter", &json!({"type":"linear","base":[0,-4],"end":[30,-4],"label":"Width"})).unwrap();
+    s.execute("baction", &json!({"type":"stretch","parameter":"Width","frame":[[28,-10],[40,10]],"handles":[leaf.hex(),side.hex()]})).unwrap();
+    s.execute("bclose", &json!({"save":true})).unwrap();
+    let reference = h(&s.execute("insert", &json!({"name":"Door","at":[200,300],"scale":[-1.5,2],"rotation":45})).unwrap()["handle"]);
+    let label = |s: &mut Session| s.execute("drawing.query", &json!({"text":"NX-06","blocks":true,"mode":"list"})).unwrap()["items"].clone();
+    let original = label(&mut s);
+    assert_eq!(original.as_array().unwrap().len(), 1);
+    for width in [36, 24, 30, 36] {
+        s.execute("blocks.reference.set", &json!({"handle":reference.hex(),"name":"Width","value":width.to_string()})).unwrap();
+        let current = label(&mut s);
+        assert_eq!(current[0]["bbox"], original[0]["bbox"], "width {width}: the unselected centred label must stay put");
+    }
+    for name in ["label.dxf", "label.dwg"] {
+        let bytes = cadcraft_io::write(s.doc().unwrap(), name).unwrap();
+        let back = cadcraft_io::read(&bytes, name).unwrap();
+        let mut reopened = Session::empty();
+        reopened.open_drawing(back, name, None);
+        let current = label(&mut reopened);
+        assert_eq!(current.as_array().unwrap().len(), 1, "{name}");
+        assert_eq!(current[0]["bbox"], original[0]["bbox"], "{name}: preserve the label's alignment and placement");
+    }
+}
+
+#[test]
 fn the_commands_prompt_in_the_block_editor_only() {
     let mut s = Session::new();
     assert!(s.execute("bparameter", &json!({ "type": "point", "at": [0, 0] })).is_err());
@@ -338,8 +366,11 @@ fn a_flip_parameter_turns_references_over_and_back() {
     let mut s = Session::new();
     let (leaf, side, swing) = door(&mut s);
     s.execute("bparameter", &json!({ "type": "linear", "base": [0, -4], "end": [30, -4], "label": "Width" })).unwrap();
-    s.execute("baction", &json!({ "type": "stretch", "parameter": "Width", "frame": [[28, -10], [40, 10]], "handles": [leaf.hex(), side.hex(), swing.hex()] }))
-        .unwrap();
+    s.execute(
+        "baction",
+        &json!({ "type": "stretch", "parameter": "Width", "frame": [[28, -10], [40, 10]], "handles": [leaf.hex(), side.hex(), swing.hex()] }),
+    )
+    .unwrap();
     // Reflection line: the y axis, so a flip turns the door to the left.
     let p = s.execute("bparameter", &json!({ "type": "flip", "base": [0, -10], "end": [0, 40], "label": "F" })).unwrap();
     assert_eq!(p["label"], "F");
@@ -373,8 +404,11 @@ fn a_distance_of_zero_is_taken_and_grows_back() {
     let mut s = Session::new();
     let (leaf, side, swing) = door(&mut s);
     s.execute("bparameter", &json!({ "type": "linear", "base": [0, -4], "end": [30, -4], "label": "Width" })).unwrap();
-    s.execute("baction", &json!({ "type": "stretch", "parameter": "Width", "frame": [[28, -10], [40, 10]], "handles": [leaf.hex(), side.hex(), swing.hex()] }))
-        .unwrap();
+    s.execute(
+        "baction",
+        &json!({ "type": "stretch", "parameter": "Width", "frame": [[28, -10], [40, 10]], "handles": [leaf.hex(), side.hex(), swing.hex()] }),
+    )
+    .unwrap();
     s.execute("bclose", &json!({ "save": true })).unwrap();
     let r = h(&s.execute("insert", &json!({ "name": "Door", "at": [0, 0] })).unwrap()["handle"]);
     s.execute("blocks.reference.set", &json!({ "handle": r.hex(), "name": "Width", "value": "0" })).unwrap();
@@ -424,14 +458,24 @@ fn a_dimension_partly_in_the_frame_stretches_and_measures_again() {
     door(&mut s);
     let dim = h(&s.execute("dimlinear", &json!({ "p1": [0, 0], "p2": [30, 0], "at": [15, 10] })).unwrap()["handle"]);
     s.execute("bparameter", &json!({ "type": "linear", "base": [0, -4], "end": [30, -4], "label": "Width" })).unwrap();
-    let a = s.execute("baction", &json!({ "type": "stretch", "parameter": "Width", "frame": [[28, -10], [40, 20]], "handles": [dim.hex()] })).unwrap();
+    let a =
+        s.execute("baction", &json!({ "type": "stretch", "parameter": "Width", "frame": [[28, -10], [40, 20]], "handles": [dim.hex()] })).unwrap();
     assert_eq!(a["objects"], 1);
     s.execute("bclose", &json!({ "save": true })).unwrap();
     let r = h(&s.execute("insert", &json!({ "name": "Door", "at": [0, 0] })).unwrap()["handle"]);
     s.execute("blocks.reference.set", &json!({ "handle": r.hex(), "name": "Width", "value": "36" })).unwrap();
     let d = s.doc().unwrap();
     let Some(EntityKind::Insert(i)) = d.entity(r).map(|e| &e.kind) else { panic!() };
-    let dm = d.block(&i.block).unwrap().entities.iter().find_map(|e| match &e.kind { EntityKind::Dimension(dm) => Some(dm.clone()), _ => None }).unwrap();
+    let dm = d
+        .block(&i.block)
+        .unwrap()
+        .entities
+        .iter()
+        .find_map(|e| match &e.kind {
+            EntityKind::Dimension(dm) => Some(dm.clone()),
+            _ => None,
+        })
+        .unwrap();
     assert_eq!((dm.p13.x, dm.p14.x, dm.defpt.x, dm.defpt.y, dm.measurement), (0.0, 36.0, 36.0, 10.0, 36.0));
     assert_eq!((dm.text_mid.x, dm.block.clone()), (18.0, None));
 }

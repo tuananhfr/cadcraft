@@ -110,6 +110,8 @@ copyclip
 count
 countlist
 counttable
+cuiload
+cuiunload
 cutclip
 dataextraction
 datalink
@@ -194,6 +196,7 @@ explode
 export
 exportpdf
 extend
+extrim
 field
 fillet
 find
@@ -292,6 +295,8 @@ massprop
 matchprop
 measure
 measuregeom
+menuload
+menuunload
 mirror
 mleader
 mleaderalign
@@ -310,6 +315,7 @@ mspace
 mtext
 mview
 mview.polygonal
+mvsetup
 ncopy
 netload
 new

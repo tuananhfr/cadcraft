@@ -1532,7 +1532,24 @@ fn entity_parts(b: &mut Builder, ctx: &Ctx, e: &Entity) {
                     }
                     Prim::Spline(s) => stroke(b, &s.tessellate(tol)),
                     Prim::Point(p) => b.point(ctx, rgb, p),
-                    Prim::Infinite { base, dir, ray } => b.infinite(ctx, rgb, base, dir, ray),
+                    Prim::Infinite { base, dir, ray } => {
+                        // Infinite primitives used to bypass the stroke path, losing ByLayer
+                        // dashes. Generate their visible strokes in the same view window as
+                        // hatches; the canvas rebuilds this window after a pan or zoom.
+                        let window = b.opts.view.or(b.opts.near);
+                        if lt.is_some()
+                            && let (Some(window), Some(inverse)) = (window, ctx.xf.inverse())
+                        {
+                            let before = b.list.bounds;
+                            if let Some((a, z)) = clip::clip_infinite(ctx.xf.apply(base), ctx.xf.apply_vec(dir), ray, &window) {
+                                stroke(b, &[inverse.apply(a), inverse.apply(z)]);
+                            }
+                            // View-sized strokes must not become finite drawing extents.
+                            b.list.bounds = before;
+                        } else {
+                            b.infinite(ctx, rgb, base, dir, ray);
+                        }
+                    }
                     Prim::Fill(pts) => {
                         let tris = fill::triangulate_evenodd(&[pts]);
                         b.tris(ctx, rgb, &tris);

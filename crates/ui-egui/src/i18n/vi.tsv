@@ -6274,3 +6274,27 @@ echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triể
 	This key ran a macro of a customization file that is not loaded now.	Phím này chạy macro của một tệp tùy biến hiện chưa được nạp.
 	UbotCAD closed unexpectedly last time. A report was saved on this computer, nothing was sent: {path}	Lần trước UbotCAD đã đóng bất thường. Báo cáo được lưu trên máy này, không gửi đi đâu: {path}
 	Choose one of this flyout's buttons on its tool bar.	Hãy chọn một nút của nút xổ này trên thanh công cụ.
+	Trim to Boundary	Cắt theo đường biên
+	Set Up Drawing Sheet	Thiết lập khổ bản vẽ
+	Select a line, circle or closed 2D polyline boundary.	Chọn đường thẳng, đường tròn hoặc đa tuyến 2D khép kín làm đường biên.
+	Select a boundary object.	Chọn một đối tượng làm đường biên.
+	Select a boundary in the current space.	Chọn đường biên trong không gian hiện tại.
+	Pick a point away from the boundary.	Chọn điểm cách đường biên.
+	Too many boundary intersections; simplify the selection.	Có quá nhiều giao điểm với đường biên; hãy thu gọn vùng chọn.
+	Pick the side to trim	Chọn phía cần cắt
+	Select a boundary object	Chọn đối tượng làm đường biên
+	Unsupported drawing units.	Đơn vị bản vẽ không được hỗ trợ.
+	Invalid sheet origin.	Gốc khổ bản vẽ không hợp lệ.
+	Sheet dimensions or scale are out of range.	Kích thước khổ bản vẽ hoặc tỷ lệ nằm ngoài phạm vi cho phép.
+	Space must be model or paper.	Không gian phải là model hoặc paper.
+	Could not create the sheet layout.	Không thể tạo bố cục trang bản vẽ.
+	Create a paper layout	Tạo bố cục trang giấy
+	Choose drawing units	Chọn đơn vị bản vẽ
+	Enter model units per paper unit	Nhập số đơn vị mô hình trên một đơn vị giấy
+	Enter paper width	Nhập chiều rộng khổ giấy
+	Enter paper height	Nhập chiều cao khổ giấy
+	Choose Yes or No.	Chọn Có hoặc Không.
+	Missing command {id}	Thiếu lệnh {id}
+	an opening moves only along its wall; use edit with wall and at to place it in another wall	ô cửa chỉ trượt dọc tường hiện tại; dùng edit với wall và at để chuyển sang tường khác
+	changing an opening's wall also requires `at`	đổi tường chứa ô cửa cần chỉ định thêm `at`
+	`units` must be mm, cm, m, in or ft	`units` phải là mm, cm, m, in hoặc ft

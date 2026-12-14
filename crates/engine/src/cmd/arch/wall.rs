@@ -56,6 +56,7 @@ pub(crate) struct Face {
 
 impl Build for Wall {
     fn build(&self, cx: &mut Ctx) -> Result<Vec<Handle>> {
+        let before = self.fill.map(|_| tag::ids(cx.doc, KIND));
         let id = tag::new_id(self.id.as_deref(), "w", &tag::ids(cx.doc, KIND), KIND)?;
         let mut shape = Shape::from_op(self, id.clone(), tag::next_seq(cx.doc))?;
         let first = shape.path.first().copied().unwrap_or_default();
@@ -64,13 +65,34 @@ impl Build for Wall {
             let drawn = shapes(cx.doc);
             let others: Vec<&Shape> = drawn.values().collect();
             if let Some(paths) = wall_share::unshared(&shape, &others) {
-                return draw_unshared(cx, shape, paths);
+                let made = draw_unshared(cx, shape, paths)?;
+                remember_fill(cx.doc, before.as_ref(), self.fill)?;
+                return Ok(made);
             }
         }
         let made = joins::join(cx, shape)?;
+        remember_fill(cx.doc, before.as_ref(), self.fill)?;
         cx.id = Some(id);
         Ok(made)
     }
+}
+
+fn remember_fill(doc: &mut Drawing, before: Option<&std::collections::BTreeSet<String>>, fill: Option<bool>) -> Result<()> {
+    let (Some(before), Some(fill)) = (before, fill) else { return Ok(()) };
+    let handles: Vec<Handle> = wall_faces(doc).into_iter().filter(|f| !before.contains(&f.wall)).map(|f| f.handle).collect();
+    for h in handles {
+        doc.modify_entity(h, |e| tag::set_field(&mut e.common, tag::FILL, json!(fill)))?;
+    }
+    Ok(())
+}
+
+/// Change one wall's fill choice, keeping it on every face through later recuts.
+pub(crate) fn set_fill(doc: &mut Drawing, id: &str, fill: bool) -> Result<()> {
+    let handles: Vec<Handle> = wall_faces(doc).into_iter().filter(|f| f.wall == id).map(|f| f.handle).collect();
+    for h in handles {
+        doc.modify_entity(h, |e| tag::set_field(&mut e.common, tag::FILL, json!(fill)))?;
+    }
+    Ok(())
 }
 
 /// The parts of the closed `shape` that no wall draws yet, as open walls: the first keeps the op's

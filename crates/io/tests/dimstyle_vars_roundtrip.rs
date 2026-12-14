@@ -64,6 +64,53 @@ fn dimension(overrides: serde_json::Value) -> EntityKind {
 }
 
 #[test]
+fn architectural_ticks_stay_ticks_after_dxf_and_dwg_reopen() {
+    for tick_size in [0.0, 0.125] {
+        let mut d = Drawing::new_metric();
+        let style = d.dim_styles.iter_mut().find(|s| s.name == "Standard").unwrap();
+        style.arrow_block = "_ArchTick".into();
+        style.tick_size = tick_size;
+        style.arrow_size = 0.25;
+        style.text_height = 0.25;
+        d.add(&Space::Model, Common::default(), dimension(serde_json::json!({}))).unwrap();
+        for name in ["ticks.dxf", "ticks.dwg"] {
+            let bytes = cadcraft_io::write(&d, name).unwrap();
+            let reopened = cadcraft_io::read(&bytes, name).unwrap();
+            let style = reopened.dim_style("Standard").unwrap();
+            assert_eq!(style.arrow_block.to_ascii_lowercase(), "_archtick", "{name}");
+            assert!((style.tick_size - tick_size).abs() < 1e-12, "{name}");
+            let dim = reopened
+                .model
+                .iter()
+                .find_map(|e| match &e.kind {
+                    EntityKind::Dimension(dm) => Some(dm),
+                    _ => None,
+                })
+                .unwrap();
+            let geometry = cadcraft_render::dimension_geometry(dim, style, 1.0);
+            if tick_size == 0.0 {
+                // ArchTick is a heavy diagonal parallelogram (two triangles per end),
+                // unlike a closed arrow (one triangle per end).
+                assert_eq!(geometry.fills.len(), 12, "{name}: keep both architectural tick shapes");
+                continue;
+            }
+            assert!(geometry.fills.is_empty(), "{name}: architectural ticks must not become filled arrows");
+            let diagonal = geometry
+                .lines
+                .iter()
+                .filter(|line| {
+                    line.len() == 2 && {
+                        let dir = line[1] - line[0];
+                        dir.x.abs() > 1e-9 && (dir.x.abs() - dir.y.abs()).abs() < 1e-9
+                    }
+                })
+                .count();
+            assert_eq!(diagonal, 2, "{name}: both tick strokes survive");
+        }
+    }
+}
+
+#[test]
 fn new_dimstyle_variables_roundtrip_in_the_table() {
     let d = drawing();
     let text = write_dxf(&d);

@@ -1816,6 +1816,16 @@ impl Interactive for RectM2 {
                     self.make(s, w, h)
                 }
             },
+            Input::Text(t) if self.first.is_some() => {
+                // A size written with x is unambiguous; comma-separated points retain their
+                // absolute/relative coordinate semantics, including at a nonzero first corner.
+                let (a, b) = t.split_once(['x', 'X', '×']).ok_or_else(|| other("Point or option keyword required."))?;
+                let (w, h) = (number(a.trim()), number(b.trim()));
+                match (w, h) {
+                    (Some(w), Some(h)) if w > 0.0 && h > 0.0 => self.make(s, w, h),
+                    _ => Err(other("Value must be positive.")),
+                }
+            }
             Input::Enter => Ok(Step::Cancel),
             _ => Ok(Step::Continue),
         }

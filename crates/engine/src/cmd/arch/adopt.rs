@@ -324,6 +324,7 @@ fn redraw(cx: &mut Ctx, walls: Vec<Found>, layers: &[String], mm: f64) -> Result
         let op = ops::Wall {
             path: p.path.iter().map(|v| Loc::At([v.x, v.y])).collect(),
             thickness: p.found.thickness,
+            fill: None,
             closed: false,
             justify: Justify::Center,
             id: None,

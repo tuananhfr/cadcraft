@@ -126,6 +126,8 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `count` | `cad.tools.count` | Tools | model, paper | available | read |  |
 | `countlist` | `cad.other.countlist` | Other | model, paper | available | read |  |
 | `counttable` | `cad.other.counttable` | Other | model, paper | available | edit |  |
+| `cuiload` | `cad.tools.cuiload` | Tools | model, paper | available | read |  |
+| `cuiunload` | `cad.tools.cuiunload` | Tools | model, paper | available | read |  |
 | `cutclip` | `cad.edit.cutclip` | Edit | model, paper | available | edit |  |
 | `dataextraction` | `cad.tools.dataextraction` | Tools | model, paper | available | file | dx |
 | `datalink` | `cad.insert.datalink` | Insert | model, paper | available | file |  |
@@ -210,6 +212,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `export` | `cad.file.export` | File | model, paper | available | file | exp |
 | `exportpdf` | `cad.file.exportpdf` | File | model, paper | available | file |  |
 | `extend` | `cad.modify.extend` | Modify | model, paper | available | edit | ex |
+| `extrim` | `cad.other.extrim` | Other | model, paper | available | edit |  |
 | `field` | `cad.insert.field` | Insert | model, paper | available | edit |  |
 | `fillet` | `cad.modify.fillet` | Modify | model, paper | available | edit | f |
 | `find` | `cad.edit.find` | Edit | model, paper | available | edit |  |
@@ -308,6 +311,8 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `matchprop` | `cad.modify.matchprop` | Modify | model, paper | available | edit | ma, painter |
 | `measure` | `cad.draw.measure` | Draw | model, paper | available | edit | me |
 | `measuregeom` | `cad.other.measuregeom` | Other | model, paper | available | read |  |
+| `menuload` | `cad.other.menuload` | Other | model, paper | available | read |  |
+| `menuunload` | `cad.other.menuunload` | Other | model, paper | available | read |  |
 | `mirror` | `cad.modify.mirror` | Modify | model, paper | available | edit | mi |
 | `mleader` | `cad.dimension.mleader` | Dimension | model, paper | available | edit | mld |
 | `mleaderalign` | `cad.modify.mleaderalign` | Modify | model, paper | available | edit | mleadera |
@@ -326,6 +331,7 @@ UI-only recovery status: `ui.recovery.status` (registered in `ui-egui::menus::UI
 | `mtext` | `cad.draw.mtext` | Draw | model, paper | available | edit | t, mt |
 | `mview` | `cad.other.mview` | Other | paper | available | edit | mv |
 | `mview.polygonal` | `cad.view.mview.polygonal` | View | paper | available | edit |  |
+| `mvsetup` | `cad.other.mvsetup` | Other | model, paper | available | edit |  |
 | `ncopy` | `cad.modify.ncopy` | Modify | model, paper | available | edit |  |
 | `netload` | `cad.other.netload` | Other | model, paper | available | read |  |
 | `new` | `cad.file.new` | File | model, paper | available | file | qnew |

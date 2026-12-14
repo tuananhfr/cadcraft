@@ -127,7 +127,6 @@ pub const BROWSER_RESERVED: &[&str] = &[
     "F3",
     "F5",
     "F6",
-    "F7",
     "F10",
     "F11",
     "F12",
@@ -327,6 +326,16 @@ pub(crate) fn pressed(app: &mut CadApp, ctx: &egui::Context) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_f7_reaches_the_grid_command() {
+        // The web host prevents the browser's caret-browsing action. Filtering
+        // F7 here would discard the drawing command even though the key arrives.
+        assert!(!is_browser_reserved("F7"));
+        assert_eq!(defaults_for(KeyPlatform::Web).get("grid").map(String::as_str), Some("F7"));
+        assert!(is_browser_reserved("F5"));
+        assert!(is_browser_reserved("F11"));
+    }
 
     #[test]
     fn ctrl_2_opens_the_assistant_panel() {
