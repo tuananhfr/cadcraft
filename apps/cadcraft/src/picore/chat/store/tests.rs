@@ -25,6 +25,35 @@ fn pointing() -> Value {
 }
 
 #[test]
+fn cad_task_card_loads_from_history_and_rejects_a_late_response() {
+    fn request(store: &mut Store, method: &str) -> Value {
+        store.take_outbox().iter().map(|s| serde_json::from_str::<Value>(s).unwrap()).find(|v| v["method"] == method).unwrap()
+    }
+    let mut store = online();
+    store.open_chat(Some("s1"));
+    let req = request(&mut store, "sessions.history");
+    reply(
+        &mut store,
+        &req,
+        json!({"sessionKey":"web:u:s1","approvals":[],"messages":[
+            {"role":"assistant","content":[{"type":"toolCall","id":"call","name":"assign_task"}]},
+            {"role":"toolResult","toolName":"assign_task","toolCallId":"call","isError":false},
+            {"role":"assistant","content":[{"type":"text","text":"Đã tạo phiếu"}]}
+        ]}),
+    );
+    let list = request(&mut store, "sessions.cadTasks");
+    assert_eq!(list["params"], json!({"sessionId":"s1","action":"list"}));
+    let card = json!({"id":"t","revision":1,"state":"NEW"});
+    reply(&mut store, &list, json!({"tasks":[card]}));
+    assert_eq!(store.task_cards(), (vec![card], false));
+    store.task_action(json!({"action":"list"}));
+    let refresh = request(&mut store, "sessions.cadTasks");
+    store.open_chat(Some("s2"));
+    reply(&mut store, &refresh, json!({"tasks":[{"id":"t"}]}));
+    assert!(store.task_cards().0.is_empty());
+}
+
+#[test]
 fn send_adds_cad_pointing() {
     let mut store = online();
     store.open_chat(Some("s1"));

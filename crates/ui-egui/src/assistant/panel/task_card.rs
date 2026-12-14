@@ -64,6 +64,12 @@ impl TaskCards {
                         });
                     } else {
                         ui.add(egui::Label::new(get("summary")).wrap());
+                        for field in card.get("fields").and_then(Value::as_array).into_iter().flatten() {
+                            let Some(label) = field.get("label").and_then(Value::as_str) else { continue };
+                            let value = field.get("value").and_then(Value::as_str).filter(|v| !v.trim().is_empty()).unwrap_or("Chưa điền");
+                            ui.strong(label);
+                            ui.add(egui::Label::new(value).wrap());
+                        }
                         if !get("result").is_empty() {
                             ui.separator();
                             ui.strong("Kết quả");
