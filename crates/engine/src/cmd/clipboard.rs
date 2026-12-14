@@ -216,6 +216,26 @@ pub fn load_sheet_text(s: &mut Session, text: &str, html: Option<&str>) -> bool 
         return false;
     }
     s.sheet_source = Some((text.to_string(), html.map(str::to_string)));
+    prepare_sheet(s, rt, html.is_some(), None)
+}
+
+/// Rebuild the pending clipboard from a uniquely identified saved range, before
+/// placement. The link and the geometry then share the same PASTECLIP undo step.
+pub fn load_linked_range(s: &mut Session, path: String, mut source: xlsx::Opened) -> bool {
+    if s.sheet_paste.paste_as != rich::PasteAs::Table
+        || source.table.truncated
+        || !source.missing_results.is_empty()
+        || source.table.rows() == 0
+        || source.table.cols() == 0
+    {
+        return false;
+    }
+    let link = cadcraft_doc::DataLink { path, sheet: Some(source.sheet), range: Some(source.range), start_row: 0, plain: false };
+    source.table.spreadsheet_defaults();
+    prepare_sheet(s, source.table, true, Some(link))
+}
+
+fn prepare_sheet(s: &mut Session, rt: rich::RichTable, has_html: bool, link: Option<cadcraft_doc::DataLink>) -> bool {
     let prefs = s.sheet_paste.clone();
     let Ok(d) = s.doc() else { return false };
     let base_style = super::table::current_style(s);
@@ -225,6 +245,7 @@ pub fn load_sheet_text(s: &mut Session, text: &str, html: Option<&str>) -> bool 
     }
     let opts = prefs.options(d, &base_style);
     let mut made = rich::to_table(&rt, &opts, &base_style, Vec2::ZERO);
+    made.table.data_link = link;
     // The drawing the table is measured in: this one, with the new styles.
     let mut scratch = Drawing::new_metric();
     scratch.header = d.header.clone();
@@ -307,7 +328,7 @@ pub fn load_sheet_text(s: &mut Session, text: &str, html: Option<&str>) -> bool 
         let (max_rows, max_cols) = (sheet::MAX_ROWS, sheet::MAX_COLS);
         s.echo(format!("Only the first {max_rows} rows and {max_cols} columns are pasted."));
     }
-    if rt.source == rich::Source::Text && html.is_none() && opts.keep_format {
+    if rt.source == rich::Source::Text && !has_html && opts.keep_format {
         s.echo("The clipboard had no formatting (only text): the table uses the current table style.".to_string());
     }
     for n in made.notes.iter().take(8) {

@@ -67,10 +67,44 @@ fn pick(app: &CadApp, at: Vec2) -> Option<Editor> {
     })
 }
 
-pub fn open(app: &mut CadApp, at: Vec2) -> bool {
-    let Some(cell) = pick(app, at) else { return false };
-    app.sheet_cell = Some(cell);
+pub fn open(app: &mut CadApp, at: Vec2, settings: bool) -> bool {
+    let Some(mut cell) = pick(app, at) else { return false };
     app.session.pending_window = None;
+    if !settings && cfg!(windows) {
+        if cell.link.is_none()
+            && let Some((path, source)) = crate::sheetlink::existing(app, cell.handle)
+        {
+            let result = app.run(
+                "datalink",
+                json!({"handle":cell.handle.hex(),"path":path,"sheet":source.sheet,"range":source.range,"startRow":0,"keepFormat":true}),
+            );
+            match result {
+                Ok(_) => {
+                    app.sheet_paths.insert(path.clone().into());
+                    cell.link = Some(cadcraft_engine::doc::DataLink {
+                        path,
+                        sheet: Some(source.sheet),
+                        range: Some(source.range),
+                        start_row: 0,
+                        plain: false,
+                    });
+                    if let Ok(state) = app.session.state() {
+                        cell.revision = state.revision;
+                    }
+                }
+                Err(e) => cell.error = Some(e),
+            }
+        }
+        if let Some(link) = &cell.link
+            && crate::sheetlink::trusted(app, &link.path)
+        {
+            match open_workbook(app, &cell) {
+                Ok(()) => return true,
+                Err(e) => cell.error = Some(e),
+            }
+        }
+    }
+    app.sheet_cell = Some(cell);
 
     app.ui.dialog = Some(DIALOG.into());
     true
@@ -143,7 +177,10 @@ fn open_workbook(app: &mut CadApp, cell: &Editor) -> Result<(), String> {
         .map(|p| p.join("Programs/ERPCons/Sheets/sheetsErpcons.exe"))
         .filter(|p| p.is_absolute() && p.is_file())
         .ok_or_else(|| crate::tl!("ERPCons Sheets is not installed at the expected location.").to_string())?;
-    std::process::Command::new(exe).arg(&path).spawn().map_err(|e| e.to_string())?;
+    if !crate::sheetlink::focus_existing(&path) {
+        std::process::Command::new(exe).arg(&path).spawn().map_err(|e| e.to_string())?;
+    }
+    app.sheet_paths.insert(path.clone());
     app.sheet_return = Some(Return { uid: cell.uid, revision: cell.revision, handle: cell.handle, path, modified, away: false });
     Ok(())
 }
@@ -319,7 +356,7 @@ mod tests {
         assert!(clipboard::load_sheet_text(&mut app.session, "Tên\tSL\r\nCột\t4\r\n", None));
         app.session.execute("pasteclip", &json!({"at":[0,0]})).unwrap();
         let p = Vec2::new(0.1, -0.1);
-        assert!(open(&mut app, p));
+        assert!(open(&mut app, p, true));
         let mut cell = app.sheet_cell.take().unwrap();
         let d = app.session.doc().unwrap();
         let t = d.model.iter().find_map(|e| if let EntityKind::Table(t) = &e.kind { Some(t) } else { None }).unwrap();

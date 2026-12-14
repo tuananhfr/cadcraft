@@ -5198,3 +5198,6 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	Link Excel Office...	Зв’язати з Excel Office...
 	Save calculated formula results in Excel Office before updating.	Перед оновленням збережіть результати формул в Excel Office.
 	Edit linked cells in Excel Office, then refresh the table.	Редагуйте зв’язані клітинки в Excel Office, потім оновіть таблицю.
+	Keep the saved workbook open in ERPCons Sheets. Double-click a linked table to reopen it.	Залиште збережену книгу відкритою в ERPCons Sheets. Двічі клацніть зв’язану таблицю, щоб відкрити її.
+	Linked {target}. Double-click to open Sheets. Shift + double-click for options.	Зв’язано {target}. Двічі клацніть, щоб відкрити Sheets. Для параметрів утримуйте Shift.
+	No unique open workbook match. Double-click to link manually.	Не вдалося визначити діапазон. Двічі клацніть для зв’язування вручну.

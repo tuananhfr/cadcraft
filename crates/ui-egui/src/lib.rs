@@ -51,6 +51,7 @@ pub mod perfrec;
 pub mod prsdlg;
 pub mod rtsdlg;
 mod sheetcell;
+mod sheetlink;
 pub mod sheetpaste;
 pub mod spacemouse;
 pub mod ssdlg;
@@ -554,6 +555,7 @@ pub struct CadApp {
     /// Pending TABLE cell edit, bound to the originating drawing revision.
     pub(crate) sheet_cell: Option<sheetcell::Editor>,
     pub(crate) sheet_return: Option<sheetcell::Return>,
+    pub(crate) sheet_paths: std::collections::HashSet<std::path::PathBuf>,
     /// The keyboard shortcuts of a loaded customization file, before any is assigned (V3-CU-02).
     pub(crate) cui_keys: Option<cui::KeysDialog>,
     /// The loaded customization files (name:sha256) whose tool bars are in the profile.
@@ -663,6 +665,7 @@ impl CadApp {
             perf_rec: None,
             sheet_cell: None,
             sheet_return: None,
+            sheet_paths: Default::default(),
             cui_keys: None,
             cui_bars_synced: Vec::new(),
             cui_icons: std::collections::HashMap::new(),

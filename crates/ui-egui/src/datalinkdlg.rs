@@ -68,38 +68,60 @@ pub fn from_cell(app: &mut CadApp, ctx: &egui::Context, h: Handle) {
     app.ui.dialog = Some(DIALOG.into());
 }
 
+// Compare the saved number with either Excel's invariant punctuation or the
+// decimal-comma presentation from ERPCons. Text such as a room code is literal.
+fn same_display(source: &cadcraft_engine::cmd::clipboard::rich::RichCell, pasted: &str) -> bool {
+    let display = source.display.trim();
+    display == pasted
+        || (source.numeric
+            && display.contains(['.', ','])
+            && display
+                .chars()
+                .map(|c| match c {
+                    '.' => ',',
+                    ',' => '.',
+                    _ => c,
+                })
+                .eq(pasted.chars()))
+}
+
 // Match only an exact, unique rectangle in the selected worksheet. Empty or
 // repeated selections and very expensive comparisons require an explicit range.
-fn locate(o: &xlsx::Opened, t: &cadcraft_engine::doc::Table) -> Option<String> {
+pub(crate) fn locate(o: &xlsx::Opened, t: &cadcraft_engine::doc::Table) -> Option<String> {
+    unique_range(o, t).ok().flatten()
+}
+
+// An ambiguous or truncated sheet invalidates an automatic match across the book.
+pub(crate) fn unique_range(o: &xlsx::Opened, t: &cadcraft_engine::doc::Table) -> Result<Option<String>, ()> {
     if o.table.truncated {
-        return None;
+        return Err(());
     }
     let (nr, nc) = (t.cells.len(), t.col_widths.len());
-    let last_r = o.visible_rows.len().checked_sub(nr)?;
-    let last_c = o.visible_cols.len().checked_sub(nc)?;
+    let Some(last_r) = o.visible_rows.len().checked_sub(nr) else { return Ok(None) };
+    let Some(last_c) = o.visible_cols.len().checked_sub(nc) else { return Ok(None) };
     let mut cells = Vec::new();
     for (r, row) in t.cells.iter().enumerate() {
         if row.len() != nc {
-            return None;
+            return Err(());
         }
         for (c, cell) in row.iter().enumerate() {
             cells.push((r, c, cadcraft_fonts::plain_mtext(&cell.text).trim().to_string()));
         }
     }
-    let anchor = cells.iter().position(|(_, _, v)| !v.is_empty())?;
+    let anchor = cells.iter().position(|(_, _, v)| !v.is_empty()).ok_or(())?;
     cells.swap(0, anchor);
     let mut found = None;
     let mut budget = 2_000_000usize;
     for i in 0..=last_r {
         'candidate: for j in 0..=last_c {
             for (r, c, v) in &cells {
-                budget = budget.checked_sub(1)?;
-                if o.table.cell(i + r, j + c)?.display.trim() != v {
+                budget = budget.checked_sub(1).ok_or(())?;
+                if !same_display(o.table.cell(i + r, j + c).ok_or(())?, v) {
                     continue 'candidate;
                 }
             }
             if found.is_some() {
-                return None;
+                return Err(());
             }
             found = Some(format!(
                 "{}{}:{}{}",
@@ -110,7 +132,7 @@ fn locate(o: &xlsx::Opened, t: &cadcraft_engine::doc::Table) -> Option<String> {
             ));
         }
     }
-    found
+    Ok(found)
 }
 
 fn find_selection(app: &CadApp, st: &mut State) -> Result<(), String> {
@@ -129,7 +151,7 @@ fn find_selection(app: &CadApp, st: &mut State) -> Result<(), String> {
     Ok(())
 }
 
-fn read_book(path: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn read_book(path: &str) -> Result<Vec<u8>, String> {
     if std::fs::metadata(path).is_ok_and(|m| m.len() > xlsx::MAX_FILE as u64) {
         return Err(crate::tl!("Workbook exceeds 32 MB.").into());
     }
@@ -198,7 +220,11 @@ fn link(app: &mut CadApp, st: &State) -> Result<Value, String> {
     if !st.range.trim().is_empty() {
         p["range"] = json!(st.range.trim());
     }
-    app.run("datalink", p)
+    let result = app.run("datalink", p)?;
+    if xlsx::is_workbook(&path) {
+        app.sheet_paths.insert(path.into());
+    }
+    Ok(result)
 }
 
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {

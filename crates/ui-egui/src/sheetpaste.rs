@@ -49,7 +49,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                 ui.label(RichText::new(crate::tf!("Cells on the clipboard: {rows} rows.", rows = rows)).color(t.text_dim));
             }
             ui.heading(crate::tl!("Paste as"));
-            ui.small(crate::tl!("For formulas, double-click the pasted table and link the original Excel Office file."));
+            ui.small(crate::tl!("Keep the saved workbook open in ERPCons Sheets. Double-click a linked table to reopen it."));
             ui.radio_value(
                 &mut draft.paste_as,
                 PasteAs::Table,
@@ -110,7 +110,10 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         Some(true) => {
             let params = json!({ "as": draft.paste_as, "scale": draft.scale });
             match app.run("pastespec", params) {
-                Ok(r) if pending && r.get("reloaded").and_then(serde_json::Value::as_bool) == Some(true) => app.start("pasteclip"),
+                Ok(r) if pending && r.get("reloaded").and_then(serde_json::Value::as_bool) == Some(true) => {
+                    crate::sheetlink::attach(app);
+                    app.start("pasteclip");
+                }
                 Ok(_) => {}
                 Err(e) => app.session.echo(e),
             }

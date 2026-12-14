@@ -1591,7 +1591,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         && app.session.running.is_none()
         && app.ui.dialog.is_none()
         && let Some(hp) = hover_pos
-        && crate::sheetcell::open(app, xf.to_world(hp))
+        && crate::sheetcell::open(app, xf.to_world(hp), mods.shift)
     {
         app.canvas.drag_window = false;
         return;

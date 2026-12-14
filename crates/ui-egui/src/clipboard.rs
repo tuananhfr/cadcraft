@@ -83,7 +83,9 @@ pub fn shortcut_commands(app: &mut CadApp, ctx: &egui::Context) -> Vec<&'static 
                     continue;
                 } else if !ours {
                     // Equal text can have different formatting on the next Excel copy.
-                    clipboard::load_sheet_text(&mut app.session, &text, html.as_deref());
+                    if clipboard::load_sheet_text(&mut app.session, &text, html.as_deref()) && !shift {
+                        crate::sheetlink::attach(app);
+                    }
                 }
                 out.push(if shift { "pasteblock" } else { "pasteclip" });
             }

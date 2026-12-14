@@ -6328,3 +6328,6 @@ echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triể
 	Link Excel Office...	Liên kết Excel Office...
 	Save calculated formula results in Excel Office before updating.	Hãy lưu kết quả tính công thức trong Excel Office trước khi cập nhật.
 	Edit linked cells in Excel Office, then refresh the table.	Sửa ô đã liên kết trong Excel Office rồi cập nhật bảng.
+	Keep the saved workbook open in ERPCons Sheets. Double-click a linked table to reopen it.	Giữ tệp đã lưu mở trong ERPCons Sheets khi dán. Nhấp đúp bảng đã liên kết để mở lại tệp.
+	Linked {target}. Double-click to open Sheets. Shift + double-click for options.	Đã liên kết {target}. Nhấp đúp để mở Sheets. Giữ Shift và nhấp đúp để xem tùy chọn.
+	No unique open workbook match. Double-click to link manually.	Chưa xác định được vùng gốc duy nhất. Nhấp đúp để chọn tệp và liên kết thủ công.
