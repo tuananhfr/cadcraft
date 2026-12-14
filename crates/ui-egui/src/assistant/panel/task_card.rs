@@ -92,7 +92,8 @@ impl TaskCards {
                                     .collect();
                                 self.edit = Some((chat.to_owned(), id.to_owned(), rev, fields));
                             }
-                            if state == "NEW" && ui.add_enabled(writable && !busy, egui::Button::new("Xác nhận")).clicked() {
+                            let can_confirm = can_edit && card.get("canConfirm").and_then(Value::as_bool).unwrap_or(state == "NEW");
+                            if can_confirm && ui.add_enabled(writable && !busy, egui::Button::new("Xác nhận")).clicked() {
                                 action = Some("confirm");
                             }
                             if state == "READY" && ui.add_enabled(writable && !busy, egui::Button::new("Bắt đầu")).clicked() {

@@ -1607,6 +1607,22 @@ fn card_send<'a>(h: &'a Harness<'_, CadApp>) -> egui_kittest::Node<'a> {
 }
 
 #[test]
+fn cad_task_card_confirms_only_after_missing_fields_are_resolved() {
+    for ready in [false, true] {
+        let fake = online();
+        fake.cards.borrow_mut().push(json!({"id":"task1","revision":2,"title":"TSK-0179","state":"CLARIFY","canConfirm":ready}));
+        let mut h = harness(app_with(&fake), 400.0);
+        assert_eq!(h.query_by_role_and_label(Role::Button, "Xác nhận").is_some(), ready);
+        assert!(h.query_by_label("Bắt đầu").is_none());
+        if ready {
+            h.get_by_role_and_label(Role::Button, "Xác nhận").click();
+            h.run_steps(2);
+            assert_eq!(*fake.actions.borrow(), [json!({"action":"confirm","taskId":"task1","revision":2,"values":{}})]);
+        }
+    }
+}
+
+#[test]
 fn cad_task_card_fields_and_confirmation_are_visible_without_editing() {
     let fake = online();
     fake.cards.borrow_mut().push(json!({"id":"task1","revision":1,"title":"TSK-0179","state":"NEW","status":"Chờ xác nhận","drawing":"Test.dwg",
