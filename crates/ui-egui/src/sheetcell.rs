@@ -152,6 +152,10 @@ mod tests {
         assert_eq!(st.fill, Some(Color::True(Rgb(255, 255, 255))));
         assert_eq!(st.text_color, Color::True(Rgb(0, 0, 0)));
         assert!(st.borders.top.visible && st.borders.left.visible && st.borders.bottom.visible && st.borders.right.visible);
+        let geom = cadcraft_render::table_geometry(d, t);
+        // Two rows and two columns must have all six lines, including shared edges.
+        assert_eq!(geom.lines.iter().filter(|l| l.a.y == l.b.y).count(), 3);
+        assert_eq!(geom.lines.iter().filter(|l| l.a.x == l.b.x).count(), 3);
         assert_eq!(cell.text, "Tên");
         cell.text = "Tên cột".into();
         apply(&mut app, &cell).unwrap();

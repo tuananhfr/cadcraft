@@ -1541,10 +1541,10 @@ pub fn to_table(rt: &RichTable, opts: &Options, base: &TableStyle, at: Vec2) -> 
                         margin_v,
                         borders: CellBorders {
                             top: cell_border(t),
-                            inside_h: cell_border(None),
+                            inside_h: cell_border(b.or(t)),
                             bottom: cell_border(b),
                             left: cell_border(l),
-                            inside_v: cell_border(None),
+                            inside_v: cell_border(rgt.or(l)),
                             right: cell_border(rgt),
                         },
                         format: CellFormat::Text,
@@ -1766,7 +1766,12 @@ impl PastePrefs {
                 Scale::Paper { units_per_mm: units_per_mm(ins), scale: if scale.is_finite() && scale > 0.0 { scale } else { 1.0 } }
             }
         };
-        Options { scale, keep_format: self.paste_as != PasteAs::Text, ..Options::default() }
+        let mut options = Options { scale, keep_format: self.paste_as != PasteAs::Text, ..Options::default() };
+        if self.paste_as == PasteAs::Table {
+            options.margin_h_pt = 3.0;
+            options.margin_v_pt = 2.8;
+        }
+        options
     }
 }
 
