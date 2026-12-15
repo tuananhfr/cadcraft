@@ -40,6 +40,9 @@ pub(crate) struct Fake {
     opened: RefCell<Vec<Option<String>>>,
     cards: RefCell<Vec<Value>>,
     actions: RefCell<Vec<Value>>,
+    catalog: RefCell<(Option<Vec<Value>>, bool, Option<String>)>,
+    catalog_loads: Cell<usize>,
+    created: RefCell<Vec<(String, String, Value)>>,
     stops: Cell<usize>,
     decisions: RefCell<Vec<(String, ApprovalDecision)>>,
     take_overs: Cell<usize>,
@@ -62,6 +65,16 @@ impl AssistantHost for Fake {
     }
     fn task_action(&self, action: Value) {
         self.actions.borrow_mut().push(action);
+    }
+    fn task_catalog(&self) -> (Option<Vec<Value>>, bool, Option<String>) {
+        self.catalog.borrow().clone()
+    }
+    fn load_task_catalog(&self) {
+        self.catalog_loads.set(self.catalog_loads.get() + 1);
+    }
+    fn create_task(&self, catalog_id: &str, request: &str, values: Value) {
+        self.created.borrow_mut().push((catalog_id.to_owned(), request.to_owned(), values));
+        self.catalog.borrow_mut().1 = true;
     }
     fn state(&self) -> ChatLink {
         self.link.get()
@@ -1637,6 +1650,109 @@ fn cad_task_card_fields_and_confirmation_are_visible_without_editing() {
     h.get_by_role_and_label(Role::Button, "Xác nhận").click();
     h.run_steps(2);
     assert_eq!(*fake.actions.borrow(), [json!({"action":"confirm","taskId":"task1","revision":1,"values":{}})]);
+}
+
+fn task_template() -> Value {
+    json!({"id":"TSK-0179","title":"Kiểm tra layer","output":"Báo cáo layer","criteria":"","fields":[
+        {"key":"pih_0179_1","label":"Bản vẽ","fixed":true,"value":"Tầng 1.dwg"},
+        {"key":"pih_0179_2","label":"Phạm vi","fixed":false,"value":""}]})
+}
+
+/// The task form open on chat `c1` with [`task_template`] picked.
+fn picked_task_form(fake: &Rc<Fake>) -> Harness<'static, CadApp> {
+    *fake.catalog.borrow_mut() = (Some(vec![task_template()]), false, None);
+    let mut h = harness(app_with(fake), 400.0);
+    h.get_by_label("Giao việc").click();
+    h.run_steps(2);
+    assert_eq!(fake.catalog_loads.get(), 1, "opening the form asks for the templates");
+    assert!(h.query_by_label("Giao việc theo mẫu").is_some());
+    assert!(h.query_by_label("Đầu ra: Báo cáo layer").is_some());
+    h.get_by_role_and_label(Role::Button, "TSK-0179 · Kiểm tra layer").click();
+    h.run_steps(2);
+    h
+}
+
+#[test]
+fn the_task_form_fills_a_template_and_creates_its_task() {
+    let fake = online();
+    let mut h = picked_task_form(&fake);
+    for label in ["Mô tả yêu cầu", "Bản vẽ", "Tầng 1.dwg", "Phạm vi", "Hủy", "Quay lại"] {
+        assert!(h.query_by_label(label).is_some(), "{label}");
+    }
+    assert!(h.query_by_role_and_label(Role::MultilineTextInput, "Bản vẽ").is_none(), "the drawing's name is only shown");
+    assert!(disabled(&h, "Tạo phiếu"), "a field is empty");
+    h.get_by_role_and_label(Role::MultilineTextInput, "Phạm vi").focus();
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::MultilineTextInput, "Phạm vi").type_text("Tầng 1");
+    h.run_steps(2);
+    assert!(!disabled(&h, "Tạo phiếu"));
+    h.get_by_label("Tạo phiếu").click();
+    h.run_steps(2);
+    assert_eq!(*fake.created.borrow(), [("TSK-0179".to_owned(), String::new(), json!({"pih_0179_1":"Tầng 1.dwg","pih_0179_2":"Tầng 1"}))]);
+    assert!(h.query_by_label("Mô tả yêu cầu").is_some(), "the form waits for pi-core");
+    fake.catalog.borrow_mut().1 = false;
+    fake.cards.borrow_mut().push(json!({"id":"task1","revision":1,"title":"TSK-0179 · Kiểm tra layer","state":"NEW","canConfirm":true}));
+    h.run_steps(2);
+    assert!(h.query_by_label("Giao việc theo mẫu").is_none(), "back to the chat");
+    assert!(h.query_by_role_and_label(Role::Button, "Xác nhận").is_some(), "the new card shows");
+}
+
+#[test]
+fn a_refused_task_keeps_the_form_and_shows_why() {
+    let fake = online();
+    let mut h = picked_task_form(&fake);
+    h.get_by_role_and_label(Role::MultilineTextInput, "Phạm vi").focus();
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::MultilineTextInput, "Phạm vi").type_text("Tầng 1");
+    h.run_steps(2);
+    h.get_by_label("Tạo phiếu").click();
+    h.run_steps(2);
+    *fake.catalog.borrow_mut() = (Some(vec![task_template()]), false, Some("Hãy mở đúng bản vẽ của phiếu.".into()));
+    h.run_steps(2);
+    assert!(h.query_by_label("Hãy mở đúng bản vẽ của phiếu.").is_some());
+    assert_eq!(
+        h.get_by_role_and_label(Role::MultilineTextInput, "Phạm vi").accesskit_node().value().as_deref(),
+        Some("Tầng 1"),
+        "what was typed stays"
+    );
+    assert!(!disabled(&h, "Tạo phiếu"));
+}
+
+#[test]
+fn the_task_form_says_when_pi_core_cannot_or_has_no_template() {
+    let fake = online();
+    *fake.catalog.borrow_mut() = (None, false, None);
+    let mut h = harness(app_with(&fake), 400.0);
+    h.get_by_label("Giao việc").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Máy chủ PI chưa hỗ trợ giao việc theo mẫu.").is_some());
+    *fake.catalog.borrow_mut() = (Some(Vec::new()), false, None);
+    h.run_steps(2);
+    assert!(h.query_by_label("Chưa có mẫu giao việc nào bạn dùng được trong ứng dụng này.").is_some());
+    h.get_by_label("Quay lại").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Giao việc theo mẫu").is_none());
+}
+
+#[test]
+fn a_new_chat_asks_for_a_first_message_before_assigning() {
+    let fake = online();
+    *fake.current.borrow_mut() = Some(Conversation::default());
+    let mut h = harness(app_with(&fake), 400.0);
+    h.get_by_label("Giao việc").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Hãy gửi một tin nhắn để bắt đầu cuộc trò chuyện trước khi giao việc.").is_some());
+    assert_eq!(fake.catalog_loads.get(), 0, "no session to ask about");
+    assert!(fake.sent.borrow().is_empty(), "nothing is sent for the user");
+}
+
+#[test]
+fn a_card_follows_pi_cores_can_edit() {
+    let fake = online();
+    fake.cards.borrow_mut().push(json!({"id":"task1","revision":1,"title":"TSK-0120","state":"FAILED","canEdit":true,"canConfirm":true}));
+    let h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_role_and_label(Role::Button, "Chỉnh sửa").is_some());
+    assert!(h.query_by_role_and_label(Role::Button, "Xác nhận").is_some());
 }
 
 #[test]

@@ -23,7 +23,8 @@ impl TaskCards {
             }
             let state = get("state");
             running |= state == "RUNNING";
-            let can_edit = matches!(state, "NEW" | "CLARIFY" | "BLOCKED");
+            // pi-core's `canEdit` when it says; else the states the requester can still correct.
+            let can_edit = card.get("canEdit").and_then(Value::as_bool).unwrap_or(matches!(state, "NEW" | "CLARIFY" | "BLOCKED"));
             let mut action = None;
             let mut values = json!({});
             ui.push_id((chat, id), |ui| {
@@ -54,11 +55,11 @@ impl TaskCards {
                             ui.add(egui::TextEdit::multiline(text).desired_rows(2).desired_width(f32::INFINITY).char_limit(4000));
                         }
                         ui.horizontal_wrapped(|ui| {
-                            if ui.add_enabled(writable && !busy, egui::Button::new("Lưu thay đổi")).clicked() {
+                            if ui.add_enabled(writable && !busy, egui::Button::new(crate::tl!("Lưu thay đổi"))).clicked() {
                                 values = Value::Object(fields.iter().map(|(key, _, value)| (key.clone(), Value::String(value.clone()))).collect());
                                 action = Some("edit");
                             }
-                            if ui.button("Hủy sửa").clicked() {
+                            if ui.button(crate::tl!("Hủy sửa")).clicked() {
                                 action = Some("cancel_edit");
                             }
                         });
@@ -72,11 +73,11 @@ impl TaskCards {
                         }
                         if !get("result").is_empty() {
                             ui.separator();
-                            ui.strong("Kết quả");
+                            ui.strong(crate::tl!("Kết quả"));
                             ui.add(egui::Label::new(get("result")).wrap());
                         }
                         ui.horizontal_wrapped(|ui| {
-                            if can_edit && ui.add_enabled(writable && !busy, egui::Button::new("Chỉnh sửa")).clicked() {
+                            if can_edit && ui.add_enabled(writable && !busy, egui::Button::new(crate::tl!("Chỉnh sửa"))).clicked() {
                                 let fields = card
                                     .get("fields")
                                     .and_then(Value::as_array)
@@ -93,15 +94,15 @@ impl TaskCards {
                                 self.edit = Some((chat.to_owned(), id.to_owned(), rev, fields));
                             }
                             let can_confirm = can_edit && card.get("canConfirm").and_then(Value::as_bool).unwrap_or(state == "NEW");
-                            if can_confirm && ui.add_enabled(writable && !busy, egui::Button::new("Xác nhận")).clicked() {
+                            if can_confirm && ui.add_enabled(writable && !busy, egui::Button::new(crate::tl!("Xác nhận"))).clicked() {
                                 action = Some("confirm");
                             }
-                            if state == "READY" && ui.add_enabled(writable && !busy, egui::Button::new("Bắt đầu")).clicked() {
+                            if state == "READY" && ui.add_enabled(writable && !busy, egui::Button::new(crate::tl!("Bắt đầu"))).clicked() {
                                 action = Some("start");
                             }
                             if busy {
                                 ui.spinner();
-                            } else if ui.small_button("Cập nhật").clicked() {
+                            } else if ui.small_button(crate::tl!("Cập nhật")).clicked() {
                                 action = Some("list");
                             }
                         });

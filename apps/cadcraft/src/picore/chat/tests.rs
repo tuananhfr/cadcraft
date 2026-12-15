@@ -90,6 +90,8 @@ impl Peer {
                 "sessions.list" => self.reply(&frame, json!({"sessions": []})),
                 "agents.cad" => self.reply(&frame, json!({"agents": [{"id": "a1", "name": "CAD"}], "defaultId": "a1"})),
                 "projects.cad" => self.reply(&frame, json!({"projects": []})),
+                // Asked on loading every chat with an id, for tasks made from the form.
+                "sessions.cadTasks" if frame["params"]["action"] == "list" => self.reply(&frame, json!({"tasks": []})),
                 other => panic!("expected {method}, got {other}: {frame}"),
             }
         }

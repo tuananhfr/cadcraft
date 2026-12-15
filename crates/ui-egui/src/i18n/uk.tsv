@@ -5201,3 +5201,22 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	Keep the saved workbook open in ERPCons Sheets. Double-click a linked table to reopen it.	Залиште збережену книгу відкритою в ERPCons Sheets. Двічі клацніть зв’язану таблицю, щоб відкрити її.
 	Linked {target}. Double-click to open Sheets. Shift + double-click for options.	Зв’язано {target}. Двічі клацніть, щоб відкрити Sheets. Для параметрів утримуйте Shift.
 	No unique open workbook match. Double-click to link manually.	Не вдалося визначити діапазон. Двічі клацніть для зв’язування вручну.
+	Giao việc	Призначити завдання
+	Giao việc theo mẫu	Завдання за шаблоном
+	Hãy gửi một tin nhắn để bắt đầu cuộc trò chuyện trước khi giao việc.	Надішліть повідомлення, щоб почати розмову, перш ніж призначати завдання.
+	Quay lại	Назад
+	Đầu ra: {output}	Результат: {output}
+	Mô tả yêu cầu	Опис запиту
+	Tạo phiếu	Створити завдання
+	Hủy	Скасувати
+	Máy chủ PI chưa hỗ trợ giao việc theo mẫu.	Сервер PI ще не підтримує завдання за шаблоном.
+	Chưa có mẫu giao việc nào bạn dùng được trong ứng dụng này.	У цьому застосунку немає доступних вам шаблонів завдань.
+	Tìm mẫu…	Шукати шаблон…
+	Không có mẫu nào khớp.	Немає відповідних шаблонів.
+	Bắt đầu	Почати
+	Cập nhật	Оновити
+	Lưu thay đổi	Зберегти зміни
+	Hủy sửa	Скасувати редагування
+	Kết quả	Результат
+	Chỉnh sửa	Редагувати
+	Xác nhận	Підтвердити
