@@ -74,6 +74,39 @@ fn poly_grip(p: &LwPolyline, index: usize) -> Option<PolyGrip> {
     None
 }
 
+/// The grip that scales a pasted table or an image, with the corner it scales about (its
+/// insertion point): the far corner of a table in one part or of an unclipped image.
+fn scale_grip(kind: &EntityKind, index: usize) -> Option<(Vec2, Vec2)> {
+    if index != 1 {
+        return None;
+    }
+    match kind {
+        EntityKind::Table(t) => Some((t.insert.xy(), t.scale_corner()?)),
+        EntityKind::Image(i) => Some((i.insert.xy(), i.scale_corner()?)),
+        _ => None,
+    }
+}
+
+/// Largest and smallest factor one corner drag applies.
+const MAX_GRIP_SCALE: f64 = 1e6;
+
+/// `kind` scaled uniformly about `anchor` so that `corner` moves to the projection of `to` on
+/// the diagonal: the aspect ratio stays and the text scales with the grid.
+fn scaled_by_corner(kind: &EntityKind, anchor: Vec2, corner: Vec2, to: Vec2) -> Option<EntityKind> {
+    let d = corner - anchor;
+    let len2 = d.dot(d);
+    if !(len2.is_finite() && len2 > EPS * EPS) {
+        return None;
+    }
+    let f = (to - anchor).dot(d) / len2;
+    if !(f.is_finite() && (1.0 / MAX_GRIP_SCALE..=MAX_GRIP_SCALE).contains(&f)) {
+        return None;
+    }
+    let mut k = kind.clone();
+    k.transform(&Mat3::scale_about(anchor, f));
+    Some(k)
+}
+
 /// The shape after dragging grip `index` to `to` (STRETCH mode). `None` when the grip does not
 /// exist or the result would be degenerate.
 pub fn stretch_grip(kind: &EntityKind, index: usize, to: Vec2) -> Option<EntityKind> {
@@ -83,6 +116,9 @@ pub fn stretch_grip(kind: &EntityKind, index: usize, to: Vec2) -> Option<EntityK
     let grips = kind.grips();
     let from = *grips.get(index)?;
     let delta = to - from;
+    if let Some((anchor, corner)) = scale_grip(kind, index) {
+        return scaled_by_corner(kind, anchor, corner, to);
+    }
     let mut k = kind.clone();
     // The further parts of a broken table move on their own.
     if index > 0

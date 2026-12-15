@@ -22,6 +22,8 @@ pub struct Editor {
     text: String,
     focus: bool,
     error: Option<String>,
+    /// The program that opens the linked workbook, found when the dialog first shows.
+    program: Option<crate::sheetapp::App>,
 }
 
 fn pick(app: &CadApp, at: Vec2) -> Option<Editor> {
@@ -64,46 +66,37 @@ fn pick(app: &CadApp, at: Vec2) -> Option<Editor> {
         original,
         focus: true,
         error: None,
+        program: None,
     })
 }
 
 pub fn open(app: &mut CadApp, at: Vec2, settings: bool) -> bool {
     let Some(mut cell) = pick(app, at) else { return false };
     app.session.pending_window = None;
-    if !settings && cfg!(windows) {
-        if cell.link.is_none()
-            && let Some((path, source)) = crate::sheetlink::existing(app, cell.handle)
-        {
-            let result = app.run(
-                "datalink",
-                json!({"handle":cell.handle.hex(),"path":path,"sheet":source.sheet,"range":source.range,"startRow":0,"keepFormat":true}),
-            );
-            match result {
-                Ok(_) => {
-                    app.sheet_paths.insert(path.clone().into());
-                    cell.link = Some(cadcraft_engine::doc::DataLink {
-                        path,
-                        sheet: Some(source.sheet),
-                        range: Some(source.range),
-                        start_row: 0,
-                        plain: false,
-                    });
-                    if let Ok(state) = app.session.state() {
-                        cell.revision = state.revision;
-                    }
+    if !settings
+        && cfg!(windows)
+        && cell.link.is_none()
+        && let Some((path, source)) = crate::sheetlink::existing(app, cell.handle)
+    {
+        let result = app.run(
+            "datalink",
+            json!({"handle":cell.handle.hex(),"path":path,"sheet":source.sheet,"range":source.range,"startRow":0,"keepFormat":true}),
+        );
+        match result {
+            Ok(_) => {
+                app.sheet_paths.insert(path.clone().into());
+                cell.link =
+                    Some(cadcraft_engine::doc::DataLink { path, sheet: Some(source.sheet), range: Some(source.range), start_row: 0, plain: false });
+                if let Ok(state) = app.session.state() {
+                    cell.revision = state.revision;
                 }
-                Err(e) => cell.error = Some(e),
             }
-        }
-        if let Some(link) = &cell.link
-            && crate::sheetlink::trusted(app, &link.path)
-        {
-            match open_workbook(app, &cell) {
-                Ok(()) => return true,
-                Err(e) => cell.error = Some(e),
-            }
+            Err(e) => cell.error = Some(e),
         }
     }
+    // A double click edits the cell here, with or without a linked workbook and whatever
+    // spreadsheet program is installed (P0 Embedded Interoperability R02/R03); opening the
+    // workbook is a button of the dialog.
     app.sheet_cell = Some(cell);
 
     app.ui.dialog = Some(DIALOG.into());
@@ -116,7 +109,7 @@ fn apply(app: &mut CadApp, cell: &Editor) -> Result<(), String> {
     }
     if cell.text != cell.original {
         let text = if cell.text.trim_start().starts_with('=') { cell.text.clone() } else { mtext_literal(&cell.text) };
-        app.run("tabledit", json!({"handle":cell.handle.hex(),"row":cell.row,"col":cell.col,"text":text}))?;
+        app.run("tabledit", json!({"handle":cell.handle.hex(),"row":cell.row,"col":cell.col,"text":text,"local":cell.link.is_some()}))?;
     }
     Ok(())
 }
@@ -172,13 +165,9 @@ fn open_workbook(app: &mut CadApp, cell: &Editor) -> Result<(), String> {
         return Err(crate::tl!("Choose an existing .xlsx file to open in ERPCons Sheets.").into());
     }
     let modified = std::fs::metadata(&path).and_then(|m| m.modified()).map_err(|e| e.to_string())?;
-    let exe = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .map(|p| p.join("Programs/ERPCons/Sheets/sheetsErpcons.exe"))
-        .filter(|p| p.is_absolute() && p.is_file())
-        .ok_or_else(|| crate::tl!("ERPCons Sheets is not installed at the expected location.").to_string())?;
-    if !crate::sheetlink::focus_existing(&path) {
-        std::process::Command::new(exe).arg(&path).spawn().map_err(|e| e.to_string())?;
+    let program = crate::sheetapp::find();
+    if !(matches!(program, crate::sheetapp::App::Sheets(_)) && crate::sheetlink::focus_existing(&path)) {
+        crate::sheetapp::open(&program, &path)?;
     }
     app.sheet_paths.insert(path.clone());
     app.sheet_return = Some(Return { uid: cell.uid, revision: cell.revision, handle: cell.handle, path, modified, away: false });
@@ -217,6 +206,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     };
     let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
     let (mut save, mut link, mut launch, mut reload) = (false, false, false, false);
+    let program = cell.link.as_ref().map(|_| cell.program.get_or_insert_with(crate::sheetapp::find).clone());
     egui::Window::new(crate::tl!("Edit Table Cell")).id(egui::Id::new(DIALOG)).open(open).centered(ctx).collapsible(false).show(ctx, |ui| {
         ui.set_width(490.0);
         preview(app, &cell, ui);
@@ -227,33 +217,32 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             cell.row + 1,
             crate::tf!("Row {row}, column {col}", row = cell.row + 1, col = cell.col + 1)
         ));
-        if let Some(source) = &cell.link {
-            ui.label(egui::RichText::new(&cell.original).size(18.0));
+        save = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+        let response =
+            ui.add(egui::TextEdit::multiline(&mut cell.text).font(egui::FontId::proportional(18.0)).desired_rows(2).desired_width(480.0));
+        if cell.focus {
+            response.request_focus();
+            cell.focus = false;
+        }
+        if let (Some(source), Some(program)) = (&cell.link, &program) {
             ui.label(&source.path);
             ui.strong(format!("{}  {}", source.sheet.as_deref().unwrap_or_default(), source.range.as_deref().unwrap_or_default()));
-            ui.label(crate::tl!("Edit in Sheets and save. Return to CAD to refresh the calculated values."));
+            ui.label(crate::tl!(
+                "OK changes the cell in this drawing. To recalculate formulas, open the workbook, save it and return to CAD; Refresh replaces the cells with the workbook's."
+            ));
             ui.horizontal_wrapped(|ui| {
-                launch = ui.button(crate::tl!("Open in ERPCons Sheets")).clicked();
-                reload = ui.button(crate::tl!("Refresh from Excel Office")).clicked();
+                launch = ui.add_enabled(cell.original == cell.text, egui::Button::new(program.open_label())).clicked();
+                reload = ui.add_enabled(cell.original == cell.text, egui::Button::new(crate::tl!("Refresh from Excel Office"))).clicked();
             });
         } else {
             ui.label(crate::tl!("Local edits do not update Excel formulas. Link the original file to edit in Sheets."));
-            save = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-            let response =
-                ui.add(egui::TextEdit::multiline(&mut cell.text).font(egui::FontId::proportional(18.0)).desired_rows(2).desired_width(480.0));
-            if cell.focus {
-                response.request_focus();
-                cell.focus = false;
-            }
         }
         if let Some(e) = &cell.error {
             ui.colored_label(ui.visuals().error_fg_color, e);
         }
         ui.horizontal_wrapped(|ui| {
             link = ui.add_enabled(cell.original == cell.text, egui::Button::new(crate::tl!("Link Excel Office..."))).clicked();
-            if cell.link.is_none() {
-                save |= ui.button(crate::tl!("OK")).clicked();
-            }
+            save |= ui.button(crate::tl!("OK")).clicked();
             cancel |= ui.button(crate::tl!("Cancel")).clicked();
         });
     });
@@ -330,6 +319,34 @@ mod tests {
         on_return(&mut app, &ctx);
         assert_eq!(pick(&app, at).unwrap().text, "3");
         assert!(app.sheet_return.is_none());
+        let _ = std::fs::remove_file(p);
+    }
+
+    /// E02 (15/12): a table linked to `Tiến độ thiết kế.xlsx` on a computer without ERPCons
+    /// Sheets. The double click must give an editable cell, OK must change it (one undo step) and
+    /// the link must stay.
+    #[test]
+    fn linked_cell_edits_in_cad_without_sheets_installed() {
+        use cadcraft_engine::cmd::clipboard::xlsx_write::{Out, workbook};
+        let p = std::env::temp_dir().join(format!("cc-linked-{}.xlsx", std::process::id()));
+        std::fs::write(&p, workbook("Biểu đồ Gantt", &[], &[vec![Out::Text("Hạng mục".into()), Out::Num(8.0)]])).unwrap();
+        let mut app = CadApp::new(Session::new(), crate::Services::default());
+        let h = app.session.execute("table", &json!({"at":[0,0],"rows":1,"cols":2})).unwrap()["handle"].clone();
+        app.session.execute("datalink", &json!({"handle":h,"path":p,"startRow":0,"range":"A1:B1"})).unwrap();
+        let d = app.session.doc().unwrap();
+        let t = d.model.iter().find_map(|e| if let EntityKind::Table(t) = &e.kind { Some(t.clone()) } else { None }).unwrap();
+        let at = Vec2::new(t.col_widths[0] + 0.1, -0.1);
+        assert!(open(&mut app, at, false));
+        assert_eq!(app.ui.dialog.as_deref(), Some(DIALOG), "the dialog opens instead of launching a program");
+        let mut cell = app.sheet_cell.take().unwrap();
+        assert!(cell.link.is_some());
+        assert_eq!((cell.row, cell.col, cell.text.as_str()), (0, 1, "8"));
+        cell.text = "9".into();
+        apply(&mut app, &cell).unwrap();
+        assert_eq!(pick(&app, at).unwrap().text, "9");
+        assert!(pick(&app, at).unwrap().link.is_some(), "the link stays");
+        app.session.cmdline("U").unwrap();
+        assert_eq!(pick(&app, at).unwrap().text, "8");
         let _ = std::fs::remove_file(p);
     }
 

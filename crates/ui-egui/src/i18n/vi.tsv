@@ -6331,3 +6331,10 @@ echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triể
 	Keep the saved workbook open in ERPCons Sheets. Double-click a linked table to reopen it.	Giữ tệp đã lưu mở trong ERPCons Sheets khi dán. Nhấp đúp bảng đã liên kết để mở lại tệp.
 	Linked {target}. Double-click to open Sheets. Shift + double-click for options.	Đã liên kết {target}. Nhấp đúp để mở Sheets. Giữ Shift và nhấp đúp để xem tùy chọn.
 	No unique open workbook match. Double-click to link manually.	Chưa xác định được vùng gốc duy nhất. Nhấp đúp để chọn tệp và liên kết thủ công.
+	Linked {target}. Double-click a cell to edit it or open the workbook.	Đã liên kết {target}. Nhấp đúp vào ô để sửa hoặc mở tệp nguồn.
+	Keep the saved workbook open in ERPCons Sheets. Double-click a linked table cell to edit it or open the workbook.	Giữ tệp đã lưu đang mở trong ERPCons Sheets. Nhấp đúp vào ô của bảng liên kết để sửa hoặc mở tệp nguồn.
+	OK changes the cell in this drawing. To recalculate formulas, open the workbook, save it and return to CAD; Refresh replaces the cells with the workbook's.	OK sửa ô ngay trong bản vẽ. Muốn tính lại công thức: mở tệp nguồn, lưu rồi quay lại CAD; Làm mới sẽ thay các ô bằng số liệu của tệp.
+	Open in ERPCons Office	Mở trong ERPCons Office
+	Open in Excel Office	Mở bằng Excel Office
+	No program opens .xlsx files on this computer.	Máy này chưa có chương trình mở tệp .xlsx.
+echo	Requires a positive scale factor between 0.000001 and 1000000	Cần hệ số tỉ lệ dương trong khoảng 0.000001 đến 1000000

@@ -579,6 +579,9 @@ mod tests {
         };
         assert_eq!(values(&s), ["5", "10"]);
         assert!(s.execute("tabledit", &json!({"handle":h,"row":0,"col":0,"text":"8"})).is_err());
+        // The dialog's local edit changes the drawing's copy; a refresh brings the workbook back.
+        s.execute("tabledit", &json!({"handle":h,"row":0,"col":0,"text":"7","local":true})).unwrap();
+        assert_eq!(values(&s), ["7", "10"]);
         std::fs::write(&p, book(8, "<v>16</v>")).unwrap();
         assert_eq!(s.execute("datalinkupdate", &json!({"handle":h})).unwrap()["updated"], 1);
         assert_eq!(values(&s), ["8", "16"]);
