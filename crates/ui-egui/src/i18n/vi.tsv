@@ -6369,3 +6369,7 @@ echo	Requires a positive scale factor between 0.000001 and 1000000	Cần hệ s�
 echo	{kept} formula cells recalculate in CAD when their cells change.	{kept} ô công thức được tính lại trong CAD khi các ô liên quan thay đổi.
 echo	{as_values} formula cells are pasted as their values (functions, other sheets or cells outside the copy that CAD does not calculate).	{as_values} ô công thức được dán thành giá trị (hàm, sheet khác hoặc ô ngoài vùng sao chép mà CAD chưa tính được).
 	Set Table Cells	Đặt nội dung nhiều ô bảng
+echo	`cells` [{row, col, text}] is required	cần có `cells` [{row, col, text}]
+echo	at most {MAX_SET_CELLS} cells at once	tối đa {MAX_SET_CELLS} ô mỗi lần
+echo	each cell needs `row` and `col`	mỗi ô cần có `row` và `col`
+echo	{cell}: {e}: not a formula UbotCAD can evaluate: {t}	{cell}: {e}: UbotCAD chưa tính được công thức này: {t}

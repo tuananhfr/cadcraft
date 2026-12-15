@@ -5239,3 +5239,7 @@ echo	Requires a positive scale factor between 0.000001 and 1000000	Потріб�
 echo	{kept} formula cells recalculate in CAD when their cells change.	{kept} клітинок з формулами перераховуються в CAD, коли змінюються їхні клітинки.
 echo	{as_values} formula cells are pasted as their values (functions, other sheets or cells outside the copy that CAD does not calculate).	{as_values} клітинок з формулами вставлено як значення (функції, інші аркуші або клітинки поза копією, які CAD не обчислює).
 	Set Table Cells	Задати клітинки таблиці
+echo	`cells` [{row, col, text}] is required	потрібно `cells` [{row, col, text}]
+echo	at most {MAX_SET_CELLS} cells at once	не більше {MAX_SET_CELLS} клітинок за раз
+echo	each cell needs `row` and `col`	кожна клітинка потребує `row` і `col`
+echo	{cell}: {e}: not a formula UbotCAD can evaluate: {t}	{cell}: {e}: UbotCAD не може обчислити цю формулу: {t}

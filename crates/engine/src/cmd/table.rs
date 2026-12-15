@@ -286,7 +286,8 @@ fn run_set_cells(s: &mut Session, p: &Value) -> Result<Value> {
         let text = str_param(v, "text").unwrap_or("").replace("\r\n", "\n");
         let t = text.trim();
         if t.starts_with('=') {
-            formula::check(t).map_err(|e| bad(ID, format!("{}: {e}: not a formula UbotCAD can evaluate: {t}", formula::cell_name(r, c))))?;
+            let cell = formula::cell_name(r, c);
+            formula::check(t).map_err(|e| bad(ID, format!("{cell}: {e}: not a formula UbotCAD can evaluate: {t}")))?;
         }
         changes.push((r, c, text));
     }
