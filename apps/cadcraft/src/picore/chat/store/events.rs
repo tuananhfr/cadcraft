@@ -10,6 +10,7 @@ use cadcraft_ui_egui::assistant::{AgentChoice, ChatKind, ChatMessage, DelegateCa
 use super::super::errors;
 use super::super::frames::{self, Failure, Incoming};
 use super::conversation::{Chat, Entry};
+use super::list::TabRef;
 use super::forms::FORMS_UNSUPPORTED;
 use super::{Asked, Store, TASK_FORM_UNSUPPORTED};
 
@@ -19,14 +20,15 @@ fn unknown_method(failure: &Failure) -> bool {
         || (failure.code == "not_found" && failure.message.to_ascii_lowercase().starts_with("unknown method"))
 }
 
-/// What the task form shows for pi-core's refusal: a gateway that predates the form answers
-/// `not_found` (an unknown method, or an action without a task); its own Vietnamese reasons are kept.
-fn task_form_failure(failure: &Failure) -> String {
-    if matches!(failure.code.as_str(), "not_found" | "unknown_method" | "method_not_found") {
-        TASK_FORM_UNSUPPORTED.to_owned()
-    } else {
-        failure.shown()
-    }
+/// A gateway that predates the task form answers `not_found` (an unknown method, or an action
+/// without a task); one that predates a form without a chat says the session id is missing.
+fn task_form_unsupported(failure: &Failure) -> bool {
+    matches!(failure.code.as_str(), "not_found" | "unknown_method" | "method_not_found") || missing_session(failure)
+}
+
+/// `sessionId must be a non-empty string`: a gateway that takes the task form only in a chat it has opened.
+fn missing_session(failure: &Failure) -> bool {
+    failure.code == "bad_request" && failure.message.starts_with("sessionId ")
 }
 
 impl Store {
@@ -64,6 +66,8 @@ impl Store {
                 let selected =
                     self.agents.selected.clone().filter(has).or(default.filter(has)).or_else(|| agents.first().map(|agent| agent.id.clone()));
                 self.agents = AgentChoice { agents, selected, loaded: true };
+                // The panel works with this gateway: "Giao việc" shows its templates at once.
+                self.fetch_catalog_ahead();
             }
             // A pi-core without the panel's methods.
             (Asked::Agents, Err(failure)) if failure.code == "not_found" => self.unsupported = true,
@@ -293,27 +297,63 @@ impl Store {
                 }
             }
             (Asked::TaskCatalog(generation), outcome) => {
+                // The tab of the chat that asked, while that chat is still open.
+                let tab = self.slot_of(generation).map(|slot| slot.and_then(|uid| self.tabs.get(&uid)).map(TabRef::cad_tab));
+                let outcome = outcome.map(|payload| payload.get("catalog").and_then(Value::as_array).cloned());
+                let unsupported = match &outcome {
+                    // A gateway that predates the action answers as for a task it does not know.
+                    Ok(None) => true,
+                    Ok(Some(_)) => false,
+                    Err(failure) => task_form_unsupported(failure),
+                };
+                self.catalog_unsupported |= unsupported;
+                if let (Ok(Some(catalog)), Some(tab)) = (&outcome, tab) {
+                    self.catalog_ahead = Some((tab, catalog.clone()));
+                }
                 let Some(chat) = self.chat_of(generation) else { return };
-                match outcome.map(|payload| payload.get("catalog").and_then(Value::as_array).cloned()) {
+                match outcome {
                     Ok(Some(catalog)) => {
                         chat.task_catalog = Some(catalog);
                         chat.task_form_error = None;
                     }
-                    // A gateway that predates the action answers as for a task it does not know.
-                    Ok(None) => chat.task_form_error = Some(TASK_FORM_UNSUPPORTED.to_owned()),
-                    Err(failure) => chat.task_form_error = Some(task_form_failure(&failure)),
+                    Err(failure) if !unsupported => chat.task_form_error = Some(failure.shown()),
+                    _ => chat.task_form_error = Some(TASK_FORM_UNSUPPORTED.to_owned()),
                 }
             }
             (Asked::TaskCreate(generation), outcome) => {
                 let Some(chat) = self.chat_of(generation) else { return };
-                match outcome.map(|payload| payload.get("tasks").and_then(Value::as_array).cloned()) {
-                    Ok(Some(cards)) => {
+                let opening = chat.opening.take();
+                let answer = outcome.map(|payload| {
+                    let cards = payload.get("tasks").and_then(Value::as_array).cloned();
+                    (cards, payload.get("sessionId").and_then(Value::as_str).filter(|id| !id.is_empty()).map(str::to_owned))
+                });
+                let mut opened = false;
+                match answer {
+                    // A new chat takes the session pi-core opened for the task, as from its first run.
+                    Ok((Some(cards), session)) if opening.is_none() || session.is_some() => {
                         chat.task_cards = cards;
                         chat.task_form_error = None;
+                        if let (Some((agent_id, project)), Some(id)) = (opening.clone(), session) {
+                            chat.id = Some(id);
+                            chat.agent_id = Some(agent_id);
+                            chat.project_id = project;
+                            opened = true;
+                        }
                     }
-                    Ok(None) => chat.task_form_error = Some(TASK_FORM_UNSUPPORTED.to_owned()),
+                    Ok(_) => chat.task_form_error = Some(TASK_FORM_UNSUPPORTED.to_owned()),
+                    // Without a chat, a gateway that predates `newChat` asks for the session id.
+                    Err(failure) if opening.is_some() && (unknown_method(&failure) || missing_session(&failure)) => {
+                        chat.task_form_error = Some(TASK_FORM_UNSUPPORTED.to_owned());
+                    }
                     // The catalog answered, so this gateway has the form: its refusal is about this task or chat.
                     Err(failure) => chat.task_form_error = Some(failure.shown()),
+                }
+                if opened {
+                    self.ask_list();
+                }
+                // Messages sent meanwhile go to the chat now opened (or open one of their own).
+                if opening.is_some() {
+                    self.post_next(generation);
                 }
             }
             (Asked::Tasks(generation), Err(failure)) => {

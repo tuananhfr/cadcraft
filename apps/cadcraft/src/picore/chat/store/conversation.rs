@@ -68,6 +68,9 @@ pub(super) struct Chat {
     pub(super) error: Option<String>,
     /// A new chat's first run is in flight: until it returns the session id, more texts wait.
     pub(super) first_run: bool,
+    /// "Tạo phiếu" is opening this new chat (`newChat`), with the agent and project it opens with:
+    /// until pi-core returns the session id, messages wait as for a first run.
+    pub(super) opening: Option<(String, Option<String>)>,
     /// The history read after a run's end is in flight: a waiting message goes after it.
     pub(super) reloading: bool,
     /// Messages sent while a run was going, oldest first.
@@ -111,7 +114,7 @@ impl Queued {
 impl Chat {
     /// A run holds the chat: a message sent now waits.
     pub(super) fn busy(&self) -> bool {
-        self.running || self.first_run || self.reloading
+        self.running || self.first_run || self.opening.is_some() || self.reloading
     }
 
     /// Nothing was said in it and pi-core has not named it.

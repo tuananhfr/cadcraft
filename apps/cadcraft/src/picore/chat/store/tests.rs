@@ -471,18 +471,130 @@ fn a_refused_create_keeps_the_catalog_and_shows_why() {
     assert!(store.task_cards().0.is_empty());
 }
 
-#[test]
-fn a_new_chat_without_a_session_asks_nothing_and_says_to_send_first() {
+/// A new chat on tab 1, nothing asked yet.
+fn new_task_form_chat() -> Store {
     let mut store = online();
     store.set_view(Some(tab(1)));
     store.open_chat(None);
     store.take_outbox();
+    store
+}
+
+#[test]
+fn a_new_chat_asks_for_the_catalog_without_a_session() {
+    let mut store = new_task_form_chat();
     store.load_task_catalog();
+    let asked: Vec<Value> = store.take_outbox().iter().map(|frame| serde_json::from_str::<Value>(frame).unwrap()).collect();
+    assert_eq!(asked.len(), 1, "no message is sent for the user: {asked:?}");
+    assert_eq!(asked[0]["method"], "sessions.cadTasks");
+    assert_eq!(asked[0]["params"], json!({"action": "catalog", "cadTab": {"id": "1", "key": format!("{:032x}", 1), "title": "Tầng 1"}}));
+    let template = json!({"id": "TSK-0120", "title": "Kiểm tra", "fields": []});
+    reply(&mut store, &asked[0], json!({"catalog": [template.clone()]}));
+    assert_eq!(store.task_catalog(), (Some(vec![template]), false, None));
+}
+
+#[test]
+fn create_in_a_new_chat_opens_it_as_its_first_run_would_and_the_next_message_goes_there() {
+    let mut store = new_task_form_chat();
+    store.create_task("TSK-0120", " Kiểm tra ", json!({"pih_0120_1": "Tầng 1"}));
+    let create = frames_of(&mut store, "sessions.cadTasks").remove(0);
+    let cad_tab = json!({"id": "1", "key": format!("{:032x}", 1), "title": "Tầng 1"});
+    assert_eq!(
+        create["params"],
+        json!({"action": "create", "catalogId": "TSK-0120", "request": "Kiểm tra", "values": {"pih_0120_1": "Tầng 1"},
+            "cadTab": cad_tab, "newChat": {"agentId": "a1", "cadTab": cad_tab}})
+    );
+    // `newChat` is what the first message of such a chat would have sent, without the message.
+    let mut first = online();
+    first.set_view(Some(tab(1)));
+    first.send("Vẽ trục", "k0".into(), None, &[]);
+    let mut run = runs(&mut first).remove(0)["params"].clone();
+    for key in ["text", "idempotencyKey"] {
+        run.as_object_mut().unwrap().remove(key);
+    }
+    assert_eq!(create["params"]["newChat"], run);
+
+    store.send("Vẽ trục", "k1".into(), None, &[]);
+    assert!(runs(&mut store).is_empty(), "the message waits for the chat the task opens");
+    assert_eq!(waiting(&store), ["Vẽ trục"]);
+    let card = json!({"id": "t1", "revision": 1, "state": "CLARIFY", "title": "TSK-0120 · Kiểm tra"});
+    reply(&mut store, &create, json!({"sessionId": "s9", "tasks": [card.clone()]}));
+    assert_eq!(store.open_id(), Some("s9"), "the chat in view is the one pi-core opened");
+    assert_eq!(store.task_cards(), (vec![card], false));
+    assert_eq!(store.task_catalog().2, None);
+    let asked: Vec<Value> = store.take_outbox().iter().map(|frame| serde_json::from_str::<Value>(frame).unwrap()).collect();
+    assert!(asked.iter().any(|frame| frame["method"] == "sessions.list"), "the chat list shows it: {asked:?}");
+    let posted: Vec<&Value> = asked.iter().filter(|frame| frame["method"] == "agent.run").collect();
+    assert_eq!(posted.len(), 1);
+    assert_eq!((posted[0]["params"]["sessionId"].as_str(), posted[0]["params"]["text"].as_str()), (Some("s9"), Some("Vẽ trục")));
+    assert!(posted[0]["params"].get("projectId").is_none());
+    reply(&mut store, posted[0], json!({"runId": "r9", "sessionId": "s9"}));
+    assert_eq!(store.open_id(), Some("s9"));
+}
+
+#[test]
+fn a_refused_create_in_a_new_chat_keeps_it_new() {
+    let mut store = new_task_form_chat();
     store.create_task("TSK-0120", "", json!({}));
-    assert!(asked_methods(&mut store).is_empty(), "no session to ask about, and no message sent for the user");
-    let (catalog, loading, error) = store.task_catalog();
-    assert_eq!((catalog, loading), (None, false));
-    assert_eq!(error.as_deref(), Some(super::TASK_FORM_NO_CHAT));
+    let create = frames_of(&mut store, "sessions.cadTasks").remove(0);
+    refuse(&mut store, &create, "bad_request", "Hãy mở đúng bản vẽ của phiếu.");
+    assert_eq!(store.open_id(), None);
+    assert_eq!(store.task_catalog().2.as_deref(), Some("Hãy mở đúng bản vẽ của phiếu."));
+    store.send("Vẽ trục", "k1".into(), None, &[]);
+    let run = runs(&mut store).remove(0);
+    assert!(run["params"].get("sessionId").is_none(), "its first message opens it");
+    // A pi-core that takes the form only in an opened chat.
+    let mut store = new_task_form_chat();
+    store.create_task("TSK-0120", "", json!({}));
+    let create = frames_of(&mut store, "sessions.cadTasks").remove(0);
+    refuse(&mut store, &create, "bad_request", "sessionId must be a non-empty string");
+    assert_eq!(store.task_catalog().2.as_deref(), Some(super::TASK_FORM_UNSUPPORTED));
+}
+
+#[test]
+fn a_new_chat_whose_first_message_is_on_its_way_takes_no_task_yet() {
+    let mut store = new_task_form_chat();
+    store.send("Vẽ trục", "k1".into(), None, &[]);
+    store.take_outbox();
+    store.create_task("TSK-0120", "", json!({}));
+    assert!(frames_of(&mut store, "sessions.cadTasks").is_empty(), "a second chat would open");
+    assert_eq!(store.task_catalog().2.as_deref(), Some(super::TASK_FORM_OPENING));
+}
+
+#[test]
+fn the_catalog_is_fetched_once_online_and_shown_at_once_in_a_new_chat_of_the_tab() {
+    let mut store = Store::new(true);
+    store.set_view(Some(tab(1)));
+    store.connected();
+    store.on_frame(Incoming::Res { id: "c2".into(), outcome: Ok(json!({"agents": [{"id": "a1", "name": "Kiến trúc"}], "defaultId": "a1"})) });
+    let ahead = frames_of(&mut store, "sessions.cadTasks");
+    assert_eq!(ahead.len(), 1);
+    assert_eq!(ahead[0]["params"]["action"], "catalog");
+    assert!(ahead[0]["params"].get("sessionId").is_none());
+    let template = json!({"id": "TSK-0120", "title": "Kiểm tra", "fields": []});
+    reply(&mut store, &ahead[0], json!({"catalog": [template.clone()]}));
+    store.open_chat(None);
+    store.take_outbox();
+    assert_eq!(store.task_catalog(), (Some(vec![template.clone()]), false, None), "shown before it is asked");
+    store.reload_agents(std::time::Instant::now());
+    assert!(frames_of(&mut store, "sessions.cadTasks").is_empty(), "known for this tab");
+    store.load_task_catalog();
+    assert_eq!(frames_of(&mut store, "sessions.cadTasks").len(), 1, "the form still asks for the latest");
+    assert_eq!(store.task_catalog(), (Some(vec![template]), true, None));
+    store.set_view(Some(tab(2)));
+    assert_eq!(store.task_catalog().0, None, "another drawing's catalog is not shown");
+}
+
+#[test]
+fn an_old_pi_core_is_not_asked_ahead_again() {
+    let mut store = Store::new(true);
+    store.set_view(Some(tab(1)));
+    store.connected();
+    store.on_frame(Incoming::Res { id: "c2".into(), outcome: Ok(json!({"agents": [{"id": "a1", "name": "Kiến trúc"}], "defaultId": "a1"})) });
+    let ahead = frames_of(&mut store, "sessions.cadTasks").remove(0);
+    refuse(&mut store, &ahead, "bad_request", "sessionId must be a non-empty string");
+    store.reload_agents(std::time::Instant::now());
+    assert!(frames_of(&mut store, "sessions.cadTasks").is_empty());
 }
 
 #[test]

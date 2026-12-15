@@ -237,5 +237,5 @@ impl Store {
 
 /// The chat has an id, or is getting one: it belongs to its project for good.
 fn locks_project(chat: &Chat) -> bool {
-    chat.id.is_some() || chat.first_run
+    chat.id.is_some() || chat.first_run || chat.opening.is_some()
 }

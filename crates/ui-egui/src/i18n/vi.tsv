@@ -6340,7 +6340,6 @@ echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triể
 echo	Requires a positive scale factor between 0.000001 and 1000000	Cần hệ số tỉ lệ dương trong khoảng 0.000001 đến 1000000
 	Giao việc	Giao việc
 	Giao việc theo mẫu	Giao việc theo mẫu
-	Hãy gửi một tin nhắn để bắt đầu cuộc trò chuyện trước khi giao việc.	Hãy gửi một tin nhắn để bắt đầu cuộc trò chuyện trước khi giao việc.
 	Quay lại	Quay lại
 	Đầu ra: {output}	Đầu ra: {output}
 	Mô tả yêu cầu	Mô tả yêu cầu

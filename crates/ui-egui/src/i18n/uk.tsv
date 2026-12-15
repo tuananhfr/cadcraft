@@ -5210,7 +5210,6 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 echo	Requires a positive scale factor between 0.000001 and 1000000	Потрібен додатний коефіцієнт масштабу від 0.000001 до 1000000
 	Giao việc	Призначити завдання
 	Giao việc theo mẫu	Завдання за шаблоном
-	Hãy gửi một tin nhắn để bắt đầu cuộc trò chuyện trước khi giao việc.	Надішліть повідомлення, щоб почати розмову, перш ніж призначати завдання.
 	Quay lại	Назад
 	Đầu ra: {output}	Результат: {output}
 	Mô tả yêu cầu	Опис запиту

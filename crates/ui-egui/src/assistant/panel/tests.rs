@@ -1735,15 +1735,20 @@ fn the_task_form_says_when_pi_core_cannot_or_has_no_template() {
 }
 
 #[test]
-fn a_new_chat_asks_for_a_first_message_before_assigning() {
+fn a_new_chat_shows_the_templates_at_once() {
     let fake = online();
     *fake.current.borrow_mut() = Some(Conversation::default());
+    *fake.catalog.borrow_mut() = (Some(vec![task_template()]), false, None);
     let mut h = harness(app_with(&fake), 400.0);
     h.get_by_label("Giao việc").click();
     h.run_steps(2);
-    assert!(h.query_by_label("Hãy gửi một tin nhắn để bắt đầu cuộc trò chuyện trước khi giao việc.").is_some());
-    assert_eq!(fake.catalog_loads.get(), 0, "no session to ask about");
+    assert_eq!(fake.catalog_loads.get(), 1, "asked without a first message");
+    assert!(h.query_by_role_and_label(Role::Button, "TSK-0179 · Kiểm tra layer").is_some());
     assert!(fake.sent.borrow().is_empty(), "nothing is sent for the user");
+    // The task made here opens the chat: the form gives way to it.
+    *fake.current.borrow_mut() = Some(Conversation { id: Some("s1".into()), ..Conversation::default() });
+    h.run_steps(2);
+    assert!(h.query_by_label("Giao việc theo mẫu").is_none(), "back to the chat it opened");
 }
 
 #[test]

@@ -620,7 +620,7 @@ checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 
 [[package]]
 name = "cadcraft"
-version = "0.10.71"
+version = "0.10.72"
 dependencies = [
  "arboard",
  "base64",
@@ -661,7 +661,7 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-cli"
-version = "0.10.71"
+version = "0.10.72"
 dependencies = [
  "cadcraft-engine",
  "cadcraft-io",
@@ -672,14 +672,14 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-color"
-version = "0.10.71"
+version = "0.10.72"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "cadcraft-constraints"
-version = "0.10.71"
+version = "0.10.72"
 dependencies = [
  "cadcraft-doc",
  "cadcraft-geom",
@@ -689,7 +689,7 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-doc"
-version = "0.10.71"
+version = "0.10.72"
 dependencies = [
  "cadcraft-color",
  "cadcraft-geom",
@@ -701,14 +701,14 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-dwg"
-version = "0.10.71"
+version = "0.10.72"
 dependencies = [
  "acadrust",
 ]
 
 [[package]]
 name = "cadcraft-dwg-wasm"
-version = "0.10.71"
+version = "0.10.72"
 dependencies = [
  "cadcraft-dwg",
  "wasm-bindgen",
@@ -716,7 +716,7 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-dxf"
-version = "0.10.71"
+version = "0.10.72"
 dependencies = [
  "encoding_rs",
  "log",
@@ -725,7 +725,7 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-engine"
-version = "0.10.71"
+version = "0.10.72"
 dependencies = [
  "cadcraft-color",
  "cadcraft-constraints",
@@ -750,7 +750,7 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-fonts"
-version = "0.10.71"
+version = "0.10.72"
 dependencies = [
  "cadcraft-geom",
  "encoding_rs",
@@ -761,14 +761,14 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-geom"
-version = "0.10.71"
+version = "0.10.72"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "cadcraft-io"
-version = "0.10.71"
+version = "0.10.72"
 dependencies = [
  "acadrust",
  "cadcraft-color",
@@ -790,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-mcp"
-version = "0.10.71"
+version = "0.10.72"
 dependencies = [
  "cadcraft-engine",
  "cadcraft-io",
@@ -801,7 +801,7 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-render"
-version = "0.10.71"
+version = "0.10.72"
 dependencies = [
  "cadcraft-color",
  "cadcraft-doc",
@@ -818,7 +818,7 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-ui-egui"
-version = "0.10.71"
+version = "0.10.72"
 dependencies = [
  "cadcraft-color",
  "cadcraft-doc",
@@ -843,7 +843,7 @@ dependencies = [
 
 [[package]]
 name = "cadcraft-web"
-version = "0.10.71"
+version = "0.10.72"
 dependencies = [
  "cadcraft-doc",
  "cadcraft-engine",
@@ -4515,14 +4515,14 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "ubot-elevate"
-version = "0.10.71"
+version = "0.10.72"
 dependencies = [
  "windows-sys 0.59.0",
 ]
 
 [[package]]
 name = "ubot-shell-links"
-version = "0.10.71"
+version = "0.10.72"
 dependencies = [
  "windows-sys 0.59.0",
 ]
@@ -5587,7 +5587,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.10.71"
+version = "0.10.72"
 dependencies = [
  "serde_json",
 ]
