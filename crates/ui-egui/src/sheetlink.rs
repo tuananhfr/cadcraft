@@ -1,5 +1,6 @@
-//! The current ERPCons clipboard has no source URL. Only bind a complete,
-//! unique rectangle from one open local workbook. Never follow clipboard paths.
+//! Link pasted cells to the workbook they came from: the one open in ERPCons Sheets, or the saved
+//! local workbook Excel names in its clipboard (`SourceURL`). Only a complete, unique rectangle
+//! that the saved file holds exactly is linked; anything else stays an embedded, editable table.
 use super::{
     CadApp,
     datalinkdlg::{read_book, unique_range},
@@ -149,12 +150,13 @@ fn identify(bytes: &[u8], t: &Table) -> Option<xlsx::Opened> {
     Some(selection)
 }
 
+/// Whether a pasted table may be linked to the workbook it came from.
+fn linkable(t: &Table) -> bool {
+    t.data_link.is_none() && t.style.starts_with("Excel ") && t.cells.iter().flatten().filter(|v| !v.text.trim().is_empty()).take(2).count() >= 2
+}
+
 fn candidate(t: &Table) -> Option<(String, xlsx::Opened)> {
-    if t.data_link.is_some()
-        || !t.style.starts_with("Excel ")
-        || t.cells.iter().flatten().any(|v| v.formula.is_some())
-        || t.cells.iter().flatten().filter(|v| !v.text.trim().is_empty()).take(2).count() < 2
-    {
+    if !linkable(t) {
         return None;
     }
     let (path, _) = active_window()?;
@@ -173,7 +175,35 @@ pub fn attach(app: &mut CadApp) {
     }
     let [e] = app.session.clipboard.as_slice() else { return };
     let EntityKind::Table(t) = &e.kind else { return };
-    if let Some((path, book)) = candidate(t) {
+    // The workbook open in ERPCons Sheets, else the saved workbook Excel copied from (its
+    // `SourceURL`), when it holds exactly these cells.
+    let excel = || {
+        if !linkable(t) {
+            return None;
+        }
+        let (text, html) = app.session.sheet_source.as_ref()?;
+        let path = clipboard::rich::from_clipboard(text, html.as_deref()).source_file?;
+        if !local(Path::new(&path)) {
+            return None;
+        }
+        match read_book(&path).ok().and_then(|bytes| identify(&bytes, t)) {
+            Some(book) => Some(Ok((path, book))),
+            None => Some(Err(path)),
+        }
+    };
+    let found = match candidate(t) {
+        Some(found) => Some(Ok(found)),
+        None => excel(),
+    };
+    if let Some(Err(path)) = &found {
+        let name = Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned();
+        app.session.echo(crate::tf!(
+            "The cells differ from the saved {file}: save it in Excel and paste again to link it. The table is editable here.",
+            file = name
+        ));
+        return;
+    }
+    if let Some(Ok((path, book))) = found {
         let name = Path::new(&path).file_name().unwrap_or_default().to_string_lossy().into_owned();
         let target = format!("{} · {}!{}", name, book.sheet, book.range);
         if clipboard::load_linked_range(&mut app.session, path.clone(), book) {

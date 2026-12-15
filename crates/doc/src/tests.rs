@@ -743,3 +743,14 @@ fn mirrored_text_and_attributes_read_left_to_right_in_the_mirrored_footprint() {
     assert!(i.scale.x == -1.0 && i.scale.y == 1.0 && i.rotation.abs() < 1e-9, "{i:?}");
     assert!(i.insert.xy().near(Vec2::new(10.0, 0.0), 1e-9), "{i:?}");
 }
+
+/// Editing a pasted cell keeps its font, colour and size (P0 Embedded Interoperability).
+#[test]
+fn restyled_cell_text_keeps_the_pasted_look() {
+    let old = r"{\fCalibri|b1|i0|c0|p0;\c255;\H1.2000x;\LTuần 1}";
+    assert_eq!(mtext_restyle(old, "Tuần {2}"), r"{\fCalibri|b1|i0|c0|p0;\c255;\H1.2000x;\LTuần \{2\}}");
+    assert_eq!(mtext_restyle("plain", r"a\b"), r"a\\b");
+    assert_eq!(mtext_restyle(r"{\c1;x}", ""), "");
+    assert_eq!(mtext_restyle(r"{\Pnot a code}", "y"), "y");
+    assert_eq!(mtext_restyle(r"{\fArial", "y"), "y");
+}

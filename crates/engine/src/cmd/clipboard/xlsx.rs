@@ -1379,7 +1379,7 @@ pub fn read(bytes: &[u8], sheet: Option<&str>, range: Option<&str>) -> Result<Op
     let row_at: HashMap<usize, usize> = rows.iter().enumerate().map(|(i, r)| (*r, i)).collect();
     let col_at: HashMap<usize, usize> = cols.iter().enumerate().map(|(i, c)| (*c, i)).collect();
     let mut missing_results = Vec::new();
-    let mut t = RichTable { source: Source::Xlsx, truncated, ..RichTable::default() };
+    let mut t = RichTable { source: Source::Xlsx, truncated, sheet_rows: rows.clone(), sheet_cols: cols.clone(), ..RichTable::default() };
     let mut index: HashMap<RichStyle, usize> = HashMap::new();
     let default_style = t.intern(styles.xfs.first().map(|x| x.0.clone()).unwrap_or_default(), &mut index);
     t.cells = vec![vec![RichCell { style: default_style, ..RichCell::default() }; cols.len()]; rows.len()];

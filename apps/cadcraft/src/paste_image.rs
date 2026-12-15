@@ -91,7 +91,13 @@ fn clipboard_html() -> Option<String> {
         let format = clipboard_win::register_format("HTML Format")?;
         let mut raw = Vec::new();
         clipboard_win::raw::get_vec(format.get(), &mut raw).ok()?;
-        cadcraft_engine::cmd::clipboard::rich::cf_html_document(&raw)
+        // Excel's "Link" entry says where the copied cells are on their sheet, so the formulas
+        // of the HTML can be moved into the pasted table.
+        let mut link = Vec::new();
+        let link = clipboard_win::register_format("Link")
+            .filter(|f| clipboard_win::raw::get_vec(f.get(), &mut link).is_ok() && link.len() < 4096)
+            .map(|_| link.as_slice());
+        cadcraft_engine::cmd::clipboard::rich::cf_html_with_source(&raw, link)
     })();
     full.or_else(|| arboard::Clipboard::new().ok().and_then(|mut c| c.get().html().ok()))
 }

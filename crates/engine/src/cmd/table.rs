@@ -28,6 +28,9 @@ pub fn specs() -> Vec<CommandSpec> {
             .interactive(|s| Ok(Box::new(TableM::new(s)))),
         CommandSpec::new("table.set", "Set Table Cell", run_set)
             .params("{handle, row, col, text? (text starting with = is a formula), formula?: \"=Sum(A2:A5)\"}"),
+        CommandSpec::new("table.setcells", "Set Table Cells", run_set_cells).params(
+            "{handle, cells: [{row, col, text (as typed; =… for a formula)}], local?: bool (workbook-linked cells changed in the drawing only)} → {handle, changed} (one undo step; cells keep their look)",
+        ),
         CommandSpec::new("table.insertrow", "Insert Row", run_insert_row).params("{handle, row? (insert before; default: append), height?}"),
         CommandSpec::new("table.deleterow", "Delete Row", run_delete_row).params("{handle, row}"),
         CommandSpec::new("table.insertcol", "Insert Column", run_insert_col).params("{handle, col? (insert before; default: append), width?}"),
@@ -260,6 +263,89 @@ fn run_set(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Ok(())
     })
+}
+
+/// The most cells one TABLE.SETCELLS changes (hostile input).
+const MAX_SET_CELLS: usize = 20_000;
+
+/// Several cells at once, as the spreadsheet editor saves them: one undo step, formulas checked
+/// and recalculated, each cell keeping its font, colour and size, and a number typed into a cell
+/// the spreadsheet formatted (`1.234,50`) shown in that format (P0 Embedded Interoperability §5.4).
+fn run_set_cells(s: &mut Session, p: &Value) -> Result<Value> {
+    const ID: &str = "table.setcells";
+    let list = p.get("cells").and_then(Value::as_array).ok_or_else(|| bad(ID, "`cells` [{row, col, text}] is required"))?;
+    if list.len() > MAX_SET_CELLS {
+        return Err(bad(ID, format!("at most {MAX_SET_CELLS} cells at once")));
+    }
+    let local = bool_or(p, "local", false);
+    let mut changes: Vec<(usize, usize, String)> = Vec::with_capacity(list.len());
+    for v in list {
+        let (Some(r), Some(c)) = (usize_param(v, "row"), usize_param(v, "col")) else {
+            return Err(bad(ID, "each cell needs `row` and `col`"));
+        };
+        let text = str_param(v, "text").unwrap_or("").replace("\r\n", "\n");
+        let t = text.trim();
+        if t.starts_with('=') {
+            formula::check(t).map_err(|e| bad(ID, format!("{}: {e}: not a formula UbotCAD can evaluate: {t}", formula::cell_name(r, c))))?;
+        }
+        changes.push((r, c, text));
+    }
+    let mut changed = 0usize;
+    let result = edit(s, p, ID, |t| {
+        changed = set_cells(t, &changes, local)?;
+        Ok(())
+    })?;
+    Ok(json!({ "handle": result["handle"], "changed": changed }))
+}
+
+/// Make `changes` (row, column, text as typed) in `t`; the number of cells changed. A cell in a
+/// merged area writes its anchor; `local` allows workbook-linked cells.
+pub fn set_cells(t: &mut Table, changes: &[(usize, usize, String)], local: bool) -> std::result::Result<usize, String> {
+    let rows = t.cells.len();
+    let cols = t.col_widths.len();
+    let merges = anchors(t);
+    let mut changed = 0;
+    for (r, c, text) in changes {
+        if *r >= rows || *c >= cols {
+            return Err(format!("cell ({r}, {c}) is outside the {rows}×{cols} table"));
+        }
+        let (r, c) = merges
+            .iter()
+            .find(|&&(ar, ac, rs, cs)| *r >= ar && *r < ar + rs && *c >= ac && *c < ac + cs)
+            .map(|&(ar, ac, ..)| (ar, ac))
+            .unwrap_or((*r, *c));
+        if !local && t.data_link.as_ref().is_some_and(|l| r >= l.start_row && super::clipboard::xlsx::is_workbook(&l.path)) {
+            return Err("Edit linked cells in Excel Office, then refresh the table.".into());
+        }
+        let Some(cell) = t.cells.get_mut(r).and_then(|row| row.get_mut(c)) else { continue };
+        let typed = text.trim();
+        if typed.starts_with('=') {
+            if cell.formula.as_deref() != Some(typed) {
+                cell.formula = Some(typed.to_string());
+                changed += 1;
+            }
+            continue;
+        }
+        // A number typed into a formatted number cell takes its format.
+        let shown = cell.value_format.as_ref().and_then(|f| f.parse(typed).map(|v| f.format(v))).unwrap_or_else(|| text.clone());
+        let new = if cell.text.starts_with('{') { cadcraft_doc::mtext_restyle(&cell.text, &shown) } else { cadcraft_doc::mtext_literal(&shown) };
+        if cell.formula.is_some() || cell.text != new {
+            cell.formula = None;
+            cell.text = new;
+            changed += 1;
+        }
+    }
+    Ok(changed)
+}
+
+/// `t` with `changes` made and its formulas recalculated: the spreadsheet editor's live view
+/// before it saves. Changes that can't be made are left out.
+pub fn preview_cells(t: &Table, style: &cadcraft_doc::TableStyle, changes: &[(usize, usize, String)]) -> Table {
+    let mut t = t.clone();
+    normalize(&mut t);
+    let _ = set_cells(&mut t, changes, true);
+    formula::recalc(&mut t, style);
+    t
 }
 
 /// Move the references of every formula in `t` for a row/column insertion or deletion.

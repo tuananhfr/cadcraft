@@ -5230,3 +5230,12 @@ echo	Requires a positive scale factor between 0.000001 and 1000000	Потріб�
 	Cells pasted as a block	Клітинки вставлено як блок
 	These cells were pasted as a block of lines, fills and texts, so they have no cells to edit. No permission is missing.	Ці клітинки вставлено як блок ліній, заливок і тексту, тому редагувати клітинки неможливо. Справа не в дозволах.
 	To edit cells: choose Table keeping its formatting in Paste Special, copy the cells in Excel again and paste them.	Щоб редагувати клітинки: у Спеціальній вставці виберіть таблицю зі збереженим форматуванням, знову скопіюйте клітинки в Excel і вставте їх.
+	Drawing changed. Reopen the table to edit it.	Креслення змінено. Відкрийте таблицю знову, щоб редагувати її.
+	{cell}: UbotCAD can't calculate this formula. It calculates Sum, Average, Count, Min, Max, Abs, Round, cell references and + - * / ^.	{cell}: UbotCAD не може обчислити цю формулу. Він обчислює Sum, Average, Count, Min, Max, Abs, Round, посилання на клітинки та + - * / ^.
+	Edit Table	Редагувати таблицю
+	Linked to {file} · {sheet}!{range}. Save changes the table in this drawing; Refresh replaces it with the workbook's cells.	Зв’язано з {file} · {sheet}!{range}. Зберегти змінює таблицю в цьому кресленні; Оновити замінює її клітинками книги.
+	Type in the cells as in Excel: Enter, Tab and the arrows move, F2 edits, Delete clears. Formulas (=SUM(B2:B5), =B2*C2) recalculate in CAD.	Вводьте в клітинки як у Excel: Enter, Tab і стрілки переміщують, F2 редагує, Delete очищує. Формули (=SUM(B2:B5), =B2*C2) перераховуються в CAD.
+	The cells differ from the saved {file}: save it in Excel and paste again to link it. The table is editable here.	Клітинки відрізняються від збереженого {file}: збережіть його в Excel і вставте знову, щоб зв’язати. Таблицю можна редагувати тут.
+echo	{kept} formula cells recalculate in CAD when their cells change.	{kept} клітинок з формулами перераховуються в CAD, коли змінюються їхні клітинки.
+echo	{as_values} formula cells are pasted as their values (functions, other sheets or cells outside the copy that CAD does not calculate).	{as_values} клітинок з формулами вставлено як значення (функції, інші аркуші або клітинки поза копією, які CAD не обчислює).
+	Set Table Cells	Задати клітинки таблиці

@@ -168,6 +168,14 @@ pub struct RichTable {
     pub truncated: bool,
     /// Text overflowing into empty cells (`mso-ignore:colspan`) drawn as a merge.
     pub overflow_merges: usize,
+    /// The spreadsheet row and column (0-based) of each row and column, when the source says
+    /// (a workbook range, Excel's clipboard "Link"): source formulas are moved into the table by
+    /// them. Empty: unknown, formulas are pasted as their values.
+    pub sheet_rows: Vec<usize>,
+    pub sheet_cols: Vec<usize>,
+    /// The saved workbook the cells were copied from (Excel's `SourceURL`), offered as the link
+    /// to make; never linked without the person's choice.
+    pub source_file: Option<String>,
 }
 
 impl RichTable {
@@ -1175,17 +1183,109 @@ pub fn from_clipboard(text: &str, html: Option<&str>) -> RichTable {
     let tsv = super::sheet::parse_tsv(text);
     let rows = tsv.cells.len();
     let cols = tsv.cells.first().map_or(0, Vec::len);
-    if let Some(rt) = html.and_then(from_html) {
+    if let Some(mut rt) = html.and_then(from_html) {
         // Excel's text ends rows the HTML has at the end; empty text cells may be trimmed.
-        if (rt.rows() >= rows && rt.cols() == cols) || rows == 0 || text.trim().is_empty() {
-            return rt;
-        }
-        // The grid differs only in trailing empty rows or columns of the text.
-        if rt.rows() >= rows && rt.cols() >= cols && rt.cols() <= cols + 1 {
+        // Otherwise the grid may differ only in trailing empty rows or columns of the text.
+        if (rt.rows() >= rows && rt.cols() == cols)
+            || rows == 0
+            || text.trim().is_empty()
+            || (rt.rows() >= rows && rt.cols() >= cols && rt.cols() <= cols + 1)
+        {
+            if let Some(html) = html {
+                let (origin, file) = source_marks(html);
+                if let Some((r, c)) = origin {
+                    rt.sheet_rows = (r..r.saturating_add(rt.rows())).collect();
+                    rt.sheet_cols = (c..c.saturating_add(rt.cols())).collect();
+                }
+                rt.source_file = file;
+            }
             return rt;
         }
     }
     RichTable::from_grid(&tsv.cells, tsv.truncated)
+}
+
+/// Marks a host puts before the clipboard's HTML document: where the copied cells start on their
+/// sheet (from Excel's "Link" clipboard entry) and the saved workbook (the HTML's `SourceURL`).
+const ORIGIN_MARK: &str = "<!--ubotcad-origin ";
+const SOURCE_MARK: &str = "<!--ubotcad-source ";
+
+/// The clipboard's whole "HTML Format" entry as a document ([`cf_html_document`]) with Excel's
+/// "Link" entry (`Excel<NUL><book><NUL>R3C2:R10C6<NUL>`) and the header's `SourceURL` kept as marks, so a
+/// paste can move the source formulas into the table and offer the workbook as its link.
+pub fn cf_html_with_source(raw: &[u8], link: Option<&[u8]>) -> Option<String> {
+    let doc = cf_html_document(raw)?;
+    let mut out = String::new();
+    let item = link.and_then(|l| l.split(|b| *b == 0).nth(2)).and_then(|b| std::str::from_utf8(b).ok()).unwrap_or("");
+    if let Some((r, c)) = r1c1(item.split(':').next().unwrap_or("")) {
+        out.push_str(&format!("{ORIGIN_MARK}R{}C{}-->", r + 1, c + 1));
+    }
+    let head = String::from_utf8_lossy(raw.get(..raw.len().min(1024)).unwrap_or(raw)).into_owned();
+    if let Some(url) = head.lines().find_map(|l| l.strip_prefix("SourceURL:")).map(str::trim)
+        && url.len() < 2048
+        && !url.contains("--")
+        && !url.contains('>')
+    {
+        out.push_str(&format!("{SOURCE_MARK}{url}-->"));
+    }
+    out.push_str(&doc);
+    Some(out)
+}
+
+/// `R3C2` → (2, 1), 0-based.
+fn r1c1(s: &str) -> Option<(usize, usize)> {
+    let rest = s.trim().strip_prefix(['R', 'r'])?;
+    let (r, c) = rest.split_once(['C', 'c'])?;
+    let (r, c): (usize, usize) = (r.parse().ok()?, c.parse().ok()?);
+    (r >= 1 && c >= 1 && r <= 1_048_576 && c <= 16_384).then(|| (r - 1, c - 1))
+}
+
+/// The marks at the start of `html`: the copied cells' first sheet row and column, and the local
+/// workbook file they came from.
+fn source_marks(html: &str) -> (Option<(usize, usize)>, Option<String>) {
+    let (mut origin, mut file) = (None, None);
+    let mut rest = html;
+    loop {
+        if let Some(r) = rest.strip_prefix(ORIGIN_MARK) {
+            let Some((v, after)) = r.split_once("-->") else { break };
+            origin = r1c1(v);
+            rest = after;
+        } else if let Some(r) = rest.strip_prefix(SOURCE_MARK) {
+            let Some((v, after)) = r.split_once("-->") else { break };
+            file = local_file_of_url(v.trim());
+            rest = after;
+        } else {
+            break;
+        }
+    }
+    (origin, file)
+}
+
+/// A `file:///C:/…` URL's local path (percent-decoded); `None` for any other kind (web, network
+/// share).
+fn local_file_of_url(url: &str) -> Option<String> {
+    let path = url.strip_prefix("file:///").or_else(|| url.strip_prefix("FILE:///"))?;
+    let b = path.as_bytes();
+    let mut bytes = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while let Some(&ch) = b.get(i) {
+        if ch == b'%'
+            && let Some(v) = b.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok())
+        {
+            bytes.push(v);
+            i += 3;
+        } else {
+            bytes.push(ch);
+            i += 1;
+        }
+    }
+    let p = String::from_utf8(bytes).ok()?;
+    let drive = p.as_bytes();
+    let local = drive.len() > 3
+        && drive.first().is_some_and(u8::is_ascii_alphabetic)
+        && drive.get(1) == Some(&b':')
+        && matches!(drive.get(2), Some(b'/' | b'\\'));
+    (local && !p.contains("..") && super::xlsx::is_workbook(&p)).then(|| p.replace('/', "\\"))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1565,7 +1665,9 @@ pub fn to_table(rt: &RichTable, opts: &Options, base: &TableStyle, at: Vec2) -> 
                             inside_v: cell_border(rgt.or(l)),
                             right: cell_border(rgt),
                         },
-                        format: CellFormat::Text,
+                        // Numbers keep the spreadsheet's look (`TableCell::value_format`); a
+                        // formula typed into a pasted cell shows its result.
+                        format: CellFormat::General,
                         precision: 2,
                         merge: false,
                     };
@@ -1657,7 +1759,7 @@ pub fn to_table(rt: &RichTable, opts: &Options, base: &TableStyle, at: Vec2) -> 
             *x = false;
         }
     }
-    let cells: Vec<Vec<TableCell>> = (0..rows)
+    let mut cells: Vec<Vec<TableCell>> = (0..rows)
         .map(|r| {
             (0..cols)
                 .map(|c| {
@@ -1667,20 +1769,32 @@ pub fn to_table(rt: &RichTable, opts: &Options, base: &TableStyle, at: Vec2) -> 
                     }
                     let Some(cell) = rt.cell(r, c) else { return TableCell::default() };
                     let st = rt.style(cell.style);
+                    let raw = cell.raw.as_deref().and_then(|v| v.trim().parse::<f64>().ok());
+                    let value_format = (cell.numeric || cell.formula.is_some() || raw.is_some())
+                        .then(|| cadcraft_doc::ValueFormat::infer(&cell.display, raw))
+                        .flatten()
+                        .map(|(f, _)| f)
+                        .filter(|f| !f.is_plain());
                     TableCell {
                         text: cell_mtext(cell, &st, opts.keep_format, k),
                         merged: span.get(&(r, c)).copied().filter(|s| *s != (1, 1)),
                         style: if opts.keep_format { style } else { String::new() },
-                        formula: None,
+                        formula: cell.formula.as_deref().and_then(|f| relocated(rt, f)),
                         text_height: None,
+                        value_format,
                     }
                 })
                 .collect()
         })
         .collect();
-    let formulas = rt.formulas();
-    if formulas > 0 && rt.source != Source::Xlsx {
-        notes.push(format!("{formulas} formula cells are pasted as their values (the source formulas are not recalculated in CAD)."));
+    let (kept, as_values) = keep_formulas_that_agree(&mut cells, &col_widths, &row_heights, &table_style, rt.formulas());
+    if kept > 0 {
+        notes.push(format!("{kept} formula cells recalculate in CAD when their cells change."));
+    }
+    if as_values > 0 {
+        notes.push(format!(
+            "{as_values} formula cells are pasted as their values (functions, other sheets or cells outside the copy that CAD does not calculate)."
+        ));
     }
     if rt.overflow_merges > 0 {
         notes.push(format!("{} cells whose text ran over empty cells are merged across them.", rt.overflow_merges));
@@ -1703,6 +1817,52 @@ pub fn to_table(rt: &RichTable, opts: &Options, base: &TableStyle, at: Vec2) -> 
         data_link: None,
     };
     Made { table, table_style, text_styles, k, notes }
+}
+
+/// A source formula moved into the table: `None` when the source didn't say where its cells are
+/// on the sheet, or a reference falls outside them.
+fn relocated(rt: &RichTable, f: &str) -> Option<String> {
+    if rt.sheet_rows.len() != rt.rows() || rt.sheet_cols.len() != rt.cols() {
+        return None;
+    }
+    let at = |v: &[usize], x: usize| v.binary_search(&x).ok();
+    crate::cmd::table::formula::relocate(f, |r, c| Some((at(&rt.sheet_rows, r)?, at(&rt.sheet_cols, c)?)))
+}
+
+/// Source formulas moved into the table stay only where CAD calculates what the spreadsheet
+/// showed; the others are pasted as their values (P0 R08: never a made-up result). Returns the
+/// formulas kept and the source formulas pasted as values.
+fn keep_formulas_that_agree(cells: &mut [Vec<TableCell>], cols: &[f64], rows: &[f64], style: &TableStyle, source: usize) -> (usize, usize) {
+    let plain = |s: &str| cadcraft_fonts::plain_mtext(s).trim().to_string();
+    let shown: Vec<Vec<String>> = cells.iter().map(|r| r.iter().map(|c| plain(&c.text)).collect()).collect();
+    let mut settled = false;
+    for _ in 0..4 {
+        if !cells.iter().flatten().any(|c| c.formula.is_some()) {
+            settled = true;
+            break;
+        }
+        let mut t = Table { col_widths: cols.to_vec(), row_heights: rows.to_vec(), cells: cells.to_vec(), ..Table::default() };
+        crate::cmd::table::formula::recalc(&mut t, style);
+        let mut dropped = false;
+        for (r, row) in cells.iter_mut().enumerate() {
+            for (c, cell) in row.iter_mut().enumerate() {
+                let got = t.cells.get(r).and_then(|x| x.get(c)).map(|x| plain(&x.text));
+                if cell.formula.is_some() && got.as_ref() != shown.get(r).and_then(|x| x.get(c)) {
+                    cell.formula = None;
+                    dropped = true;
+                }
+            }
+        }
+        if !dropped {
+            settled = true;
+            break;
+        }
+    }
+    if !settled {
+        cells.iter_mut().flatten().for_each(|c| c.formula = None);
+    }
+    let kept = cells.iter().flatten().filter(|c| c.formula.is_some()).count();
+    (kept, source.saturating_sub(kept))
 }
 
 // ---------------------------------------------------------------------------------------------

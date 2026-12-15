@@ -657,8 +657,10 @@ impl TableStyle {
 
 mod cellstyle;
 mod tablebreak;
+mod valuefmt;
 pub use cellstyle::*;
 pub use tablebreak::*;
+pub use valuefmt::*;
 
 /// A block definition.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

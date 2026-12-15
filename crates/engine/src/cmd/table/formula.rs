@@ -372,6 +372,13 @@ pub fn number_of(text: &str) -> Option<f64> {
     plain.parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| v * scale)
 }
 
+/// A cell's number: its text read with the look the spreadsheet gave it (`1.234,50`), else as a
+/// plain number; formatting codes of a pasted cell are not part of it.
+pub fn cell_number(cell: &cadcraft_doc::TableCell) -> Option<f64> {
+    let plain = if cell.text.contains(['\\', '{']) { cadcraft_fonts::plain_mtext(&cell.text) } else { cell.text.clone() };
+    cell.value_format.as_ref().and_then(|f| f.parse(&plain)).or_else(|| number_of(&plain))
+}
+
 /// The cells `e` reads, as visited ranges; `false` when a range is too large.
 fn refs(e: &Expr, out: &mut Vec<((usize, usize), (usize, usize))>) -> bool {
     match e {
@@ -424,7 +431,7 @@ impl Values<'_> {
             // A formula cell that was not evaluated depends on a cycle.
             return Err(FormulaError::Cycle);
         }
-        Ok(cell.and_then(|x| number_of(&x.text)))
+        Ok(cell.and_then(cell_number))
     }
     fn eval(&self, e: &Expr) -> R<f64> {
         match e {
@@ -623,18 +630,52 @@ pub fn recalc(t: &mut Table, style: &TableStyle) -> bool {
     for (r, c) in cells {
         let cs = style.cell_style(t.cell_style_name(r, c));
         let Some(cell) = t.cells.get_mut(r).and_then(|row| row.get_mut(c)) else { continue };
-        let text = match (done.get(&(r, c)), cs.format) {
-            (_, CellFormat::Text) => cell.formula.clone().unwrap_or_default(),
-            (Some(Ok(v)), _) => cs.format_number(*v),
-            (Some(Err(e)), _) => e.text().to_string(),
-            (None, _) => FormulaError::Cycle.text().to_string(),
+        let shown = match (done.get(&(r, c)), cs.format, &cell.value_format) {
+            (Some(Ok(v)), _, Some(f)) => f.format(*v),
+            (_, CellFormat::Text, None) => cell.formula.clone().unwrap_or_default(),
+            (Some(Ok(v)), _, None) => cs.format_number(*v),
+            (Some(Err(e)), _, _) => e.text().to_string(),
+            (None, _, _) => FormulaError::Cycle.text().to_string(),
         };
+        // A pasted cell keeps its font, colour and size.
+        let text = if cell.text.starts_with('{') { cadcraft_doc::mtext_restyle(&cell.text, &shown) } else { shown };
         if cell.text != text {
             cell.text = text;
             changed = true;
         }
     }
     changed
+}
+
+/// `src` with every cell reference moved by `to` (a spreadsheet's sheet row and column, 0-based,
+/// → the table's): `None` when a reference has no place in the table or `src` can't be read.
+/// `$` markers are kept.
+pub fn relocate(src: &str, to: impl Fn(usize, usize) -> Option<(usize, usize)>) -> Option<String> {
+    let body = src.trim();
+    if body.len() > MAX_FORMULA_LEN {
+        return None;
+    }
+    let toks = tokens(body.strip_prefix('=').unwrap_or(body)).ok()?;
+    let offset = usize::from(body.starts_with('='));
+    let mut out = String::with_capacity(body.len());
+    let mut last = 0;
+    for (tok, span) in toks {
+        let (Tok::Cell(r, c), Some(word)) = (tok, body.get(span.start + offset..span.end + offset)) else { continue };
+        let (nr, nc) = to(r, c)?;
+        out.push_str(body.get(last..span.start + offset)?);
+        if word.starts_with('$') {
+            out.push('$');
+        }
+        out.push_str(&col_name(nc));
+        if word.trim_start_matches('$').contains('$') {
+            out.push('$');
+        }
+        out.push_str(&(nr + 1).to_string());
+        last = span.end + offset;
+    }
+    out.push_str(body.get(last..)?);
+    check(&out).ok()?;
+    Some(out)
 }
 
 /// Which way a row or column insertion/deletion moves references.
@@ -730,6 +771,39 @@ pub fn shift_refs(formula: &str, shift: Shift) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relocating_sheet_references_into_the_table() {
+        // Cells copied from sheet rows 3.. and columns B..: sheet B3 is the table's A1.
+        let to = |r: usize, c: usize| (r >= 2 && c >= 1 && r < 10 && c < 6).then(|| (r - 2, c - 1));
+        assert_eq!(relocate("=SUM(C3:C5)*$D$4+B$3", to).as_deref(), Some("=SUM(B1:B3)*$C$2+A$1"));
+        assert_eq!(relocate("=A1+1", to), None, "outside the copied cells");
+        assert_eq!(relocate("=VLOOKUP(B3,C3:D5,2)", to), None, "not a function CAD evaluates");
+        assert_eq!(relocate("=Sheet2!B3", to), None);
+        assert_eq!(relocate("=2*3", to).as_deref(), Some("=2*3"));
+    }
+
+    #[test]
+    fn recalculated_cells_keep_the_spreadsheets_look() {
+        use cadcraft_doc::{TableCell, ValueFormat};
+        let (vf, _) = ValueFormat::infer("1.234,50", None).unwrap();
+        let cell = |text: &str, formula: Option<&str>| TableCell {
+            text: text.into(),
+            formula: formula.map(str::to_string),
+            value_format: Some(vf.clone()),
+            ..TableCell::default()
+        };
+        let mut t = Table {
+            col_widths: vec![1.0; 3],
+            row_heights: vec![1.0],
+            cells: vec![vec![cell(r"{\fCalibri|b1|i0|c0|p0;1.000,25}", None), cell("2.000,00", None), cell(r"{\c255;0}", Some("=A1+B1"))]],
+            ..Table::default()
+        };
+        let mut style = TableStyle::default();
+        style.set_cell_style(cadcraft_doc::CellStyle { name: "Data".into(), format: CellFormat::Text, ..Default::default() });
+        assert!(recalc(&mut t, &style));
+        assert_eq!(t.cells[0][2].text, r"{\c255;3.000,25}");
+    }
 
     #[test]
     fn names() {

@@ -60,6 +60,12 @@ mod sheet;
 mod spline_opts;
 mod standard;
 mod table;
+pub use table::{preview_cells, set_cells};
+
+/// Whether UbotCAD can calculate a table formula (`=SUM(B2:B5)`); the error code when not.
+pub fn table_formula_check(formula: &str) -> std::result::Result<(), &'static str> {
+    table::formula::check(formula)
+}
 mod tolerance;
 mod trimextend;
 mod txt2mtxt;

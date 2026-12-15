@@ -6360,3 +6360,12 @@ echo	Requires a positive scale factor between 0.000001 and 1000000	Cần hệ s�
 	Cells pasted as a block	Bảng đã dán dạng khối
 	These cells were pasted as a block of lines, fills and texts, so they have no cells to edit. No permission is missing.	Bảng này được dán dạng khối (đường kẻ, mảng màu và chữ) nên không có ô để sửa. Không phải do thiếu quyền.
 	To edit cells: choose Table keeping its formatting in Paste Special, copy the cells in Excel again and paste them.	Muốn sửa được từng ô: trong Dán đặc biệt chọn Bảng giữ định dạng, rồi sao chép lại các ô trong Excel và dán vào.
+	Drawing changed. Reopen the table to edit it.	Bản vẽ đã thay đổi. Mở lại bảng để sửa.
+	{cell}: UbotCAD can't calculate this formula. It calculates Sum, Average, Count, Min, Max, Abs, Round, cell references and + - * / ^.	{cell}: UbotCAD chưa tính được công thức này. UbotCAD tính được SUM, AVERAGE, COUNT, MIN, MAX, ABS, ROUND, tham chiếu ô và + - * / ^.
+	Edit Table	Sửa bảng
+	Linked to {file} · {sheet}!{range}. Save changes the table in this drawing; Refresh replaces it with the workbook's cells.	Đã liên kết với {file} · {sheet}!{range}. Lưu sẽ sửa bảng trong bản vẽ này; Cập nhật sẽ thay bằng các ô của tệp Excel.
+	Type in the cells as in Excel: Enter, Tab and the arrows move, F2 edits, Delete clears. Formulas (=SUM(B2:B5), =B2*C2) recalculate in CAD.	Gõ vào ô như trong Excel: Enter, Tab và phím mũi tên để di chuyển, F2 để sửa, Delete để xoá. Công thức (=SUM(B2:B5), =B2*C2) được tính lại ngay trong CAD.
+	The cells differ from the saved {file}: save it in Excel and paste again to link it. The table is editable here.	Các ô khác với tệp đã lưu {file}: lưu tệp trong Excel rồi dán lại để liên kết. Bảng vẫn sửa được ngay trong CAD.
+echo	{kept} formula cells recalculate in CAD when their cells change.	{kept} ô công thức được tính lại trong CAD khi các ô liên quan thay đổi.
+echo	{as_values} formula cells are pasted as their values (functions, other sheets or cells outside the copy that CAD does not calculate).	{as_values} ô công thức được dán thành giá trị (hàm, sheet khác hoặc ô ngoài vùng sao chép mà CAD chưa tính được).
+	Set Table Cells	Đặt nội dung nhiều ô bảng

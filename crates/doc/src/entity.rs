@@ -491,6 +491,37 @@ pub fn mtext_literal(s: &str) -> String {
     out
 }
 
+/// MTEXT contents showing `plain` with the look `old` had: the formatting codes `old` opens with
+/// (`{\fCalibri|b1|i0|c0|p0;\c255;…}`, a pasted cell's font, colour and size) wrap the new
+/// text, so editing a cell keeps its look. Without such codes: `plain` as a literal.
+pub fn mtext_restyle(old: &str, plain: &str) -> String {
+    let lit = mtext_literal(plain);
+    match mtext_leading_codes(old) {
+        Some(codes) if !lit.is_empty() => format!("{{{codes}{lit}}}"),
+        _ => lit,
+    }
+}
+
+/// The codes a `{…}` group at the start of `s` opens with (font, colour, height, underline …).
+fn mtext_leading_codes(s: &str) -> Option<&str> {
+    let body = s.strip_prefix('{')?;
+    let b = body.as_bytes();
+    let mut i = 0;
+    while b.get(i) == Some(&b'\\') {
+        match b.get(i + 1) {
+            // Codes with an argument up to `;`.
+            Some(b'f' | b'F' | b'c' | b'C' | b'H' | b'h' | b'W' | b'w' | b'Q' | b'q' | b'T' | b't' | b'A' | b'a') => {
+                let end = body.get(i..)?.find(';')?;
+                i += end + 1;
+            }
+            // Switches.
+            Some(b'L' | b'l' | b'O' | b'o' | b'K' | b'k') => i += 2,
+            _ => break,
+        }
+    }
+    (i > 0).then(|| body.get(..i)).flatten()
+}
+
 /// Properties set on one attribute of a block reference (an ATTRIB's layer, colour, linetype and
 /// lineweight), overriding those of its definition.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1064,6 +1095,10 @@ pub struct TableCell {
     /// `None`: its cell style's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_height: Option<f64>,
+    /// How the spreadsheet showed the cell's number (`1.234,50`), so its value reads back and a
+    /// recalculated formula shows the same way; `None`: the cell style's number format.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value_format: Option<crate::ValueFormat>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
