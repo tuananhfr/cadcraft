@@ -5201,6 +5201,13 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	Keep the saved workbook open in ERPCons Sheets. Double-click a linked table to reopen it.	Залиште збережену книгу відкритою в ERPCons Sheets. Двічі клацніть зв’язану таблицю, щоб відкрити її.
 	Linked {target}. Double-click to open Sheets. Shift + double-click for options.	Зв’язано {target}. Двічі клацніть, щоб відкрити Sheets. Для параметрів утримуйте Shift.
 	No unique open workbook match. Double-click to link manually.	Не вдалося визначити діапазон. Двічі клацніть для зв’язування вручну.
+	Linked {target}. Double-click a cell to edit it or open the workbook.	Зв’язано {target}. Двічі клацніть клітинку, щоб змінити її або відкрити книгу.
+	Keep the saved workbook open in ERPCons Sheets. Double-click a linked table cell to edit it or open the workbook.	Тримайте збережену книгу відкритою в ERPCons Sheets. Двічі клацніть клітинку зв’язаної таблиці, щоб змінити її або відкрити книгу.
+	OK changes the cell in this drawing. To recalculate formulas, open the workbook, save it and return to CAD; Refresh replaces the cells with the workbook's.	OK змінює клітинку в цьому кресленні. Щоб перерахувати формули, відкрийте книгу, збережіть її та поверніться до CAD; Оновити замінює клітинки даними книги.
+	Open in ERPCons Office	Відкрити в ERPCons Office
+	Open in Excel Office	Відкрити в Excel Office
+	No program opens .xlsx files on this computer.	На цьому комп’ютері немає програми для файлів .xlsx.
+echo	Requires a positive scale factor between 0.000001 and 1000000	Потрібен додатний коефіцієнт масштабу від 0.000001 до 1000000
 	Giao việc	Призначити завдання
 	Giao việc theo mẫu	Завдання за шаблоном
 	Quay lại	Назад
@@ -5219,3 +5226,6 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	Kết quả	Результат
 	Chỉnh sửa	Редагувати
 	Xác nhận	Підтвердити
+	Cells pasted as a block	Клітинки вставлено як блок
+	These cells were pasted as a block of lines, fills and texts, so they have no cells to edit. No permission is missing.	Ці клітинки вставлено як блок ліній, заливок і тексту, тому редагувати клітинки неможливо. Справа не в дозволах.
+	To edit cells: choose Table keeping its formatting in Paste Special, copy the cells in Excel again and paste them.	Щоб редагувати клітинки: у Спеціальній вставці виберіть таблицю зі збереженим форматуванням, знову скопіюйте клітинки в Excel і вставте їх.

@@ -210,3 +210,65 @@ fn text_without_html_keeps_the_old_paste() {
     let rt = from_clipboard("BẢNG THỐNG KÊ THÉP\t\t\r\nGhi chú\t1,235\t2,469\r\nTiêu đề tràn\t\t\r\n", Some(EXCEL));
     assert_eq!(rt.source, Source::ExcelHtml);
 }
+
+/// PASTECLIP's Scale option sizes a pasted spreadsheet table when it is placed (P0 W03).
+#[test]
+fn paste_scale_option_sizes_the_table() {
+    use crate::Session;
+    use cadcraft_doc::EntityKind;
+    let table =
+        |s: &Session| s.doc().unwrap().model.iter().find_map(|e| if let EntityKind::Table(t) = &e.kind { Some(t.clone()) } else { None }).unwrap();
+    let mut plain = Session::new();
+    assert!(crate::cmd::clipboard::load_sheet_text(&mut plain, "A\tB\r\n1\t2\r\n", None));
+    plain.execute("pasteclip", &serde_json::json!({"at": [0, 0]})).unwrap();
+    let one = table(&plain);
+    let mut s = Session::new();
+    assert!(crate::cmd::clipboard::load_sheet_text(&mut s, "A\tB\r\n1\t2\r\n", None));
+    s.start("pasteclip").unwrap();
+    assert!(s.prompt_text().contains("[Scale]"), "{}", s.prompt_text());
+    s.cmdline("S").unwrap();
+    s.cmdline("0.5").unwrap();
+    s.cmdline("5,5").unwrap();
+    let half = table(&s);
+    assert!(half.insert.xy().near(cadcraft_geom::Vec2::new(5.0, 5.0), 1e-9));
+    assert!((half.text_height - one.text_height * 0.5).abs() < 1e-9);
+    assert!((half.col_widths[0] - one.col_widths[0] * 0.5).abs() < 1e-9);
+    // A bad factor asks again; the paste is not made.
+    let mut bad = Session::new();
+    assert!(crate::cmd::clipboard::load_sheet_text(&mut bad, "A\tB\r\n1\t2\r\n", None));
+    bad.start("pasteclip").unwrap();
+    bad.cmdline("S").unwrap();
+    assert!(bad.cmdline("-2").is_err() || bad.doc().unwrap().model.iter().count() == 0);
+    assert_eq!(bad.doc().unwrap().model.iter().count(), 0);
+}
+
+/// A pasted table plots as vector paths and text, never as a picture, at any scale (P0 W07).
+#[test]
+fn pasted_table_plots_as_vector() {
+    use crate::Session;
+    let mut s = Session::new();
+    let html = r#"<table><tr><td style="background:#9bc2e6;font-size:11pt">Tiến độ</td><td>Tuần 1</td></tr><tr><td>Móng</td><td style="background:#00b050">x</td></tr></table>"#;
+    assert!(crate::cmd::clipboard::load_sheet_text(&mut s, "Tiến độ\tTuần 1\r\nMóng\tx\r\n", Some(html)));
+    s.execute("pasteclip", &serde_json::json!({"at": [0, 0]})).unwrap();
+    s.execute(
+        "scale",
+        &serde_json::json!({"handles": s.doc().unwrap().model.iter().map(|e| e.handle.hex()).collect::<Vec<_>>(), "base": [0, 0], "factor": 0.5}),
+    )
+    .unwrap();
+    let plot = |s: &Session| {
+        let o = cadcraft_io::pdf::PdfOptions { compress: false, ..Default::default() };
+        String::from_utf8_lossy(&cadcraft_io::pdf::pdf(s.doc().unwrap(), &cadcraft_doc::Space::Model, &o).unwrap()).into_owned()
+    };
+    let ops = |t: &str| t.matches(" l\n").count() + t.matches(" l S\n").count() + t.matches(" c\n").count() + t.matches("Tj").count();
+    let with_text = plot(&s);
+    assert!(!with_text.contains("/Subtype /Image"), "no raster image in the plot");
+    assert!(ops(&with_text) > 0, "grid lines are paths");
+    // The cell text is drawn as glyphs or stroked outlines: clearing it removes drawing operators.
+    let h = s.doc().unwrap().model.iter().next().unwrap().handle.hex();
+    for (row, col) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+        s.execute("tabledit", &serde_json::json!({"handle": h, "row": row, "col": col, "text": ""})).unwrap();
+    }
+    let empty = plot(&s);
+    assert!(!empty.contains("/Subtype /Image"));
+    assert!(ops(&with_text) > ops(&empty), "{} vs {}", ops(&with_text), ops(&empty));
+}

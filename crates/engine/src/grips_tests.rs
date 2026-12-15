@@ -269,3 +269,63 @@ fn scaling_or_rotating_a_viewport_frame_keeps_its_scale() {
         assert!((out.width - 100.0 * m.scale_factor()).abs() < 1e-9);
     }
 }
+
+/// UbotCAD P0 Embedded Interoperability (W03, R04): a pasted spreadsheet table and an image scale
+/// from their far corner about the insertion point, aspect kept, text scaled with the grid (it
+/// stays vector), and Undo brings the old size back.
+#[test]
+fn pasted_table_and_image_scale_from_the_corner_grip() {
+    let mut s = Session::new();
+    let html = r#"<table><tr><td style="background:#ffeeaa;font-size:11pt">Hạng mục</td><td>Ngày</td></tr><tr><td>Móng</td><td>12</td></tr></table>"#;
+    assert!(crate::cmd::clipboard::load_sheet_text(&mut s, "Hạng mục\tNgày\r\nMóng\t12\r\n", Some(html)));
+    let t = h(&s.execute("pasteclip", &json!({"at": [10, 20]})).unwrap());
+    let EntityKind::Table(before) = kind(&s, t) else { panic!("table") };
+    let grips = kind(&s, t).grips();
+    assert_eq!(grips.len(), 2, "insertion point and scale corner");
+    let corner = grips[1];
+    let w: f64 = before.col_widths.iter().sum();
+    let hgt: f64 = before.row_heights.iter().sum();
+    assert!(near(corner, 10.0 + w, 20.0 - hgt));
+    // Dragging the corner off the diagonal still scales uniformly: by the projection.
+    let to = v(10.0, 20.0) + (corner - v(10.0, 20.0)) * 2.0 + v(-hgt, -w) * 0.3;
+    s.grip_edit(t, 1, to, GripMode::Stretch).unwrap();
+    let EntityKind::Table(after) = kind(&s, t) else { panic!("table") };
+    assert!(after.insert.xy().near(before.insert.xy(), 1e-9));
+    for (a, b) in after.col_widths.iter().zip(&before.col_widths) {
+        assert!((a - 2.0 * b).abs() < 1e-9);
+    }
+    for (a, b) in after.row_heights.iter().zip(&before.row_heights) {
+        assert!((a - 2.0 * b).abs() < 1e-9);
+    }
+    assert!((after.text_height - 2.0 * before.text_height).abs() < 1e-9);
+    let d = s.doc().unwrap();
+    let (g0, g1) = (cadcraft_render::table_geometry(d, &before), cadcraft_render::table_geometry(d, &after));
+    assert_eq!(g0.texts.len(), g1.texts.len());
+    for (a, b) in g0.texts.iter().zip(&g1.texts) {
+        assert!((b.height - 2.0 * a.height).abs() < 1e-9, "cell text scales with the table");
+    }
+    assert_eq!(g0.lines.len(), g1.lines.len());
+    s.cmdline("U").unwrap();
+    assert_eq!(kind(&s, t), EntityKind::Table(before.clone()));
+    // A degenerate drag (to the insertion point or behind it) changes nothing.
+    assert!(s.grip_edit(t, 1, v(10.0, 20.0), GripMode::Stretch).is_err() || kind(&s, t) == EntityKind::Table(before.clone()));
+    assert!(stretch_grip(&kind(&s, t), 1, v(0.0, 40.0)).is_none());
+    assert!(stretch_grip(&kind(&s, t), 1, v(f64::NAN, 0.0)).is_none());
+    // The insertion grip still moves it.
+    s.grip_edit(t, 0, v(0.0, 0.0), GripMode::Stretch).unwrap();
+    let EntityKind::Table(moved) = kind(&s, t) else { panic!("table") };
+    assert!(near(moved.insert.xy(), 0.0, 0.0));
+    assert_eq!(moved.col_widths, before.col_widths);
+
+    let img = cadcraft_doc::Image {
+        size: v(100.0, 50.0),
+        u: cadcraft_geom::Vec3::new(0.1, 0.0, 0.0),
+        v: cadcraft_geom::Vec3::new(0.0, 0.1, 0.0),
+        ..Default::default()
+    };
+    let k = EntityKind::Image(img);
+    assert_eq!(k.grips().len(), 2);
+    assert!(near(k.grips()[1], 10.0, 5.0));
+    let EntityKind::Image(big) = stretch_grip(&k, 1, v(20.0, 10.0)).unwrap() else { panic!("image") };
+    assert!(near(big.u.xy(), 0.2, 0.0) && near(big.v.xy(), 0.0, 0.2) && near(big.insert.xy(), 0.0, 0.0));
+}

@@ -20,6 +20,8 @@ fn recent() -> Vec<PathBuf> {
     ui["recent"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(PathBuf::from)).collect()
 }
 
+/// A workbook this session linked or ERPCons Sheets lists as recent (the live ERPCons check).
+#[cfg(test)]
 pub fn trusted(app: &CadApp, path: &str) -> bool {
     let p = Path::new(path);
     local(p) && (app.sheet_paths.contains(p) || recent().iter().any(|x| x == p))
@@ -41,9 +43,10 @@ fn local(p: &Path) -> bool {
 fn active_window() -> Option<(String, u32)> {
     use std::{os::windows::process::CommandExt, process::Command};
     // Static script, with no clipboard, drawing or file content in the command.
-    // Only the installed ERPCons executable and its displayed workbook count.
+    // Only the installed ERPCons executable (wherever it is installed) and its displayed
+    // workbook count.
     const SCRIPT: &str = r#"[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
-$exe=Join-Path $env:LOCALAPPDATA 'Programs\ERPCons\Sheets\sheetsErpcons.exe'
+$exe=$env:UBOT_SHEET_EXE
 foreach($app in Get-Process -Name sheetsErpcons -ErrorAction SilentlyContinue){
  if($app.Path -ne $exe -or -not $app.MainWindowTitle){continue}
  $name=($app.MainWindowTitle -split ' — ERPCons Sheets$')[0].Trim()
@@ -52,11 +55,17 @@ foreach($app in Get-Process -Name sheetsErpcons -ErrorAction SilentlyContinue){
  $paths=@([regex]::Matches($line,'"([^"]+)"|[^\s"]+') | ForEach-Object {$_.Value.Trim('"')} | Where-Object {$_ -match '^[A-Za-z]:\\' -and [IO.Path]::GetFileName($_) -eq $name})
  [pscustomobject]@{name=$name;paths=$paths;pid=$app.Id} | ConvertTo-Json -Compress
 }"#;
+    let exe = crate::sheetapp::sheets()?;
     let ps = PathBuf::from(std::env::var_os("SystemRoot")?).join("System32/WindowsPowerShell/v1.0/powershell.exe");
     if !ps.is_absolute() {
         return None;
     }
-    let output = Command::new(ps).args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT]).creation_flags(0x08000000).output().ok()?;
+    let output = Command::new(ps)
+        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .env("UBOT_SHEET_EXE", exe)
+        .creation_flags(0x08000000)
+        .output()
+        .ok()?;
     let text = std::str::from_utf8(&output.stdout).ok()?;
     let mut windows = text.lines().filter(|x| !x.trim().is_empty());
     let row: serde_json::Value = serde_json::from_str(windows.next()?).ok()?;
@@ -169,7 +178,7 @@ pub fn attach(app: &mut CadApp) {
         let target = format!("{} · {}!{}", name, book.sheet, book.range);
         if clipboard::load_linked_range(&mut app.session, path.clone(), book) {
             app.sheet_paths.insert(path.into());
-            app.session.echo(crate::tf!("Linked {target}. Double-click to open Sheets. Shift + double-click for options.", target = target));
+            app.session.echo(crate::tf!("Linked {target}. Double-click a cell to edit it or open the workbook.", target = target));
             return;
         }
     }

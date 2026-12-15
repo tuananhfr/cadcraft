@@ -601,11 +601,19 @@ enum PasteMode {
 struct PasteM {
     mode: PasteMode,
     scale: Option<f64>,
+    /// The user's scale factor (the Scale option), on top of the units' scale.
+    factor: f64,
+    /// The Scale option is asking for the factor.
+    asking_factor: bool,
 }
 
 impl PasteM {
     fn new(mode: PasteMode) -> Self {
-        Self { mode, scale: None }
+        Self { mode, scale: None, factor: 1.0, asking_factor: false }
+    }
+    /// The units' scale times the user's factor.
+    fn total(&self) -> f64 {
+        self.scale.unwrap_or(1.0) * self.factor
     }
 }
 
@@ -641,9 +649,25 @@ impl Interactive for PasteM {
         if self.scale.is_none() {
             return Prompt::new("Clipboard units unknown. Enter unit scale", Accept::NUMBER).default("1");
         }
-        Prompt::new("Specify insertion point", Accept::POINT)
+        if self.asking_factor {
+            return Prompt::new("Specify scale factor", Accept::NUMBER).default(format!("{}", self.factor));
+        }
+        Prompt::new("Specify insertion point", Accept::POINT).kw(&["Scale"])
     }
     fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
+        if self.asking_factor {
+            let f = match &i {
+                Input::Cancel => return Ok(Step::Cancel),
+                Input::Enter => self.factor,
+                Input::Text(text) => super::machines::number(text)
+                    .filter(|n| n.is_finite() && (1e-6..=1e6).contains(n))
+                    .ok_or_else(|| bad("pasteclip", "Requires a positive scale factor between 0.000001 and 1000000"))?,
+                _ => return Ok(Step::Continue),
+            };
+            self.factor = f;
+            self.asking_factor = false;
+            return Ok(Step::Continue);
+        }
         if self.scale.is_none() {
             let scale = match &i {
                 Input::Cancel => return Ok(Step::Cancel),
@@ -661,8 +685,12 @@ impl Interactive for PasteM {
             }
             return Ok(Step::Continue);
         }
-        let scale = self.scale.unwrap_or(1.0);
+        let scale = self.total();
         match i {
+            Input::Keyword(k) if k == "Scale" => {
+                self.asking_factor = true;
+                Ok(Step::Continue)
+            }
             Input::Point(p) if self.mode == PasteMode::Block => {
                 clipboard::paste_block(s, p, scale)?;
                 Ok(Step::Done)
@@ -676,21 +704,16 @@ impl Interactive for PasteM {
         }
     }
     fn drag(&self, s: &Session, c: Vec2) -> Option<crate::prompt::Drag> {
-        if self.mode == PasteMode::Orig || self.scale.is_none() || s.clipboard.is_empty() {
+        if self.mode == PasteMode::Orig || self.scale.is_none() || self.asking_factor || s.clipboard.is_empty() {
             return None;
         }
-        Some(crate::prompt::Drag {
-            handles: Vec::new(),
-            matrix: paste_matrix(s.clipboard_base, c, self.scale.unwrap_or(1.0)),
-            extra: Vec::new(),
-            clipboard: true,
-        })
+        Some(crate::prompt::Drag { handles: Vec::new(), matrix: paste_matrix(s.clipboard_base, c, self.total()), extra: Vec::new(), clipboard: true })
     }
     fn preview(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::EntityKind> {
-        if self.scale.is_none() {
+        if self.scale.is_none() || self.asking_factor {
             return Vec::new();
         }
-        let m = paste_matrix(s.clipboard_base, c, self.scale.unwrap_or(1.0));
+        let m = paste_matrix(s.clipboard_base, c, self.total());
         s.clipboard
             .iter()
             .take(500)

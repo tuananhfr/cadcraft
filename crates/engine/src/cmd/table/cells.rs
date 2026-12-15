@@ -28,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         CommandSpec::new("table.recalc", "Recalculate Table Formulas", run_recalc).params("{handle?} (default: every table) → {changed}"),
         CommandSpec::new("tabledit", "Edit Table Cell", run_tabledit)
-            .params("{handle?, at: [x,y] | row+col, text (=… for a formula)}")
+            .params("{handle?, at: [x,y] | row+col, text (=… for a formula), local?: bool (change a workbook-linked cell in the drawing only; a refresh restores the workbook's value)}")
             .interactive(|_| Ok(Box::new(TableEditM::default()))),
         CommandSpec::new("tableexport", "Export Table", run_export)
             .params("{handle, path? (.csv), separator?: \",\" | \"\\t\"} → {csv, rows, cols, path?}")

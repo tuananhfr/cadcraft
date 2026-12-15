@@ -50,6 +50,7 @@ pub mod pdf_import;
 pub mod perfrec;
 pub mod prsdlg;
 pub mod rtsdlg;
+mod sheetapp;
 mod sheetcell;
 mod sheetlink;
 pub mod sheetpaste;

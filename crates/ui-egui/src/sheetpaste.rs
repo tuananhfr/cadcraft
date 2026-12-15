@@ -49,7 +49,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                 ui.label(RichText::new(crate::tf!("Cells on the clipboard: {rows} rows.", rows = rows)).color(t.text_dim));
             }
             ui.heading(crate::tl!("Paste as"));
-            ui.small(crate::tl!("Keep the saved workbook open in ERPCons Sheets. Double-click a linked table to reopen it."));
+            ui.small(crate::tl!("Keep the saved workbook open in ERPCons Sheets. Double-click a linked table cell to edit it or open the workbook."));
             ui.radio_value(
                 &mut draft.paste_as,
                 PasteAs::Table,

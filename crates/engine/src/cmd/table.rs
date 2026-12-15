@@ -225,6 +225,7 @@ fn cell_at(p: &Value, t: &Table) -> std::result::Result<(usize, usize), String> 
 
 fn run_set(s: &mut Session, p: &Value) -> Result<Value> {
     let text = str_param(p, "text").unwrap_or("").to_string();
+    let local = bool_or(p, "local", false);
     // A formula: the `formula` parameter, or text starting with "=".
     let formula = match str_param(p, "formula") {
         Some(f) => Some(f.trim().to_string()),
@@ -242,7 +243,10 @@ fn run_set(s: &mut Session, p: &Value) -> Result<Value> {
             .find(|&(ar, ac, rs, cs)| r >= ar && r < ar + rs && c >= ac && c < ac + cs)
             .map(|(ar, ac, ..)| (ar, ac))
             .unwrap_or((r, c));
-        if t.data_link.as_ref().is_some_and(|l| r >= l.start_row && super::clipboard::xlsx::is_workbook(&l.path)) {
+        // A linked workbook owns its cells: scripts and agents edit the workbook. The person in
+        // the Edit Table Cell dialog may still change the drawing's copy (`local`), told that a
+        // refresh brings the workbook's value back (P0 Embedded Interoperability R02).
+        if !local && t.data_link.as_ref().is_some_and(|l| r >= l.start_row && super::clipboard::xlsx::is_workbook(&l.path)) {
             return Err("Edit linked cells in Excel Office, then refresh the table.".into());
         }
         if let Some(cell) = t.cells.get_mut(r).and_then(|row| row.get_mut(c)) {

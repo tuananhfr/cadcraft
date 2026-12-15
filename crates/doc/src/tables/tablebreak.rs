@@ -200,13 +200,28 @@ impl Table {
         None
     }
 
-    /// Grip points: the insertion point, then the origin of every further part.
+    /// Grip points: the insertion point, then the origin of every further part; a table in one
+    /// part has its bottom right corner instead, the grip that scales it.
     pub fn grip_points(&self) -> Vec<Vec2> {
         let mut g = vec![self.insert.xy()];
         if self.is_broken() {
             g.extend(self.parts().into_iter().skip(1).map(|p| p.origin));
+        } else if let Some(c) = self.scale_corner() {
+            g.push(c);
         }
         g
+    }
+
+    /// The bottom right corner of a table drawn in one part (its scale grip); `None` for a
+    /// broken or empty table.
+    pub fn scale_corner(&self) -> Option<Vec2> {
+        if self.is_broken() {
+            return None;
+        }
+        let w: f64 = self.col_widths.iter().map(|w| size(*w)).sum();
+        let h: f64 = self.row_heights.iter().map(|h| size(*h)).sum();
+        let c = self.insert.xy() + Vec2::new(w, -h);
+        (w > 0.0 && h > 0.0 && c.is_finite()).then_some(c)
     }
 }
 

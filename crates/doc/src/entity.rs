@@ -1004,6 +1004,17 @@ pub struct Image {
     #[serde(default)]
     pub resolution_units: u8,
 }
+impl Image {
+    /// The image's corner opposite its insertion point (the grip that scales it); `None` while a
+    /// clip boundary shows part of it.
+    pub fn scale_corner(&self) -> Option<Vec2> {
+        if self.clipping && !self.clip.is_empty() {
+            return None;
+        }
+        let c = self.insert.xy() + self.u.xy() * self.size.x + self.v.xy() * self.size.y;
+        (c.is_finite() && c.dist(self.insert.xy()) > 1e-9).then_some(c)
+    }
+}
 fn image_display() -> u16 {
     7
 }
@@ -1575,7 +1586,7 @@ impl EntityKind {
                 let h = Vec2::new(v.width / 2.0, v.height / 2.0);
                 Bounds2::new(c - h, c + h).corners().to_vec()
             }
-            EntityKind::Image(i) => vec![i.insert.xy()],
+            EntityKind::Image(i) => std::iter::once(i.insert.xy()).chain(i.scale_corner()).collect(),
             EntityKind::Wipeout(w) => w.boundary.clone(),
             EntityKind::Table(t) => vec![t.insert.xy()],
             EntityKind::Tolerance(t) => vec![t.insert.xy()],
