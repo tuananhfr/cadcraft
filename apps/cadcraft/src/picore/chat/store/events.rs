@@ -11,7 +11,23 @@ use super::super::errors;
 use super::super::frames::{self, Failure, Incoming};
 use super::conversation::{Chat, Entry};
 use super::forms::FORMS_UNSUPPORTED;
-use super::{Asked, Store};
+use super::{Asked, Store, TASK_FORM_UNSUPPORTED};
+
+/// pi-core's answer to a method it does not have (`Unknown method: …`, code `not_found`).
+fn unknown_method(failure: &Failure) -> bool {
+    matches!(failure.code.as_str(), "unknown_method" | "method_not_found")
+        || (failure.code == "not_found" && failure.message.to_ascii_lowercase().starts_with("unknown method"))
+}
+
+/// What the task form shows for pi-core's refusal: a gateway that predates the form answers
+/// `not_found` (an unknown method, or an action without a task); its own Vietnamese reasons are kept.
+fn task_form_failure(failure: &Failure) -> String {
+    if matches!(failure.code.as_str(), "not_found" | "unknown_method" | "method_not_found") {
+        TASK_FORM_UNSUPPORTED.to_owned()
+    } else {
+        failure.shown()
+    }
+}
 
 impl Store {
     pub fn on_frame(&mut self, frame: Incoming) {
@@ -69,6 +85,7 @@ impl Store {
                 self.projects = ProjectChoice { loaded: true, ..ProjectChoice::default() };
             }
             (Asked::History { generation, refresh }, Ok(payload)) => {
+                let tasks_unsupported = self.tasks_unsupported;
                 let Some(chat) = self.chat_of(generation) else { return };
                 if refresh {
                     chat.reloading = false;
@@ -80,6 +97,9 @@ impl Store {
                 let history = frames::history(&payload);
                 let has_tasks = history.entries.iter().any(|entry| matches!(entry,Entry::Tool{name,..} if name=="assign_task"));
                 let task_chat = chat.id.clone();
+                // Tasks made from the form leave no `assign_task` in the history: they are asked for on
+                // opening (or reloading) the chat, and after a run while the chat shows cards.
+                let quiet_tasks = !tasks_unsupported && (!refresh || !chat.task_cards.is_empty());
                 chat.entries = history.entries;
                 chat.keep_live_checks();
                 chat.approvals = history.approvals;
@@ -89,11 +109,12 @@ impl Store {
                 if !refresh && let Some(id) = chat.id.clone() {
                     self.ask(Asked::Attach { generation }, "sessions.attach", json!({"sessionId": id}));
                 }
-                if has_tasks
+                if (has_tasks || quiet_tasks)
                     && let Some(id) = task_chat
-                    && !self.asked.values().any(|a| matches!(a,Asked::Tasks(g) if *g==generation))
+                    && !self.asked.values().any(|a| matches!(a, Asked::Tasks(g) | Asked::TasksQuiet(g) if *g == generation))
                 {
-                    self.ask(Asked::Tasks(generation), "sessions.cadTasks", json!({"sessionId":id,"action":"list"}));
+                    let asked = if has_tasks { Asked::Tasks(generation) } else { Asked::TasksQuiet(generation) };
+                    self.ask(asked, "sessions.cadTasks", json!({"sessionId":id,"action":"list"}));
                 }
                 // The ended run's answer is in place: a message that waited for it follows.
                 if refresh {
@@ -254,6 +275,45 @@ impl Store {
                 {
                     chat.task_cards = cards.clone();
                     chat.error = None;
+                }
+            }
+            (Asked::TasksQuiet(generation), Ok(payload)) => {
+                if let Some(chat) = self.chat_of(generation)
+                    && let Some(cards) = payload.get("tasks").and_then(Value::as_array)
+                {
+                    chat.task_cards = cards.clone();
+                }
+            }
+            // A gateway without task cards stops being asked until the next connection; a chat that
+            // has none to show says nothing.
+            (Asked::TasksQuiet(_), Err(failure)) => {
+                log::debug!("pi-core CAD tasks: {} ({})", failure.message, failure.code);
+                if unknown_method(&failure) {
+                    self.tasks_unsupported = true;
+                }
+            }
+            (Asked::TaskCatalog(generation), outcome) => {
+                let Some(chat) = self.chat_of(generation) else { return };
+                match outcome.map(|payload| payload.get("catalog").and_then(Value::as_array).cloned()) {
+                    Ok(Some(catalog)) => {
+                        chat.task_catalog = Some(catalog);
+                        chat.task_form_error = None;
+                    }
+                    // A gateway that predates the action answers as for a task it does not know.
+                    Ok(None) => chat.task_form_error = Some(TASK_FORM_UNSUPPORTED.to_owned()),
+                    Err(failure) => chat.task_form_error = Some(task_form_failure(&failure)),
+                }
+            }
+            (Asked::TaskCreate(generation), outcome) => {
+                let Some(chat) = self.chat_of(generation) else { return };
+                match outcome.map(|payload| payload.get("tasks").and_then(Value::as_array).cloned()) {
+                    Ok(Some(cards)) => {
+                        chat.task_cards = cards;
+                        chat.task_form_error = None;
+                    }
+                    Ok(None) => chat.task_form_error = Some(TASK_FORM_UNSUPPORTED.to_owned()),
+                    // The catalog answered, so this gateway has the form: its refusal is about this task or chat.
+                    Err(failure) => chat.task_form_error = Some(failure.shown()),
                 }
             }
             (Asked::Tasks(generation), Err(failure)) => {

@@ -25,6 +25,16 @@ pub trait AssistantHost {
         (Vec::new(), false)
     }
     fn task_action(&self, _payload: Value) {}
+    /// "Giao việc theo mẫu" of the chat in view: the templates (`None` until pi-core answers), whether
+    /// the catalog or a new task is in flight, and the last request's error, in Vietnamese.
+    fn task_catalog(&self) -> (Option<Vec<Value>>, bool, Option<String>) {
+        (None, false, None)
+    }
+    /// Asks for the templates again (the form opened).
+    fn load_task_catalog(&self) {}
+    /// Makes a task from template `catalog_id` with the user's `request` (may be empty) and field
+    /// `values` (`{key: value}`); its card joins [`Self::task_cards`] when pi-core answers.
+    fn create_task(&self, _catalog_id: &str, _request: &str, _values: Value) {}
     /// Opens chat `id` (its history, then its live run), or a new empty chat with `None`, on the tab in view.
     fn open_chat(&self, id: Option<&str>);
     /// Sends `text` in the chat of the tab in view, starting a new chat when it has none; mid-run it

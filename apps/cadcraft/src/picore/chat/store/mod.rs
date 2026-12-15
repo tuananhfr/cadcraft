@@ -25,6 +25,12 @@ pub use conversation::Entry;
 pub use list::TabRef;
 
 pub const OFFLINE: &str = "Mất kết nối pi-core.";
+/// A gateway without the actions `catalog`/`create` of `sessions.cadTasks`.
+pub const TASK_FORM_UNSUPPORTED: &str = "Máy chủ PI chưa hỗ trợ giao việc theo mẫu.";
+pub const TASK_FORM_NO_CHAT: &str = "Hãy gửi một tin nhắn để bắt đầu cuộc trò chuyện trước khi giao việc.";
+const TASK_FORM_NO_TAB: &str = "Hãy mở bản vẽ của cuộc trò chuyện trước khi giao việc.";
+const TASK_FORM_READ_ONLY: &str = "Không giao việc được trong cuộc trò chuyện này.";
+const TASK_FORM_BUSY: &str = "Phiếu đang được cập nhật. Thử lại sau giây lát.";
 /// How old the agent list may be when the panel opens before `agents.cad` is asked again.
 const AGENTS_FRESH: Duration = Duration::from_secs(60);
 
@@ -53,7 +59,15 @@ enum Asked {
     Upload(u64),
     /// `forms.submit` of the form card with this instance id.
     Form(String),
+    /// `sessions.cadTasks` of the chat with this generation: a card action or a list its history called for.
     Tasks(u64),
+    /// `sessions.cadTasks` list asked on opening a chat whose history names no `assign_task`, for
+    /// tasks made from the form: a gateway that refuses it says nothing.
+    TasksQuiet(u64),
+    /// `sessions.cadTasks` action `catalog` ("Giao việc theo mẫu") of the chat with this generation.
+    TaskCatalog(u64),
+    /// `sessions.cadTasks` action `create` of the chat with this generation.
+    TaskCreate(u64),
     Renamed,
     /// `sessions.delete` of the chat with this id.
     Deleted(String),
@@ -127,6 +141,8 @@ pub struct Store {
     listed: bool,
     /// The gateway on this connection predates `drafts.save`.
     save_unsupported: bool,
+    /// The gateway on this connection predates `sessions.cadTasks`: no task list is asked until the next connection.
+    tasks_unsupported: bool,
 }
 
 impl Store {
@@ -164,6 +180,7 @@ impl Store {
             search_results: None,
             listed: false,
             save_unsupported: false,
+            tasks_unsupported: false,
         }
     }
 
@@ -179,14 +196,19 @@ impl Store {
         self.asked.insert(id, asked);
     }
 
+    /// A card action, a list or a task made from the form is in flight for the chat with `generation`.
+    fn tasks_busy(&self, generation: u64) -> bool {
+        self.asked.values().any(|a| matches!(a, Asked::Tasks(g) | Asked::TasksQuiet(g) | Asked::TaskCreate(g) if *g == generation))
+    }
+
     pub fn task_cards(&self) -> (Vec<Value>, bool) {
         let Some(chat) = self.in_view() else { return (Vec::new(), false) };
-        (chat.task_cards.clone(), self.asked.values().any(|a| matches!(a,Asked::Tasks(g) if *g==chat.generation)))
+        (chat.task_cards.clone(), self.tasks_busy(chat.generation))
     }
 
     pub fn task_action(&mut self, mut payload: Value) {
         let Some(chat) = self.in_view() else { return };
-        if !self.online() || self.asked.values().any(|a| matches!(a,Asked::Tasks(g) if *g==chat.generation)) {
+        if !self.online() || self.tasks_busy(chat.generation) {
             return;
         }
         let Some(id) = chat.id.clone() else { return };
@@ -197,6 +219,80 @@ impl Store {
             params.insert("cadTab".into(), tab.cad_tab());
         }
         self.ask(Asked::Tasks(generation), "sessions.cadTasks", payload);
+    }
+
+    /// "Giao việc theo mẫu" of the chat in view: the templates (`None` until pi-core answers),
+    /// whether the catalog or a new task is in flight, and what went wrong last.
+    pub fn task_catalog(&self) -> (Option<Vec<Value>>, bool, Option<String>) {
+        let Some(chat) = self.in_view() else { return (None, false, None) };
+        let loading = self.asked.values().any(|a| matches!(a, Asked::TaskCatalog(g) | Asked::TaskCreate(g) if *g == chat.generation));
+        (chat.task_catalog.clone(), loading, chat.task_form_error.clone())
+    }
+
+    /// The chat in view's generation and session id, for the form's requests; otherwise the reason
+    /// it cannot ask now goes where the form shows it.
+    fn task_form_chat(&mut self) -> Option<(u64, String)> {
+        let online = self.online();
+        let slot = self.slot();
+        let read_only = self.chats.get(&slot).is_some_and(|chat| self.read_only(slot, chat).is_some());
+        let chat = self.chats.get_mut(&slot)?;
+        let refused = if !online {
+            Some(OFFLINE)
+        } else if chat.id.is_none() {
+            // pi-core has no request that opens a chat: the first message (`agent.run`) does.
+            Some(TASK_FORM_NO_CHAT)
+        } else if read_only {
+            Some(TASK_FORM_READ_ONLY)
+        } else {
+            None
+        };
+        if let Some(why) = refused {
+            chat.task_form_error = Some(why.to_owned());
+            return None;
+        }
+        Some((chat.generation, chat.id.clone()?))
+    }
+
+    /// Asks pi-core for the templates the user can assign in the chat in view.
+    pub fn load_task_catalog(&mut self) {
+        let Some((generation, id)) = self.task_form_chat() else { return };
+        if self.asked.values().any(|a| matches!(a, Asked::TaskCatalog(g) if *g == generation)) {
+            return;
+        }
+        if let Some(chat) = self.chat_of(generation) {
+            chat.task_form_error = None;
+        }
+        let mut params = json!({"sessionId": id, "action": "catalog"});
+        // TSK-0179's fixed field names the drawing of this tab.
+        if let Some(tab) = self.view.as_ref() {
+            params["cadTab"] = tab.cad_tab();
+        }
+        self.ask(Asked::TaskCatalog(generation), "sessions.cadTasks", params);
+    }
+
+    /// Makes a task from template `catalog_id` in the chat in view, with the drawing tab in view
+    /// (pi-core checks it is the chat's drawing); its answer replaces the chat's task cards.
+    pub fn create_task(&mut self, catalog_id: &str, request: &str, values: Value) {
+        let Some((generation, id)) = self.task_form_chat() else { return };
+        // pi-core makes a CAD task only for the chat's drawing open in the tab in view.
+        let Some(cad_tab) = self.view.as_ref().map(TabRef::cad_tab) else {
+            if let Some(chat) = self.chat_of(generation) {
+                chat.task_form_error = Some(TASK_FORM_NO_TAB.to_owned());
+            }
+            return;
+        };
+        if self.tasks_busy(generation) {
+            if let Some(chat) = self.chat_of(generation) {
+                chat.task_form_error = Some(TASK_FORM_BUSY.to_owned());
+            }
+            return;
+        }
+        if let Some(chat) = self.chat_of(generation) {
+            chat.task_form_error = None;
+        }
+        let params =
+            json!({"sessionId": id, "action": "create", "catalogId": catalog_id, "request": request.trim(), "values": values, "cadTab": cad_tab});
+        self.ask(Asked::TaskCreate(generation), "sessions.cadTasks", params);
     }
 
     fn online(&self) -> bool {
@@ -232,7 +328,7 @@ impl Store {
         self.fail_in_flight();
     }
 
-    /// Uploads and form answers whose answer went with the connection.
+    /// Uploads, form answers and task form requests whose answer went with the connection.
     fn fail_in_flight(&mut self) {
         let tus = &self.tus;
         for (_, upload) in self.uploads.iter_mut().filter(|(key, _)| !tus.contains(key)) {
@@ -244,6 +340,11 @@ impl Store {
             if *state == FormState::Sending {
                 *state = FormState::Failed(OFFLINE.to_owned());
             }
+        }
+        let task_forms: Vec<u64> =
+            self.asked.values().filter_map(|a| if let Asked::TaskCatalog(g) | Asked::TaskCreate(g) = a { Some(*g) } else { None }).collect();
+        for chat in self.chats.values_mut().filter(|chat| task_forms.contains(&chat.generation)) {
+            chat.task_form_error = Some(OFFLINE.to_owned());
         }
     }
 
@@ -259,6 +360,7 @@ impl Store {
         self.ask_agents(Instant::now());
         self.ask(Asked::Projects, "projects.cad", json!({}));
         self.save_unsupported = false;
+        self.tasks_unsupported = false;
         let mut reload = Vec::new();
         for chat in self.chats.values_mut() {
             chat.saving = false;

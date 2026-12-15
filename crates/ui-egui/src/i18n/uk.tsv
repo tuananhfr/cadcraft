@@ -5208,3 +5208,22 @@ echo	Không chọn được block mẫu, bạn có muốn chọn lại	Блок-
 	Open in Excel Office	Відкрити в Excel Office
 	No program opens .xlsx files on this computer.	На цьому комп’ютері немає програми для файлів .xlsx.
 echo	Requires a positive scale factor between 0.000001 and 1000000	Потрібен додатний коефіцієнт масштабу від 0.000001 до 1000000
+	Giao việc	Призначити завдання
+	Giao việc theo mẫu	Завдання за шаблоном
+	Hãy gửi một tin nhắn để bắt đầu cuộc trò chuyện trước khi giao việc.	Надішліть повідомлення, щоб почати розмову, перш ніж призначати завдання.
+	Quay lại	Назад
+	Đầu ra: {output}	Результат: {output}
+	Mô tả yêu cầu	Опис запиту
+	Tạo phiếu	Створити завдання
+	Hủy	Скасувати
+	Máy chủ PI chưa hỗ trợ giao việc theo mẫu.	Сервер PI ще не підтримує завдання за шаблоном.
+	Chưa có mẫu giao việc nào bạn dùng được trong ứng dụng này.	У цьому застосунку немає доступних вам шаблонів завдань.
+	Tìm mẫu…	Шукати шаблон…
+	Không có mẫu nào khớp.	Немає відповідних шаблонів.
+	Bắt đầu	Почати
+	Cập nhật	Оновити
+	Lưu thay đổi	Зберегти зміни
+	Hủy sửa	Скасувати редагування
+	Kết quả	Результат
+	Chỉnh sửa	Редагувати
+	Xác nhận	Підтвердити

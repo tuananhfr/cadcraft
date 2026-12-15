@@ -60,6 +60,10 @@ pub(super) struct Chat {
     pub(super) running: bool,
     pub(super) approvals: Vec<Approval>,
     pub(super) task_cards: Vec<Value>,
+    /// "Giao việc theo mẫu": the templates pi-core offered, once it has answered.
+    pub(super) task_catalog: Option<Vec<Value>>,
+    /// Why the form's last request failed, shown in the form.
+    pub(super) task_form_error: Option<String>,
     pub(super) loading: bool,
     pub(super) error: Option<String>,
     /// A new chat's first run is in flight: until it returns the session id, more texts wait.

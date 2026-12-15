@@ -500,6 +500,18 @@ impl AssistantHost for DesktopAssistant {
         self.with_store((), |store| store.task_action(payload));
     }
 
+    fn task_catalog(&self) -> (Option<Vec<serde_json::Value>>, bool, Option<String>) {
+        self.inner.try_borrow().map(|inner| inner.store.task_catalog()).unwrap_or_default()
+    }
+
+    fn load_task_catalog(&self) {
+        self.with_store((), Store::load_task_catalog);
+    }
+
+    fn create_task(&self, catalog_id: &str, request: &str, values: serde_json::Value) {
+        self.with_store((), |store| store.create_task(catalog_id, request, values));
+    }
+
     fn approve(&self, approval_id: &str, decision: ApprovalDecision) {
         self.with_store((), |store| store.approve(approval_id, decision));
     }

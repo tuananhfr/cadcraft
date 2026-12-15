@@ -6338,3 +6338,22 @@ echo	Chỉ tự động vẽ tối đa đai 5 nhánh, nhiều hơn phải triể
 	Open in Excel Office	Mở bằng Excel Office
 	No program opens .xlsx files on this computer.	Máy này chưa có chương trình mở tệp .xlsx.
 echo	Requires a positive scale factor between 0.000001 and 1000000	Cần hệ số tỉ lệ dương trong khoảng 0.000001 đến 1000000
+	Giao việc	Giao việc
+	Giao việc theo mẫu	Giao việc theo mẫu
+	Hãy gửi một tin nhắn để bắt đầu cuộc trò chuyện trước khi giao việc.	Hãy gửi một tin nhắn để bắt đầu cuộc trò chuyện trước khi giao việc.
+	Quay lại	Quay lại
+	Đầu ra: {output}	Đầu ra: {output}
+	Mô tả yêu cầu	Mô tả yêu cầu
+	Tạo phiếu	Tạo phiếu
+	Hủy	Hủy
+	Máy chủ PI chưa hỗ trợ giao việc theo mẫu.	Máy chủ PI chưa hỗ trợ giao việc theo mẫu.
+	Chưa có mẫu giao việc nào bạn dùng được trong ứng dụng này.	Chưa có mẫu giao việc nào bạn dùng được trong ứng dụng này.
+	Tìm mẫu…	Tìm mẫu…
+	Không có mẫu nào khớp.	Không có mẫu nào khớp.
+	Bắt đầu	Bắt đầu
+	Cập nhật	Cập nhật
+	Lưu thay đổi	Lưu thay đổi
+	Hủy sửa	Hủy sửa
+	Kết quả	Kết quả
+	Chỉnh sửa	Chỉnh sửa
+	Xác nhận	Xác nhận

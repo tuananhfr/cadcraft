@@ -23,6 +23,7 @@ use crate::docking::Panel;
 use crate::{CadApp, FileKind};
 
 mod task_card;
+mod task_form;
 
 pub const COMMAND: &str = "ui.panel.assistant";
 
@@ -52,6 +53,8 @@ pub struct State {
     /// A file from the chat just saved where the user chose; the app's card offers to open it.
     saved_path: Option<String>,
     tasks: task_card::TaskCards,
+    /// "Giao việc theo mẫu", open in place of the chat.
+    task_form: task_form::TaskForm,
     /// What is typed for the next message, on [`Self::draft_tab`].
     draft: String,
     /// The tab (`DocState::uid`, `None` with no drawing open) `draft` belongs to; `None` before the first frame.
@@ -446,8 +449,9 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     let read_only = current.as_ref().and_then(|chat| chat.read_only.clone());
     let can_send = can_send(link, &agents);
     let drawing = app.session.state().ok().map(|st| st.title.clone());
+    let writable = link == ChatLink::Online && read_only.is_none();
     egui::Panel::top("assistant-header").resizable(false).frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| {
-        header(ui, &mut state, host.as_ref(), &agents, &chats, current.as_ref(), drawing.as_deref());
+        header(ui, &mut state, host.as_ref(), &agents, &chats, current.as_ref(), drawing.as_deref(), writable);
         banners(ui, host.as_ref(), link, &agents);
         waiting_banner(ui, app);
     });
@@ -460,7 +464,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     });
     let mut reviewed = None;
     let mut checked = None;
-    let writable = link == ChatLink::Online && read_only.is_none();
+    let open_chat = current.as_ref().and_then(|chat| chat.id.clone());
     egui::CentralPanel::default_margins().frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| {
         if state.show_chats {
             egui::ScrollArea::vertical().id_salt("assistant-chats").auto_shrink([false, false]).show(ui, |ui| {
@@ -469,6 +473,13 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                     host.open_chat(Some(&id));
                     state.show_chats = false;
                 }
+            });
+            return;
+        }
+        if state.task_form.is_open(open_chat.as_deref()) {
+            egui::ScrollArea::vertical().id_salt("assistant-task-form").auto_shrink([false, false]).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                state.task_form.show(ui, host.as_ref(), writable);
             });
             return;
         }
@@ -514,6 +525,7 @@ fn header(
     chats: &[ChatSummary],
     current: Option<&Conversation>,
     drawing: Option<&str>,
+    writable: bool,
 ) {
     let named = match drawing {
         Some(title) => crate::tf!("Bản vẽ: {title}", title = title),
@@ -526,12 +538,15 @@ fn header(
             // Chats begun elsewhere (another window, the web) since the list was last asked.
             if state.show_chats {
                 host.reload_chats();
+                state.task_form.close();
             }
         }
         if ui.button(crate::tl!("Chat mới")).clicked() {
             host.open_chat(None);
             state.show_chats = false;
+            state.task_form.close();
         }
+        task_form_button(ui, state, host, current, writable);
         if agents.shows_picker() {
             let selected = agents.selected.as_ref().and_then(|id| agents.agents.iter().find(|agent| &agent.id == id));
             let shown = selected.map_or(String::new(), |agent| agent.name.clone());
@@ -579,6 +594,21 @@ fn header(
         && let Some(chat) = open
     {
         ui.add(egui::Label::new(RichText::new(chat_list::title(chat)).strong()).truncate());
+    }
+}
+
+/// "Giao việc": opens the task form for the open chat. pi-core has no request that opens a chat (its
+/// first message does): in a new chat the form only asks for that message first.
+fn task_form_button(ui: &mut egui::Ui, state: &mut State, host: &dyn AssistantHost, current: Option<&Conversation>, writable: bool) {
+    let chat = current.and_then(|chat| chat.id.as_deref());
+    let open = state.task_form.is_open(chat);
+    if ui.add_enabled(writable, egui::Button::selectable(open, crate::tl!("Giao việc"))).clicked() {
+        if open {
+            state.task_form.close();
+        } else {
+            state.show_chats = false;
+            state.task_form.open(host, chat);
+        }
     }
 }
 

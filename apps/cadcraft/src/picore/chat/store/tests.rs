@@ -386,3 +386,186 @@ fn a_checked_file_is_not_fetched_again_when_the_history_or_the_connection_comes_
     store.retry_file("f1");
     assert!(frames_of(&mut store, "files.read").is_empty(), "only a failure is retried");
 }
+
+fn refuse(store: &mut Store, request: &Value, code: &str, message: &str) {
+    let failure = super::super::frames::Failure { code: code.into(), message: message.into(), url: None };
+    store.on_frame(Incoming::Res { id: request["id"].as_str().unwrap().to_owned(), outcome: Err(failure) });
+}
+
+/// Chat `s1` open on tab 3, its history (with no `assign_task`) read and its quiet task list answered empty.
+fn task_form_chat() -> Store {
+    let mut store = online();
+    store.set_view(Some(tab(3)));
+    store.open_chat(Some("s1"));
+    let history = frames_of(&mut store, "sessions.history").remove(0);
+    reply(&mut store, &history, json!({"sessionKey": "web:u:s1", "approvals": [], "messages": []}));
+    let list = frames_of(&mut store, "sessions.cadTasks").remove(0);
+    assert_eq!(list["params"], json!({"sessionId": "s1", "action": "list"}));
+    reply(&mut store, &list, json!({"tasks": []}));
+    store
+}
+
+#[test]
+fn the_task_form_asks_for_the_catalog_of_the_chat_in_view() {
+    let mut store = task_form_chat();
+    store.load_task_catalog();
+    let asked = frames_of(&mut store, "sessions.cadTasks");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(
+        asked[0]["params"],
+        json!({"sessionId": "s1", "action": "catalog", "cadTab": {"id": "3", "key": format!("{:032x}", 3), "title": "Tầng 3"}})
+    );
+    assert_eq!(store.task_catalog(), (None, true, None));
+    store.load_task_catalog();
+    assert!(frames_of(&mut store, "sessions.cadTasks").is_empty(), "one catalog request at a time");
+    let template = json!({"id": "TSK-0179", "title": "Kiểm tra", "output": "Báo cáo", "criteria": "",
+        "fields": [{"key": "pih_0179_1", "label": "Bản vẽ", "fixed": true, "value": "Tầng 3"}]});
+    reply(&mut store, &asked[0], json!({"catalog": [template.clone()]}));
+    assert_eq!(store.task_catalog(), (Some(vec![template]), false, None));
+}
+
+#[test]
+fn an_old_pi_core_without_the_catalog_says_so_in_the_form() {
+    let mut store = task_form_chat();
+    store.load_task_catalog();
+    let asked = frames_of(&mut store, "sessions.cadTasks").remove(0);
+    refuse(&mut store, &asked, "not_found", "Session not found");
+    assert_eq!(store.task_catalog(), (None, false, Some(super::TASK_FORM_UNSUPPORTED.to_owned())));
+    assert_eq!(store.current(&HashMap::new()).unwrap().error, None, "nothing in the chat itself");
+}
+
+#[test]
+fn create_sends_the_template_values_session_and_tab_and_its_answer_shows_the_card() {
+    let mut store = task_form_chat();
+    store.create_task("TSK-0120", " Kiểm tra tầng 3 ", json!({"pih_0120_1": "Tầng 3"}));
+    let asked = frames_of(&mut store, "sessions.cadTasks");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(
+        asked[0]["params"],
+        json!({"sessionId": "s1", "action": "create", "catalogId": "TSK-0120", "request": "Kiểm tra tầng 3",
+            "values": {"pih_0120_1": "Tầng 3"}, "cadTab": {"id": "3", "key": format!("{:032x}", 3), "title": "Tầng 3"}})
+    );
+    assert!(store.task_catalog().1, "the form waits");
+    assert!(store.task_cards().1, "the cards wait too");
+    store.task_action(json!({"action": "list"}));
+    assert!(frames_of(&mut store, "sessions.cadTasks").is_empty(), "no card action meanwhile");
+    let card = json!({"id": "t1", "revision": 1, "state": "NEW", "title": "TSK-0120 · Kiểm tra"});
+    reply(&mut store, &asked[0], json!({"tasks": [card.clone()]}));
+    assert_eq!(store.task_cards(), (vec![card], false));
+    assert_eq!(store.task_catalog(), (None, false, None));
+}
+
+#[test]
+fn a_refused_create_keeps_the_catalog_and_shows_why() {
+    let mut store = task_form_chat();
+    store.load_task_catalog();
+    let catalog = frames_of(&mut store, "sessions.cadTasks").remove(0);
+    reply(&mut store, &catalog, json!({"catalog": [{"id": "TSK-0120", "title": "Kiểm tra", "fields": []}]}));
+    store.create_task("TSK-0120", "", json!({}));
+    let create = frames_of(&mut store, "sessions.cadTasks").remove(0);
+    refuse(&mut store, &create, "bad_request", "Hãy mở đúng bản vẽ của phiếu.");
+    let (kept, loading, error) = store.task_catalog();
+    assert_eq!(kept.map(|catalog| catalog.len()), Some(1));
+    assert!(!loading);
+    assert_eq!(error.as_deref(), Some("Hãy mở đúng bản vẽ của phiếu."));
+    assert!(store.task_cards().0.is_empty());
+}
+
+#[test]
+fn a_new_chat_without_a_session_asks_nothing_and_says_to_send_first() {
+    let mut store = online();
+    store.set_view(Some(tab(1)));
+    store.open_chat(None);
+    store.take_outbox();
+    store.load_task_catalog();
+    store.create_task("TSK-0120", "", json!({}));
+    assert!(asked_methods(&mut store).is_empty(), "no session to ask about, and no message sent for the user");
+    let (catalog, loading, error) = store.task_catalog();
+    assert_eq!((catalog, loading), (None, false));
+    assert_eq!(error.as_deref(), Some(super::TASK_FORM_NO_CHAT));
+}
+
+#[test]
+fn offline_the_task_form_sends_nothing_and_a_lost_request_fails() {
+    let mut store = task_form_chat();
+    store.load_task_catalog();
+    store.take_outbox();
+    store.lost();
+    assert_eq!(store.task_catalog().2.as_deref(), Some(super::OFFLINE));
+    store.create_task("TSK-0120", "", json!({}));
+    assert!(frames_of(&mut store, "sessions.cadTasks").is_empty());
+}
+
+#[test]
+fn the_quiet_task_list_of_an_old_pi_core_shows_no_error() {
+    let mut store = online();
+    store.open_chat(Some("s1"));
+    let history = frames_of(&mut store, "sessions.history").remove(0);
+    reply(&mut store, &history, json!({"sessionKey": "web:u:s1", "approvals": [], "messages": []}));
+    let list = frames_of(&mut store, "sessions.cadTasks").remove(0);
+    refuse(&mut store, &list, "not_found", "Unknown method: sessions.cadTasks");
+    assert_eq!(store.current(&HashMap::new()).unwrap().error, None);
+    assert_eq!(store.task_cards(), (Vec::new(), false));
+}
+
+#[test]
+fn create_needs_the_drawing_tab() {
+    let mut store = online();
+    store.open_chat(Some("s1"));
+    store.take_outbox();
+    store.create_task("TSK-0120", "", json!({}));
+    assert!(frames_of(&mut store, "sessions.cadTasks").is_empty());
+    assert!(store.task_catalog().2.is_some_and(|error| error.contains("bản vẽ")));
+}
+
+#[test]
+fn a_history_without_assign_task_still_asks_for_the_list() {
+    let mut store = online();
+    store.open_chat(Some("s1"));
+    let history = frames_of(&mut store, "sessions.history").remove(0);
+    reply(
+        &mut store,
+        &history,
+        json!({"sessionKey": "web:u:s1", "approvals": [],
+        "messages": [{"role": "user", "content": "Chào", "attachments": []}, {"role": "assistant", "content": [{"type": "text", "text": "Chào bạn"}]}]}),
+    );
+    let lists = frames_of(&mut store, "sessions.cadTasks");
+    assert_eq!(lists.len(), 1);
+    assert_eq!(lists[0]["params"], json!({"sessionId": "s1", "action": "list"}));
+    let card = json!({"id": "t1", "revision": 1, "state": "NEW"});
+    reply(&mut store, &lists[0], json!({"tasks": [card.clone()]}));
+    assert_eq!(store.task_cards(), (vec![card], false), "a task made from the form shows again");
+}
+
+#[test]
+fn a_pi_core_without_task_lists_is_not_asked_again_until_the_next_connection() {
+    let mut store = online();
+    let open = |store: &mut Store, id: &str| {
+        store.open_chat(Some(id));
+        let history = frames_of(store, "sessions.history").remove(0);
+        reply(store, &history, json!({"sessionKey": format!("web:u:{id}"), "approvals": [], "messages": []}));
+        frames_of(store, "sessions.cadTasks")
+    };
+    let list = open(&mut store, "s1").remove(0);
+    refuse(&mut store, &list, "not_found", "Unknown method: sessions.cadTasks");
+    assert!(open(&mut store, "s2").is_empty(), "not asked again on this connection");
+    store.lost();
+    store.connected();
+    let history = frames_of(&mut store, "sessions.history").remove(0);
+    reply(&mut store, &history, json!({"sessionKey": "web:u:s2", "approvals": [], "messages": []}));
+    assert_eq!(frames_of(&mut store, "sessions.cadTasks").len(), 1, "asked again after reconnecting");
+}
+
+#[test]
+fn a_chat_pi_core_does_not_know_keeps_the_list_for_other_chats() {
+    let mut store = online();
+    store.open_chat(Some("s1"));
+    let history = frames_of(&mut store, "sessions.history").remove(0);
+    reply(&mut store, &history, json!({"sessionKey": "web:u:s1", "approvals": [], "messages": []}));
+    let list = frames_of(&mut store, "sessions.cadTasks").remove(0);
+    refuse(&mut store, &list, "not_found", "Session not found");
+    store.open_chat(Some("s2"));
+    let history = frames_of(&mut store, "sessions.history").remove(0);
+    reply(&mut store, &history, json!({"sessionKey": "web:u:s2", "approvals": [], "messages": []}));
+    assert_eq!(frames_of(&mut store, "sessions.cadTasks").len(), 1);
+}
