@@ -1596,6 +1596,17 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         app.canvas.drag_window = false;
         return;
     }
+    // Cells pasted as a block: say why no cell opens instead of doing nothing.
+    if inside
+        && dbl_primary
+        && app.session.running.is_none()
+        && app.ui.dialog.is_none()
+        && let Some(hp) = hover_pos
+        && crate::sheetcell::open_block_hint(app, xf.to_world(hp), app.session.settings.pickbox.max(1.0) * 1.5 / scale.max(1e-12))
+    {
+        app.canvas.drag_window = false;
+        return;
+    }
     // Double-click a viewport to work inside it; double-click the sheet outside it to return.
     if inside
         && dbl_primary

@@ -6357,3 +6357,6 @@ echo	Requires a positive scale factor between 0.000001 and 1000000	Cần hệ s�
 	Kết quả	Kết quả
 	Chỉnh sửa	Chỉnh sửa
 	Xác nhận	Xác nhận
+	Cells pasted as a block	Bảng đã dán dạng khối
+	These cells were pasted as a block of lines, fills and texts, so they have no cells to edit. No permission is missing.	Bảng này được dán dạng khối (đường kẻ, mảng màu và chữ) nên không có ô để sửa. Không phải do thiếu quyền.
+	To edit cells: choose Table keeping its formatting in Paste Special, copy the cells in Excel again and paste them.	Muốn sửa được từng ô: trong Dán đặc biệt chọn Bảng giữ định dạng, rồi sao chép lại các ô trong Excel và dán vào.

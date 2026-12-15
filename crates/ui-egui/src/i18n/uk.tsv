@@ -5227,3 +5227,6 @@ echo	Requires a positive scale factor between 0.000001 and 1000000	Потріб�
 	Kết quả	Результат
 	Chỉnh sửa	Редагувати
 	Xác nhận	Підтвердити
+	Cells pasted as a block	Клітинки вставлено як блок
+	These cells were pasted as a block of lines, fills and texts, so they have no cells to edit. No permission is missing.	Ці клітинки вставлено як блок ліній, заливок і тексту, тому редагувати клітинки неможливо. Справа не в дозволах.
+	To edit cells: choose Table keeping its formatting in Paste Special, copy the cells in Excel again and paste them.	Щоб редагувати клітинки: у Спеціальній вставці виберіть таблицю зі збереженим форматуванням, знову скопіюйте клітинки в Excel і вставте їх.

@@ -103,6 +103,61 @@ pub fn open(app: &mut CadApp, at: Vec2, settings: bool) -> bool {
     true
 }
 
+pub const BLOCK_DIALOG: &str = "sheet.block";
+
+/// Whether `at` is on spreadsheet cells pasted as a block (Paste as: CAD objects): lines, fills
+/// and texts with no cells to edit. Found within `aperture` drawing units, as a click picks.
+pub fn is_sheet_block(app: &CadApp, at: Vec2, aperture: f64) -> bool {
+    let Ok(st) = app.session.state() else { return false };
+    let Some(h) = cadcraft_engine::select::pick(&st.doc, &st.edit_space(), at, aperture) else { return false };
+    let Some(EntityKind::Insert(i)) = st.doc.entity(h).map(|e| &e.kind) else { return false };
+    st.doc.block(&i.block).is_some_and(|b| b.description.starts_with(cadcraft_engine::cmd::clipboard::rich::BLOCK_DESCRIPTION))
+}
+
+/// A double click on spreadsheet cells pasted as a block says why no cell opens and how to paste
+/// an editable table instead (it used to do nothing, as if editing needed a permission).
+pub fn open_block_hint(app: &mut CadApp, at: Vec2, aperture: f64) -> bool {
+    if !is_sheet_block(app, at, aperture) {
+        return false;
+    }
+    app.session.pending_window = None;
+    app.ui.dialog = Some(BLOCK_DIALOG.into());
+    true
+}
+
+pub fn block_dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
+    let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter));
+    let mut change = false;
+    egui::Window::new(crate::tl!("Cells pasted as a block"))
+        .id(egui::Id::new(BLOCK_DIALOG))
+        .open(open)
+        .centered(ctx)
+        .collapsible(false)
+        .resizable(false)
+        .show(ctx, |ui| {
+            ui.set_width(460.0);
+            ui.label(crate::tl!(
+                "These cells were pasted as a block of lines, fills and texts, so they have no cells to edit. No permission is missing."
+            ));
+            ui.add_space(4.0);
+            ui.label(crate::tl!(
+                "To edit cells: choose Table keeping its formatting in Paste Special, copy the cells in Excel again and paste them."
+            ));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                change = ui.button(crate::tl!("Paste Special...")).clicked();
+                close |= ui.button(crate::tl!("OK")).clicked();
+            });
+        });
+    if change {
+        crate::sheetpaste::open(app, ctx, false);
+        return;
+    }
+    if close {
+        *open = false;
+    }
+}
+
 fn apply(app: &mut CadApp, cell: &Editor) -> Result<(), String> {
     if !app.session.state().is_ok_and(|s| s.uid == cell.uid && s.revision == cell.revision) {
         return Err(crate::tl!("Drawing changed. Reopen the cell to edit it.").into());
@@ -348,6 +403,32 @@ mod tests {
         app.session.cmdline("U").unwrap();
         assert_eq!(pick(&app, at).unwrap().text, "8");
         let _ = std::fs::remove_file(p);
+    }
+
+    /// Cells pasted as a block explain themselves on a double click; a pasted table opens its cell.
+    #[test]
+    fn double_click_on_cells_pasted_as_a_block_explains_why() {
+        use cadcraft_engine::cmd::clipboard::rich::PasteAs;
+        let mut app = CadApp::new(Session::new(), crate::Services::default());
+        app.session.sheet_paste.paste_as = PasteAs::Block;
+        let html = r#"<table><tr><td style="background:#ffeeaa">Hạng mục</td><td style="background:#ffeeaa">Tuần 1</td></tr></table>"#;
+        assert!(clipboard::load_sheet_text(
+            &mut app.session,
+            "Hạng mục	Tuần 1
+",
+            Some(html)
+        ));
+        app.session.execute("pasteclip", &json!({"at":[0,0]})).unwrap();
+        let d = app.session.doc().unwrap();
+        let b = cadcraft_engine::doc::entity_bounds(d, d.model.iter().next().unwrap(), 0);
+        let inside = b.center();
+        assert!(pick(&app, inside).is_none(), "a block has no cells");
+        assert!(!open(&mut app, inside, true));
+        assert!(open_block_hint(&mut app, inside, 0.5));
+        assert_eq!(app.ui.dialog.as_deref(), Some(BLOCK_DIALOG));
+        app.ui.dialog = None;
+        assert!(!open_block_hint(&mut app, Vec2::new(b.max.x + 100.0, b.max.y + 100.0), 0.5));
+        assert!(app.ui.dialog.is_none());
     }
 
     #[test]

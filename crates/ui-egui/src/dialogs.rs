@@ -43,6 +43,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         crate::vddlg::DIALOG => crate::vddlg::dialog(app, ctx, &mut open),
         crate::vddlg::DIALOG_VMC => crate::vddlg::dialog_vmc(app, ctx, &mut open),
         crate::sheetcell::DIALOG => crate::sheetcell::dialog(app, ctx, &mut open),
+        crate::sheetcell::BLOCK_DIALOG => crate::sheetcell::block_dialog(app, ctx, &mut open),
         crate::sheetpaste::DIALOG => crate::sheetpaste::dialog(app, ctx, &mut open),
         crate::datalinkdlg::DIALOG => crate::datalinkdlg::dialog(app, ctx, &mut open),
         "about" => about(app, ctx, &mut open),
