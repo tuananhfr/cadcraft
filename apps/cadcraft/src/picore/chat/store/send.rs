@@ -11,9 +11,27 @@ use super::conversation::{Entry, Queued};
 use super::list::TabRef;
 use super::{Asked, Store};
 
-/// `agent.run`'s params. A pi-core that predates pointing ignores `cadPointing`.
-fn run_params(agent_id: &str, text: &str, key: String, pointing: Option<Value>, files: &[String]) -> Value {
-    let mut params = json!({"agentId": agent_id, "text": text, "idempotencyKey": key});
+/// What `agent.run` says of the chat it runs in, apart from the message: its agent, the tab it is
+/// sent from and either the chat's session or, for a chat pi-core has not opened, its project.
+/// "Tạo phiếu" in a new chat sends the same as `newChat`, so pi-core opens the chat the first run would.
+pub(super) fn chat_params(agent_id: &str, cad_tab: Option<Value>, session: Option<&str>, project: Option<&str>) -> Value {
+    let mut params = json!({"agentId": agent_id});
+    if let Some(cad_tab) = cad_tab {
+        params["cadTab"] = cad_tab;
+    }
+    match (session, project) {
+        (Some(id), _) => params["sessionId"] = json!(id),
+        (None, Some(project)) => params["projectId"] = json!(project),
+        (None, None) => {}
+    }
+    params
+}
+
+/// `agent.run`'s params: the chat's ([`chat_params`]) and the message's. A pi-core that predates
+/// pointing ignores `cadPointing`.
+fn run_params(mut params: Value, text: &str, key: String, pointing: Option<Value>, files: &[String]) -> Value {
+    params["text"] = json!(text);
+    params["idempotencyKey"] = json!(key);
     if let Some(pointing) = pointing {
         params["cadPointing"] = pointing;
     }
@@ -74,19 +92,11 @@ impl Store {
         chat.entries.extend(attached.into_iter().map(Entry::Shown));
         chat.running = true;
         chat.agent_id = Some(agent_id.clone());
-        let mut params = run_params(&agent_id, &text, key, pointing, &files);
-        if let Some(cad_tab) = cad_tab {
-            params["cadTab"] = cad_tab;
-        }
-        match &chat.id {
-            Some(id) => params["sessionId"] = json!(id),
-            None => {
-                chat.first_run = true;
-                if let Some(project) = &project {
-                    params["projectId"] = json!(project);
-                }
-                chat.project_id = project;
-            }
+        let session = chat.id.clone();
+        let params = run_params(chat_params(&agent_id, cad_tab, session.as_deref(), project.as_deref()), &text, key, pointing, &files);
+        if session.is_none() {
+            chat.first_run = true;
+            chat.project_id = project;
         }
         let generation = chat.generation;
         self.ask(Asked::Run { generation }, "agent.run", params);

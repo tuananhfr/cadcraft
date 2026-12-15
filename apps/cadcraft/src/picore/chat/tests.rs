@@ -92,6 +92,8 @@ impl Peer {
                 "projects.cad" => self.reply(&frame, json!({"projects": []})),
                 // Asked on loading every chat with an id, for tasks made from the form.
                 "sessions.cadTasks" if frame["params"]["action"] == "list" => self.reply(&frame, json!({"tasks": []})),
+                // Fetched ahead once the agents answer, so "Giao việc" shows its templates at once.
+                "sessions.cadTasks" if frame["params"]["action"] == "catalog" => self.reply(&frame, json!({"catalog": []})),
                 other => panic!("expected {method}, got {other}: {frame}"),
             }
         }

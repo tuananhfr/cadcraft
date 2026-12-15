@@ -597,8 +597,7 @@ fn header(
     }
 }
 
-/// "Giao việc": opens the task form for the open chat. pi-core has no request that opens a chat (its
-/// first message does): in a new chat the form only asks for that message first.
+/// "Giao việc": opens the task form for the open chat; in a new chat the task made there opens the chat.
 fn task_form_button(ui: &mut egui::Ui, state: &mut State, host: &dyn AssistantHost, current: Option<&Conversation>, writable: bool) {
     let chat = current.and_then(|chat| chat.id.as_deref());
     let open = state.task_form.is_open(chat);

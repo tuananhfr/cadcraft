@@ -62,8 +62,8 @@ impl Picked {
 pub(super) struct TaskForm {
     /// The form shows in place of the chat.
     open: bool,
-    /// The chat (pi-core session id) the form was opened in; `None` for a new chat, which has no
-    /// session until its first message (pi-core has no request that opens one).
+    /// The chat (pi-core session id) the form was opened in; `None` for a new chat, which the task
+    /// made here opens (the form then closes on the chat it opened).
     chat: Option<String>,
     query: String,
     picked: Option<Picked>,
@@ -110,9 +110,7 @@ impl TaskForm {
 
     pub(super) fn open(&mut self, host: &dyn AssistantHost, chat: Option<&str>) {
         *self = TaskForm { open: true, chat: chat.map(str::to_owned), ..TaskForm::default() };
-        if chat.is_some() {
-            host.load_task_catalog();
-        }
+        host.load_task_catalog();
     }
 
     pub(super) fn close(&mut self) {
@@ -142,14 +140,6 @@ impl TaskForm {
             return outcome;
         }
         ui.add_space(4.0);
-        if self.chat.is_none() {
-            let t = crate::theme::Tokens::get();
-            ui.add(
-                egui::Label::new(RichText::new(crate::tl!("Hãy gửi một tin nhắn để bắt đầu cuộc trò chuyện trước khi giao việc.")).color(t.text_dim))
-                    .wrap(),
-            );
-            return outcome;
-        }
         let Some(picked) = &mut self.picked else {
             self.list(ui, host, catalog, loading, error);
             return outcome;

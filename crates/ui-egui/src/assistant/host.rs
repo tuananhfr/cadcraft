@@ -33,7 +33,8 @@ pub trait AssistantHost {
     /// Asks for the templates again (the form opened).
     fn load_task_catalog(&self) {}
     /// Makes a task from template `catalog_id` with the user's `request` (may be empty) and field
-    /// `values` (`{key: value}`); its card joins [`Self::task_cards`] when pi-core answers.
+    /// `values` (`{key: value}`); its card joins [`Self::task_cards`] when pi-core answers. In a new
+    /// chat pi-core opens the chat for the task, which becomes the chat in view.
     fn create_task(&self, _catalog_id: &str, _request: &str, _values: Value) {}
     /// Opens chat `id` (its history, then its live run), or a new empty chat with `None`, on the tab in view.
     fn open_chat(&self, id: Option<&str>);

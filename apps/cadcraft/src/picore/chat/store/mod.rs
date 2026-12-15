@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 
 use cadcraft_ui_egui::assistant::{AgentChoice, ChatLink, FileFetch, FormState, ProjectChoice, SearchHit, Upload, UploadStatus};
 
+use super::errors;
 use super::frames::{self, ChatRow};
 use conversation::Chat;
 pub use conversation::Entry;
@@ -27,10 +28,11 @@ pub use list::TabRef;
 pub const OFFLINE: &str = "Mất kết nối pi-core.";
 /// A gateway without the actions `catalog`/`create` of `sessions.cadTasks`.
 pub const TASK_FORM_UNSUPPORTED: &str = "Máy chủ PI chưa hỗ trợ giao việc theo mẫu.";
-pub const TASK_FORM_NO_CHAT: &str = "Hãy gửi một tin nhắn để bắt đầu cuộc trò chuyện trước khi giao việc.";
 const TASK_FORM_NO_TAB: &str = "Hãy mở bản vẽ của cuộc trò chuyện trước khi giao việc.";
 const TASK_FORM_READ_ONLY: &str = "Không giao việc được trong cuộc trò chuyện này.";
 const TASK_FORM_BUSY: &str = "Phiếu đang được cập nhật. Thử lại sau giây lát.";
+/// A new chat's first message is on its way: the chat it opens takes the task once pi-core has named it.
+const TASK_FORM_OPENING: &str = "Cuộc trò chuyện đang được mở. Thử lại sau giây lát.";
 /// How old the agent list may be when the panel opens before `agents.cad` is asked again.
 const AGENTS_FRESH: Duration = Duration::from_secs(60);
 
@@ -143,6 +145,12 @@ pub struct Store {
     save_unsupported: bool,
     /// The gateway on this connection predates `sessions.cadTasks`: no task list is asked until the next connection.
     tasks_unsupported: bool,
+    /// The gateway on this connection predates the task form (or its catalog without a chat): no
+    /// catalog is fetched ahead until the next connection.
+    catalog_unsupported: bool,
+    /// The last catalog pi-core answered on this connection, with the `cadTab` of the tab it was
+    /// asked from: shown at once for any chat of that tab while its own catalog loads.
+    catalog_ahead: Option<(Option<Value>, Vec<Value>)>,
 }
 
 impl Store {
@@ -181,6 +189,8 @@ impl Store {
             listed: false,
             save_unsupported: false,
             tasks_unsupported: false,
+            catalog_unsupported: false,
+            catalog_ahead: None,
         }
     }
 
@@ -221,26 +231,31 @@ impl Store {
         self.ask(Asked::Tasks(generation), "sessions.cadTasks", payload);
     }
 
-    /// "Giao việc theo mẫu" of the chat in view: the templates (`None` until pi-core answers),
-    /// whether the catalog or a new task is in flight, and what went wrong last.
+    /// "Giao việc theo mẫu" of the chat in view: the templates (`None` until pi-core answers; the
+    /// tab's last catalog meanwhile), whether the catalog or a new task is in flight, and what went wrong last.
     pub fn task_catalog(&self) -> (Option<Vec<Value>>, bool, Option<String>) {
         let Some(chat) = self.in_view() else { return (None, false, None) };
         let loading = self.asked.values().any(|a| matches!(a, Asked::TaskCatalog(g) | Asked::TaskCreate(g) if *g == chat.generation));
-        (chat.task_catalog.clone(), loading, chat.task_form_error.clone())
+        let catalog = chat.task_catalog.clone().or_else(|| {
+            let tab = self.view.as_ref().map(TabRef::cad_tab);
+            self.catalog_ahead.as_ref().filter(|(asked_from, _)| *asked_from == tab).map(|(_, catalog)| catalog.clone())
+        });
+        (catalog, loading, chat.task_form_error.clone())
     }
 
-    /// The chat in view's generation and session id, for the form's requests; otherwise the reason
-    /// it cannot ask now goes where the form shows it.
-    fn task_form_chat(&mut self) -> Option<(u64, String)> {
+    /// The chat in view's generation and session id (`None` for a chat pi-core has not opened yet),
+    /// for the form's requests; otherwise the reason it cannot ask now goes where the form shows it.
+    fn task_form_chat(&mut self) -> Option<(u64, Option<String>)> {
         let online = self.online();
         let slot = self.slot();
+        if !self.chats.contains_key(&slot) {
+            let chat = self.new_chat();
+            self.chats.insert(slot, chat);
+        }
         let read_only = self.chats.get(&slot).is_some_and(|chat| self.read_only(slot, chat).is_some());
         let chat = self.chats.get_mut(&slot)?;
         let refused = if !online {
             Some(OFFLINE)
-        } else if chat.id.is_none() {
-            // pi-core has no request that opens a chat: the first message (`agent.run`) does.
-            Some(TASK_FORM_NO_CHAT)
         } else if read_only {
             Some(TASK_FORM_READ_ONLY)
         } else {
@@ -250,10 +265,11 @@ impl Store {
             chat.task_form_error = Some(why.to_owned());
             return None;
         }
-        Some((chat.generation, chat.id.clone()?))
+        Some((chat.generation, chat.id.clone()))
     }
 
-    /// Asks pi-core for the templates the user can assign in the chat in view.
+    /// Asks pi-core for the templates the user can assign in the chat in view; a new chat asks
+    /// without a session (pi-core answers for the chat its first message would open).
     pub fn load_task_catalog(&mut self) {
         let Some((generation, id)) = self.task_form_chat() else { return };
         if self.asked.values().any(|a| matches!(a, Asked::TaskCatalog(g) if *g == generation)) {
@@ -262,7 +278,10 @@ impl Store {
         if let Some(chat) = self.chat_of(generation) {
             chat.task_form_error = None;
         }
-        let mut params = json!({"sessionId": id, "action": "catalog"});
+        let mut params = json!({"action": "catalog"});
+        if let Some(id) = id {
+            params["sessionId"] = json!(id);
+        }
         // TSK-0179's fixed field names the drawing of this tab.
         if let Some(tab) = self.view.as_ref() {
             params["cadTab"] = tab.cad_tab();
@@ -270,28 +289,51 @@ impl Store {
         self.ask(Asked::TaskCatalog(generation), "sessions.cadTasks", params);
     }
 
+    /// Fetches the catalog of the chat in view ahead of "Giao việc" (the connection is up, or the
+    /// panel opened), so the form shows its templates at once; nothing when the tab's catalog is known.
+    fn fetch_catalog_ahead(&mut self) {
+        let slot = self.slot();
+        let Some(chat) = self.chats.get(&slot) else { return };
+        let tab = self.view.as_ref().map(TabRef::cad_tab);
+        let known = chat.task_catalog.is_some() || self.catalog_ahead.as_ref().is_some_and(|(asked_from, _)| *asked_from == tab);
+        if !self.online() || self.catalog_unsupported || known || self.read_only(slot, chat).is_some() {
+            return;
+        }
+        self.load_task_catalog();
+    }
+
     /// Makes a task from template `catalog_id` in the chat in view, with the drawing tab in view
-    /// (pi-core checks it is the chat's drawing); its answer replaces the chat's task cards.
+    /// (pi-core checks it is the chat's drawing); its answer replaces the chat's task cards. A new
+    /// chat sends `newChat`, its first `agent.run`'s chat params: pi-core opens that chat for the
+    /// task, and its id becomes the chat's as a first run's would.
     pub fn create_task(&mut self, catalog_id: &str, request: &str, values: Value) {
         let Some((generation, id)) = self.task_form_chat() else { return };
+        let selected = self.agents.selected.clone();
+        let project = self.projects.selected.clone();
+        let busy = self.tasks_busy(generation);
         // pi-core makes a CAD task only for the chat's drawing open in the tab in view.
-        let Some(cad_tab) = self.view.as_ref().map(TabRef::cad_tab) else {
-            if let Some(chat) = self.chat_of(generation) {
-                chat.task_form_error = Some(TASK_FORM_NO_TAB.to_owned());
-            }
-            return;
+        let cad_tab = self.view.as_ref().map(TabRef::cad_tab);
+        let Some(chat) = self.chat_of(generation) else { return };
+        let refused = match &cad_tab {
+            None => Some(TASK_FORM_NO_TAB),
+            Some(_) if busy => Some(TASK_FORM_BUSY),
+            // The first message is opening the chat: a second one would be opened for the task.
+            Some(_) if id.is_none() && chat.busy() => Some(TASK_FORM_OPENING),
+            Some(_) if id.is_none() && chat.agent_id.is_none() && selected.is_none() => Some(errors::NO_AGENT),
+            Some(_) => None,
         };
-        if self.tasks_busy(generation) {
-            if let Some(chat) = self.chat_of(generation) {
-                chat.task_form_error = Some(TASK_FORM_BUSY.to_owned());
+        chat.task_form_error = refused.map(str::to_owned);
+        let Some(cad_tab) = cad_tab.filter(|_| refused.is_none()) else { return };
+        let mut params =
+            json!({"action": "create", "catalogId": catalog_id, "request": request.trim(), "values": values, "cadTab": cad_tab.clone()});
+        match id {
+            Some(id) => params["sessionId"] = json!(id),
+            None => {
+                let Some(agent_id) = chat.agent_id.clone().or(selected) else { return };
+                params["newChat"] = send::chat_params(&agent_id, Some(cad_tab), None, project.as_deref());
+                chat.opening = Some((agent_id, project));
             }
-            return;
         }
-        if let Some(chat) = self.chat_of(generation) {
-            chat.task_form_error = None;
-        }
-        let params =
-            json!({"sessionId": id, "action": "create", "catalogId": catalog_id, "request": request.trim(), "values": values, "cadTab": cad_tab});
         self.ask(Asked::TaskCreate(generation), "sessions.cadTasks", params);
     }
 
@@ -361,15 +403,19 @@ impl Store {
         self.ask(Asked::Projects, "projects.cad", json!({}));
         self.save_unsupported = false;
         self.tasks_unsupported = false;
+        self.catalog_unsupported = false;
+        self.catalog_ahead = None;
         let mut reload = Vec::new();
         for chat in self.chats.values_mut() {
             chat.saving = false;
             chat.reloading = false;
             // Matched again when the new list arrives.
             chat.follow |= unanswered.contains(&chat.generation);
-            if chat.first_run {
-                // Its answer went with the connection; the chat's id is unknown.
+            if chat.first_run || chat.opening.is_some() {
+                // Its answer (a first run's, or a task's that opened the chat) went with the
+                // connection; the chat's id is unknown.
                 chat.first_run = false;
+                chat.opening = None;
                 chat.running = false;
                 chat.queued.clear();
             }
@@ -397,6 +443,7 @@ impl Store {
         if self.online() && stale && !asking {
             self.ask_agents(now);
         }
+        self.fetch_catalog_ahead();
     }
 }
 
