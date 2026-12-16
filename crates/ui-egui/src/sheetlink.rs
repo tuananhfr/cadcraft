@@ -1,4 +1,5 @@
-//! Link pasted cells to the workbook they came from: the one open in ERPCons Sheets, or the saved
+//! Link pasted cells to the workbook they came from: the one open in ERPCons Sheets or ERPCons
+//! Office (found by its window title and recent files), or the saved
 //! local workbook Excel names in its clipboard (`SourceURL`). Only a complete, unique rectangle
 //! that the saved file holds exactly is linked; anything else stays an embedded, editable table.
 use super::{
@@ -11,14 +12,45 @@ use cadcraft_engine::{
 };
 use std::path::{Path, PathBuf};
 
+/// Workbooks ERPCons Sheets and ERPCons Office list as recent, most recent first in each list.
+/// ERPCons Office opens files from its own Open dialog, so its window title (the file name) and
+/// these lists are all that say which file is open.
 fn recent() -> Vec<PathBuf> {
     let Some(dir) = std::env::var_os("APPDATA") else { return Vec::new() };
-    let file = PathBuf::from(dir).join("ERPCons/Sheets/ui.json");
-    if !file.metadata().is_ok_and(|m| m.len() < 1_048_576) {
-        return Vec::new();
+    let dir = PathBuf::from(dir).join("ERPCons");
+    let mut out = Vec::new();
+    for (file, keys) in
+        [("Office/recent.json", &["pinned", "recent"][..]), ("Office/Sheets/ui.json", &["recent"][..]), ("Sheets/ui.json", &["recent"][..])]
+    {
+        let file = dir.join(file);
+        if !file.metadata().is_ok_and(|m| m.len() < 1_048_576) {
+            continue;
+        }
+        let Some(ui) = std::fs::read(file).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) else { continue };
+        for key in keys {
+            out.extend(ui[*key].as_array().into_iter().flatten().take(64).filter_map(|v| v.as_str().map(PathBuf::from)));
+        }
     }
-    let Some(ui) = std::fs::read(file).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) else { return Vec::new() };
-    ui["recent"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(PathBuf::from)).collect()
+    out
+}
+
+/// The files a window showing `name` may hold: paths on its command line first, then recent
+/// files of that name; local .xlsx files only, each once, in that order.
+fn files_named(name: &str, command_line: Vec<PathBuf>, recent: Vec<PathBuf>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for p in command_line.into_iter().chain(recent) {
+        if local(&p)
+            && p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name))
+            && let Some(s) = p.to_str()
+            && !out.iter().any(|x| x.eq_ignore_ascii_case(s))
+        {
+            out.push(s.to_string());
+        }
+        if out.len() >= 8 {
+            break;
+        }
+    }
+    out
 }
 
 /// A workbook this session linked or ERPCons Sheets lists as recent (the live ERPCons check).
@@ -40,65 +72,85 @@ fn local(p: &Path) -> bool {
         && cadcraft_engine::doc_path::resolve(s, None).is_ok()
 }
 
+/// A workbook window of ERPCons Sheets or ERPCons Office: the files it may show (see
+/// [`files_named`]; the saved content decides which) and its process.
+struct Window {
+    files: Vec<String>,
+    pid: u32,
+}
+
+/// The title of an ERPCons window → the workbook's file name (`Tiến độ.xlsx — ERPCons Sheets`,
+/// `* Tiến độ.xlsx`, `Tiến độ.xlsx`).
+fn title_file(title: &str) -> Option<&str> {
+    let name = title.split(" — ").next()?.trim().trim_start_matches(['*', '●']).trim();
+    name.to_ascii_lowercase().ends_with(".xlsx").then_some(name)
+}
+
 #[cfg(windows)]
-fn active_window() -> Option<(String, u32)> {
+fn windows() -> Vec<Window> {
     use std::{os::windows::process::CommandExt, process::Command};
-    // Static script, with no clipboard, drawing or file content in the command.
-    // Only the installed ERPCons executable (wherever it is installed) and its displayed
-    // workbook count.
+    // Static script, with no clipboard, drawing or file content in the command: only the
+    // installed ERPCons executables (wherever they are installed), their window titles and the
+    // files on their command lines.
     const SCRIPT: &str = r#"[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
-$exe=$env:UBOT_SHEET_EXE
-foreach($app in Get-Process -Name sheetsErpcons -ErrorAction SilentlyContinue){
- if($app.Path -ne $exe -or -not $app.MainWindowTitle){continue}
- $name=($app.MainWindowTitle -split ' — ERPCons Sheets$')[0].Trim()
- if($name -notlike '*.xlsx'){continue}
- $line=(Get-WmiObject -Class Win32_Process -Filter ('ProcessId='+$app.Id) -Property CommandLine -ErrorAction SilentlyContinue).CommandLine
- $paths=@([regex]::Matches($line,'"([^"]+)"|[^\s"]+') | ForEach-Object {$_.Value.Trim('"')} | Where-Object {$_ -match '^[A-Za-z]:\\' -and [IO.Path]::GetFileName($_) -eq $name})
- [pscustomobject]@{name=$name;paths=$paths;pid=$app.Id} | ConvertTo-Json -Compress
+$exes=@($env:UBOT_SHEET_EXE,$env:UBOT_OFFICE_EXE) | Where-Object {$_}
+foreach($app in Get-Process -Name sheetsErpcons,officeErpcons -ErrorAction SilentlyContinue){
+ if(-not ($exes -contains $app.Path) -or -not $app.MainWindowTitle){continue}
+ $line=(Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId='+$app.Id) -Property CommandLine -ErrorAction SilentlyContinue).CommandLine
+ $paths=@([regex]::Matches([string]$line,'"([^"]+)"|[^\s"]+') | ForEach-Object {$_.Value.Trim('"')} | Where-Object {$_ -match '^[A-Za-z]:\\'})
+ [pscustomobject]@{title=$app.MainWindowTitle;paths=$paths;pid=$app.Id} | ConvertTo-Json -Compress
 }"#;
-    let exe = crate::sheetapp::sheets()?;
-    let ps = PathBuf::from(std::env::var_os("SystemRoot")?).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let sheets = crate::sheetapp::sheets();
+    let office = crate::sheetapp::office();
+    if sheets.is_none() && office.is_none() {
+        return Vec::new();
+    }
+    let Some(root) = std::env::var_os("SystemRoot") else { return Vec::new() };
+    let ps = PathBuf::from(root).join("System32/WindowsPowerShell/v1.0/powershell.exe");
     if !ps.is_absolute() {
-        return None;
+        return Vec::new();
     }
-    let output = Command::new(ps)
-        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
-        .env("UBOT_SHEET_EXE", exe)
-        .creation_flags(0x08000000)
-        .output()
-        .ok()?;
-    let text = std::str::from_utf8(&output.stdout).ok()?;
-    let mut windows = text.lines().filter(|x| !x.trim().is_empty());
-    let row: serde_json::Value = serde_json::from_str(windows.next()?).ok()?;
-    if windows.next().is_some() {
-        return None;
+    let mut cmd = Command::new(ps);
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT]).creation_flags(0x08000000);
+    if let Some(p) = sheets {
+        cmd.env("UBOT_SHEET_EXE", p);
     }
-    let name = row["name"].as_str()?;
-    let mut candidates: Vec<PathBuf> = row["paths"].as_array()?.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect();
-    candidates.extend(recent().into_iter().filter(|p| p.file_name().is_some_and(|n| n == name)));
-    candidates.retain(|p| local(p) && p.file_name().is_some_and(|n| n == name));
-    candidates.sort();
-    candidates.dedup();
-    if candidates.len() != 1 {
-        return None;
+    if let Some(p) = office {
+        cmd.env("UBOT_OFFICE_EXE", p);
     }
-    let id = u32::try_from(row["pid"].as_u64()?).ok()?;
-    Some((candidates.pop()?.into_os_string().into_string().ok()?, id))
+    let Ok(output) = cmd.output() else { return Vec::new() };
+    let text = String::from_utf8_lossy(&output.stdout);
+    let recent = recent();
+    text.lines()
+        .filter(|x| !x.trim().is_empty())
+        .take(16)
+        .filter_map(|line| {
+            let row: serde_json::Value = serde_json::from_str(line).ok()?;
+            let name = title_file(row["title"].as_str()?)?;
+            let paths: Vec<PathBuf> = match &row["paths"] {
+                serde_json::Value::Array(a) => a.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect(),
+                serde_json::Value::String(s) => vec![PathBuf::from(s)],
+                _ => Vec::new(),
+            };
+            let files = files_named(name, paths, recent.clone());
+            let pid = u32::try_from(row["pid"].as_u64()?).ok()?;
+            (!files.is_empty()).then_some(Window { files, pid })
+        })
+        .collect()
 }
 
 #[cfg(not(windows))]
-fn active_window() -> Option<(String, u32)> {
-    None
+fn windows() -> Vec<Window> {
+    Vec::new()
 }
 
 /// Activating an existing window keeps its unsaved edits intact.
 #[cfg(windows)]
 pub fn focus_existing(path: &Path) -> bool {
     use std::{os::windows::process::CommandExt, process::Command};
-    let Some((active, pid)) = active_window() else { return false };
-    if Path::new(&active) != path {
+    let Some(pid) = windows().into_iter().find(|w| w.files.iter().any(|f| Path::new(f) == path)).map(|w| w.pid) else {
         return false;
-    }
+    };
     let Some(dir) = std::env::var_os("SystemRoot") else { return false };
     let ps = PathBuf::from(dir).join("System32/WindowsPowerShell/v1.0/powershell.exe");
     ps.is_absolute()
@@ -159,9 +211,12 @@ fn candidate(t: &Table) -> Option<(String, xlsx::Opened)> {
     if !linkable(t) {
         return None;
     }
-    let (path, _) = active_window()?;
-    let source = identify(&read_book(&path).ok()?, t)?;
-    Some((path, source))
+    // The first file of an open window whose saved content holds exactly these cells (several
+    // recent files may share the window's name).
+    windows().into_iter().flat_map(|w| w.files).find_map(|path| {
+        let source = identify(&read_book(&path).ok()?, t)?;
+        Some((path, source))
+    })
 }
 
 pub fn existing(app: &CadApp, h: Handle) -> Option<(String, xlsx::Opened)> {
@@ -235,6 +290,27 @@ mod tests {
         let EntityKind::Table(t) = &app.session.clipboard[0].kind else { unreachable!() };
         t
     }
+    /// 16/12: ERPCons Office shows only the file name in its title and opens files from its own
+    /// dialog; four recent files had the same name. Every one is tried, command line first.
+    #[test]
+    fn office_window_titles_and_same_named_recent_files() {
+        assert_eq!(title_file("ke-hoach-phan-cong-thang-12-2026.xlsx"), Some("ke-hoach-phan-cong-thang-12-2026.xlsx"));
+        assert_eq!(title_file("Tiến độ.xlsx — ERPCons Sheets"), Some("Tiến độ.xlsx"));
+        assert_eq!(title_file("* Tiến độ.XLSX"), Some("Tiến độ.XLSX"));
+        assert_eq!(title_file("Báo cáo.docx"), None);
+        assert_eq!(title_file("ERPCons Office"), None);
+        let name = "ke-hoach.xlsx";
+        let recent = vec![
+            PathBuf::from("C:/Downloads/a/ke-hoach.xlsx"),
+            PathBuf::from("C:/Downloads/khac.xlsx"),
+            PathBuf::from("C:/Downloads/b/KE-HOACH.xlsx"),
+            PathBuf::from("C:/Downloads/a/ke-hoach.xlsx"),
+            PathBuf::from("//server/share/ke-hoach.xlsx"),
+        ];
+        let files = files_named(name, vec![PathBuf::from("D:/mo-tu-dong-lenh/ke-hoach.xlsx")], recent);
+        assert_eq!(files, ["D:/mo-tu-dong-lenh/ke-hoach.xlsx", "C:/Downloads/a/ke-hoach.xlsx", "C:/Downloads/b/KE-HOACH.xlsx"]);
+    }
+
     #[test]
     fn locale_aware_match_and_link_share_the_paste_undo() {
         let row = vec![Out::Text("1.1".into()), Out::Text("Tầng 1".into()), Out::Num(123.1)];
@@ -262,7 +338,7 @@ mod tests {
         let text = std::fs::read_to_string(&file).unwrap();
         let html = std::fs::read_to_string(format!("{file}.html")).ok();
         let mut app = app_with(&text, html.as_deref());
-        let (path, _) = active_window().unwrap();
+        let path = windows().into_iter().next().unwrap().files[0].clone();
         let expected = std::env::var("UBOT_QA_RANGE").unwrap();
         let before = pending(&app);
         assert!(before.style.starts_with("Excel "));

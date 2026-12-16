@@ -151,12 +151,17 @@ pub fn sheets() -> Option<PathBuf> {
     first(SHEETS_EXE, "Sheets", "ERPCons.Sheets.xlsx")
 }
 
+/// ERPCons Office, when installed.
+pub fn office() -> Option<PathBuf> {
+    first(OFFICE_EXE, "Office", "ERPCons.Office.xlsx")
+}
+
 /// The program that opens linked workbooks on this computer.
 pub fn find() -> App {
     if let Some(p) = sheets() {
         return App::Sheets(p);
     }
-    if let Some(p) = first(OFFICE_EXE, "Office", "ERPCons.Office.xlsx") {
+    if let Some(p) = office() {
         return App::Office(p);
     }
     App::Default
