@@ -6347,8 +6347,16 @@ echo	Requires a positive scale factor between 0.000001 and 1000000	Cần hệ s�
 	Hủy	Hủy
 	Máy chủ PI chưa hỗ trợ giao việc theo mẫu.	Máy chủ PI chưa hỗ trợ giao việc theo mẫu.
 	Chưa có mẫu giao việc nào bạn dùng được trong ứng dụng này.	Chưa có mẫu giao việc nào bạn dùng được trong ứng dụng này.
-	Tìm mẫu…	Tìm mẫu…
-	Không có mẫu nào khớp.	Không có mẫu nào khớp.
+	Tìm mẫu theo mã hoặc tên	Tìm mẫu theo mã hoặc tên
+	Không có mẫu khớp	Không có mẫu khớp
+	Dữ liệu đầu vào	Dữ liệu đầu vào
+	Có thể bổ sung sau; cần đủ trước khi xác nhận.	Có thể bổ sung sau; cần đủ trước khi xác nhận.
+	Thêm chi tiết	Thêm chi tiết
+	Rủi ro	Rủi ro
+	Tiêu chí nghiệm thu	Tiêu chí nghiệm thu
+	Ngày dạng YYYY-MM-DD	Ngày dạng YYYY-MM-DD
+	Chọn giá trị	Chọn giá trị
+	Chưa điền	Chưa điền
 	Bắt đầu	Bắt đầu
 	Cập nhật	Cập nhật
 	Lưu thay đổi	Lưu thay đổi

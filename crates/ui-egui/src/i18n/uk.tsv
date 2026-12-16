@@ -5217,8 +5217,16 @@ echo	Requires a positive scale factor between 0.000001 and 1000000	Потріб�
 	Hủy	Скасувати
 	Máy chủ PI chưa hỗ trợ giao việc theo mẫu.	Сервер PI ще не підтримує завдання за шаблоном.
 	Chưa có mẫu giao việc nào bạn dùng được trong ứng dụng này.	У цьому застосунку немає доступних вам шаблонів завдань.
-	Tìm mẫu…	Шукати шаблон…
-	Không có mẫu nào khớp.	Немає відповідних шаблонів.
+	Tìm mẫu theo mã hoặc tên	Шукати шаблон за кодом або назвою
+	Không có mẫu khớp	Немає відповідних шаблонів
+	Dữ liệu đầu vào	Вхідні дані
+	Có thể bổ sung sau; cần đủ trước khi xác nhận.	Можна доповнити пізніше; до підтвердження потрібно заповнити все.
+	Thêm chi tiết	Більше деталей
+	Rủi ro	Ризик
+	Tiêu chí nghiệm thu	Критерії приймання
+	Ngày dạng YYYY-MM-DD	Дата у форматі YYYY-MM-DD
+	Chọn giá trị	Виберіть значення
+	Chưa điền	Не заповнено
 	Bắt đầu	Почати
 	Cập nhật	Оновити
 	Lưu thay đổi	Зберегти зміни

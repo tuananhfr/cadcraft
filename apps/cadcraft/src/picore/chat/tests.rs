@@ -85,6 +85,10 @@ impl Peer {
         loop {
             let frame = self.next_within(chat, Duration::from_secs(10)).unwrap_or_else(|| panic!("no {method} request"));
             assert_eq!(frame["type"], "req", "{frame}");
+            if frame["method"] == "sessions.cadTasks" {
+                // Every task call names the V4 form; pi-core without it ignores the key.
+                assert_eq!(frame["params"]["form"], 2, "{frame}");
+            }
             match frame["method"].as_str().unwrap() {
                 found if found == method => return frame,
                 "sessions.list" => self.reply(&frame, json!({"sessions": []})),

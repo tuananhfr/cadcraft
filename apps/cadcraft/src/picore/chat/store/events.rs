@@ -118,7 +118,7 @@ impl Store {
                     && !self.asked.values().any(|a| matches!(a, Asked::Tasks(g) | Asked::TasksQuiet(g) if *g == generation))
                 {
                     let asked = if has_tasks { Asked::Tasks(generation) } else { Asked::TasksQuiet(generation) };
-                    self.ask(asked, "sessions.cadTasks", json!({"sessionId":id,"action":"list"}));
+                    self.ask_tasks(asked, json!({"sessionId":id,"action":"list"}));
                 }
                 // The ended run's answer is in place: a message that waited for it follows.
                 if refresh {

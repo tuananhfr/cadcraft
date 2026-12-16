@@ -1,8 +1,17 @@
 //! Task receipts come from the authenticated panel connection, never from the assistant's prose.
+use super::task_form::{self, Field};
 use super::{AssistantHost, RichText, Value, json};
 use std::time::{Duration, Instant};
 
-type Draft = (String, String, u64, Vec<(String, String, String)>);
+/// A card being edited: its chat, task id and revision, the fields as typed, and whether
+/// "Dữ liệu đầu vào" opens when the edit starts (the card says something is missing).
+struct Draft {
+    chat: String,
+    id: String,
+    revision: u64,
+    fields: Vec<Field>,
+    open_input: Option<bool>,
+}
 
 #[derive(Default)]
 pub(super) struct TaskCards {
@@ -36,27 +45,24 @@ impl TaskCards {
                     });
                     ui.label(RichText::new(get("drawing")).strong());
                     ui.small(format!("Phiếu {} · Bản {}", id, rev));
+                    if let Some(risk) = task_form::risk_line(card) {
+                        ui.add(egui::Label::new(RichText::new(risk).small().color(crate::theme::Tokens::get().text_dim)).wrap());
+                    }
                     if !get("warning").is_empty() {
                         ui.colored_label(crate::theme::Tokens::get().warn, get("warning"));
                     }
-                    if self.edit.as_ref().is_some_and(|(c, i, r, _)| c == chat && i == id && (*r != rev || !can_edit)) {
+                    if self.edit.as_ref().is_some_and(|draft| draft.chat == chat && draft.id == id && (draft.revision != rev || !can_edit)) {
                         self.edit = None;
                     }
-                    if let Some((c, i, _, fields)) = &mut self.edit
-                        && c == chat
-                        && i == id
+                    if let Some(draft) = &mut self.edit
+                        && draft.chat == chat
+                        && draft.id == id
                     {
-                        for (key, label, text) in fields.iter_mut() {
-                            ui.label(label.as_str());
-                            if key == "pih_0179_1" {
-                                ui.label(text.as_str());
-                                continue;
-                            }
-                            ui.add(egui::TextEdit::multiline(text).desired_rows(2).desired_width(f32::INFINITY).char_limit(4000));
-                        }
+                        task_form::show_fields(ui, &mut draft.fields, &mut draft.open_input);
                         ui.horizontal_wrapped(|ui| {
-                            if ui.add_enabled(writable && !busy, egui::Button::new(crate::tl!("Lưu thay đổi"))).clicked() {
-                                values = Value::Object(fields.iter().map(|(key, _, value)| (key.clone(), Value::String(value.clone()))).collect());
+                            let ready = task_form::can_save(&draft.fields);
+                            if ui.add_enabled(writable && !busy && ready, egui::Button::new(crate::tl!("Lưu thay đổi"))).clicked() {
+                                values = task_form::values(&draft.fields);
                                 action = Some("edit");
                             }
                             if ui.button(crate::tl!("Hủy sửa")).clicked() {
@@ -65,11 +71,11 @@ impl TaskCards {
                         });
                     } else {
                         ui.add(egui::Label::new(get("summary")).wrap());
-                        for field in card.get("fields").and_then(Value::as_array).into_iter().flatten() {
-                            let Some(label) = field.get("label").and_then(Value::as_str) else { continue };
-                            let value = field.get("value").and_then(Value::as_str).filter(|v| !v.trim().is_empty()).unwrap_or("Chưa điền");
+                        // Optional V4 fields left empty say nothing; a needed one says it is missing.
+                        for field in task_form::read_fields(card) {
+                            let Some((label, value)) = field.shown_on_card() else { continue };
                             ui.strong(label);
-                            ui.add(egui::Label::new(value).wrap());
+                            ui.add(egui::Label::new(if value.is_empty() { crate::tl!("Chưa điền") } else { value }).wrap());
                         }
                         if !get("result").is_empty() {
                             ui.separator();
@@ -78,20 +84,15 @@ impl TaskCards {
                         }
                         ui.horizontal_wrapped(|ui| {
                             if can_edit && ui.add_enabled(writable && !busy, egui::Button::new(crate::tl!("Chỉnh sửa"))).clicked() {
-                                let fields = card
-                                    .get("fields")
-                                    .and_then(Value::as_array)
-                                    .into_iter()
-                                    .flatten()
-                                    .filter_map(|f| {
-                                        Some((
-                                            f.get("key")?.as_str()?.to_owned(),
-                                            f.get("label")?.as_str()?.to_owned(),
-                                            f.get("value")?.as_str()?.to_owned(),
-                                        ))
-                                    })
-                                    .collect();
-                                self.edit = Some((chat.to_owned(), id.to_owned(), rev, fields));
+                                // A card missing something opens on the template's inputs.
+                                let open_input = Some(!get("warning").trim().is_empty());
+                                self.edit = Some(Draft {
+                                    chat: chat.to_owned(),
+                                    id: id.to_owned(),
+                                    revision: rev,
+                                    fields: task_form::read_fields(card),
+                                    open_input,
+                                });
                             }
                             let can_confirm = can_edit && card.get("canConfirm").and_then(Value::as_bool).unwrap_or(state == "NEW");
                             if can_confirm && ui.add_enabled(writable && !busy, egui::Button::new(crate::tl!("Xác nhận"))).clicked() {
