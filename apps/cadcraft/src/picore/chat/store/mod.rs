@@ -110,6 +110,9 @@ pub struct Store {
     agents_asked: Option<Instant>,
     /// `selected` is the project new chats start in; `locked` is worked out from the chat in view when read.
     projects: ProjectChoice,
+    /// While the picker lists UbotBuild projects: the one chosen for each drawing, by drawing key, for this run of
+    /// the app, so a tab coming back into view brings its project back.
+    drawing_projects: HashMap<String, String>,
     /// One conversation per tab, by tab uid; `None` while no drawing is open.
     chats: HashMap<Option<u64>, Chat>,
     view: Option<TabRef>,
@@ -168,6 +171,7 @@ impl Store {
             agents: AgentChoice::default(),
             agents_asked: None,
             projects: ProjectChoice::default(),
+            drawing_projects: HashMap::new(),
             chats: HashMap::new(),
             view: None,
             tabs: HashMap::new(),
@@ -309,7 +313,8 @@ impl Store {
     pub fn create_task(&mut self, catalog_id: &str, request: &str, values: Value) {
         let Some((generation, id)) = self.task_form_chat() else { return };
         let selected = self.agents.selected.clone();
-        let project = self.projects.selected.clone();
+        let project = self.pi_core_project();
+        let context = self.project_context();
         let busy = self.tasks_busy(generation);
         // pi-core makes a CAD task only for the chat's drawing open in the tab in view.
         let cad_tab = self.view.as_ref().map(TabRef::cad_tab);
@@ -331,6 +336,9 @@ impl Store {
             None => {
                 let Some(agent_id) = chat.agent_id.clone().or(selected) else { return };
                 params["newChat"] = send::chat_params(&agent_id, Some(cad_tab), None, project.as_deref());
+                if let Some(context) = context {
+                    params["newChat"]["context"] = context;
+                }
                 chat.opening = Some((agent_id, project));
             }
         }

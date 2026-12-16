@@ -485,7 +485,8 @@ fn no_projects_hide_the_project_picker_and_save_version() {
     assert!(h.query_by_label("Lưu phiên bản").is_none());
     drop(h);
     let project = Project { id: "p1".into(), name: "Nhà A".into(), owner: true, roles: Vec::new() };
-    *fake.projects.borrow_mut() = ProjectChoice { projects: vec![project], selected: None, loaded: true, available: true, locked: true };
+    *fake.projects.borrow_mut() =
+        ProjectChoice { projects: vec![project], selected: None, loaded: true, available: true, locked: true, ubotbuild: false };
     let h = harness(app_with(&fake), 400.0);
     assert!(h.query_by_label("Dự án").is_some(), "an older server's projects keep the picker");
     assert!(h.query_by_label("Lưu phiên bản").is_none(), "the open chat is in no project");

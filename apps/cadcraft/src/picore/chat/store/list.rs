@@ -49,7 +49,7 @@ impl TabRef {
 impl Store {
     /// `sessions.list` of the selected project; without one pi-core lists the chats outside any project.
     pub(super) fn ask_list(&mut self) {
-        let params = match &self.projects.selected {
+        let params = match &self.pi_core_project() {
             Some(id) => json!({"projectId": id}),
             None => json!({}),
         };
@@ -79,6 +79,11 @@ impl Store {
             self.tabs.insert(tab.uid, tab.clone());
         }
         self.view = tab;
+        if self.projects.ubotbuild
+            && let Some(id) = self.view.as_ref().and_then(|tab| self.drawing_projects.get(&tab.key))
+        {
+            self.projects.selected = Some(id.clone());
+        }
         match self.chats.get_mut(&slot) {
             Some(chat) => chat.unread = false,
             None => {
@@ -216,6 +221,9 @@ impl Store {
 
     /// The picker shows the project of the chat in view once it has one, else the one new chats use.
     pub fn projects(&self) -> ProjectChoice {
+        if self.projects.ubotbuild {
+            return ProjectChoice { locked: false, ..self.projects.clone() };
+        }
         match self.in_view().filter(|chat| locks_project(chat)) {
             Some(chat) => ProjectChoice { selected: chat.project_id.clone(), locked: true, ..self.projects.clone() },
             None => ProjectChoice { locked: false, ..self.projects.clone() },
@@ -224,6 +232,19 @@ impl Store {
 
     pub fn select_project(&mut self, id: Option<&str>) {
         let known = id.is_none_or(|id| self.projects.projects.iter().any(|project| project.id == id));
+        if self.projects.ubotbuild {
+            if !known {
+                return;
+            }
+            self.projects.selected = id.map(str::to_owned);
+            if let Some(tab) = &self.view {
+                match id {
+                    Some(id) => self.drawing_projects.insert(tab.key.clone(), id.to_owned()),
+                    None => self.drawing_projects.remove(&tab.key),
+                };
+            }
+            return;
+        }
         let locked = self.in_view().is_some_and(locks_project);
         if locked || !known || self.projects.selected.as_deref() == id {
             return;
@@ -232,6 +253,20 @@ impl Store {
         if self.online() {
             self.ask_list();
         }
+    }
+}
+
+impl Store {
+    /// The pi-core project a new chat starts in; none while the picker lists UbotBuild projects.
+    pub(super) fn pi_core_project(&self) -> Option<String> {
+        self.projects.selected.clone().filter(|_| !self.projects.ubotbuild)
+    }
+
+    /// `agent.run`'s `context` naming the UbotBuild project the drawing is worked on: pi-core reads it as the
+    /// user and binds the chat to it.
+    pub(super) fn project_context(&self) -> Option<Value> {
+        let gid = self.projects.selected.as_ref().filter(|_| self.projects.ubotbuild)?;
+        Some(json!({"product_id": "ubotcad", "object_type": "project", "object_id": gid}))
     }
 }
 

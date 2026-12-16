@@ -5608,6 +5608,7 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc
 	Dự án	Dự án
 	Không gắn dự án	Không gắn dự án
 	Dự án cho chat mới	Dự án cho chat mới
+	Dự án UbotBuild của bản vẽ này; PI CAD gắn chat vào dự án này	Dự án UbotBuild của bản vẽ này; PI CAD gắn chat vào dự án này
 	Lưu phiên bản	Lưu phiên bản
 	Lưu bản vẽ đang mở thành một phiên bản trong dự án	Lưu bản vẽ đang mở thành một phiên bản trong dự án
 	Đã lưu {path} phiên bản {revision} · kiểm nhanh: {errors} lỗi, {warnings} cảnh báo · kiểm theo tiêu chuẩn: {deep}	Đã lưu {path} phiên bản {revision} · kiểm nhanh: {errors} lỗi, {warnings} cảnh báo · kiểm theo tiêu chuẩn: {deep}
