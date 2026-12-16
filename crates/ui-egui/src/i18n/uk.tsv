@@ -4815,6 +4815,8 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	Dự án UbotBuild của bản vẽ này; PI CAD gắn chat vào dự án này	Проєкт UbotBuild цього креслення; PI CAD прив'язує до нього чат
 	Lưu phiên bản	Зберегти версію
 	Lưu bản vẽ đang mở thành một phiên bản trong dự án	Зберегти відкрите креслення як версію в проєкті
+	Lưu lên CDE	Зберегти в CDE
+	Lưu bản vẽ đang mở thành phiên bản mới trong CDE (vùng WIP) của dự án UbotBuild mà chat đã gắn	Зберегти відкрите креслення як нову версію в CDE (зона WIP) проєкту UbotBuild, до якого прив’язано чат
 	Đã lưu {path} phiên bản {revision} · kiểm nhanh: {errors} lỗi, {warnings} cảnh báo · kiểm theo tiêu chuẩn: {deep}	Збережено {path}, версія {revision} · швидка перевірка: помилок {errors}, попереджень {warnings} · перевірка за стандартом: {deep}
 	đang chạy	виконується
 	không có trên máy chủ	немає на сервері

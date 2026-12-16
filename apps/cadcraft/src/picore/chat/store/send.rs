@@ -157,7 +157,11 @@ impl Store {
     pub fn can_save_version(&self) -> bool {
         !self.save_unsupported
             && self.online()
-            && self.in_view().is_some_and(|chat| chat.id.is_some() && chat.project_id.is_some() && !chat.running && !chat.saving)
+            // A UbotBuild project is the chat's once its first message went out, which pi-core binds it to.
+            && self.in_view().is_some_and(|chat| {
+                let project = if self.projects.ubotbuild { self.projects.selected.is_some() } else { chat.project_id.is_some() };
+                chat.id.is_some() && project && !chat.running && !chat.saving
+            })
     }
 
     /// Saves the drawing of the chat in view as a version in its project; the answer becomes one entry of the chat.

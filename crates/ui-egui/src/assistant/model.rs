@@ -408,9 +408,10 @@ pub struct ProjectChoice {
 }
 
 impl ProjectChoice {
-    /// "Lưu phiên bản" is shown only for an open chat bound to a project the server lists projects for.
+    /// "Lưu phiên bản" is shown only for an open chat bound to a project the server lists projects for; with
+    /// UbotBuild projects the picker never locks, so a chosen project is enough and the chat's id enables it.
     pub fn shows_save_version(&self) -> bool {
-        self.available && self.locked && self.selected.is_some()
+        self.available && (self.locked || self.ubotbuild) && self.selected.is_some()
     }
 }
 

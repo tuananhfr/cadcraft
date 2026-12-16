@@ -42,6 +42,10 @@ pub fn shown(code: &str, message: &str) -> String {
 pub fn save_refused(code: &str, message: &str) -> String {
     let fixed = match code {
         "bad_request" if message.starts_with("NO_PROJECT:") => "Chat chưa gắn dự án.",
+        // UbotBuild refused the version (no access, too large, link down): its reason follows the code.
+        "bad_request" if message.starts_with("CDE_REFUSED:") => {
+            return format!("UbotBuild không nhận bản lưu: {}", message.trim_start_matches("CDE_REFUSED:").trim());
+        }
         "bad_request" if message.starts_with("NOT_LIVE:") => "Bản vẽ không mở trên UbotCAD này.",
         "forbidden" => "Bạn chưa có quyền vẽ trong dự án này.",
         "conflict" => "Bản vẽ đã duyệt hoặc phát hành; trưởng nhóm CAD phải trả về bản nháp trước.",

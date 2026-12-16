@@ -1457,6 +1457,55 @@ fn a_refused_save_shows_its_reason() {
     assert_eq!(shown(&store), [ChatMessage::Assistant("Chat chưa gắn dự án.".into())]);
 }
 
+/// Chat `c1` open while the picker lists UbotBuild projects and none is chosen yet.
+fn opened_on_ubotbuild() -> super::store::Store {
+    let rows = json!([{"sessionId": "c1", "agentId": "a1", "title": "c1", "lastActiveAt": "2026-11-21T08:00:00Z"}]);
+    let mut store = started(rows, ubotbuild_projects());
+    store.open_chat(Some("c1"));
+    store.take_outbox();
+    store
+}
+
+#[test]
+fn a_chat_on_a_ubotbuild_project_saves_into_its_cde() {
+    let mut store = opened_on_ubotbuild();
+    assert!(!store.can_save_version(), "no project is chosen yet");
+    store.select_project(Some(GID_A));
+    assert!(store.projects().shows_save_version());
+    assert!(store.can_save_version());
+    store.save_version();
+    let save = sent(&mut store, "drafts.save");
+    assert_eq!(save[0]["params"], json!({"sessionId": "c1"}));
+    let reply = json!({"ref": format!("{GID_A}:12"), "code": "KT-01", "revision": "P03", "url": null, "title": "MB tầng 2",
+                       "projectTitle": "Nhà A", "unchanged": false, "checks": {"errors": 1, "warnings": 0}});
+    answer(&mut store, &save[0], reply);
+    assert_eq!(
+        shown(&store),
+        [ChatMessage::Assistant("Đã lưu lên CDE dự án «Nhà A» (vùng WIP): MB tầng 2 (KT-01) phiên bản P03 · kiểm nhanh: 1 lỗi, 0 cảnh báo".into())]
+    );
+}
+
+#[test]
+fn an_unchanged_cde_save_says_so_and_a_refused_one_gives_ubotbuilds_reason() {
+    let mut store = opened_on_ubotbuild();
+    store.select_project(Some(GID_A));
+    store.save_version();
+    let save = sent(&mut store, "drafts.save");
+    let reply = json!({"ref": format!("{GID_A}:12"), "code": "KT-01", "revision": "P03", "url": null, "title": "MB tầng 2",
+                       "projectTitle": "Nhà A", "unchanged": true, "checks": {"errors": 0, "warnings": 0}});
+    answer(&mut store, &save[0], reply);
+    store.save_version();
+    let save = sent(&mut store, "drafts.save");
+    answer(&mut store, &save[0], json!({"error": {"code": "bad_request", "message": "CDE_REFUSED: UBB_FORBIDDEN: no access"}}));
+    assert_eq!(
+        shown(&store),
+        [
+            ChatMessage::Assistant("Bản vẽ chưa đổi so với lần lưu trước lên CDE dự án «Nhà A»: MB tầng 2 (KT-01) phiên bản P03".into()),
+            ChatMessage::Assistant("UbotBuild không nhận bản lưu: UBB_FORBIDDEN: no access".into()),
+        ]
+    );
+}
+
 #[test]
 fn an_old_gateway_hides_save_version() {
     let mut store = opened(Some("p1"));

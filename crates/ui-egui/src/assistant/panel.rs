@@ -577,8 +577,15 @@ fn header(
             project_picker(ui, host, &projects);
         }
         if projects.shows_save_version() {
-            let hover = crate::tl!("Lưu bản vẽ đang mở thành một phiên bản trong dự án");
-            let save = ui.add_enabled(host.can_save_version(), egui::Button::new(crate::tl!("Lưu phiên bản")));
+            let (label, hover) = if projects.ubotbuild {
+                (
+                    crate::tl!("Lưu lên CDE"),
+                    crate::tl!("Lưu bản vẽ đang mở thành phiên bản mới trong CDE (vùng WIP) của dự án UbotBuild mà chat đã gắn"),
+                )
+            } else {
+                (crate::tl!("Lưu phiên bản"), crate::tl!("Lưu bản vẽ đang mở thành một phiên bản trong dự án"))
+            };
+            let save = ui.add_enabled(host.can_save_version(), egui::Button::new(label));
             if save.on_hover_text(hover).on_disabled_hover_text(hover).clicked() {
                 host.save_version();
             }

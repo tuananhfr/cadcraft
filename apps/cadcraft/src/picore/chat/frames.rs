@@ -178,6 +178,9 @@ pub fn agents(payload: &Value) -> (Vec<Agent>, Option<String>) {
 
 /// `drafts.save`'s answer as one line of the chat.
 pub fn saved_version(payload: &Value) -> String {
+    if payload.get("ref").is_some() {
+        return saved_to_cde(payload);
+    }
     let path = str_at(payload, "path").unwrap_or_default();
     let revision = match payload.get("revision") {
         Some(Value::String(revision)) => revision.clone(),
@@ -191,6 +194,23 @@ pub fn saved_version(payload: &Value) -> String {
         other => other.unwrap_or_default(),
     };
     format!("Đã lưu {path} phiên bản {revision} · kiểm nhanh: {} lỗi, {} cảnh báo · kiểm theo tiêu chuẩn: {deep}", count("errors"), count("warnings"))
+}
+
+/// The answer of a chat bound to a UbotBuild project: the drawing became a version of its CDE document.
+fn saved_to_cde(payload: &Value) -> String {
+    let project = str_at(payload, "projectTitle").unwrap_or_default();
+    let title = str_at(payload, "title").unwrap_or_default();
+    let code = str_at(payload, "code").unwrap_or_default();
+    let revision = str_at(payload, "revision").map(|revision| format!(" phiên bản {revision}")).unwrap_or_default();
+    if payload.get("unchanged").and_then(Value::as_bool) == Some(true) {
+        return format!("Bản vẽ chưa đổi so với lần lưu trước lên CDE dự án «{project}»: {title} ({code}){revision}");
+    }
+    let count = |key: &str| payload.get("checks").and_then(|checks| checks.get(key)).and_then(Value::as_u64).unwrap_or(0);
+    format!(
+        "Đã lưu lên CDE dự án «{project}» (vùng WIP): {title} ({code}){revision} · kiểm nhanh: {} lỗi, {} cảnh báo",
+        count("errors"),
+        count("warnings")
+    )
 }
 
 /// `projects.cad`: the CAD projects the user owns or is a CAD member of.
