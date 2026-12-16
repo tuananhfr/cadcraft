@@ -138,7 +138,9 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       beam: {path: [[x, y], [x, y]] (its centre line), width and depth | mark: a member schedule key (a structure plan \
                       takes only mark), top?: its top above the beam level of the plan (default 0), plan?: plan id (default the plan \
                       holding the first point), id?} (two hidden side lines on the beam layer and, with mark, the label `D1 (220x400)` \
-                      along it; ids d<n>); \
+                      along it; ids d<n>; concept?: true: a concept beam, `path` only (no width, depth, mark or top): one dashed \
+                      centre line on the concept layer S-CONCEPT labelled DẦM SƠ BỘ, a layout for the engineer with no size; \
+                      ids cb<n>, result engineering: CONCEPT_ONLY); \
                       footing: {at: its centre, mark: a member schedule key, angle?: degrees, top?: its top above the plan's level \
                       (default 0), plan?: a structure plan id (default the plan holding `at`), id?} (its B x L outline and a cross on \
                       the footing layer and the mark, sized and deep as its row gives; ids m<n>); \
@@ -146,7 +148,9 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       walls), holes?: [[[x, y], ...], ...], thickness? (default 120 mm), top?: its top above the level (default 0), \
                       plan?: plan id (default the plan holding the first point; with from_walls, the plan of the last wall drawn), \
                       id?} (at most 400 points; the outline on the slab layer, which does not plot on an architecture plan, or on \
-                      S-SLAB on a structure plan; each hole dashed and crossed; ids s<n>); \
+                      S-SLAB on a structure plan; each hole dashed and crossed; ids s<n>; concept?: true: a concept slab panel, no \
+                      thickness or top: its outline and holes on S-CONCEPT labelled Ô SÀN SƠ BỘ; ids cs<n>, result engineering: \
+                      CONCEPT_ONLY); \
                       stair: {start: the middle of its foot, angle: degrees up the first run, width, risers? (default the rise to the \
                       next level, or the level's height, over 175 mm, rounded up), going? (default 260 mm), landings?: [{at: the riser \
                       it follows, turn: 0|90|-90|180|-180}], show?: base|top|full (default base: cut 1200 mm above the floor, the \
@@ -193,7 +197,7 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       layers?: {grid?, wall?, wall_fill?, door?, window?, room?, dims?, text?, symbol?, table? (or schedule?), plan?, \
                       column?, struct_column?, beam?, slab?, stair?, lift?, ramp?, footing?, fixture?, furniture?, mark?, background?, \
                       section_cut?, section_hatch?, section_beyond?, elevation_outline?, elevation?, level?, water_cold?, water_hot?, \
-                      drain?, vent?, lighting?, power?: layer name}, \
+                      drain?, vent?, lighting?, power?, concept?: layer name}, \
                       wall_fill?: \"solid\" (default) | \"none\" | hatch pattern name (cut walls around the batch are filled again; \
                       adopted walls stay unfilled unless wall_fill is given), \
                       styles?: {text?: text style name (default PICORE-VN, Arial, added when missing), \
@@ -208,7 +212,9 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       title, scale, ref; section_head (drawn arrow up, turned to the look side): label, sheet; elevation: up, down, left, \
                       right, sheet; detail: label, sheet), scaled?}}, schedules?: {door?|window?|all?: {title, header: [4 texts]}}, \
                       formats?: {view_title_scale?: the scale line with {n} for N}, check?: drawing.check's standard, for the batch's check} \
-                      (set by pi-core; layers and styles given above win)}";
+                      (set by pi-core; layers and styles given above win), \
+                      keep?: [handles] (up to 5,000 objects the batch must leave exactly as they are, such as the columns \
+                      drawing.detect lists: a batch that would change or erase one is refused whole with KEEP_CHANGED)}";
 
 /// The most ops one batch takes.
 const MAX_OPS: usize = 500;
@@ -326,6 +332,8 @@ struct Params {
     grid_window: Option<[Pt; 2]>,
     #[serde(default)]
     standard: Option<Standard>,
+    #[serde(default)]
+    keep: Vec<String>,
 }
 
 /// A parsed batch: its ops, the layers by role, the N of the plot scale given, the styles named,
@@ -341,7 +349,12 @@ struct Batch {
     frame: FrameName,
     grid_window: Option<[Vec2; 2]>,
     standard: Option<Standard>,
+    /// Objects the batch must leave exactly as they are: the columns a structural layout is drawn on.
+    keep: Vec<Handle>,
 }
+
+/// The most objects one batch may keep.
+const MAX_KEEP: usize = 5000;
 
 fn parse(p: &Value) -> Result<Batch> {
     let params = Params::deserialize(p).map_err(|e| invalid(e.to_string()))?;
@@ -361,6 +374,14 @@ fn parse(p: &Value) -> Result<Batch> {
     }
     let region = params.region.map(RegionSpec::check).transpose()?;
     let grid_window = params.grid_window.map(|[a, b]| Ok::<_, EngineError>([point("grid_window", a)?, point("grid_window", b)?])).transpose()?;
+    if params.keep.len() > MAX_KEEP {
+        return Err(invalid(format!("`keep` takes at most {MAX_KEEP} handles")));
+    }
+    let keep = params
+        .keep
+        .iter()
+        .map(|h| Handle::parse_hex(h).ok_or_else(|| invalid(format!("`keep`: {h:?} is not a handle"))))
+        .collect::<Result<Vec<_>>>()?;
     let ops = params
         .ops
         .iter()
@@ -379,6 +400,7 @@ fn parse(p: &Value) -> Result<Batch> {
         frame: params.frame,
         grid_window,
         standard: params.standard,
+        keep,
     })
 }
 
@@ -389,7 +411,10 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let grid_skip = batch.standard.as_ref().and_then(Standard::grid_skip);
     locate::resolve(&entry.doc, &mut batch.ops, batch.frame, batch.grid_window, scale.k, grid_skip)?;
     let (before, uid, editing) = (entry.doc.clone(), entry.uid, entry.editing);
-    let applied = apply(s, &entry, &batch, &scale);
+    if let Some(h) = batch.keep.iter().find(|h| before.entity(**h).is_none()) {
+        return Err(invalid(format!("`keep`: the drawing has no object {}", h.hex())));
+    }
+    let applied = apply(s, &entry, &batch, &scale).and_then(|a| kept(&before, &tab(s, uid)?.doc, &batch.keep).map(|()| a));
     entry.restore(s, applied.is_err());
     let applied = applied?;
     // The passes `execute` runs after other commands, run before the check: it then describes
@@ -398,6 +423,21 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         s.after_edit(Some(&before), Some(uid), true);
     }
     Ok(outcome(&tab(s, uid)?.doc, applied, &scale.name, batch.standard.as_ref()))
+}
+
+/// Every kept object still there exactly as it was, else the batch is refused whole.
+fn kept(before: &Drawing, after: &Drawing, keep: &[Handle]) -> Result<()> {
+    let changed: Vec<String> = keep.iter().filter(|h| after.entity(**h).map(|e| &**e) != before.entity(**h).map(|e| &**e)).map(|h| h.hex()).collect();
+    if changed.is_empty() {
+        return Ok(());
+    }
+    let shown: Vec<&str> = changed.iter().take(10).map(String::as_str).collect();
+    let more = if changed.len() > shown.len() { format!(" and {} more", changed.len() - shown.len()) } else { String::new() };
+    Err(invalid(format!(
+        "KEEP_CHANGED: the batch would change or erase {} kept object(s) ({}{more}); nothing was drawn. Draw around them, or ask the user before changing them",
+        changed.len(),
+        shown.join(", ")
+    )))
 }
 
 /// The tab as the batch found it (Decision 3).

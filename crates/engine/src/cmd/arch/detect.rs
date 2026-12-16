@@ -2,6 +2,7 @@
 //! user's layers, lines and labels, so pi-core can work on a customer's plan. Read-only.
 
 mod axes;
+pub(crate) mod columns;
 mod layers;
 mod pieces;
 mod rooms;
@@ -9,6 +10,7 @@ mod walls;
 
 use cadcraft_doc::Handle;
 use cadcraft_geom::{Bounds2, Vec2};
+use cadcraft_render::paper::insunits_mm;
 use serde_json::{Map, Value, json};
 
 pub(crate) use axes::{Axis, axes};
@@ -18,12 +20,13 @@ pub(crate) use rooms::{Room, room_labels, rooms};
 pub(crate) use walls::{Found, Gap, Hint, Tagged, tagged, units_per_mm, walls};
 
 use crate::cmd::inquiry::budget::{Budget, READ_LIMIT};
+use crate::cmd::inquiry::profile::units_name;
 use crate::cmd::{CommandSpec, bad, point_value};
 use crate::{Result, Session};
 
 const ID: &str = "drawing.detect";
 
-const PARAMS: &str = "{kinds?: [walls | axes | rooms] (default all), units?: mm|cm|m|in|ft (read-only override when verified dimensions contradict INSUNITS; the drawing is not changed), window?: [[x0,y0],[x1,y1]] (crossing), \
+const PARAMS: &str = "{kinds?: [walls | axes | rooms | columns] (default walls, axes and rooms), units?: mm|cm|m|in|ft (read-only override when verified dimensions contradict INSUNITS; the drawing is not changed), window?: [[x0,y0],[x1,y1]] (crossing), \
                       layers?: [layer names] (the wall layers to read instead of those named for walls: WALL or TUONG, \
                       any case or accent), blocks?: bool (also inside block references), limit? (default 100, max 500 \
                       per list), cursor? (the previous page's next)} → {wallLayers: [names], walls: [{id (arch.apply's, \
@@ -41,6 +44,15 @@ const PARAMS: &str = "{kinds?: [walls | axes | rooms] (default all), units?: mm|
                       dimension layers, the outline its boundary and area), \
                       labels: [{text, at}] (with rooms: every text naming a room, P.NGỦ, PHÒNG, BẾP, WC, VỆ SINH, KHÁCH, ĂN, \
                       SẢNH, KHO, GARA, BAN CÔNG or LOGIA, any case or accent, loop or not; the tagged rooms' left out), \
+                      columns: [{id (arch.apply's, else null), source: arch | outline | circle | hatch, shape: rect | round, at, \
+                      size: [width along angle, depth] (a round column's diameter twice), sizeMm, angle (degrees, 0 to 90), layer, \
+                      grid: [axis labels it stands on, letters first], fingerprint (its shape, place, size, angle and layer: \
+                      unchanged while the column is), filled, duplicate (another outline lies on it), handles, nested}] (closed \
+                      rectangles and circles 150 to 1,500 mm a side on a layer named COT, CỘT, COL, COLS or COLUMN, or filled solid \
+                      on any layer; solid fills of that size on a column layer; the columns arch.apply drew; sorted by place), \
+                      spans: [{axis, from, to (grid points, else fingerprints), length, mm}] (centre to centre, neighbouring columns \
+                      on each labelled axis), axisSpacing: [{from, to, length, mm}] (neighbouring parallel labelled axes), units, \
+                      mmPerUnit, frame: world, geometryHash (of the columns and labelled axes: a plan made on this reading names it), \
                       next?, dropped?}: lists sorted by layer, then position; a page ends early before 20,000 bytes";
 
 const DEFAULT_LIMIT: usize = 100;
@@ -58,6 +70,7 @@ enum Kind {
     Walls,
     Axes,
     Rooms,
+    Columns,
 }
 
 struct Params {
@@ -96,15 +109,18 @@ fn given<'a>(p: &'a Value, key: &str) -> Option<&'a Value> {
     p.get(key).filter(|v| !v.is_null())
 }
 
+const KINDS_MESSAGE: &str = "`kinds` must be a list of walls, axes, rooms and columns";
+
 fn kinds(p: &Value) -> Result<Vec<Kind>> {
     let Some(v) = given(p, "kinds") else { return Ok(vec![Kind::Walls, Kind::Axes, Kind::Rooms]) };
-    let list = v.as_array().ok_or_else(|| bad(ID, "`kinds` must be a list of walls, axes and rooms"))?;
+    let list = v.as_array().ok_or_else(|| bad(ID, KINDS_MESSAGE))?;
     list.iter()
         .map(|k| match k.as_str() {
             Some("walls") => Ok(Kind::Walls),
             Some("axes") => Ok(Kind::Axes),
             Some("rooms") => Ok(Kind::Rooms),
-            _ => Err(bad(ID, "`kinds` must be a list of walls, axes and rooms")),
+            Some("columns") => Ok(Kind::Columns),
+            _ => Err(bad(ID, KINDS_MESSAGE)),
         })
         .collect()
 }
@@ -194,7 +210,57 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         labels.sort_by(|p, q| by_place(p.at, q.at));
         page.list("labels", labels.iter().map(|l| json!({"text": l.text, "at": point_json(l.at)})).collect());
     }
+    if wanted(Kind::Columns) {
+        list_columns(d, &params, &mut page);
+    }
     Ok(page.finish())
+}
+
+/// The columns, the spans measured between them and between the axes, the units they are in and
+/// the hash of what was read.
+fn list_columns(d: &cadcraft_doc::Drawing, params: &Params, page: &mut Page) {
+    let mm_per_unit = insunits_mm(d.header.i64("INSUNITS", 0)).filter(|v| v.is_finite() && *v > 0.0).unwrap_or(1.0);
+    let mm = 1.0 / mm_per_unit;
+    let mut grid = axes(d, None);
+    grid.retain(|a| params.blocks || !a.nested);
+    let cols = columns::columns(d, params.window, params.blocks);
+    let span_json = |s: &columns::Span| {
+        let mut v = json!({"from": s.from, "to": s.to, "length": num(s.length), "mm": num(s.length * mm_per_unit)});
+        if let Some(axis) = &s.axis {
+            v["axis"] = json!(axis);
+        }
+        v
+    };
+    page.fixed("units", json!(units_name(d)));
+    page.fixed("mmPerUnit", json!(mm_per_unit));
+    page.fixed("frame", json!("world"));
+    page.fixed("geometryHash", json!(columns::geometry_hash(&cols, &grid)));
+    let spans: Vec<Value> = columns::column_spans(&cols, &grid, mm).iter().map(span_json).collect();
+    let spacing: Vec<Value> = columns::axis_spacing(&grid).iter().map(span_json).collect();
+    let listed: Vec<Value> = cols
+        .iter()
+        .map(|c| {
+            json!({
+                "id": c.id,
+                "source": c.source,
+                "shape": match c.shape { columns::Shape::Rect => "rect", columns::Shape::Round => "round" },
+                "at": point_json(c.at),
+                "size": [num(c.size[0]), num(c.size[1])],
+                "sizeMm": [num(c.size[0] * mm_per_unit), num(c.size[1] * mm_per_unit)],
+                "angle": num(c.angle),
+                "layer": c.layer,
+                "grid": columns::grid_of(c, &grid, mm),
+                "fingerprint": c.fingerprint(),
+                "filled": c.filled,
+                "duplicate": c.duplicate,
+                "handles": hexes(&c.handles),
+                "nested": c.nested,
+            })
+        })
+        .collect();
+    page.list("columns", listed);
+    page.list("spans", spans);
+    page.list("axisSpacing", spacing);
 }
 
 fn by_place(p: Vec2, q: Vec2) -> std::cmp::Ordering {

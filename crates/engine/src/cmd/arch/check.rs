@@ -46,7 +46,9 @@ const PARAMS: &str = "{window?: [[x,y],[x,y]] (crossing), handles?: [hex], rules
                       room_min? (m², default 2), standard?: {id, layers: [{name, color, linetype?, lineweight? (mm), plot?}], \
                       room_min?: [{names, min_m2, source}], grid_skip?: [letter] (GRID_LABEL, default [\"I\", \"O\"])} (set by pi-core; LAYER_NONSTANDARD, LAYER_PROPS and ROOM_AREA_MIN run only with it)} \
                       → {findings: [{code, severity: error|warning, at, handles, message}], checked, dropped?, \
-                      rules: {CODE: pass|fail|warn|na|not_tested}}: errors first, under 20,000 bytes";
+                      rules: {CODE: pass|fail|warn|na|not_tested}}: errors first, under 20,000 bytes. \
+                      The rules check geometry and drafting only (BEAM_UNSUPPORTED: a beam end, concept beams too, on no column \
+                      drawn, tagged or the user's own, wall or beam); a clean report is no structural check";
 
 /// The smallest room area, in m², that is not reported. Below it a room is a closet or a WC at
 /// best, and more often a boundary or a wall drawn in the wrong place; a warning, not an error.

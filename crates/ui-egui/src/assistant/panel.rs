@@ -585,7 +585,11 @@ fn header(
     });
     if let Some(on) = current.and_then(|chat| chat.auto_check) {
         let mut wanted = on;
-        if ui.checkbox(&mut wanted, crate::tl!("Tự kiểm tra sau mỗi lượt vẽ")).changed() {
+        let switch = ui.checkbox(&mut wanted, crate::tl!("Tự kiểm tra sau mỗi lượt vẽ"));
+        if switch
+            .on_hover_text(crate::tl!("Chỉ kiểm hình học bản vẽ (vị trí, chồng lấn, dầm tựa lên cột…), không thay kiểm tra kết cấu của kỹ sư"))
+            .changed()
+        {
             host.set_auto_check(wanted);
         }
     }

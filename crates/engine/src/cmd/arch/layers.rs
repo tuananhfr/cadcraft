@@ -46,10 +46,12 @@ pub(crate) enum Role {
     Vent,
     Lighting,
     Power,
+    /// Concept members: a layout without sizes, for the engineer.
+    Concept,
 }
 
 impl Role {
-    const ALL: [Role; 35] = [
+    const ALL: [Role; 36] = [
         Role::Grid,
         Role::Wall,
         Role::WallFill,
@@ -85,6 +87,7 @@ impl Role {
         Role::Vent,
         Role::Lighting,
         Role::Power,
+        Role::Concept,
     ];
 
     /// The role's keys in the standard's `layers`: pi-core names the cut-wall fill `hatch`, and a
@@ -126,6 +129,7 @@ impl Role {
             Role::Vent => &["vent"],
             Role::Lighting => &["lighting"],
             Role::Power => &["power"],
+            Role::Concept => &["concept"],
         }
     }
 
@@ -167,6 +171,7 @@ impl Role {
             Role::Vent => ("P-VENT", 3, "HIDDEN", 25),
             Role::Lighting => ("E-LITE", 2, "Continuous", 25),
             Role::Power => ("E-POWR", 6, "Continuous", 25),
+            Role::Concept => ("S-CONCEPT", 30, "DASHED", 25),
         }
     }
 }
@@ -212,6 +217,7 @@ pub(crate) struct LayerNames {
     vent: Option<String>,
     lighting: Option<String>,
     power: Option<String>,
+    concept: Option<String>,
 }
 
 impl LayerNames {
@@ -252,6 +258,7 @@ impl LayerNames {
             Role::Vent => self.vent.as_ref(),
             Role::Lighting => self.lighting.as_ref(),
             Role::Power => self.power.as_ref(),
+            Role::Concept => self.concept.as_ref(),
         }
     }
 }

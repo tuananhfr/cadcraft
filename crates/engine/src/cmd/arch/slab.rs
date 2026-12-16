@@ -19,6 +19,12 @@ use crate::Result;
 
 pub(crate) const KIND: &str = "slab";
 
+/// A concept slab panel: its outline with no thickness; the engineer sizes it.
+pub(crate) const CONCEPT_KIND: &str = "concept_slab";
+
+/// The label inside a concept slab panel.
+const CONCEPT_LABEL: &str = "Ô SÀN SƠ BỘ";
+
 /// Most points of a boundary and its holes together.
 const MAX_POINTS: usize = 400;
 
@@ -67,6 +73,9 @@ impl Build for Slab {
             if !inside(h, &outline) {
                 return Err(invalid(format!("hole {i} is not inside the slab")));
             }
+        }
+        if self.concept {
+            return concept(cx, self, on, &outline, &holes);
         }
         let thickness = match self.thickness {
             Some(t) => positive("thickness", t)?,
@@ -121,6 +130,60 @@ impl Build for Slab {
         }
         cx.id = Some(id);
         Ok(made)
+    }
+}
+
+/// A concept panel: its outline and holes on the concept layer and its label, no thickness.
+fn concept(cx: &mut Ctx, op: &Slab, on: Option<PlanRec>, outline: &[Vec2], holes: &[Vec<Vec2>]) -> Result<Vec<Handle>> {
+    if op.thickness.is_some() || op.top.is_some() {
+        return Err(invalid("a concept slab takes no `thickness` or `top`: it shows a slab panel, not its size"));
+    }
+    let id = tag::new_id(op.id.as_deref(), "cs", &tag::ids(cx.doc, CONCEPT_KIND), CONCEPT_KIND)?;
+    let ring = |r: &[Vec2]| r.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>();
+    let data = json!({
+        "id": id,
+        "plan": on.map(|p| p.id),
+        "boundary": ring(outline),
+        "holes": holes.iter().map(|h| ring(h)).collect::<Vec<_>>(),
+        "concept": true,
+    });
+    let ltscale = units::linetype_scale(cx.doc, cx.scale.k);
+    let mut made = Vec::with_capacity(2 + holes.len());
+    for r in std::iter::once(outline).chain(holes.iter().map(Vec::as_slice)) {
+        let edge = cx.add_tagged(Role::Concept, closed(r), CONCEPT_KIND, &data)?;
+        cx.doc.modify_entity(edge, |e| e.common.ltscale = ltscale)?;
+        made.push(edge);
+    }
+    let at = label_point(outline, holes);
+    let text = super::text::label(
+        cx,
+        at,
+        CONCEPT_LABEL,
+        units::mm(cx.doc, column::MARK_TEXT_MM),
+        cadcraft_doc::HAlign::Center,
+        cadcraft_doc::VAlign::Middle,
+    );
+    made.push(cx.add_tagged(Role::Concept, EntityKind::Text(text), CONCEPT_KIND, &data)?);
+    cx.id = Some(id);
+    cx.facts.insert("engineering".into(), json!("CONCEPT_ONLY"));
+    Ok(made)
+}
+
+/// The middle of the panel's bounds when it lies inside the panel and outside its holes, else the
+/// middle of its first side moved a little inward.
+fn label_point(outline: &[Vec2], holes: &[Vec<Vec2>]) -> Vec2 {
+    let b = Bounds2::from_points(outline.iter().copied());
+    let mid = b.min.mid(b.max);
+    if point_in_polygon(outline, mid) && !holes.iter().any(|h| point_in_polygon(h, mid)) {
+        return mid;
+    }
+    match outline {
+        [a, c, ..] => {
+            let m = a.mid(*c);
+            let step = (*c - *a).perp().normalized() * (a.dist(*c) * 0.1);
+            if point_in_polygon(outline, m + step) { m + step } else { m - step }
+        }
+        _ => mid,
     }
 }
 

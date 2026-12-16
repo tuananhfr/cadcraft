@@ -6372,3 +6372,4 @@ echo	`cells` [{row, col, text}] is required	cần có `cells` [{row, col, text}]
 echo	at most {MAX_SET_CELLS} cells at once	tối đa {MAX_SET_CELLS} ô mỗi lần
 echo	each cell needs `row` and `col`	mỗi ô cần có `row` và `col`
 echo	{cell}: {e}: not a formula UbotCAD can evaluate: {t}	{cell}: {e}: UbotCAD chưa tính được công thức này: {t}
+	Chỉ kiểm hình học bản vẽ (vị trí, chồng lấn, dầm tựa lên cột…), không thay kiểm tra kết cấu của kỹ sư	Chỉ kiểm hình học bản vẽ (vị trí, chồng lấn, dầm tựa lên cột…), không thay kiểm tra kết cấu của kỹ sư

@@ -9,9 +9,9 @@ use cadcraft_doc::Drawing;
 use cadcraft_geom::{Line, Vec2, point_in_polygon};
 
 use super::super::calc_schedule;
-use super::super::ops::{Discipline, ScheduleKind};
+use super::super::ops::{ColumnShape, Discipline, ScheduleKind};
 use super::super::plan::{self, PlanRec};
-use super::super::{beam, column, footing, units, wall};
+use super::super::{beam, column, detect, footing, units, wall};
 use super::sections::{examine, tagged};
 use super::{Report, Rule, num};
 
@@ -52,12 +52,21 @@ pub(super) fn unknown_marks(doc: &Drawing, report: &mut Report) {
 
 pub(super) fn unsupported_beams(doc: &Drawing, report: &mut Report) {
     let beams = beam::beams(doc);
-    if beams.is_empty() {
+    let concepts = beam::concept_beams(doc);
+    if beams.is_empty() && concepts.is_empty() {
         return;
     }
     let plans = plan::ordered(doc);
     let on = |given: Option<&str>, first: Vec2| plan_of(&plans, given, first).map(|p| p.id.clone());
-    let columns: Vec<(Option<String>, Vec<Vec2>)> = column::columns(doc).into_iter().map(|c| (on(c.plan.as_deref(), c.at), c.outline)).collect();
+    let mut columns: Vec<(Option<String>, Vec<Vec2>)> = column::columns(doc).into_iter().map(|c| (on(c.plan.as_deref(), c.at), c.outline)).collect();
+    // The user's own columns carry a beam as well as those arch.apply drew.
+    for c in detect::columns::columns(doc, None, false).into_iter().filter(|c| c.id.is_none()) {
+        let outline = match c.shape {
+            detect::columns::Shape::Rect => column::outline_of(ColumnShape::Rect, c.at, &c.size, c.angle),
+            detect::columns::Shape::Round => column::outline_of(ColumnShape::Round, c.at, &c.size[..1], 0.0),
+        };
+        columns.push((on(None, c.at), outline));
+    }
     let shapes = wall::shapes(doc);
     let walls: Vec<(Option<String>, Vec2, Vec2)> = wall::wall_faces(doc)
         .into_iter()
@@ -66,8 +75,12 @@ pub(super) fn unsupported_beams(doc: &Drawing, report: &mut Report) {
             Some((on(shape.plan.as_deref(), shape.path.first().copied().unwrap_or_default()), f.a, f.b))
         })
         .collect();
-    let axes: Vec<(&str, Option<String>, Vec2, Vec2)> = beams.iter().map(|b| (b.id.as_str(), on(b.plan.as_deref(), b.a), b.a, b.b)).collect();
-    let handles = tagged(doc, &[beam::KIND]);
+    let axes: Vec<(&str, Option<String>, Vec2, Vec2)> = beams
+        .iter()
+        .map(|b| (b.id.as_str(), on(b.plan.as_deref(), b.a), b.a, b.b))
+        .chain(concepts.iter().map(|b| (b.id.as_str(), on(b.plan.as_deref(), b.a), b.a, b.b)))
+        .collect();
+    let handles = tagged(doc, &[beam::KIND, beam::CONCEPT_KIND]);
     for b in &beams {
         let Some(of) = handles.get(&(beam::KIND.to_string(), b.id.clone())) else { continue };
         examine(doc, of, report);
@@ -85,7 +98,27 @@ pub(super) fn unsupported_beams(doc: &Drawing, report: &mut Report) {
             });
         }
     }
+    // A concept beam has no width: its end must reach a support within half a wide beam.
+    let reach = units::mm(doc, CONCEPT_REACH_MM) * (1.0 + 1e-9);
+    for b in &concepts {
+        let Some(of) = handles.get(&(beam::CONCEPT_KIND.to_string(), b.id.clone())) else { continue };
+        examine(doc, of, report);
+        let plan = on(b.plan.as_deref(), b.a);
+        for end in [b.a, b.b] {
+            let rests = columns.iter().any(|(p, outline)| *p == plan && outline_distance(end, outline) <= reach)
+                || walls.iter().any(|(p, a, c)| *p == plan && segment_distance(end, *a, *c) <= reach)
+                || axes.iter().any(|(id, p, a, c)| *id != b.id && *p == plan && segment_distance(end, *a, *c) <= reach);
+            if !rests {
+                report.add(Rule::BeamUnsupported, end, of, || {
+                    format!("an end of concept beam `{}` at [{}, {}] rests on no column, wall or beam", b.id, num(end.x) + 0.0, num(end.y) + 0.0)
+                });
+            }
+        }
+    }
 }
+
+/// How far, in mm, a concept beam's end may stop short of its support: half a 500 mm wide beam.
+const CONCEPT_REACH_MM: f64 = 250.0;
 
 pub(super) fn unstacked_columns(doc: &Drawing, report: &mut Report) {
     let plans = plan::ordered(doc);

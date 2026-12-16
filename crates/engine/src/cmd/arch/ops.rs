@@ -731,6 +731,9 @@ pub(crate) struct Beam {
     pub plan: Option<String>,
     #[serde(default)]
     pub id: Option<String>,
+    /// A concept beam: its path only, no size, on the concept layer.
+    #[serde(default)]
+    pub concept: bool,
 }
 
 /// A slab: `boundary` (two points are a rectangle) or the outer faces of the plan's walls, with `holes`;
@@ -752,6 +755,9 @@ pub(crate) struct Slab {
     pub plan: Option<String>,
     #[serde(default)]
     pub id: Option<String>,
+    /// A concept slab panel: its outline only, no thickness, on the concept layer.
+    #[serde(default)]
+    pub concept: bool,
 }
 
 /// A stair from the middle of its foot, `start`, going up toward `angle` degrees, `width` wide, with

@@ -5242,3 +5242,4 @@ echo	`cells` [{row, col, text}] is required	потрібно `cells` [{row, col,
 echo	at most {MAX_SET_CELLS} cells at once	не більше {MAX_SET_CELLS} клітинок за раз
 echo	each cell needs `row` and `col`	кожна клітинка потребує `row` і `col`
 echo	{cell}: {e}: not a formula UbotCAD can evaluate: {t}	{cell}: {e}: UbotCAD не може обчислити цю формулу: {t}
+	Chỉ kiểm hình học bản vẽ (vị trí, chồng lấn, dầm tựa lên cột…), không thay kiểm tra kết cấu của kỹ sư	Перевіряє лише геометрію креслення (положення, накладання, опори балок…), не замінює перевірку конструкцій інженером
