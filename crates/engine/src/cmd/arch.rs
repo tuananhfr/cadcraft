@@ -111,13 +111,14 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       (a symbol drawn from the standard's block, else a built-in one; an id another symbol has is refused); \
                       schedule: {kind: door|window|all, at (its top-left corner), id?} (a TABLE of the tagged openings by mark: \
                       mark, width x height in mm, count, an empty spec column; unmarked ones on rows marked with a dash; its id as a symbol's); \
-                      schedule (from cad_schedule only): {kind: members|water|electrical, at (its top-left corner), plan?: plan id (default the plan \
+                      schedule (from cad_schedule only): {kind: members|water|electrical|flatslab, at (its top-left corner), plan?: plan id (default the plan \
                       holding `at`), source: {system: \"ubotbuild\" | \"basis\" (basis: members only, project_id may be 0, jobs names the \
                       basis; concrete, rebar, element and module may be left out), project_id, jobs: [id], calculation_ids: [id], \
                       reviewed: bool}, rows: [{key, cells: \
                       {...}, ok? (default true)}] (1 to 500, keys unique, cells up to 200 characters; members: member column|beam|footing, b and h \
                       (rect column, beam) or d (round column) or B, L and H (footing) in mm, concrete, rebar, element, module; water: system \
-                      cold|hot|drain|vent, label, note?; electrical: system lighting|power, label, points?, note?), replace?: bool, id?} (a ruled \
+                      cold|hot|drain|vent, label, note?; electrical: system lighting|power, label, points?, note?; flatslab: one row per strip of a UbotBuild flat-slab job, h and width? in mm, \
+                      top, bottom (bars, Ø12a200), check_top, check_bottom (provided/required as UbotBuild reports it)), replace?: bool, id?} (a ruled \
                       table of lines and texts on the table layer, its title, header, one row per key and a note naming the jobs and whether an \
                       engineer checked them; the members' count column counts the columns, beams and footings drawn with that mark; ids bt<n>); \
                       block: {name (a block the drawing has; the standard's blocks are added to it when pi-core applies the standard), \
@@ -150,7 +151,8 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       id?} (at most 400 points; the outline on the slab layer, which does not plot on an architecture plan, or on \
                       S-SLAB on a structure plan; each hole dashed and crossed; ids s<n>; concept?: true: a concept slab panel, no \
                       thickness or top: its outline and holes on S-CONCEPT labelled Ô SÀN SƠ BỘ; ids cs<n>, result engineering: \
-                      CONCEPT_ONLY); \
+                      CONCEPT_ONLY; mark?: a row key of the flatslab schedule instead of thickness: the slab takes its row's h and is \
+                      labelled SÀN <mark> h=<h> inside); \
                       stair: {start: the middle of its foot, angle: degrees up the first run, width, risers? (default the rise to the \
                       next level, or the level's height, over 175 mm, rounded up), going? (default 260 mm), landings?: [{at: the riser \
                       it follows, turn: 0|90|-90|180|-180}], show?: base|top|full (default base: cut 1200 mm above the floor, the \

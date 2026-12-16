@@ -26,6 +26,17 @@ A-B cách 4630), không phải T2 thật.
 | D06 / §4 bước 4(B) | Phương án sơ bộ **không kích thước**: `beam {concept: true, path}` = một đường tim nét đứt trên lớp `S-CONCEPT`, chữ "DẦM SƠ BỘ"; `slab {concept: true, boundary}` = viền ô sàn + chữ "Ô SÀN SƠ BỘ". Từ chối `width/depth/mark/top`, `thickness/top` (không bịa tiết diện, chiều dày). Kết quả mỗi op có `engineering: CONCEPT_ONLY`. Cả lô một bước Undo. Dầm/sàn sơ bộ không được đọc như dầm/sàn thật (mặt cắt, thống kê bỏ qua). | `beam.rs`, `slab.rs`, `layers.rs` (`Role::Concept`) | `a_concept_layout_keeps_the_columns_and_claims_no_size`, `concept_members_refuse_a_size` |
 | D07 | `drawing.check` BEAM_UNSUPPORTED tính cả cột người dùng tự vẽ (trước chỉ cột có thẻ) và kiểm cả dầm sơ bộ. Mô tả lệnh ghi rõ: chỉ kiểm hình học/trình bày, báo sạch không phải kiểm tra kết cấu. Công tắc "Tự kiểm tra sau mỗi lượt vẽ" trong panel có chú thích: chỉ kiểm hình học, không thay kỹ sư kiểm kết cấu. | `check/structure.rs`, `check.rs`, `assistant/panel.rs` | `a_concept_beam_on_nothing_is_found_and_a_beam_on_a_users_column_is_not` |
 
+## Đợt 2 — mặt bằng sàn phẳng từ kết quả PI Sàn (16/12/2026)
+
+| Phía | Việc đã làm | Mã | Test |
+|---|---|---|---|
+| UbotCAD | `schedule kind: flatslab` (chỉ qua `cad_schedule`): bảng "BẢNG CỐT THÉP DẢI SÀN PHẲNG", mỗi dải một dòng: h, bề rộng, thép trên, thép dưới, kiểm tra trên/dưới đúng như UbotBuild trả, số ô sàn vẽ theo dải. `slab {mark}`: ô sàn lấy chiều dày từ dòng của bảng, ghi chữ "SÀN <dải> h=<h>"; chưa có bảng, dải không có trong bảng, hay vừa `mark` vừa `thickness` đều bị từ chối. | `ops.rs`, `calc_schedule.rs`, `slab.rs` | `a_flat_slab_takes_its_thickness_from_the_calculations_schedule`, `a_slab_mark_needs_its_row_and_no_second_thickness` |
+| pi-core (`9b1323bd2`) | `cad_query mode columns`; `cad_apply keep`; `beam/slab concept`; `slab mark`; `cad_schedule kind flatslab` đọc job sàn phẳng UbotSlab đã xong bằng quyền UbotBuild của chính người dùng (job đang chạy, lỗi, hay tệp SAFE đã có bản mới → không có dòng nào, báo lý do và bảo mở PI Sàn tính lại). Chat PI CAD gắn dự án UbotBuild có thêm `ubotbuild_flatslab_result` (chỉ đọc). Hướng dẫn PI CAD: đọc cột → `keep` → chưa có kết quả tính thì chỉ vẽ sơ bộ không kích thước, nói rõ lý do + bảo mở PI Sàn; "ok" chỉ trả lời câu hỏi gần nhất. | `cad.ts`, `cad-ops.ts`, `cad-schedule.ts`, `cad-drafting-guide.ts`, `cad-schedule-port.ts`, `ubotbuild-port.ts`, `panel-tools.ts`, `session-hub.ts` | `cad-schedule-port.test.ts` (4 ca mới), `cad.test.ts`, `cad-ops.test.ts`, `cad-schedule.test.ts` |
+
+Không vẽ: mũ cột/drop panel, ranh giới dải, vị trí thép trên mặt bằng — kết quả UbotSlab không có dữ
+liệu này (chỉ có danh sách dải và thép). Mã job PI Sàn do người dùng đưa (UbotBuild chưa có API
+liệt kê job sàn).
+
 Preview → Duyệt → Vẽ dùng cơ chế có sẵn: Live Draft (bản nháp chờ người dùng duyệt, `runner/draft.rs`),
 `expectedRevision` (giao thức 6, `revision_conflict`) và lô `arch.apply` một bước Undo.
 
@@ -33,6 +44,6 @@ Preview → Duyệt → Vẽ dùng cơ chế có sẵn: Live Draft (bản nháp 
 
 | Mục | Chủ | Việc |
 |---|---|---|
-| D01, D02, D08 | pi-core | Chat PI CAD: khi người dùng xin tính dầm/sàn mà không có năng lực → mã lý do + CTA (mở PI Kết cấu/PI Sàn cùng task, nhập kết quả đã duyệt, hoặc vẽ phương án sơ bộ không kích thước); "ok" chỉ xác nhận câu hỏi gần nhất; thêm `columns` vào `DETECT_MODES` của `cad_query`; hướng dẫn agent dùng `keep` + `concept`. |
+| D01, D02, D08 | pi-core | Đã làm phần sàn phẳng (đợt 2). Còn: nút/CTA mở PI Kết cấu/PI Sàn kèm task tự tạo (hiện chỉ là lời hướng dẫn trong chat), nhập kết quả dầm/cột từ UbotStructure. |
 | D04, D05 | UbotStructure/UbotSlab + kỹ sư LPC | DesignBrief, profile tính sơ bộ đã kiểm định. Chưa có profile được duyệt thì số liệu vẫn BLOCKED (§6). |
 | D09, D10, E2E | QA LPC | Chạy E2E-01…20 trên bản cài thật với T2.dwg và một sàn lưu trữ, có kỹ sư kết cấu ký. |

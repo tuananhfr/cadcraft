@@ -561,6 +561,8 @@ pub(crate) enum ScheduleKind {
     Members,
     Water,
     Electrical,
+    /// The strips of a UbotBuild flat-slab calculation: thickness and top and bottom bars.
+    Flatslab,
 }
 
 impl ScheduleKind {
@@ -572,12 +574,13 @@ impl ScheduleKind {
             ScheduleKind::Members => "members",
             ScheduleKind::Water => "water",
             ScheduleKind::Electrical => "electrical",
+            ScheduleKind::Flatslab => "flatslab",
         }
     }
 
     /// Whether the table lists calculation rows rather than the drawing's openings.
     pub(crate) fn of_rows(self) -> bool {
-        matches!(self, ScheduleKind::Members | ScheduleKind::Water | ScheduleKind::Electrical)
+        matches!(self, ScheduleKind::Members | ScheduleKind::Water | ScheduleKind::Electrical | ScheduleKind::Flatslab)
     }
 }
 
@@ -758,6 +761,9 @@ pub(crate) struct Slab {
     /// A concept slab panel: its outline only, no thickness, on the concept layer.
     #[serde(default)]
     pub concept: bool,
+    /// A row key of the flat-slab schedule: the slab takes its thickness and is labelled with it.
+    #[serde(default)]
+    pub mark: Option<String>,
 }
 
 /// A stair from the middle of its foot, `start`, going up toward `angle` degrees, `width` wide, with

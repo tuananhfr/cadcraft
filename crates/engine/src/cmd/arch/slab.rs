@@ -10,11 +10,11 @@ use serde_json::{Value, json};
 
 use super::joins::{self, Band, line};
 use super::layers::ensure_linetype;
-use super::ops::{Discipline, Loc, Slab};
+use super::ops::{Discipline, Loc, ScheduleKind, Slab};
 use super::plan::{self, PlanRec};
 use super::tag::{self, read_tag};
 use super::wall::{self, Shape, VALID_TOL};
-use super::{Build, Ctx, LIMIT, Layers, Role, column, invalid, loops, opening, positive, room, units};
+use super::{Build, Ctx, LIMIT, Layers, Role, calc_schedule, column, invalid, loops, opening, positive, room, units};
 use crate::Result;
 
 pub(crate) const KIND: &str = "slab";
@@ -41,6 +41,8 @@ pub(crate) struct SlabRec {
     pub holes: Vec<Vec<Vec2>>,
     pub thickness: f64,
     pub top: f64,
+    /// The flat-slab schedule row it was drawn by.
+    pub mark: Option<String>,
 }
 
 impl Build for Slab {
@@ -77,9 +79,12 @@ impl Build for Slab {
         if self.concept {
             return concept(cx, self, on, &outline, &holes);
         }
-        let thickness = match self.thickness {
-            Some(t) => positive("thickness", t)?,
-            None => units::mm(cx.doc, THICKNESS_MM),
+        let mark = self.mark.as_deref();
+        let thickness = match (mark, self.thickness) {
+            (Some(_), Some(_)) => return Err(invalid("give `thickness` or `mark`, not both: a slab drawn by mark takes its row's h")),
+            (Some(m), None) => units::mm(cx.doc, marked_thickness(cx.doc, m)?),
+            (None, Some(t)) => positive("thickness", t)?,
+            (None, None) => units::mm(cx.doc, THICKNESS_MM),
         };
         let top = self.top.unwrap_or(0.0);
         if !(top.is_finite() && top.abs() <= LIMIT) {
@@ -95,6 +100,7 @@ impl Build for Slab {
             "holes": holes.iter().map(|h| ring(h)).collect::<Vec<_>>(),
             "thickness": thickness,
             "top": top,
+            "mark": mark,
         });
 
         let base: &Layers = cx.layers;
@@ -120,6 +126,19 @@ impl Build for Slab {
                 }
             }
         }
+        if let Some(m) = mark {
+            let h = calc_schedule::mm_text(thickness / units::mm(cx.doc, 1.0));
+            let at = label_point(&outline, &holes);
+            let text = super::text::label(
+                cx,
+                at,
+                &format!("SÀN {m} h={h}"),
+                units::mm(cx.doc, column::MARK_TEXT_MM),
+                cadcraft_doc::HAlign::Center,
+                cadcraft_doc::VAlign::Middle,
+            );
+            made.push(cx.add_tagged(Role::Mark, EntityKind::Text(text), KIND, &data)?);
+        }
         // A slab outline on an architecture plan is a reference for the other disciplines, not
         // printed with the plan.
         if created
@@ -135,8 +154,8 @@ impl Build for Slab {
 
 /// A concept panel: its outline and holes on the concept layer and its label, no thickness.
 fn concept(cx: &mut Ctx, op: &Slab, on: Option<PlanRec>, outline: &[Vec2], holes: &[Vec<Vec2>]) -> Result<Vec<Handle>> {
-    if op.thickness.is_some() || op.top.is_some() {
-        return Err(invalid("a concept slab takes no `thickness` or `top`: it shows a slab panel, not its size"));
+    if op.thickness.is_some() || op.top.is_some() || op.mark.is_some() {
+        return Err(invalid("a concept slab takes no `thickness`, `mark` or `top`: it shows a slab panel, not its size"));
     }
     let id = tag::new_id(op.id.as_deref(), "cs", &tag::ids(cx.doc, CONCEPT_KIND), CONCEPT_KIND)?;
     let ring = |r: &[Vec2]| r.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>();
@@ -185,6 +204,23 @@ fn label_point(outline: &[Vec2], holes: &[Vec<Vec2>]) -> Vec2 {
         }
         _ => mid,
     }
+}
+
+/// The thickness in mm of row `mark` of the flat-slab schedule.
+fn marked_thickness(doc: &Drawing, mark: &str) -> Result<f64> {
+    let rows = calc_schedule::rows(doc, ScheduleKind::Flatslab);
+    let Some(row) = rows.get(mark) else {
+        let known: Vec<&str> = rows.keys().map(String::as_str).collect();
+        return Err(invalid(if known.is_empty() {
+            format!("slab mark `{mark}`: the drawing has no flat-slab schedule; draw it first with cad_schedule kind flatslab")
+        } else {
+            format!("slab mark `{mark}` is not in the flat-slab schedule; its rows are {}", known.join(", "))
+        }));
+    };
+    row.cells
+        .get("h")
+        .and_then(calc_schedule::length_of)
+        .ok_or_else(|| invalid(format!("row `{mark}` of the flat-slab schedule has no thickness `h`")))
 }
 
 fn closed(ring: &[Vec2]) -> EntityKind {
@@ -347,5 +383,6 @@ fn from_tag(data: &Value) -> Option<SlabRec> {
         holes,
         thickness: data.get("thickness").and_then(Value::as_f64).filter(|t| *t > 0.0 && *t <= LIMIT)?,
         top: data.get("top").and_then(Value::as_f64).unwrap_or(0.0),
+        mark: data.get("mark").and_then(Value::as_str).map(str::to_string),
     })
 }

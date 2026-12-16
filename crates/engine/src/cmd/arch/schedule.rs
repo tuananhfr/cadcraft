@@ -59,7 +59,7 @@ impl Build for Schedule {
             ScheduleKind::Door => s.schedules.door.as_ref(),
             ScheduleKind::Window => s.schedules.window.as_ref(),
             ScheduleKind::All => s.schedules.all.as_ref(),
-            ScheduleKind::Members | ScheduleKind::Water | ScheduleKind::Electrical => None,
+            ScheduleKind::Members | ScheduleKind::Water | ScheduleKind::Electrical | ScheduleKind::Flatslab => None,
         });
         let (title, header) = match entry {
             Some(ScheduleEntry { title, header }) => (title.clone(), header.to_vec()),
