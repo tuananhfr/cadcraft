@@ -31,7 +31,8 @@ pub const COMMAND: &str = "ui.panel.assistant";
 pub const ATTACH_KIND: FileKind = FileKind {
     label: "Files for the assistant",
     extensions: &[
-        "pdf", "docx", "xlsx", "doc", "xls", "ppt", "pptx", "csv", "txt", "md", "dwg", "dxf", "ifc", "zip", "rar", "7z", "png", "jpg", "jpeg", "webp",
+        "pdf", "docx", "xlsx", "doc", "xls", "ppt", "pptx", "csv", "txt", "md", "dwg", "dxf", "ifc", "e2k", "f2k", "zip", "rar", "7z", "png", "jpg",
+        "jpeg", "webp",
     ],
 };
 /// pi-core takes at most this many attachments with one message.
@@ -639,7 +640,11 @@ fn project_picker(ui: &mut egui::Ui, host: &dyn AssistantHost, choice: &ProjectC
     }
     ui.label(crate::tl!("Dự án"));
     let width = PICKER_WIDTH.min(room(ui));
-    let hover = crate::tl!("Dự án cho chat mới");
+    let hover = if choice.ubotbuild {
+        crate::tl!("Dự án UbotBuild của bản vẽ này; PI CAD gắn chat vào dự án này")
+    } else {
+        crate::tl!("Dự án cho chat mới")
+    };
     ui.add_enabled_ui(!choice.locked, |ui| {
         egui::ComboBox::from_id_salt("assistant-project")
             .selected_text(shown)

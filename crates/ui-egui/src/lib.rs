@@ -56,6 +56,7 @@ mod sheetlink;
 pub mod sheetpaste;
 pub mod spacemouse;
 pub mod ssdlg;
+mod ubotapps;
 pub mod vcdlg;
 pub mod vddlg;
 // The External References palette.

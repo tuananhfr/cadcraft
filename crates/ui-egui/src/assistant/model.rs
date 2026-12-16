@@ -402,6 +402,9 @@ pub struct ProjectChoice {
     pub available: bool,
     /// The open chat already belongs to `selected`, so the choice cannot change.
     pub locked: bool,
+    /// The list is the user's UbotBuild projects: `selected` names the project the drawing in view is
+    /// worked on, sent with every message so pi-core binds the chat to it, and never locks.
+    pub ubotbuild: bool,
 }
 
 impl ProjectChoice {

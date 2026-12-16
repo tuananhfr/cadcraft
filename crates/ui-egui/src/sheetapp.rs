@@ -112,14 +112,30 @@ fn folders(folder: &str, exe: &str) -> Vec<PathBuf> {
 
 #[cfg(windows)]
 fn reg_query(key: &str) -> Option<String> {
+    reg_value(key, None)
+}
+
+/// A string value of a registry key: `name`, or the key's `(Default)` value.
+#[cfg(windows)]
+pub(crate) fn reg_value(key: &str, name: Option<&str>) -> Option<String> {
     use std::{os::windows::process::CommandExt, process::Command, process::Stdio};
     let reg = PathBuf::from(std::env::var_os("SystemRoot")?).join("System32").join("reg.exe");
     if !reg.is_absolute() {
         return None;
     }
-    let output =
-        Command::new(reg).args(["query", key, "/ve"]).stdin(Stdio::null()).stderr(Stdio::null()).creation_flags(0x0800_0000).output().ok()?;
+    let mut command = Command::new(reg);
+    command.args(["query", key]);
+    match name {
+        Some(name) => command.args(["/v", name]),
+        None => command.arg("/ve"),
+    };
+    let output = command.stdin(Stdio::null()).stderr(Stdio::null()).creation_flags(0x0800_0000).output().ok()?;
     output.status.success().then(|| reg_default(&String::from_utf8_lossy(&output.stdout))).flatten()
+}
+
+#[cfg(not(windows))]
+pub(crate) fn reg_value(_: &str, _: Option<&str>) -> Option<String> {
+    None
 }
 
 /// The programs `exe` (ProgID `progid`) is registered as, per user then per machine.

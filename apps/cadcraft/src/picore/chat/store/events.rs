@@ -72,11 +72,19 @@ impl Store {
             // A pi-core without the panel's methods.
             (Asked::Agents, Err(failure)) if failure.code == "not_found" => self.unsupported = true,
             (Asked::Projects, Ok(payload)) => {
+                let ubotbuild = frames::projects_from_ubotbuild(&payload);
                 let projects = frames::projects(&payload);
-                let kept = self.projects.selected.clone().filter(|id| projects.iter().any(|project| &project.id == id));
+                let listed = |id: &String| projects.iter().any(|project| &project.id == id);
+                // A gid and a pi-core project id never stand for each other.
+                let kept = self.projects.selected.clone().filter(|id| ubotbuild == self.projects.ubotbuild && listed(id));
+                if ubotbuild {
+                    self.drawing_projects.retain(|_, id| listed(id));
+                } else {
+                    self.drawing_projects.clear();
+                }
                 let dropped = kept != self.projects.selected;
                 let available = !projects.is_empty();
-                self.projects = ProjectChoice { projects, selected: kept, loaded: true, available, locked: false };
+                self.projects = ProjectChoice { projects, selected: kept, loaded: true, available, locked: false, ubotbuild };
                 if dropped {
                     self.ask_list();
                 }

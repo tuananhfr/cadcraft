@@ -15,7 +15,7 @@ use super::ops::{Schedule, ScheduleKind, ScheduleRow, ScheduleSource, SourceSyst
 use super::plan::PlanRec;
 use super::tag::{self, read_tag};
 use super::text::{label, single_line};
-use super::{Ctx, Role, beam, column, footing, invalid, place, plan, units};
+use super::{Ctx, Role, beam, column, footing, invalid, place, plan, slab, units};
 use crate::Result;
 
 /// What every entity of the table but its key texts is tagged as.
@@ -197,6 +197,23 @@ fn cells(doc: &Drawing, kind: ScheduleKind, row: &ScheduleRow, basis: bool) -> R
             };
             Ok(vec![key.to_string(), system.to_string(), text("label")?, optional("points"), optional("note")])
         }
+        ScheduleKind::Flatslab => {
+            let width = match row.cells.get("width").filter(|v| !v.is_null()) {
+                Some(_) => length("width")?,
+                None => NONE.to_string(),
+            };
+            let slabs = slab::slabs(doc).iter().filter(|s| s.mark.as_deref() == Some(key)).count();
+            Ok(vec![
+                key.to_string(),
+                length("h")?,
+                width,
+                text("top")?,
+                text("bottom")?,
+                text("check_top")?,
+                text("check_bottom")?,
+                slabs.to_string(),
+            ])
+        }
         ScheduleKind::Door | ScheduleKind::Window | ScheduleKind::All => Err(invalid("a door or window schedule has no rows")),
     }
 }
@@ -240,6 +257,7 @@ fn title(kind: ScheduleKind) -> &'static str {
     match kind {
         ScheduleKind::Water => "BẢNG THỐNG KÊ CẤP THOÁT NƯỚC",
         ScheduleKind::Electrical => "BẢNG THỐNG KÊ ĐIỆN",
+        ScheduleKind::Flatslab => "BẢNG CỐT THÉP DẢI SÀN PHẲNG",
         _ => "BẢNG THỐNG KÊ CẤU KIỆN",
     }
 }
@@ -248,6 +266,7 @@ fn header(kind: ScheduleKind) -> &'static [&'static str] {
     match kind {
         ScheduleKind::Water => &["KÝ HIỆU", "HỆ", "ĐƯỜNG ỐNG", "GHI CHÚ"],
         ScheduleKind::Electrical => &["KÝ HIỆU", "MẠCH", "DÂY / CB", "SỐ ĐIỂM", "GHI CHÚ"],
+        ScheduleKind::Flatslab => &["DẢI", "h (mm)", "BỀ RỘNG (mm)", "THÉP TRÊN", "THÉP DƯỚI", "KIỂM TRA TRÊN", "KIỂM TRA DƯỚI", "SỐ Ô SÀN"],
         _ => &["KÝ HIỆU", "CẤU KIỆN", "TIẾT DIỆN (mm)", "BÊ TÔNG", "CỐT THÉP", "SỐ LƯỢNG", "KIỂM TRA"],
     }
 }

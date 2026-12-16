@@ -6,6 +6,8 @@ use egui::text::LayoutJob;
 use egui::{Align, FontSelection, Layout, RichText, Stroke, vec2};
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
+use crate::ubotapps::UbotApp;
+
 /// Lists and quotes nested deeper than this are laid out flat (hostile input cannot recurse the UI).
 const MAX_DEPTH: usize = 12;
 /// A table whose columns would be narrower than this shows each row as a record instead.
@@ -358,10 +360,19 @@ fn rich(span: &Span, size: Option<f32>) -> RichText {
 
 /// One paragraph's runs, wrapped to the width: one label, unless it holds links to click.
 fn spans_ui(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>) {
-    if spans.iter().any(|span| span.link.as_deref().is_some_and(safe_link)) {
+    let app = |span: &Span| span.link.as_deref().and_then(UbotApp::from_link);
+    if spans.iter().any(|span| span.link.as_deref().is_some_and(safe_link) || app(span).is_some()) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             for span in spans {
+                // A link to PI Sàn or PI Kết cấu is a button that starts the installed app, else opens its web page.
+                if let Some(app) = app(span) {
+                    let label = RichText::new(&span.text).strong();
+                    if ui.add(egui::Button::new(label)).on_hover_text(app.hover()).clicked() {
+                        app.open(ui.ctx());
+                    }
+                    continue;
+                }
                 match span.link.as_deref().filter(|url| safe_link(url)) {
                     Some(url) => {
                         ui.hyperlink_to(rich(span, size), url);
@@ -496,5 +507,14 @@ mod tests {
         assert!(safe_link("mailto:an@example.com"));
         assert!(!safe_link("file:///C:/Windows/system32/calc.exe"));
         assert!(!safe_link("javascript:alert(1)"));
+    }
+
+    #[test]
+    fn an_app_link_keeps_its_target_for_the_button() {
+        let blocks = parse("Chưa có kết quả tính sàn. [Mở PI Sàn](ubot-app://ubotslab)");
+        let Block::Paragraph(spans) = &blocks[0] else { panic!("{:?}", blocks[0]) };
+        assert_eq!(spans[1], Span { link: Some("ubot-app://ubotslab".into()), ..plain("Mở PI Sàn") });
+        assert_eq!(UbotApp::from_link("ubot-app://ubotslab"), Some(UbotApp::Slab));
+        assert!(!safe_link("ubot-app://ubotslab"), "never opened as a web link");
     }
 }

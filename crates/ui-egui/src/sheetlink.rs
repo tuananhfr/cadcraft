@@ -271,7 +271,7 @@ pub fn attach(app: &mut CadApp) {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::unreachable)]
 mod tests {
     use super::*;
     use cadcraft_engine::{

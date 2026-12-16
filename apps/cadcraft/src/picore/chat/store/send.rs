@@ -78,7 +78,8 @@ impl Store {
     /// Posts `message` in the chat of tab `slot`, which no run holds.
     fn post(&mut self, slot: Option<u64>, message: Queued) {
         let selected = self.agents.selected.clone();
-        let project = self.projects.selected.clone();
+        let project = self.pi_core_project();
+        let context = self.project_context();
         let Some(chat) = self.chats.get_mut(&slot) else { return };
         let Some(agent_id) = chat.agent_id.clone().or(selected) else {
             chat.error = Some(errors::NO_AGENT.to_owned());
@@ -93,7 +94,10 @@ impl Store {
         chat.running = true;
         chat.agent_id = Some(agent_id.clone());
         let session = chat.id.clone();
-        let params = run_params(chat_params(&agent_id, cad_tab, session.as_deref(), project.as_deref()), &text, key, pointing, &files);
+        let mut params = run_params(chat_params(&agent_id, cad_tab, session.as_deref(), project.as_deref()), &text, key, pointing, &files);
+        if let Some(context) = context {
+            params["context"] = context;
+        }
         if session.is_none() {
             chat.first_run = true;
             chat.project_id = project;

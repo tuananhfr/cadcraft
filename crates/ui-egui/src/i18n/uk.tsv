@@ -4812,6 +4812,7 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	Dự án	Проєкт
 	Không gắn dự án	Без проєкту
 	Dự án cho chat mới	Проєкт для нових чатів
+	Dự án UbotBuild của bản vẽ này; PI CAD gắn chat vào dự án này	Проєкт UbotBuild цього креслення; PI CAD прив'язує до нього чат
 	Lưu phiên bản	Зберегти версію
 	Lưu bản vẽ đang mở thành một phiên bản trong dự án	Зберегти відкрите креслення як версію в проєкті
 	Đã lưu {path} phiên bản {revision} · kiểm nhanh: {errors} lỗi, {warnings} cảnh báo · kiểm theo tiêu chuẩn: {deep}	Збережено {path}, версія {revision} · швидка перевірка: помилок {errors}, попереджень {warnings} · перевірка за стандартом: {deep}
@@ -5251,3 +5252,5 @@ echo	at most {MAX_SET_CELLS} cells at once	не більше {MAX_SET_CELLS} к�
 echo	each cell needs `row` and `col`	кожна клітинка потребує `row` і `col`
 echo	{cell}: {e}: not a formula UbotCAD can evaluate: {t}	{cell}: {e}: UbotCAD не може обчислити цю формулу: {t}
 	Chỉ kiểm hình học bản vẽ (vị trí, chồng lấn, dầm tựa lên cột…), không thay kiểm tra kết cấu của kỹ sư	Перевіряє лише геометрію креслення (положення, накладання, опори балок…), не замінює перевірку конструкцій інженером
+	Opens UbotSlab (PI Sàn) on this computer, or its page on ubotbuild.com when it is not installed	Відкриває UbotSlab (PI Sàn) на цьому комп’ютері або його сторінку на ubotbuild.com, якщо програму не встановлено
+	Opens UbotStructure (PI Kết cấu) on this computer, or its page on ubotbuild.com when it is not installed	Відкриває UbotStructure (PI Kết cấu) на цьому комп’ютері або його сторінку на ubotbuild.com, якщо програму не встановлено

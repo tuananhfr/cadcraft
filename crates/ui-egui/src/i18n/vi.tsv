@@ -5608,6 +5608,7 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc
 	Dự án	Dự án
 	Không gắn dự án	Không gắn dự án
 	Dự án cho chat mới	Dự án cho chat mới
+	Dự án UbotBuild của bản vẽ này; PI CAD gắn chat vào dự án này	Dự án UbotBuild của bản vẽ này; PI CAD gắn chat vào dự án này
 	Lưu phiên bản	Lưu phiên bản
 	Lưu bản vẽ đang mở thành một phiên bản trong dự án	Lưu bản vẽ đang mở thành một phiên bản trong dự án
 	Đã lưu {path} phiên bản {revision} · kiểm nhanh: {errors} lỗi, {warnings} cảnh báo · kiểm theo tiêu chuẩn: {deep}	Đã lưu {path} phiên bản {revision} · kiểm nhanh: {errors} lỗi, {warnings} cảnh báo · kiểm theo tiêu chuẩn: {deep}
@@ -6381,3 +6382,5 @@ echo	at most {MAX_SET_CELLS} cells at once	tối đa {MAX_SET_CELLS} ô mỗi l�
 echo	each cell needs `row` and `col`	mỗi ô cần có `row` và `col`
 echo	{cell}: {e}: not a formula UbotCAD can evaluate: {t}	{cell}: {e}: UbotCAD chưa tính được công thức này: {t}
 	Chỉ kiểm hình học bản vẽ (vị trí, chồng lấn, dầm tựa lên cột…), không thay kiểm tra kết cấu của kỹ sư	Chỉ kiểm hình học bản vẽ (vị trí, chồng lấn, dầm tựa lên cột…), không thay kiểm tra kết cấu của kỹ sư
+	Opens UbotSlab (PI Sàn) on this computer, or its page on ubotbuild.com when it is not installed	Mở UbotSlab (PI Sàn) trên máy này, hoặc trang của nó trên ubotbuild.com khi máy chưa cài
+	Opens UbotStructure (PI Kết cấu) on this computer, or its page on ubotbuild.com when it is not installed	Mở UbotStructure (PI Kết cấu) trên máy này, hoặc trang của nó trên ubotbuild.com khi máy chưa cài

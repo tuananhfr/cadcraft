@@ -266,3 +266,60 @@ fn a_concept_beam_on_nothing_is_found_and_a_beam_on_a_users_column_is_not() {
     assert_eq!(findings.len(), 2, "both ends of cb9 only: {messages:?}");
     assert!(messages.iter().all(|m| m.contains("concept beam `cb9`")), "{messages:?}");
 }
+
+/// A flat-slab schedule of two strips, as pi-core's cad_schedule sends it from a UbotBuild job.
+fn flatslab_schedule(at: [f64; 2]) -> Value {
+    json!({
+        "op": "schedule",
+        "kind": "flatslab",
+        "at": at,
+        "source": {"system": "ubotbuild", "project_id": 7, "jobs": ["job-1"], "calculation_ids": ["calc-1"], "reviewed": false},
+        "rows": [
+            {"key": "CSA1", "cells": {"h": 250, "width": 3000, "top": "Ø12a200", "bottom": "Ø12a200", "check_top": "104% ĐỦ", "check_bottom": "112% ĐỦ"}},
+            {"key": "MSA1", "cells": {"h": 250, "width": 4000, "top": "Ø14a150", "bottom": "Ø12a200", "check_top": "96% THIẾU", "check_bottom": "CT cần xem lại"}, "ok": false},
+        ],
+    })
+}
+
+fn texts_on(s: &Session) -> Vec<String> {
+    s.doc()
+        .unwrap()
+        .model
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Text(t) => Some(t.value.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_flat_slab_takes_its_thickness_from_the_calculations_schedule() {
+    let (mut s, _) = floor();
+    s.execute("arch.apply", &json!({"ops": [flatslab_schedule([40000.0, 10000.0])]})).unwrap();
+    let texts = texts_on(&s);
+    for want in ["BẢNG CỐT THÉP DẢI SÀN PHẲNG", "CSA1", "Ø14a150", "96% THIẾU", "CT cần xem lại"] {
+        assert!(texts.iter().any(|t| t == want), "{want} missing from {texts:?}");
+    }
+    assert!(texts.iter().any(|t| t.contains("job-1") && t.contains("CHƯA được kỹ sư kiểm")), "{texts:?}");
+    let keep = handles_of(list(&detect(&mut s), "columns"));
+    let slab = json!({"op": "slab", "mark": "CSA1", "boundary": [[X[0], Y[0]], [X[2], Y[1]]]});
+    let out = s.execute("arch.apply", &json!({"ops": [slab], "keep": keep})).unwrap();
+    assert_eq!(out["ops"][0]["op"], "slab", "{out}");
+    assert!(texts_on(&s).iter().any(|t| t == "SÀN CSA1 h=250"), "the panel is labelled with its row's h");
+}
+
+#[test]
+fn a_slab_mark_needs_its_row_and_no_second_thickness() {
+    let (mut s, _) = floor();
+    let none = json!({"ops": [{"op": "slab", "mark": "CSA1", "boundary": [[0, 0], [8160, 4630]]}]});
+    let err = s.execute("arch.apply", &none).unwrap_err().to_string();
+    assert!(err.contains("no flat-slab schedule"), "{err}");
+    s.execute("arch.apply", &json!({"ops": [flatslab_schedule([40000.0, 10000.0])]})).unwrap();
+    let unknown = json!({"ops": [{"op": "slab", "mark": "X9", "boundary": [[0, 0], [8160, 4630]]}]});
+    let err = s.execute("arch.apply", &unknown).unwrap_err().to_string();
+    assert!(err.contains("CSA1, MSA1"), "{err}");
+    let both = json!({"ops": [{"op": "slab", "mark": "CSA1", "thickness": 200, "boundary": [[0, 0], [8160, 4630]]}]});
+    let err = s.execute("arch.apply", &both).unwrap_err().to_string();
+    assert!(err.contains("`thickness` or `mark`"), "{err}");
+}
