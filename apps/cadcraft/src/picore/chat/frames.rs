@@ -208,6 +208,11 @@ pub fn projects(payload: &Value) -> Vec<Project> {
         .collect()
 }
 
+/// Whether `projects.cad` lists UbotBuild projects (by their PI Link gid) instead of pi-core's.
+pub fn projects_from_ubotbuild(payload: &Value) -> bool {
+    str_at(payload, "source") == Some("ubotbuild")
+}
+
 /// A pending approval of `sessions.history`, `sessions.attach` or `approval.requested`.
 pub fn approval(value: &Value) -> Option<Approval> {
     let id = str_at(value, "id").filter(|id| !id.is_empty())?;

@@ -5608,6 +5608,7 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc
 	Dự án	Dự án
 	Không gắn dự án	Không gắn dự án
 	Dự án cho chat mới	Dự án cho chat mới
+	Dự án UbotBuild của bản vẽ này; PI CAD gắn chat vào dự án này	Dự án UbotBuild của bản vẽ này; PI CAD gắn chat vào dự án này
 	Lưu phiên bản	Lưu phiên bản
 	Lưu bản vẽ đang mở thành một phiên bản trong dự án	Lưu bản vẽ đang mở thành một phiên bản trong dự án
 	Đã lưu {path} phiên bản {revision} · kiểm nhanh: {errors} lỗi, {warnings} cảnh báo · kiểm theo tiêu chuẩn: {deep}	Đã lưu {path} phiên bản {revision} · kiểm nhanh: {errors} lỗi, {warnings} cảnh báo · kiểm theo tiêu chuẩn: {deep}
@@ -6347,8 +6348,16 @@ echo	Requires a positive scale factor between 0.000001 and 1000000	Cần hệ s�
 	Hủy	Hủy
 	Máy chủ PI chưa hỗ trợ giao việc theo mẫu.	Máy chủ PI chưa hỗ trợ giao việc theo mẫu.
 	Chưa có mẫu giao việc nào bạn dùng được trong ứng dụng này.	Chưa có mẫu giao việc nào bạn dùng được trong ứng dụng này.
-	Tìm mẫu…	Tìm mẫu…
-	Không có mẫu nào khớp.	Không có mẫu nào khớp.
+	Tìm mẫu theo mã hoặc tên	Tìm mẫu theo mã hoặc tên
+	Không có mẫu khớp	Không có mẫu khớp
+	Dữ liệu đầu vào	Dữ liệu đầu vào
+	Có thể bổ sung sau; cần đủ trước khi xác nhận.	Có thể bổ sung sau; cần đủ trước khi xác nhận.
+	Thêm chi tiết	Thêm chi tiết
+	Rủi ro	Rủi ro
+	Tiêu chí nghiệm thu	Tiêu chí nghiệm thu
+	Ngày dạng YYYY-MM-DD	Ngày dạng YYYY-MM-DD
+	Chọn giá trị	Chọn giá trị
+	Chưa điền	Chưa điền
 	Bắt đầu	Bắt đầu
 	Cập nhật	Cập nhật
 	Lưu thay đổi	Lưu thay đổi

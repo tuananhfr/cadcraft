@@ -33,6 +33,9 @@ const TASK_FORM_READ_ONLY: &str = "Không giao việc được trong cuộc trò
 const TASK_FORM_BUSY: &str = "Phiếu đang được cập nhật. Thử lại sau giây lát.";
 /// A new chat's first message is on its way: the chat it opens takes the task once pi-core has named it.
 const TASK_FORM_OPENING: &str = "Cuộc trò chuyện đang được mở. Thử lại sau giây lát.";
+/// The task form this app reads (`form` of every `sessions.cadTasks` call): pi-core with the V4
+/// catalog answers with sections, kinds and risk; an older one ignores it and answers as before.
+const TASK_FORM_VERSION: u64 = 2;
 /// How old the agent list may be when the panel opens before `agents.cad` is asked again.
 const AGENTS_FRESH: Duration = Duration::from_secs(60);
 
@@ -110,6 +113,9 @@ pub struct Store {
     agents_asked: Option<Instant>,
     /// `selected` is the project new chats start in; `locked` is worked out from the chat in view when read.
     projects: ProjectChoice,
+    /// While the picker lists UbotBuild projects: the one chosen for each drawing, by drawing key, for this run of
+    /// the app, so a tab coming back into view brings its project back.
+    drawing_projects: HashMap<String, String>,
     /// One conversation per tab, by tab uid; `None` while no drawing is open.
     chats: HashMap<Option<u64>, Chat>,
     view: Option<TabRef>,
@@ -168,6 +174,7 @@ impl Store {
             agents: AgentChoice::default(),
             agents_asked: None,
             projects: ProjectChoice::default(),
+            drawing_projects: HashMap::new(),
             chats: HashMap::new(),
             view: None,
             tabs: HashMap::new(),
@@ -206,6 +213,14 @@ impl Store {
         self.asked.insert(id, asked);
     }
 
+    /// `sessions.cadTasks` with `params`, naming the task form this app reads.
+    fn ask_tasks(&mut self, asked: Asked, mut params: Value) {
+        if let Some(params) = params.as_object_mut() {
+            params.insert("form".into(), json!(TASK_FORM_VERSION));
+        }
+        self.ask(asked, "sessions.cadTasks", params);
+    }
+
     /// A card action, a list or a task made from the form is in flight for the chat with `generation`.
     fn tasks_busy(&self, generation: u64) -> bool {
         self.asked.values().any(|a| matches!(a, Asked::Tasks(g) | Asked::TasksQuiet(g) | Asked::TaskCreate(g) if *g == generation))
@@ -228,7 +243,7 @@ impl Store {
         if let Some(tab) = self.view.as_ref() {
             params.insert("cadTab".into(), tab.cad_tab());
         }
-        self.ask(Asked::Tasks(generation), "sessions.cadTasks", payload);
+        self.ask_tasks(Asked::Tasks(generation), payload);
     }
 
     /// "Giao việc theo mẫu" of the chat in view: the templates (`None` until pi-core answers; the
@@ -286,7 +301,7 @@ impl Store {
         if let Some(tab) = self.view.as_ref() {
             params["cadTab"] = tab.cad_tab();
         }
-        self.ask(Asked::TaskCatalog(generation), "sessions.cadTasks", params);
+        self.ask_tasks(Asked::TaskCatalog(generation), params);
     }
 
     /// Fetches the catalog of the chat in view ahead of "Giao việc" (the connection is up, or the
@@ -309,7 +324,8 @@ impl Store {
     pub fn create_task(&mut self, catalog_id: &str, request: &str, values: Value) {
         let Some((generation, id)) = self.task_form_chat() else { return };
         let selected = self.agents.selected.clone();
-        let project = self.projects.selected.clone();
+        let project = self.pi_core_project();
+        let context = self.project_context();
         let busy = self.tasks_busy(generation);
         // pi-core makes a CAD task only for the chat's drawing open in the tab in view.
         let cad_tab = self.view.as_ref().map(TabRef::cad_tab);
@@ -331,10 +347,13 @@ impl Store {
             None => {
                 let Some(agent_id) = chat.agent_id.clone().or(selected) else { return };
                 params["newChat"] = send::chat_params(&agent_id, Some(cad_tab), None, project.as_deref());
+                if let Some(context) = context {
+                    params["newChat"]["context"] = context;
+                }
                 chat.opening = Some((agent_id, project));
             }
         }
-        self.ask(Asked::TaskCreate(generation), "sessions.cadTasks", params);
+        self.ask_tasks(Asked::TaskCreate(generation), params);
     }
 
     fn online(&self) -> bool {

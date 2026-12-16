@@ -85,6 +85,10 @@ impl Peer {
         loop {
             let frame = self.next_within(chat, Duration::from_secs(10)).unwrap_or_else(|| panic!("no {method} request"));
             assert_eq!(frame["type"], "req", "{frame}");
+            if frame["method"] == "sessions.cadTasks" {
+                // Every task call names the V4 form; pi-core without it ignores the key.
+                assert_eq!(frame["params"]["form"], 2, "{frame}");
+            }
             match frame["method"].as_str().unwrap() {
                 found if found == method => return frame,
                 "sessions.list" => self.reply(&frame, json!({"sessions": []})),
@@ -1263,6 +1267,39 @@ fn selecting_a_project_lists_its_chats() {
     store.select_project(None);
     let list = sent(&mut store, "sessions.list");
     assert_eq!(list[0]["params"], json!({}));
+}
+
+const GID_A: &str = "11111111-1111-4111-8111-111111111111";
+const GID_B: &str = "22222222-2222-4222-8222-222222222222";
+
+fn ubotbuild_projects() -> Value {
+    json!({"source": "ubotbuild", "projects": [{"id": GID_A, "name": "Nhà A", "owner": false, "roles": []},
+                                               {"id": GID_B, "name": "Nhà B", "owner": false, "roles": []}]})
+}
+
+#[test]
+fn a_ubotbuild_project_goes_with_every_message_as_context_never_as_project_id() {
+    let mut store = started(json!([]), ubotbuild_projects());
+    store.select_project(Some(GID_A));
+    assert!(sent(&mut store, "sessions.list").is_empty(), "a UbotBuild project does not filter the chat list");
+    store.send("vẽ", "k1".into(), None, &[]);
+    let run = sent(&mut store, "agent.run");
+    assert_eq!(run[0]["params"].get("projectId"), None, "{}", run[0]);
+    assert_eq!(run[0]["params"]["context"], json!({"product_id": "ubotcad", "object_type": "project", "object_id": GID_A}));
+    assert!(!store.projects().locked, "the picker never locks on a UbotBuild project");
+}
+
+#[test]
+fn each_drawing_brings_back_its_ubotbuild_project() {
+    let mut store = started(json!([]), ubotbuild_projects());
+    store.set_view(Some(tab_of(1, KEY, None)));
+    store.select_project(Some(GID_A));
+    store.set_view(Some(tab_of(2, KEY_2, None)));
+    store.select_project(Some(GID_B));
+    store.set_view(Some(tab_of(1, KEY, None)));
+    assert_eq!(store.projects().selected.as_deref(), Some(GID_A));
+    store.set_view(Some(tab_of(2, KEY_2, None)));
+    assert_eq!(store.projects().selected.as_deref(), Some(GID_B));
 }
 
 #[test]

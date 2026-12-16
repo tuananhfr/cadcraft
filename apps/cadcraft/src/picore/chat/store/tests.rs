@@ -42,7 +42,7 @@ fn cad_task_card_loads_from_history_and_rejects_a_late_response() {
         ]}),
     );
     let list = request(&mut store, "sessions.cadTasks");
-    assert_eq!(list["params"], json!({"sessionId":"s1","action":"list"}));
+    assert_eq!(list["params"], json!({"sessionId":"s1","action":"list","form":2}));
     let card = json!({"id":"t","revision":1,"state":"NEW"});
     reply(&mut store, &list, json!({"tasks":[card]}));
     assert_eq!(store.task_cards(), (vec![card], false));
@@ -400,7 +400,7 @@ fn task_form_chat() -> Store {
     let history = frames_of(&mut store, "sessions.history").remove(0);
     reply(&mut store, &history, json!({"sessionKey": "web:u:s1", "approvals": [], "messages": []}));
     let list = frames_of(&mut store, "sessions.cadTasks").remove(0);
-    assert_eq!(list["params"], json!({"sessionId": "s1", "action": "list"}));
+    assert_eq!(list["params"], json!({"sessionId": "s1", "action": "list", "form": 2}));
     reply(&mut store, &list, json!({"tasks": []}));
     store
 }
@@ -413,7 +413,7 @@ fn the_task_form_asks_for_the_catalog_of_the_chat_in_view() {
     assert_eq!(asked.len(), 1);
     assert_eq!(
         asked[0]["params"],
-        json!({"sessionId": "s1", "action": "catalog", "cadTab": {"id": "3", "key": format!("{:032x}", 3), "title": "Tầng 3"}})
+        json!({"sessionId": "s1", "action": "catalog", "form": 2, "cadTab": {"id": "3", "key": format!("{:032x}", 3), "title": "Tầng 3"}})
     );
     assert_eq!(store.task_catalog(), (None, true, None));
     store.load_task_catalog();
@@ -442,7 +442,7 @@ fn create_sends_the_template_values_session_and_tab_and_its_answer_shows_the_car
     assert_eq!(asked.len(), 1);
     assert_eq!(
         asked[0]["params"],
-        json!({"sessionId": "s1", "action": "create", "catalogId": "TSK-0120", "request": "Kiểm tra tầng 3",
+        json!({"sessionId": "s1", "action": "create", "form": 2, "catalogId": "TSK-0120", "request": "Kiểm tra tầng 3",
             "values": {"pih_0120_1": "Tầng 3"}, "cadTab": {"id": "3", "key": format!("{:032x}", 3), "title": "Tầng 3"}})
     );
     assert!(store.task_catalog().1, "the form waits");
@@ -487,7 +487,7 @@ fn a_new_chat_asks_for_the_catalog_without_a_session() {
     let asked: Vec<Value> = store.take_outbox().iter().map(|frame| serde_json::from_str::<Value>(frame).unwrap()).collect();
     assert_eq!(asked.len(), 1, "no message is sent for the user: {asked:?}");
     assert_eq!(asked[0]["method"], "sessions.cadTasks");
-    assert_eq!(asked[0]["params"], json!({"action": "catalog", "cadTab": {"id": "1", "key": format!("{:032x}", 1), "title": "Tầng 1"}}));
+    assert_eq!(asked[0]["params"], json!({"action": "catalog", "form": 2, "cadTab": {"id": "1", "key": format!("{:032x}", 1), "title": "Tầng 1"}}));
     let template = json!({"id": "TSK-0120", "title": "Kiểm tra", "fields": []});
     reply(&mut store, &asked[0], json!({"catalog": [template.clone()]}));
     assert_eq!(store.task_catalog(), (Some(vec![template]), false, None));
@@ -501,7 +501,7 @@ fn create_in_a_new_chat_opens_it_as_its_first_run_would_and_the_next_message_goe
     let cad_tab = json!({"id": "1", "key": format!("{:032x}", 1), "title": "Tầng 1"});
     assert_eq!(
         create["params"],
-        json!({"action": "create", "catalogId": "TSK-0120", "request": "Kiểm tra", "values": {"pih_0120_1": "Tầng 1"},
+        json!({"action": "create", "form": 2, "catalogId": "TSK-0120", "request": "Kiểm tra", "values": {"pih_0120_1": "Tầng 1"},
             "cadTab": cad_tab, "newChat": {"agentId": "a1", "cadTab": cad_tab}})
     );
     // `newChat` is what the first message of such a chat would have sent, without the message.
@@ -643,7 +643,7 @@ fn a_history_without_assign_task_still_asks_for_the_list() {
     );
     let lists = frames_of(&mut store, "sessions.cadTasks");
     assert_eq!(lists.len(), 1);
-    assert_eq!(lists[0]["params"], json!({"sessionId": "s1", "action": "list"}));
+    assert_eq!(lists[0]["params"], json!({"sessionId": "s1", "action": "list", "form": 2}));
     let card = json!({"id": "t1", "revision": 1, "state": "NEW"});
     reply(&mut store, &lists[0], json!({"tasks": [card.clone()]}));
     assert_eq!(store.task_cards(), (vec![card], false), "a task made from the form shows again");
@@ -680,4 +680,54 @@ fn a_chat_pi_core_does_not_know_keeps_the_list_for_other_chats() {
     let history = frames_of(&mut store, "sessions.history").remove(0);
     reply(&mut store, &history, json!({"sessionKey": "web:u:s2", "approvals": [], "messages": []}));
     assert_eq!(frames_of(&mut store, "sessions.cadTasks").len(), 1);
+}
+
+/// A V4 template (pi-core with `tasks.catalog_v4`): sections, kinds, options, risk and review.
+fn v4_template() -> Value {
+    json!({"id": "STR-14", "title": "Vẽ mặt bằng kết cấu", "output": "Bản vẽ", "criteria": "Đúng trục", "group": "Kết cấu",
+        "risk": "R3", "review": "Q0 kiểm tra tự động · Q2 kiểm độc lập bắt buộc", "stages": "Thiết kế cơ sở",
+        "fields": [
+            {"key": "pih_0179_1", "label": "Bản vẽ", "value": "Tầng 3", "fixed": true, "required": false, "section": "main", "kind": "text"},
+            {"key": "pih_str14_scope", "label": "Phạm vi", "value": "Toàn bộ", "fixed": false, "required": false,
+                "section": "main", "kind": "choice", "options": ["Toàn bộ", "Theo nhóm"]},
+            {"key": "pih_str14_due", "label": "Hạn hoàn thành", "value": "", "fixed": false, "required": false, "section": "main", "kind": "date"},
+            {"key": "pih_str14_axes", "label": "Lưới trục", "value": "", "fixed": false, "required": true, "section": "input", "kind": "text"}]})
+}
+
+#[test]
+fn every_task_call_names_form_2_and_v4_answers_reach_the_panel_whole() {
+    let mut store = task_form_chat();
+    store.load_task_catalog();
+    let catalog = frames_of(&mut store, "sessions.cadTasks").remove(0);
+    assert_eq!(catalog["params"]["form"], 2);
+    reply(&mut store, &catalog, json!({"catalog": [v4_template()]}));
+    assert_eq!(store.task_catalog(), (Some(vec![v4_template()]), false, None), "groups, risk and field sections are kept");
+
+    store.create_task("STR-14", "", json!({"pih_str14_scope": "Toàn bộ", "pih_str14_due": "", "pih_str14_axes": ""}));
+    let create = frames_of(&mut store, "sessions.cadTasks").remove(0);
+    assert_eq!((create["params"]["action"].as_str(), &create["params"]["form"]), (Some("create"), &json!(2)));
+    let card = json!({"id": "t1", "revision": 1, "state": "CLARIFY", "title": "STR-14 · Vẽ mặt bằng kết cấu", "group": "Kết cấu",
+        "risk": "R3", "review": "Q0 · Q2", "stages": "Thiết kế cơ sở", "warning": "Thiếu Lưới trục", "fields": v4_template()["fields"].clone()});
+    reply(&mut store, &create, json!({"tasks": [card.clone()]}));
+    assert_eq!(store.task_cards(), (vec![card.clone()], false));
+
+    for action in ["edit", "confirm", "start", "list"] {
+        store.task_action(json!({"action": action, "taskId": "t1", "revision": 1, "values": {"pih_str14_axes": "A-D"}}));
+        let asked = frames_of(&mut store, "sessions.cadTasks").remove(0);
+        assert_eq!((asked["params"]["action"].as_str(), &asked["params"]["form"]), (Some(action), &json!(2)));
+        assert_eq!(asked["params"]["sessionId"], "s1");
+        reply(&mut store, &asked, json!({"tasks": [card.clone()]}));
+    }
+}
+
+#[test]
+fn a_v3_answer_to_form_2_still_shows() {
+    // pi-core with the flag off (or older) ignores `form` and answers as before.
+    let mut store = task_form_chat();
+    store.load_task_catalog();
+    let catalog = frames_of(&mut store, "sessions.cadTasks").remove(0);
+    let template = json!({"id": "TSK-0179", "title": "Kiểm tra", "output": "", "criteria": "",
+        "fields": [{"key": "pih_0179_1", "label": "Bản vẽ", "fixed": true, "value": "Tầng 3"}, {"key": "pih_0179_2", "label": "Phạm vi", "value": ""}]});
+    reply(&mut store, &catalog, json!({"catalog": [template.clone()]}));
+    assert_eq!(store.task_catalog(), (Some(vec![template]), false, None));
 }

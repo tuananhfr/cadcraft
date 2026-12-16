@@ -485,7 +485,8 @@ fn no_projects_hide_the_project_picker_and_save_version() {
     assert!(h.query_by_label("Lưu phiên bản").is_none());
     drop(h);
     let project = Project { id: "p1".into(), name: "Nhà A".into(), owner: true, roles: Vec::new() };
-    *fake.projects.borrow_mut() = ProjectChoice { projects: vec![project], selected: None, loaded: true, available: true, locked: true };
+    *fake.projects.borrow_mut() =
+        ProjectChoice { projects: vec![project], selected: None, loaded: true, available: true, locked: true, ubotbuild: false };
     let h = harness(app_with(&fake), 400.0);
     assert!(h.query_by_label("Dự án").is_some(), "an older server's projects keep the picker");
     assert!(h.query_by_label("Lưu phiên bản").is_none(), "the open chat is in no project");
@@ -1688,7 +1689,7 @@ fn the_task_form_fills_a_template_and_creates_its_task() {
     assert!(!disabled(&h, "Tạo phiếu"));
     h.get_by_label("Tạo phiếu").click();
     h.run_steps(2);
-    assert_eq!(*fake.created.borrow(), [("TSK-0179".to_owned(), String::new(), json!({"pih_0179_1":"Tầng 1.dwg","pih_0179_2":"Tầng 1"}))]);
+    assert_eq!(*fake.created.borrow(), [("TSK-0179".to_owned(), String::new(), json!({"pih_0179_2":"Tầng 1"}))]);
     assert!(h.query_by_label("Mô tả yêu cầu").is_some(), "the form waits for pi-core");
     fake.catalog.borrow_mut().1 = false;
     fake.cards.borrow_mut().push(json!({"id":"task1","revision":1,"title":"TSK-0179 · Kiểm tra layer","state":"NEW","canConfirm":true}));
@@ -1758,6 +1759,91 @@ fn a_card_follows_pi_cores_can_edit() {
     let h = harness(app_with(&fake), 400.0);
     assert!(h.query_by_role_and_label(Role::Button, "Chỉnh sửa").is_some());
     assert!(h.query_by_role_and_label(Role::Button, "Xác nhận").is_some());
+}
+
+/// A V4 template (`tasks.catalog_v4`): a group, risk, and fields by section and kind.
+fn v4_task_template() -> Value {
+    json!({"id":"STR-14","title":"Vẽ mặt bằng kết cấu","output":"Bản vẽ kết cấu","criteria":"Đúng lưới trục","group":"Kết cấu","risk":"R3",
+        "review":"Q1 tự kiểm","fields":[
+        {"key":"pih_0179_1","label":"Bản vẽ","value":"Tầng 1.dwg","fixed":true,"required":false,"section":"main","kind":"text"},
+        {"key":"pih_str14_scope","label":"Phạm vi","value":"Toàn bộ","fixed":false,"required":false,"section":"main","kind":"choice",
+            "options":["Toàn bộ","Theo nhóm"]},
+        {"key":"pih_str14_due","label":"Hạn hoàn thành","value":"","fixed":false,"required":false,"section":"main","kind":"date"},
+        {"key":"pih_str14_axes","label":"Lưới trục","value":"","fixed":false,"required":true,"section":"input","kind":"text"},
+        {"key":"pih_str14_stage","label":"Giai đoạn","value":"","fixed":false,"required":false,"section":"more","kind":"text"}]})
+}
+
+#[test]
+fn the_v4_task_form_groups_templates_folds_inputs_and_checks_dates() {
+    let fake = online();
+    *fake.catalog.borrow_mut() =
+        (Some(vec![v4_task_template(), json!({"id":"ARC-01","title":"Mặt bằng kiến trúc","group":"Kiến trúc","risk":"R4"})]), false, None);
+    let mut h = harness(app_with(&fake), 400.0);
+    h.get_by_label("Giao việc").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Kết cấu (1)").is_some() && h.query_by_label("Kiến trúc (1)").is_some(), "groups with their counts");
+    assert!(h.query_by_label("R4").is_some());
+    h.get_by_role_and_label(Role::Button, "STR-14 · Vẽ mặt bằng kết cấu").click();
+    h.run_steps(2);
+    for label in
+        ["Rủi ro R3 · Q1 tự kiểm", "Phạm vi", "Hạn hoàn thành", "Dữ liệu đầu vào (1)", "Thêm chi tiết", "Tiêu chí nghiệm thu: Đúng lưới trục"]
+    {
+        assert!(h.query_by_label(label).is_some(), "{label}");
+    }
+    assert!(h.query_by_label("Lưới trục").is_none(), "inputs start folded");
+    assert!(h.query_by_label("Giai đoạn").is_none(), "more starts folded");
+    assert!(!disabled(&h, "Tạo phiếu"), "inputs may come later");
+    h.get_by_role_and_label(Role::TextInput, "Hạn hoàn thành").focus();
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::TextInput, "Hạn hoàn thành").type_text("2026-12-3");
+    h.run_steps(2);
+    assert!(disabled(&h, "Tạo phiếu"), "not a YYYY-MM-DD date");
+    assert!(h.query_by_label("Ngày dạng YYYY-MM-DD").is_some());
+    h.get_by_role_and_label(Role::TextInput, "Hạn hoàn thành").type_text("1");
+    h.run_steps(2);
+    assert!(!disabled(&h, "Tạo phiếu"));
+    assert!(h.query_by_label("Ngày dạng YYYY-MM-DD").is_none());
+    h.get_by_label("Tạo phiếu").click();
+    h.run_steps(2);
+    assert_eq!(
+        *fake.created.borrow(),
+        [(
+            "STR-14".to_owned(),
+            String::new(),
+            json!({"pih_str14_scope":"Toàn bộ","pih_str14_due":"2026-12-31","pih_str14_axes":"","pih_str14_stage":""})
+        )]
+    );
+}
+
+#[test]
+fn a_v4_card_missing_inputs_edits_with_them_open_and_saves_once_filled() {
+    let fake = online();
+    let mut card = v4_task_template();
+    card["id"] = json!("task1");
+    card["revision"] = json!(2);
+    card["state"] = json!("CLARIFY");
+    card["title"] = json!("STR-14 · Vẽ mặt bằng kết cấu");
+    card["warning"] = json!("Thiếu: Lưới trục");
+    fake.cards.borrow_mut().push(card);
+    let mut h = harness(app_with(&fake), 400.0);
+    assert!(h.query_by_label("Rủi ro R3 · Q1 tự kiểm").is_some());
+    assert!(h.query_by_label("Giai đoạn").is_none(), "an optional empty field says nothing on the card");
+    h.get_by_role_and_label(Role::Button, "Chỉnh sửa").click();
+    h.run_steps(2);
+    assert!(h.query_by_role_and_label(Role::MultilineTextInput, "Lưới trục").is_some(), "the inputs open: the card misses one");
+    assert!(disabled(&h, "Lưu thay đổi"), "a required input is empty");
+    h.get_by_role_and_label(Role::MultilineTextInput, "Lưới trục").focus();
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::MultilineTextInput, "Lưới trục").type_text("A-D");
+    h.run_steps(2);
+    assert!(!disabled(&h, "Lưu thay đổi"));
+    h.get_by_label("Lưu thay đổi").click();
+    h.run_steps(2);
+    assert_eq!(
+        *fake.actions.borrow(),
+        [json!({"action":"edit","taskId":"task1","revision":2,
+            "values":{"pih_str14_scope":"Toàn bộ","pih_str14_due":"","pih_str14_axes":"A-D","pih_str14_stage":""}})]
+    );
 }
 
 #[test]
