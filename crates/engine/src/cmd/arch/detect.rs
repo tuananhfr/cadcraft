@@ -48,8 +48,8 @@ const PARAMS: &str = "{kinds?: [walls | axes | rooms | columns] (default walls, 
                       size: [width along angle, depth] (a round column's diameter twice), sizeMm, angle (degrees, 0 to 90), layer, \
                       grid: [axis labels it stands on, letters first], fingerprint (its shape, place, size, angle and layer: \
                       unchanged while the column is), filled, duplicate (another outline lies on it), handles, nested}] (closed \
-                      rectangles and circles 150 to 1,500 mm a side on a layer named COT, CỘT, COL, COLS or COLUMN, or filled solid \
-                      on any layer; solid fills of that size on a column layer; the columns arch.apply drew; sorted by place), \
+                      rectangles and circles 150 to 1,500 mm a side on a layer named COT, CỘT, COL, COLS or COLUMN, or covered \
+                      by a solid fill on any layer or a patterned hatch on any layer but a wall's; solid fills of that size on a column layer; the columns arch.apply drew; sorted by place), \
                       spans: [{axis, from, to (grid points, else fingerprints), length, mm}] (centre to centre, neighbouring columns \
                       on each labelled axis), axisSpacing: [{from, to, length, mm}] (neighbouring parallel labelled axes), units, \
                       mmPerUnit, frame: world, geometryHash (of the columns and labelled axes: a plan made on this reading names it), \

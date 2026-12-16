@@ -216,7 +216,7 @@ const PARAMS: &str = "{ops: [{op: grid|wall|opening|room|dims|text|raw|move|edit
                       formats?: {view_title_scale?: the scale line with {n} for N}, check?: drawing.check's standard, for the batch's check} \
                       (set by pi-core; layers and styles given above win), \
                       keep?: [handles] (up to 5,000 objects the batch must leave exactly as they are, such as the columns \
-                      drawing.detect lists: a batch that would change or erase one is refused whole with KEEP_CHANGED)}";
+                      drawing.detect lists, those inside blocks too, each kept with every reference that shows it: a batch that would change or erase one is refused whole with KEEP_CHANGED)}";
 
 /// The most ops one batch takes.
 const MAX_OPS: usize = 500;
@@ -413,9 +413,12 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let grid_skip = batch.standard.as_ref().and_then(Standard::grid_skip);
     locate::resolve(&entry.doc, &mut batch.ops, batch.frame, batch.grid_window, scale.k, grid_skip)?;
     let (before, uid, editing) = (entry.doc.clone(), entry.uid, entry.editing);
-    if let Some(h) = batch.keep.iter().find(|h| before.entity(**h).is_none()) {
+    if let Some(h) = batch.keep.iter().find(|h| kept_object(&before, **h).is_none()) {
         return Err(invalid(format!("`keep`: the drawing has no object {}", h.hex())));
     }
+    // A column drawn inside a block is kept with every reference that shows it.
+    let nested: Vec<Handle> = batch.keep.iter().copied().filter(|h| before.entity(*h).is_none()).collect();
+    batch.keep.extend(references_showing(&before, &nested).into_iter().filter(|r| !batch.keep.contains(r)).collect::<Vec<_>>());
     let applied = apply(s, &entry, &batch, &scale).and_then(|a| kept(&before, &tab(s, uid)?.doc, &batch.keep).map(|()| a));
     entry.restore(s, applied.is_err());
     let applied = applied?;
@@ -427,9 +430,44 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(outcome(&tab(s, uid)?.doc, applied, &scale.name, batch.standard.as_ref()))
 }
 
+/// A kept object: in a space, or in a block's definition (a column `drawing.detect` read with
+/// `blocks`, whose handle is its definition's).
+fn kept_object(d: &Drawing, h: Handle) -> Option<&Entity> {
+    d.entity(h).or_else(|| d.blocks.values().find_map(|b| b.entities.get(h))).map(|e| &**e)
+}
+
+/// The references in model space and the layouts that show any of the block objects `nested`,
+/// directly or through blocks inside blocks.
+fn references_showing(d: &Drawing, nested: &[Handle]) -> Vec<Handle> {
+    if nested.is_empty() {
+        return Vec::new();
+    }
+    let mut holding: BTreeSet<&str> = d.blocks.values().filter(|b| nested.iter().any(|h| b.entities.contains(*h))).map(|b| b.name.as_str()).collect();
+    // Each pass adds the blocks that insert one already held; a chain is at most as deep as there are blocks.
+    for _ in 0..d.blocks.len() {
+        let more: Vec<&str> = d
+            .blocks
+            .values()
+            .filter(|b| !holding.contains(b.name.as_str()))
+            .filter(|b| b.entities.iter().any(|e| matches!(&e.kind, EntityKind::Insert(i) if holding.contains(i.block.as_str()))))
+            .map(|b| b.name.as_str())
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        holding.extend(more);
+    }
+    d.model
+        .iter()
+        .chain(d.layouts.iter().flat_map(|l| l.entities.iter()))
+        .filter(|e| matches!(&e.kind, EntityKind::Insert(i) if holding.contains(i.block.as_str())))
+        .map(|e| e.handle)
+        .collect()
+}
+
 /// Every kept object still there exactly as it was, else the batch is refused whole.
 fn kept(before: &Drawing, after: &Drawing, keep: &[Handle]) -> Result<()> {
-    let changed: Vec<String> = keep.iter().filter(|h| after.entity(**h).map(|e| &**e) != before.entity(**h).map(|e| &**e)).map(|h| h.hex()).collect();
+    let changed: Vec<String> = keep.iter().filter(|h| kept_object(after, **h) != kept_object(before, **h)).map(|h| h.hex()).collect();
     if changed.is_empty() {
         return Ok(());
     }

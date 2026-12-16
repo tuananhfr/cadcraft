@@ -28,7 +28,7 @@ pub(crate) fn wall_layers(d: &Drawing, given: Option<&[String]>) -> Vec<String> 
     names.into_iter().collect()
 }
 
-fn is_wall_name(name: &str) -> bool {
+pub(crate) fn is_wall_name(name: &str) -> bool {
     let f = fold(name);
     WALL_WORDS.iter().any(|w| f.contains(w)) && !NOT_WALL_WORDS.iter().any(|w| f.contains(w))
 }

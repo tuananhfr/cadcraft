@@ -1,14 +1,15 @@
 //! Columns of a drawing as it stands, so pi-core plans structure on the columns drawn rather than
 //! on numbers said in a chat: those `arch.apply` drew, and the user's own: closed rectangles and
 //! circles of a column's size on a column layer (`COT`, `CỘT`, `S-COLS`, `COLUMN`), or filled
-//! solid on any layer. Each comes with a fingerprint of its place, size, angle and layer, so a
+//! solid or hatched with any pattern on any layer but a wall's (a fill counts when it covers the
+//! outline, so a level mark's quartered circle is no column). Each comes with a fingerprint of its place, size, angle and layer, so a
 //! later batch can prove it left the column alone, and the grid axes it stands on. The spans
 //! between the columns along each axis, and between the axes, are measured from the drawing.
 
 use std::collections::BTreeSet;
 
-use cadcraft_doc::{Drawing, Entity, EntityKind, Handle, entity_bounds};
-use cadcraft_geom::{Bounds2, Vec2};
+use cadcraft_doc::{Drawing, Entity, EntityKind, Handle, Hatch, entity_bounds};
+use cadcraft_geom::{Bounds2, Polyline, Vec2, loop_bounds, point_in_polygon};
 use cadcraft_render::paper::insunits_mm;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -16,7 +17,8 @@ use sha2::{Digest, Sha256};
 use super::super::column;
 use super::super::tag::{has_tag, read_tag};
 use super::axes::Axis;
-use super::layers::fold;
+use super::layers::{fold, is_wall_name};
+use crate::cmd::inquiry::kind_area;
 use crate::cmd::inquiry::leaves::leaves;
 
 /// Smallest and largest side of a column, in mm: smaller is a pipe or a mark, larger a core or a room.
@@ -43,6 +45,20 @@ const VISIT_BUDGET: usize = 200_000;
 
 /// How two axes may differ in direction, in degrees, and still be parallel.
 const PARALLEL_DEG: f64 = 0.5;
+
+/// How much of a column's outline its fill must cover: a level mark fills a circle's quarters only.
+const FILL_SHARE: f64 = 0.8;
+
+/// One filled loop of a hatch, of a column's size: its bounds, its hatch's handle, its layer a
+/// column layer, filled solid rather than with a pattern, and the area it covers. A plan often
+/// hatches all its columns with one hatch of many loops.
+struct Fill {
+    bounds: Bounds2,
+    handle: Handle,
+    on_layer: bool,
+    solid: bool,
+    area: f64,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Shape {
@@ -130,17 +146,25 @@ pub(crate) fn columns(d: &Drawing, window: Option<Bounds2>, blocks: bool) -> Vec
     let mm = 1.0 / insunits_mm(d.header.i64("INSUNITS", 0)).filter(|v| v.is_finite() && *v > 0.0).unwrap_or(1.0);
     let (min, max) = (MIN_SIDE_MM * mm, MAX_SIDE_MM * mm);
     let mut outlines: Vec<Column> = Vec::new();
-    let mut fills: Vec<(Bounds2, Handle, bool)> = Vec::new();
+    let mut fills: Vec<Fill> = Vec::new();
     let mut visit = |e: &Entity, layer: &str, nested: bool| {
         // Columns `arch.apply` drew are read from their tags below.
         if has_tag(&e.common) {
             return;
         }
         match &e.kind {
-            EntityKind::Hatch(h) if h.solid || h.pattern.eq_ignore_ascii_case("SOLID") => {
+            EntityKind::Hatch(h) => {
+                let (solid, on_layer) = (h.solid || h.pattern.eq_ignore_ascii_case("SOLID"), is_column_layer(layer));
                 let b = entity_bounds(d, e, 0);
-                if !b.is_empty() && b.width() <= max * 1.5 && b.height() <= max * 1.5 {
-                    fills.push((b, e.handle, is_column_layer(layer)));
+                if h.loops.len() <= 1 {
+                    if !b.is_empty() && b.width() <= max * 1.5 && b.height() <= max * 1.5 {
+                        let area = kind_area(&e.kind).map_or(0.0, |(a, _)| a);
+                        fills.push(Fill { bounds: b, handle: e.handle, on_layer, solid, area });
+                    }
+                } else {
+                    for (bounds, area) in filled_loops(h, max * 1.5) {
+                        fills.push(Fill { bounds, handle: e.handle, on_layer, solid, area });
+                    }
                 }
             }
             _ => {
@@ -160,14 +184,20 @@ pub(crate) fn columns(d: &Drawing, window: Option<Bounds2>, blocks: bool) -> Vec
     }
     let same = SAME_MM * mm;
     let mut found: Vec<Column> = Vec::new();
+    // The fills an outline took, by index: one hatch may fill several columns.
+    let mut used: BTreeSet<usize> = BTreeSet::new();
     for mut c in outlines {
         let on_layer = is_column_layer(&c.layer);
-        let fill: Vec<Handle> = fills.iter().filter(|(b, ..)| fills_column(b, &c, same)).map(|(_, h, _)| *h).collect();
-        c.filled = !fill.is_empty();
-        if !on_layer && !c.filled {
+        let covering: Vec<usize> = (0..fills.len()).filter(|&i| fills_column(&fills[i], &c, same)).collect();
+        used.extend(covering.iter().copied());
+        let covering: Vec<&Fill> = covering.iter().map(|&i| &fills[i]).collect();
+        c.filled = covering.iter().any(|f| f.solid);
+        // A patterned fill marks a column the way plans hatch them, but a wall's piece is hatched too.
+        let hatched = covering.iter().any(|f| !f.solid) && !is_wall_name(&c.layer);
+        if !on_layer && !c.filled && !hatched {
             continue;
         }
-        c.handles.extend(fill);
+        c.handles.extend(covering.iter().map(|f| f.handle));
         match found.iter_mut().find(|f| f.at.dist(c.at) <= same && f.shape == c.shape) {
             Some(f) => {
                 f.duplicate = true;
@@ -181,10 +211,9 @@ pub(crate) fn columns(d: &Drawing, window: Option<Bounds2>, blocks: bool) -> Vec
         }
     }
     // A solid fill on a column layer with no outline around it is a column of its own, as wide as it is drawn.
-    let outlined: BTreeSet<Handle> = found.iter().flat_map(|c| c.handles.iter().copied()).collect();
-    for (b, handle, on_layer) in &fills {
+    for (i, Fill { bounds: b, handle, on_layer, solid, .. }) in fills.iter().enumerate() {
         let (w, h) = (b.width(), b.height());
-        if !on_layer || outlined.contains(handle) || !(min..=max).contains(&w) || !(min..=max).contains(&h) {
+        if !on_layer || !solid || used.contains(&i) || !(min..=max).contains(&w) || !(min..=max).contains(&h) {
             continue;
         }
         let at = b.min.mid(b.max);
@@ -214,10 +243,37 @@ pub(crate) fn columns(d: &Drawing, window: Option<Bounds2>, blocks: bool) -> Vec
     found
 }
 
-/// A solid fill whose bounds are the column's.
-fn fills_column(b: &Bounds2, c: &Column, same: f64) -> bool {
-    let at = b.min.mid(b.max);
-    at.dist(c.at) <= same.max(c.half_reach() * 0.05) && b.width() <= c.half_reach() * 2.0 * std::f64::consts::SQRT_2 + same
+/// The loops of a hatch of many that are filled (inside an even number of its other loops) and
+/// no wider or taller than `max`: their bounds and the area each fills, its islands taken out.
+fn filled_loops(h: &Hatch, max: f64) -> Vec<(Bounds2, f64)> {
+    let rings: Vec<Polyline> = h.loops.iter().map(|l| Polyline { vertices: l.vertices.clone(), closed: true }).collect();
+    let polys: Vec<Vec<Vec2>> = rings.iter().map(|r| r.tessellate(1e-3)).collect();
+    let inside = |i: usize, j: usize| polys[i].first().is_some_and(|p| polys[j].len() >= 3 && point_in_polygon(&polys[j], *p));
+    let mut out = Vec::new();
+    for (i, ring) in rings.iter().enumerate() {
+        let b = loop_bounds(&ring.vertices);
+        if b.is_empty() || b.width() > max || b.height() > max || polys[i].len() < 3 {
+            continue;
+        }
+        if (0..rings.len()).filter(|&j| j != i && inside(i, j)).count() % 2 == 1 {
+            continue;
+        }
+        let islands: f64 = (0..rings.len()).filter(|&j| j != i && inside(j, i)).map(|j| rings[j].area().abs()).sum();
+        out.push((b, ring.area().abs() - islands));
+    }
+    out
+}
+
+/// A fill whose bounds are the column's and which covers most of it.
+fn fills_column(f: &Fill, c: &Column, same: f64) -> bool {
+    let (b, at) = (&f.bounds, f.bounds.min.mid(f.bounds.max));
+    let area = match c.shape {
+        Shape::Rect => c.size[0] * c.size[1],
+        Shape::Round => std::f64::consts::PI * c.size[0] * c.size[0] / 4.0,
+    };
+    at.dist(c.at) <= same.max(c.half_reach() * 0.05)
+        && b.width() <= c.half_reach() * 2.0 * std::f64::consts::SQRT_2 + same
+        && f.area >= area * FILL_SHARE
 }
 
 /// A closed rectangle or circle of a column's size.

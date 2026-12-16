@@ -5,7 +5,9 @@
 
 use cadcraft_engine::Session;
 use cadcraft_engine::doc::geom::{PolyVertex, Vec2, Vec3};
-use cadcraft_engine::doc::{Circle, Common, EntityKind, Handle, Hatch, HatchLoop, Line, LwPolyline, Space, Text};
+use std::sync::Arc;
+
+use cadcraft_engine::doc::{Block, Circle, Common, Entity, EntityKind, Handle, Hatch, HatchLoop, Insert, Line, LwPolyline, Space, Text};
 use serde_json::{Value, json};
 
 /// The plan's spans, as T2 was said to have them: 8.16 m between axes 1-2-3, 4.63 m between A-B.
@@ -322,4 +324,146 @@ fn a_slab_mark_needs_its_row_and_no_second_thickness() {
     let both = json!({"ops": [{"op": "slab", "mark": "CSA1", "thickness": 200, "boundary": [[0, 0], [8160, 4630]]}]});
     let err = s.execute("arch.apply", &both).unwrap_err().to_string();
     assert!(err.contains("`thickness` or `mark`"), "{err}");
+}
+
+fn hatch(pattern: &str, loops: Vec<Vec<PolyVertex>>) -> EntityKind {
+    EntityKind::Hatch(Hatch {
+        pattern: pattern.into(),
+        solid: pattern == "SOLID",
+        loops: loops.into_iter().map(|vertices| HatchLoop { vertices, outer: true, sources: Vec::new() }).collect(),
+        scale: 1.0,
+        angle: 0.0,
+        associative: false,
+        style: 0,
+        elevation: 0.0,
+        gradient: None,
+        origin: Vec2::ZERO,
+        background: None,
+        pattern_lines: Vec::new(),
+    })
+}
+
+/// A quarter of a circle of radius `r` about `c`, from `start` degrees, as a hatch loop.
+fn quarter(c: [f64; 2], r: f64, start: f64) -> Vec<PolyVertex> {
+    let at = |deg: f64| Vec2::new(c[0] + r * deg.to_radians().cos(), c[1] + r * deg.to_radians().sin());
+    // A bulge of tan(90° / 4) draws the quarter arc.
+    vec![
+        PolyVertex::with_bulge(Vec2::new(c[0], c[1]), 0.0),
+        PolyVertex::with_bulge(at(start), (22.5f64).to_radians().tan()),
+        PolyVertex::with_bulge(at(start + 90.0), 0.0),
+    ]
+}
+
+/// T2 as drawn: its columns are rectangles on a structural layer of no column name, hatched with
+/// a pattern; its level marks are circles with two quarters filled solid; a wall's end is hatched too.
+#[test]
+fn hatched_columns_are_read_and_level_marks_and_hatched_walls_are_not() {
+    let mut s = metric();
+    for (x, label) in X.iter().zip(["1", "2", "3"]) {
+        put(&mut s, "A-GRID", line(*x, -1500.0, *x, 6130.0));
+        put(&mut s, "A-GRID", text_at(label, *x - 100.0, -2400.0));
+    }
+    for (y, label) in Y.iter().zip(["A", "B"]) {
+        put(&mut s, "A-GRID", line(-1500.0, *y, 17820.0, *y));
+        put(&mut s, "A-GRID", text_at(label, -2400.0, *y - 100.0));
+    }
+    // The columns on axis A hatched one by one, those on B by one hatch of three loops.
+    let mut row_b = Vec::new();
+    for x in X {
+        for y in Y {
+            let pts = rect_at([x, y], 250.0, 600.0);
+            put(&mut s, "ketcau-4", outline(&pts));
+            if y == 0.0 {
+                put(&mut s, "ketcau-9", hatch("ANSI31", vec![ring(&pts)]));
+            } else {
+                row_b.push(ring(&pts));
+            }
+        }
+    }
+    put(&mut s, "ketcau-9", hatch("ANSI31", row_b));
+    // A floor finish with a column-sized hole: an island, which marks no column.
+    let hole = rect_at([6000.0, 3000.0], 300.0, 300.0);
+    put(&mut s, "A-FLOOR", outline(&hole));
+    put(&mut s, "A-FLOOR", hatch("ANSI37", vec![ring(&rect_at([6000.0, 3000.0], 1200.0, 1200.0)), ring(&hole)]));
+    let mark = [4000.0, 2000.0];
+    put(&mut s, "A-SYMBOLS", EntityKind::Circle(Circle { center: Vec3::new(mark[0], mark[1], 0.0), radius: 140.0 }));
+    put(&mut s, "A-SYMBOLS", hatch("SOLID", vec![quarter(mark, 140.0, 0.0), quarter(mark, 140.0, 180.0)]));
+    let wall_end = rect_at([12000.0, 0.0], 220.0, 600.0);
+    put(&mut s, "A-WALL", outline(&wall_end));
+    put(&mut s, "A-WALL", hatch("ANSI31", vec![ring(&wall_end)]));
+    let out = detect(&mut s);
+    let cols = list(&out, "columns");
+    assert_eq!(cols.len(), 6, "the six hatched columns, not the level mark, the wall's end or the hole: {out}");
+    let a1 = at_point(cols, 0.0, 0.0);
+    assert_eq!(a1["grid"], json!(["A", "1"]));
+    assert_eq!(a1["sizeMm"], json!([250.0, 600.0]));
+    assert_eq!(a1["filled"], false, "hatched with a pattern, not filled solid: {a1}");
+    assert_eq!(a1["handles"].as_array().unwrap().len(), 2, "its outline and its hatch: {a1}");
+    let b3 = at_point(cols, 16320.0, 4630.0);
+    assert_eq!(b3["grid"], json!(["B", "3"]), "a loop of the hatch that fills three: {b3}");
+    assert_eq!(mm_of(list(&out, "axisSpacing"), "1", "2"), 8160.0);
+}
+
+/// T2 keeps its grid and columns in one block: the columns are read inside it, kept by the
+/// handles `drawing.detect` gives them, and the reference that shows them is kept with them.
+#[test]
+fn columns_inside_a_block_are_read_and_kept() {
+    let mut s = metric();
+    {
+        let d = s.doc_mut().unwrap();
+        let mut b = Block::new("luoicot");
+        for layer in ["A-GRID", "ketcau-4", "ketcau-9"] {
+            d.ensure_layer(layer);
+        }
+        let mut add = |d: &mut cadcraft_engine::doc::Drawing, layer: &str, kind: EntityKind| {
+            let handle = d.new_handle();
+            b.entities.push(Entity { handle, common: Common { layer: layer.into(), ..Common::default() }, kind });
+        };
+        for (x, label) in X.iter().zip(["1", "2", "3"]) {
+            add(d, "A-GRID", line(*x, -1500.0, *x, 6130.0));
+            add(d, "A-GRID", text_at(label, *x - 100.0, -2400.0));
+        }
+        for (y, label) in Y.iter().zip(["A", "B"]) {
+            add(d, "A-GRID", line(-1500.0, *y, 17820.0, *y));
+            add(d, "A-GRID", text_at(label, -2400.0, *y - 100.0));
+        }
+        let mut loops = Vec::new();
+        for x in X {
+            for y in Y {
+                let pts = rect_at([x, y], 250.0, 600.0);
+                add(d, "ketcau-4", outline(&pts));
+                loops.push(ring(&pts));
+            }
+        }
+        add(d, "ketcau-9", hatch("ANSI31", loops));
+        d.blocks.insert("luoicot".into(), Arc::new(b));
+    }
+    let reference = put(
+        &mut s,
+        "0",
+        EntityKind::Insert(Insert {
+            clip: None,
+            block: "luoicot".into(),
+            insert: Vec3::new(0.0, 0.0, 0.0),
+            scale: Vec3::new(1.0, 1.0, 1.0),
+            rotation: 0.0,
+            attribs: Vec::new(),
+            cols: 1,
+            rows: 1,
+            col_spacing: 0.0,
+            row_spacing: 0.0,
+        }),
+    );
+    assert!(list(&detect(&mut s), "columns").is_empty(), "outside blocks only by default");
+    let read = |s: &mut Session| s.execute("drawing.detect", &json!({"kinds": ["columns"], "blocks": true})).unwrap();
+    let before = read(&mut s);
+    let cols = list(&before, "columns");
+    assert_eq!(cols.len(), 6, "{before}");
+    assert_eq!(at_point(cols, 8160.0, 4630.0)["grid"], json!(["B", "2"]));
+    assert!(cols.iter().all(|c| c["nested"] == true));
+    let keep = handles_of(cols);
+    let out = s.execute("arch.apply", &json!({"ops": concept_ops(), "keep": keep})).unwrap();
+    assert!(out["ops"].as_array().is_some_and(|r| r.len() == 7), "{out}");
+    assert_eq!(read(&mut s)["geometryHash"], before["geometryHash"]);
+    assert!(s.doc().unwrap().entity(reference).is_some(), "the reference stays");
 }
