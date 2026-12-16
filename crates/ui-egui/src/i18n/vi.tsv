@@ -6373,3 +6373,5 @@ echo	at most {MAX_SET_CELLS} cells at once	tối đa {MAX_SET_CELLS} ô mỗi l�
 echo	each cell needs `row` and `col`	mỗi ô cần có `row` và `col`
 echo	{cell}: {e}: not a formula UbotCAD can evaluate: {t}	{cell}: {e}: UbotCAD chưa tính được công thức này: {t}
 	Chỉ kiểm hình học bản vẽ (vị trí, chồng lấn, dầm tựa lên cột…), không thay kiểm tra kết cấu của kỹ sư	Chỉ kiểm hình học bản vẽ (vị trí, chồng lấn, dầm tựa lên cột…), không thay kiểm tra kết cấu của kỹ sư
+	Opens UbotSlab (PI Sàn) on this computer, or its page on ubotbuild.com when it is not installed	Mở UbotSlab (PI Sàn) trên máy này, hoặc trang của nó trên ubotbuild.com khi máy chưa cài
+	Opens UbotStructure (PI Kết cấu) on this computer, or its page on ubotbuild.com when it is not installed	Mở UbotStructure (PI Kết cấu) trên máy này, hoặc trang của nó trên ubotbuild.com khi máy chưa cài

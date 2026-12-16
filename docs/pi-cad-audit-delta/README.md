@@ -37,6 +37,15 @@ Không vẽ: mũ cột/drop panel, ranh giới dải, vị trí thép trên mặ
 liệu này (chỉ có danh sách dải và thép). Mã job PI Sàn do người dùng đưa (UbotBuild chưa có API
 liệt kê job sàn).
 
+## Đợt 3 — nút mở PI Sàn / PI Kết cấu, dầm cột từ PI Kết cấu (16/12/2026)
+
+| Phía | Việc đã làm |
+|---|---|
+| UbotCAD | Trợ lý viết `[Mở PI Sàn](ubot-app://ubotslab)` hoặc `[Mở PI Kết cấu](ubot-app://ubotstructure)`; panel hiện thành **nút**: mở UbotSlab/UbotStructure đã cài trên máy (thư mục lấy từ `HKLM\Software\<App>\InstallFolder`, rồi Program Files; chỉ chạy đúng tệp `ubotslab.exe`/`ubotstructure.exe`, không tham số), máy chưa cài thì mở `ubotbuild.com/san-phang-ubot` hoặc `ubotbuild.com/ubotstructure/mo-hinh`. Các liên kết khác vẫn chỉ http/https/mailto. "Đính kèm…" nhận thêm `.e2k`, `.f2k`. (`ubotapps.rs`, `assistant/markdown.rs`) |
+| pi-core (`eae877545`) | Dầm/cột từ PI Kết cấu: người dùng xuất `.e2k` từ UbotStructure, đính kèm vào chat PI CAD → `cad_basis_set` (người dùng duyệt) → `cad_schedule source basis level <tầng>` (chỉ cột, dầm của tầng đó; nhãn C1/B1 theo mô hình) → vẽ cột/dầm theo mark tại vị trí trong hồ sơ, trên trục của người dùng khi cùng nhãn; cột kết cấu lệch cột kiến trúc thì báo, không dời. Không có kết quả tính → một câu lý do + nút mở app. Web chat mở nút thành trang UbotBuild tương ứng. |
+
+Giới hạn: tệp `.e2k` không mang kết quả kiểm tra (đạt/không đạt) của UbotStructure, nên bảng cấu kiện ghi nguồn "structure vN <tầng>", chưa kỹ sư duyệt; app UbotStructure chỉ phục vụ chat của chính nó, nên PI CAD không đọc thẳng được mô hình đang mở.
+
 Preview → Duyệt → Vẽ dùng cơ chế có sẵn: Live Draft (bản nháp chờ người dùng duyệt, `runner/draft.rs`),
 `expectedRevision` (giao thức 6, `revision_conflict`) và lô `arch.apply` một bước Undo.
 
@@ -44,6 +53,6 @@ Preview → Duyệt → Vẽ dùng cơ chế có sẵn: Live Draft (bản nháp 
 
 | Mục | Chủ | Việc |
 |---|---|---|
-| D01, D02, D08 | pi-core | Đã làm phần sàn phẳng (đợt 2). Còn: nút/CTA mở PI Kết cấu/PI Sàn kèm task tự tạo (hiện chỉ là lời hướng dẫn trong chat), nhập kết quả dầm/cột từ UbotStructure. |
+| D01, D02, D08 | pi-core + UbotStructure | Đã làm sàn phẳng (đợt 2), nút mở app và dầm/cột qua `.e2k` (đợt 3). Còn: mở app kèm sẵn dự án/task; UbotStructure xuất kết quả kiểm tra theo cấu kiện để bảng ghi đạt/không đạt. |
 | D04, D05 | UbotStructure/UbotSlab + kỹ sư LPC | DesignBrief, profile tính sơ bộ đã kiểm định. Chưa có profile được duyệt thì số liệu vẫn BLOCKED (§6). |
 | D09, D10, E2E | QA LPC | Chạy E2E-01…20 trên bản cài thật với T2.dwg và một sàn lưu trữ, có kỹ sư kết cấu ký. |

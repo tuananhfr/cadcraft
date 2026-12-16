@@ -31,7 +31,8 @@ pub const COMMAND: &str = "ui.panel.assistant";
 pub const ATTACH_KIND: FileKind = FileKind {
     label: "Files for the assistant",
     extensions: &[
-        "pdf", "docx", "xlsx", "doc", "xls", "ppt", "pptx", "csv", "txt", "md", "dwg", "dxf", "ifc", "zip", "rar", "7z", "png", "jpg", "jpeg", "webp",
+        "pdf", "docx", "xlsx", "doc", "xls", "ppt", "pptx", "csv", "txt", "md", "dwg", "dxf", "ifc", "e2k", "f2k", "zip", "rar", "7z", "png", "jpg",
+        "jpeg", "webp",
     ],
 };
 /// pi-core takes at most this many attachments with one message.

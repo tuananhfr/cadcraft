@@ -5243,3 +5243,5 @@ echo	at most {MAX_SET_CELLS} cells at once	не більше {MAX_SET_CELLS} к�
 echo	each cell needs `row` and `col`	кожна клітинка потребує `row` і `col`
 echo	{cell}: {e}: not a formula UbotCAD can evaluate: {t}	{cell}: {e}: UbotCAD не може обчислити цю формулу: {t}
 	Chỉ kiểm hình học bản vẽ (vị trí, chồng lấn, dầm tựa lên cột…), không thay kiểm tra kết cấu của kỹ sư	Перевіряє лише геометрію креслення (положення, накладання, опори балок…), не замінює перевірку конструкцій інженером
+	Opens UbotSlab (PI Sàn) on this computer, or its page on ubotbuild.com when it is not installed	Відкриває UbotSlab (PI Sàn) на цьому комп’ютері або його сторінку на ubotbuild.com, якщо програму не встановлено
+	Opens UbotStructure (PI Kết cấu) on this computer, or its page on ubotbuild.com when it is not installed	Відкриває UbotStructure (PI Kết cấu) на цьому комп’ютері або його сторінку на ubotbuild.com, якщо програму не встановлено
