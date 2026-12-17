@@ -7,7 +7,7 @@ exclude = ["vendor/*", "third_party/acadrust"]
 # default-members
 
 [workspace.package]
-version = "0.10.81"
+version = "0.10.82"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.90"
