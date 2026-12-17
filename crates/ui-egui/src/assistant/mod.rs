@@ -6,6 +6,7 @@ mod approval;
 mod attachments;
 mod chat_list;
 pub mod check;
+mod composer;
 mod delegate;
 mod form;
 pub mod host;

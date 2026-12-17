@@ -4744,6 +4744,8 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Не вдал
 	Lỗi: {reason}	Помилка: {reason}
 	Bỏ tệp này	Прибрати цей файл
 	Chờ tệp tải lên xong	Зачекайте, доки файли вивантажаться
+	Kéo để đổi chiều cao ô nhập · nhấp đúp để tự giãn	Перетягніть, щоб змінити висоту поля повідомлення · двічі клацніть, щоб висота знову підлаштовувалася під текст
+	Enter để gửi, Shift+Enter để xuống dòng	Enter — надіслати, Shift+Enter — новий рядок
 	Tối đa 10 tệp mỗi tin nhắn.	Не більше 10 файлів в одному повідомленні.
 	Máy chủ pi-core chưa hỗ trợ đính kèm từ UbotCAD.	Сервер pi-core ще не підтримує вкладення з UbotCAD.
 	Files for the assistant	Файли для асистента

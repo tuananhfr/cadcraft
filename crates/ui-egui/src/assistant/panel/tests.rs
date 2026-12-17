@@ -2797,3 +2797,123 @@ fn bo_danh_dau_removes_them() {
     assert_eq!(h.state().ai_turns.len(), 1, "the turn's card stays");
     assert!(h.query_by_label("Kiểm tra độc lập").is_some(), "the report stays");
 }
+
+// ---------- the message box's height ----------
+
+const TALL: f32 = 640.0;
+const GRIP: &str = "Kéo để đổi chiều cao ô nhập · nhấp đúp để tự giãn";
+
+/// `n` lines in the message box in one go, the cursor after the last.
+fn type_lines(h: &mut Harness<'_, CadApp>, n: usize) {
+    h.get_by_role(Role::MultilineTextInput).focus();
+    h.run_steps(2);
+    let text: Vec<String> = (1..=n).map(|i| format!("dòng {i} của yêu cầu")).collect();
+    h.event(egui::Event::Paste(text.join("\n")));
+    // The box scrolls to the cursor in an animation of up to a third of a second.
+    h.run_steps(30);
+}
+
+fn grip(h: &Harness<'_, CadApp>) -> egui::Rect {
+    h.get_by_label(GRIP).rect()
+}
+
+/// Six lines: the box grows to show every one, the whole input (box, Gửi, Đính kèm…) stays in the panel, and once sent the
+/// box is two lines again.
+#[test]
+fn six_lines_grow_the_box_and_the_input_stays_in_the_panel() {
+    let fake = online();
+    let mut h = harness(app_with(&fake), 260.0);
+    let empty = h.state().assistant.composer.shown;
+    type_lines(&mut h, 6);
+    assert_eq!(h.state().assistant.draft.lines().count(), 6);
+    let grown = h.state().assistant.composer.shown;
+    let editor = h.get_by_role(Role::MultilineTextInput).rect();
+    assert!(grown > empty * 2.5, "the box grows with the lines: {empty} → {grown}");
+    assert!((editor.height() - grown).abs() < 1.0, "every line shows, none scrolled away: {editor:?}, {grown}");
+    let (send, attach) = (h.get_by_label("Gửi").rect(), h.get_by_label("Đính kèm…").rect());
+    assert!(editor.bottom() <= send.top(), "the box is above Gửi: {editor:?} {send:?}");
+    assert!(send.bottom() <= TALL && attach.bottom() <= TALL, "Gửi and Đính kèm… stay in the panel: {send:?} {attach:?}");
+    assert!(send.right() <= 260.5 && editor.right() <= 260.5, "nothing wider than a narrow panel");
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    assert_eq!(fake.sent.borrow().len(), 1);
+    assert!((h.state().assistant.composer.shown - empty).abs() < 0.5, "sent: two lines again");
+}
+
+/// Thirty lines: the box stops at its limit and scrolls inside with the line being typed in view; the chat above keeps its
+/// room, and Gửi stays in the panel even with files attached.
+#[test]
+fn thirty_lines_scroll_inside_the_box_and_the_chat_keeps_its_room() {
+    let fake = online();
+    let mut h = harness(app_with(&fake), 320.0);
+    type_lines(&mut h, 30);
+    let shown = h.state().assistant.composer.shown;
+    assert!(shown <= TALL * 0.4 + 0.5, "the box grows by itself to 40 % of the panel at most: {shown}");
+    let editor = h.get_by_role(Role::MultilineTextInput).rect();
+    let send = h.get_by_label("Gửi").rect();
+    assert!(editor.height() > shown + 100.0, "the text is taller than the box: it scrolls inside");
+    assert!(
+        editor.bottom() <= send.top() && editor.bottom() > grip(&h).bottom(),
+        "scrolled to the cursor, after the last line: {editor:?} {send:?} {:?}",
+        grip(&h)
+    );
+    assert!(send.bottom() <= TALL, "Gửi stays in the panel: {send:?}");
+    assert!(grip(&h).top() > TALL * 0.4, "the chat keeps its room: {:?}", grip(&h));
+
+    for _ in 0..3 {
+        attach_pdf(h.state_mut());
+    }
+    h.run_steps(3);
+    let send = h.get_by_label("Gửi").rect();
+    assert!(send.bottom() <= TALL, "with files too: {send:?}");
+    assert!(h.get_by_label("Đính kèm…").rect().bottom() <= TALL);
+    assert!(grip(&h).top() > TALL * 0.2, "the chat still shows: {:?}", grip(&h));
+}
+
+/// Dragged up, the grip makes the box taller (60 % of the panel at most); the height stays after a send; a double-click
+/// makes the box fit the text again.
+#[test]
+fn the_grip_sets_the_height_and_a_double_click_fits_the_text_again() {
+    let fake = online();
+    // Steps of 1/60 s: the two clicks of a double-click land within its 0.3 s (each queued event is a step of its own).
+    let mut h = Harness::builder()
+        .with_size(vec2(320.0, TALL))
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(|ui, app: &mut CadApp| body(app, ui), app_with(&fake));
+    h.run_steps(3);
+    let auto = h.state().assistant.composer.shown;
+    let drag = |h: &mut Harness<'_, CadApp>, dy: f32| {
+        let at = grip(h).center();
+        h.hover_at(at);
+        h.run_steps(1);
+        h.drag_at(at);
+        h.run_steps(1);
+        h.hover_at(at + vec2(0.0, dy));
+        h.run_steps(2);
+        h.drop_at(at + vec2(0.0, dy));
+        h.run_steps(3);
+    };
+    drag(&mut h, -120.0);
+    let set = h.state().assistant.composer.set_height.unwrap();
+    assert!((set - (auto + 120.0)).abs() < 2.0, "dragged 120 up: {auto} → {set}");
+    assert!((h.state().assistant.composer.shown - set).abs() < 0.5, "the box takes it");
+    assert!(h.get_by_label("Gửi").rect().bottom() <= TALL);
+
+    drag(&mut h, -1000.0);
+    let set = h.state().assistant.composer.set_height.unwrap();
+    assert!(set <= TALL * 0.6 + 0.5, "60 % of the panel at most: {set}");
+    assert!(h.get_by_label("Gửi").rect().bottom() <= TALL);
+
+    type_lines(&mut h, 2);
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    assert_eq!(fake.sent.borrow().len(), 1);
+    assert_eq!(h.state().assistant.composer.set_height, Some(set), "the user's height stays after a send");
+
+    let grip_node = h.get_by_label(GRIP);
+    grip_node.click();
+    grip_node.click();
+    h.run_steps(3);
+    assert_eq!(h.state().assistant.composer.set_height, None, "double-clicked: the box fits the text again");
+    assert!((h.state().assistant.composer.shown - auto).abs() < 0.5);
+}

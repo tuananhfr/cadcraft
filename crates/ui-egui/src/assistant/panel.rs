@@ -14,6 +14,7 @@ use egui::{Align, Key, KeyboardShortcut, Layout, Margin, Modifiers, RichText, Se
 use serde_json::{Value, json};
 
 use super::attachments::ChipAction;
+use super::composer::Composer;
 use super::markdown::{self, Block};
 use super::model::{AgentChoice, ChatLink, ChatMessage, ChatSummary, Conversation, FileFetch, ProjectChoice, ReadOnly, Upload, UploadStatus};
 use super::pointing::payload::{PointedItem, payload};
@@ -95,6 +96,8 @@ pub struct State {
     forms: HashMap<String, HashMap<String, form::FieldDraft>>,
     /// The chat picture open in its own window.
     viewer: Option<viewer::Viewer>,
+    /// The message box's height: grown with the text, or as the user dragged it ([`super::composer`]).
+    pub(crate) composer: Composer,
 }
 
 /// A file added to the next message; the host uploads it under `key`.
@@ -468,6 +471,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     app.assistant.rect = Some(ui.max_rect());
     pointing::resume(app);
     let mut state = std::mem::take(&mut app.assistant);
+    state.composer.begin(ui);
     let agents = host.agents();
     let chats = host.chats();
     let current = host.current();
@@ -490,13 +494,23 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         banners(ui, host.as_ref(), link, &agents);
         waiting_banner(ui, app);
     });
-    egui::Panel::bottom("assistant-input").resizable(false).frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| match &read_only {
+    let mut input_panel = egui::Panel::bottom("assistant-input").resizable(false).frame(egui::Frame::NONE.inner_margin(margin));
+    // Exactly the input's height (it is laid out top down: a panel a pass behind would cut its bottom row off).
+    if read_only.is_some() {
+        state.composer.idle();
+    } else if let Some(area) = state.composer.area() {
+        input_panel = input_panel.exact_size(area);
+    }
+    input_panel.show(ui, |ui| match &read_only {
         Some(why) => {
             state.input_focused = false;
             read_only_notice(ui, why);
         }
         None => input(ui, app, &mut state, host.as_ref(), can_send, running),
     });
+    if read_only.is_none() {
+        state.composer.finish(ui.ctx(), margin.sum().y);
+    }
     let mut reviewed = None;
     let mut checked = None;
     egui::CentralPanel::default_margins().frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| {
@@ -1001,6 +1015,7 @@ fn pointed(app: &CadApp, state: &State) -> Option<Value> {
 
 fn input(ui: &mut egui::Ui, app: &mut CadApp, state: &mut State, host: &dyn AssistantHost, can_send: bool, running: bool) {
     let t = crate::theme::Tokens::get();
+    state.composer.grip(ui);
     if let Some((text, at)) = &state.notice {
         let age = crate::now_ms() - at;
         if age < NOTICE_MS {
@@ -1029,7 +1044,8 @@ fn input(ui: &mut egui::Ui, app: &mut CadApp, state: &mut State, host: &dyn Assi
         .desired_width(f32::INFINITY)
         // Shift+Enter adds a line; Enter alone sends.
         .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter));
-    let editor = ui.add(editor);
+    // Grows with the text, then scrolls inside; Enter's hint is on Gửi, a tip over the box would cover what is typed.
+    let editor = state.composer.editor(ui, editor);
     if std::mem::take(&mut state.focus_input) {
         editor.request_focus();
     }
@@ -1047,8 +1063,10 @@ fn input(ui: &mut egui::Ui, app: &mut CadApp, state: &mut State, host: &dyn Assi
     let row = vec2(ui.available_width(), ui.spacing().interact_size.y);
     let mut send = enter && sendable;
     let mut attach = false;
-    ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
-        let button = ui.add_enabled(sendable, egui::Button::new(RichText::new(crate::tl!("Gửi")).strong()));
+    let buttons = ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
+        let button = ui
+            .add_enabled(sendable, egui::Button::new(RichText::new(crate::tl!("Gửi")).strong()))
+            .on_hover_text(crate::tl!("Enter để gửi, Shift+Enter để xuống dòng"));
         let button = if uploading { button.on_disabled_hover_text(crate::tl!("Chờ tệp tải lên xong")) } else { button };
         if button.clicked() {
             send = true;
@@ -1065,6 +1083,7 @@ fn input(ui: &mut egui::Ui, app: &mut CadApp, state: &mut State, host: &dyn Assi
             attach = true;
         }
     });
+    state.composer.ended(buttons.response.rect.bottom());
     if attach {
         attach_picked(app, state, host);
     }

@@ -5540,6 +5540,8 @@ echo	Cannot read {path}: pick the file with Insert > PDF Import...	Không đọc
 	Lỗi: {reason}	Lỗi: {reason}
 	Bỏ tệp này	Bỏ tệp này
 	Chờ tệp tải lên xong	Chờ tệp tải lên xong
+	Kéo để đổi chiều cao ô nhập · nhấp đúp để tự giãn	Kéo để đổi chiều cao ô nhập · nhấp đúp để tự giãn
+	Enter để gửi, Shift+Enter để xuống dòng	Enter để gửi, Shift+Enter để xuống dòng
 	Tối đa 10 tệp mỗi tin nhắn.	Tối đa 10 tệp mỗi tin nhắn.
 	Máy chủ pi-core chưa hỗ trợ đính kèm từ UbotCAD.	Máy chủ pi-core chưa hỗ trợ đính kèm từ UbotCAD.
 	Files for the assistant	Tệp gửi trợ lý
