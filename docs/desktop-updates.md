@@ -60,8 +60,12 @@ publishing the persistent download feed.
 
 ## Ed25519 signing and migration (0.10.2)
 
-The update client and website pin public key `ubotcad-ed25519-2026-01`.
-Public SPKI SHA-256: `101c6b0ee2d75926c423827987e6d53564184c2049d7e68d763afc92662d49e2`.
+The update client and website pin public key `ubotcad-ed25519-2026-02`.
+Public SPKI SHA-256: `ca8ec3f0a4d1306e2be40503c2c35f618c484d7ca8d71c2415363773e0cdae0d`.
+Key `ubotcad-ed25519-2026-01` was lost on 2026-12-17 (its private key file was deleted
+with no backup). 0.10.83 is the first client that trusts 2026-02; clients up to 0.10.82
+cannot verify its feed and must install 0.10.83 by hand once. Keep the private key
+outside Downloads and keep an offline backup.
 The private key stays in the operator's protected file/secret store, never in source,
 installers, logs or the public download directory. This key authenticates metadata;
 it is separate from Windows Authenticode signing and PI licensing.
