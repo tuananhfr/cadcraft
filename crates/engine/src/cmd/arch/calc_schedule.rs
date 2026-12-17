@@ -31,6 +31,10 @@ const TEXT_MM: f64 = 250.0;
 const ROW_MM: f64 = 600.0;
 const PAD_MM: f64 = 150.0;
 
+/// The field of a count cell's tag naming the row it counts: a member table's number of members,
+/// a flat-slab table's number of slab panels, recounted after every batch.
+const COUNT_OF: &str = "count_of";
+
 /// How far right of everything drawn the free spot an overlap error offers lies.
 const FREE_GAP_MM: f64 = 2000.0;
 
@@ -452,8 +456,10 @@ fn draw(
             if value.is_empty() {
                 continue;
             }
-            let tag = match (c, row_tag) {
-                (0, Some(t)) => (ROW_KIND, t),
+            let counted = row_tag.filter(|_| Some(c) == count_column(kind)).map(|t| count_tag(data, t));
+            let tag = match (c, row_tag, &counted) {
+                (0, Some(t), _) => (ROW_KIND, t),
+                (_, _, Some(count)) => (KIND, count),
                 _ => (KIND, data),
             };
             put(cx, centre, value, HAlign::Center, VAlign::Middle, tag)?;
@@ -461,6 +467,47 @@ fn draw(
     }
     put(cx, Vec2::new(at.x, bottom - pad), &note(source), HAlign::Left, VAlign::Top, (KIND, data))?;
     Ok(made)
+}
+
+/// The column of a table that counts what is drawn by its rows.
+fn count_column(kind: ScheduleKind) -> Option<usize> {
+    match kind {
+        ScheduleKind::Members => Some(5),
+        ScheduleKind::Flatslab => Some(7),
+        _ => None,
+    }
+}
+
+/// A count cell's tag: the table's, with the row it counts and, in a member table, the member kind.
+fn count_tag(data: &Value, row_tag: &Value) -> Value {
+    let mut tag = data.clone();
+    tag[COUNT_OF] = row_tag["key"].clone();
+    if let Some(member) = row_tag["row"].get("member") {
+        tag["member"] = member.clone();
+    }
+    tag
+}
+
+/// The count cells whose number no longer matches the drawing, with the number they should
+/// show: members or slab panels drawn, or erased, after the table.
+pub(crate) fn recount(doc: &Drawing) -> Vec<(Handle, String)> {
+    let mut slabs: Option<Vec<slab::SlabRec>> = None;
+    let mut out = Vec::new();
+    for e in doc.model.iter() {
+        let EntityKind::Text(t) = &e.kind else { continue };
+        let Some((kind, data)) = read_tag(&e.common) else { continue };
+        let Some(key) = data.get(COUNT_OF).and_then(Value::as_str).filter(|_| kind == KIND) else { continue };
+        let n = match data.get("kind_of").and_then(Value::as_str) {
+            Some("flatslab") => slabs.get_or_insert_with(|| slab::slabs(doc)).iter().filter(|s| s.mark.as_deref() == Some(key)).count(),
+            Some("members") => count(doc, data.get("member").and_then(Value::as_str).unwrap_or_default(), key),
+            _ => continue,
+        };
+        let n = n.to_string();
+        if t.value != n {
+            out.push((e.handle, n));
+        }
+    }
+    out
 }
 
 /// Remove schedule `id` and its rows.

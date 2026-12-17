@@ -467,3 +467,25 @@ fn columns_inside_a_block_are_read_and_kept() {
     assert_eq!(read(&mut s)["geometryHash"], before["geometryHash"]);
     assert!(s.doc().unwrap().entity(reference).is_some(), "the reference stays");
 }
+
+/// The flat-slab table is drawn before the slab panels it counts, as pi-core draws it: its
+/// SỐ Ô SÀN cells follow the panels drawn, and erased, in later batches.
+#[test]
+fn the_flat_slab_table_counts_panels_drawn_after_it() {
+    let (mut s, _) = floor();
+    // The axes are labelled 1, 2 and 3 too: counted from what the floor holds already.
+    let base: Vec<String> = texts_on(&s);
+    let count = |s: &Session, n: &str| {
+        let all = texts_on(s).iter().filter(|t| t.as_str() == n).count();
+        all - base.iter().filter(|t| t.as_str() == n).count()
+    };
+    s.execute("arch.apply", &json!({"ops": [flatslab_schedule([40000.0, 10000.0])]})).unwrap();
+    assert_eq!((count(&s, "0"), count(&s, "1")), (2, 0), "no panel yet");
+    let panel = |x0: f64, x1: f64| json!({"op": "slab", "mark": "CSA1", "boundary": [[x0, Y[0]], [x1, Y[1]]]});
+    s.execute("arch.apply", &json!({"ops": [panel(X[0], X[1])]})).unwrap();
+    assert_eq!((count(&s, "0"), count(&s, "1")), (1, 1), "CSA1 counts its panel, MSA1 none");
+    s.execute("arch.apply", &json!({"ops": [panel(X[1], X[2])]})).unwrap();
+    assert_eq!((count(&s, "0"), count(&s, "1"), count(&s, "2")), (1, 0, 1), "{:?}", texts_on(&s));
+    s.undo().unwrap();
+    assert_eq!((count(&s, "0"), count(&s, "1"), count(&s, "2")), (1, 1, 0), "undone with the panel, in one step");
+}

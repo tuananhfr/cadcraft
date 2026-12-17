@@ -691,6 +691,18 @@ fn apply(s: &mut Session, entry: &Entry, batch: &Batch, scale: &Scale) -> Result
     if let Some(d) = work.take() {
         st.doc = Arc::new(d);
     }
+    // A schedule drawn before the members or slab panels it counts shows them now.
+    let counts = calc_schedule::recount(&st.doc);
+    if !counts.is_empty() {
+        let doc = Arc::make_mut(&mut st.doc);
+        for (h, n) in counts {
+            doc.modify_entity(h, |e| {
+                if let EntityKind::Text(t) = &mut e.kind {
+                    t.value = n;
+                }
+            })?;
+        }
+    }
     // A raw command may have made another layer current; the batch leaves CLAYER as it was.
     let clayer = entry.doc.header.str("CLAYER", "0");
     if st.doc.header.str("CLAYER", "0") != clayer {

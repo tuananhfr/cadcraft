@@ -410,6 +410,30 @@ fn column_on_a_structure_plan_uses_s_cols() {
 }
 
 #[test]
+fn a_member_table_counts_columns_drawn_after_it() {
+    let mut s = metric();
+    common::arch::plan(&mut s, "S-T1", ("L1", 0.0, Some(3600.0)), [0.0, 0.0], "structure");
+    let schedule = json!({
+        "op": "schedule", "kind": "members", "at": [20000, 0],
+        "source": {"system": "ubotbuild", "project_id": 1, "jobs": ["1"], "calculation_ids": [], "reviewed": false},
+        "rows": [{"key": "C1", "cells": {"member": "column", "b": 220, "h": 220, "concrete": "B20", "rebar": "4Ø16", "element": "C1", "module": "M"}}],
+    });
+    apply(&mut s, json!([schedule]));
+    let counts = |s: &cadcraft_engine::Session| -> Vec<String> {
+        entities(s, "schedule")
+            .into_iter()
+            .filter_map(|e| match e.kind {
+                EntityKind::Text(t) if t.value.chars().all(|c| c.is_ascii_digit()) => Some(t.value),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(counts(&s), ["0"]);
+    apply(&mut s, json!([{"op": "column", "at": [0, 0], "mark": "C1"}, {"op": "column", "at": [6000, 0], "mark": "C1"}]));
+    assert_eq!(counts(&s), ["2"], "the columns drawn after the table are counted");
+}
+
+#[test]
 fn column_size_shapes() {
     let mut s = metric();
     plan_t1(&mut s);
