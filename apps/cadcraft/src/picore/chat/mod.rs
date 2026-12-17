@@ -512,6 +512,10 @@ impl AssistantHost for DesktopAssistant {
         self.with_store((), |store| store.create_task(catalog_id, request, values));
     }
 
+    fn create_task_with_files(&self, catalog_id: &str, request: &str, values: serde_json::Value, files: Vec<serde_json::Value>) {
+        self.with_store((), |store| store.create_task_with_files(catalog_id, request, values, files));
+    }
+
     fn approve(&self, approval_id: &str, decision: ApprovalDecision) {
         self.with_store((), |store| store.approve(approval_id, decision));
     }

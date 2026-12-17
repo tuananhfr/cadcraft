@@ -33,9 +33,10 @@ const TASK_FORM_READ_ONLY: &str = "Không giao việc được trong cuộc trò
 const TASK_FORM_BUSY: &str = "Phiếu đang được cập nhật. Thử lại sau giây lát.";
 /// A new chat's first message is on its way: the chat it opens takes the task once pi-core has named it.
 const TASK_FORM_OPENING: &str = "Cuộc trò chuyện đang được mở. Thử lại sau giây lát.";
-/// The task form this app reads (`form` of every `sessions.cadTasks` call): pi-core with the V4
-/// catalog answers with sections, kinds and risk; an older one ignores it and answers as before.
-const TASK_FORM_VERSION: u64 = 2;
+/// The task form this app reads (`form` of every `sessions.cadTasks` call): pi-core with
+/// `tasks.form_v3` answers form 3 (typed fields, files); with the V4 catalog only, form 2
+/// (sections, kinds and risk); an older one ignores it and answers as before.
+const TASK_FORM_VERSION: u64 = 3;
 /// How old the agent list may be when the panel opens before `agents.cad` is asked again.
 const AGENTS_FRESH: Duration = Duration::from_secs(60);
 
@@ -322,6 +323,12 @@ impl Store {
     /// chat sends `newChat`, its first `agent.run`'s chat params: pi-core opens that chat for the
     /// task, and its id becomes the chat's as a first run's would.
     pub fn create_task(&mut self, catalog_id: &str, request: &str, values: Value) {
+        self.create_task_with_files(catalog_id, request, values, Vec::new());
+    }
+
+    /// [`Store::create_task`] with a form 3 form's `files` (`[{id, field}]`, uploads pi-core has
+    /// read); none is sent without files.
+    pub fn create_task_with_files(&mut self, catalog_id: &str, request: &str, values: Value, files: Vec<Value>) {
         let Some((generation, id)) = self.task_form_chat() else { return };
         let selected = self.agents.selected.clone();
         let project = self.pi_core_project();
@@ -340,8 +347,10 @@ impl Store {
         };
         chat.task_form_error = refused.map(str::to_owned);
         let Some(cad_tab) = cad_tab.filter(|_| refused.is_none()) else { return };
-        let mut params =
-            json!({"action": "create", "catalogId": catalog_id, "request": request.trim(), "values": values, "cadTab": cad_tab.clone()});
+        let mut params = json!({"action": "create", "catalogId": catalog_id, "request": request.trim(), "values": values, "cadTab": cad_tab.clone()});
+        if !files.is_empty() {
+            params["files"] = Value::Array(files);
+        }
         match id {
             Some(id) => params["sessionId"] = json!(id),
             None => {

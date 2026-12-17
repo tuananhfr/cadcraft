@@ -87,7 +87,7 @@ impl Peer {
             assert_eq!(frame["type"], "req", "{frame}");
             if frame["method"] == "sessions.cadTasks" {
                 // Every task call names the V4 form; pi-core without it ignores the key.
-                assert_eq!(frame["params"]["form"], 2, "{frame}");
+                assert_eq!(frame["params"]["form"], 3, "{frame}");
             }
             match frame["method"].as_str().unwrap() {
                 found if found == method => return frame,

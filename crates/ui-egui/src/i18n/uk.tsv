@@ -5230,6 +5230,25 @@ echo	Requires a positive scale factor between 0.000001 and 1000000	Потріб�
 	Ngày dạng YYYY-MM-DD	Дата у форматі YYYY-MM-DD
 	Chọn giá trị	Виберіть значення
 	Chưa điền	Не заповнено
+	Đang tải tệp…	Завантаження файлів…
+	Tối đa 10 tệp mỗi phiếu.	Не більше 10 файлів на завдання.
+	Đang đọc…	Читання…
+	Hồ sơ đầu vào	Вхідні документи
+	đã có {a}/{n}	є {a}/{n}
+	Tệp đính kèm cho cả phiếu	Файли для всього завдання
+	Đã lấy {n} tệp đang đính kèm ở ô chat.	Узято файлів із поля чату: {n}.
+	Bỏ tệp	Прибрати файл
+	Ngày dạng dd/mm/yyyy	Дата у форматі dd/mm/yyyy
+	Hoặc ghi chỗ lấy hồ sơ (CDE, tên bản vẽ…)	Або вкажіть, де взяти документи (CDE, назва креслення…)
+	Gợi ý:	Підказки:
+	Số không hợp lệ	Неприпустиме число
+	Đính kèm	Вкласти
+	Hôm nay	Сьогодні
+	+3 ngày	+3 дні
+	+1 tuần	+1 тиждень
+	+2 tuần	+2 тижні
+	Cuối tháng	Кінець місяця
+	Tệp của phiếu	Файли завдання
 	Bắt đầu	Почати
 	Cập nhật	Оновити
 	Lưu thay đổi	Зберегти зміни

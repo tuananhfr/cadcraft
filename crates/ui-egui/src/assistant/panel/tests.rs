@@ -43,6 +43,7 @@ pub(crate) struct Fake {
     catalog: RefCell<(Option<Vec<Value>>, bool, Option<String>)>,
     catalog_loads: Cell<usize>,
     created: RefCell<Vec<(String, String, Value)>>,
+    created_files: RefCell<Vec<Vec<Value>>>,
     stops: Cell<usize>,
     decisions: RefCell<Vec<(String, ApprovalDecision)>>,
     take_overs: Cell<usize>,
@@ -75,6 +76,10 @@ impl AssistantHost for Fake {
     fn create_task(&self, catalog_id: &str, request: &str, values: Value) {
         self.created.borrow_mut().push((catalog_id.to_owned(), request.to_owned(), values));
         self.catalog.borrow_mut().1 = true;
+    }
+    fn create_task_with_files(&self, catalog_id: &str, request: &str, values: Value, files: Vec<Value>) {
+        self.created_files.borrow_mut().push(files);
+        self.create_task(catalog_id, request, values);
     }
     fn state(&self) -> ChatLink {
         self.link.get()
@@ -1844,6 +1849,217 @@ fn a_v4_card_missing_inputs_edits_with_them_open_and_saves_once_filled() {
         [json!({"action":"edit","taskId":"task1","revision":2,
             "values":{"pih_str14_scope":"Toàn bộ","pih_str14_due":"","pih_str14_axes":"A-D","pih_str14_stage":""}})]
     );
+}
+
+/// A form 3 template (`tasks.form_v3`): typed fields, a file input, an attach one, and a quick date.
+fn form3_task_template() -> Value {
+    json!({"id":"STR-14","title":"Vẽ mặt bằng kết cấu","output":"Bản vẽ kết cấu","group":"Kết cấu","risk":"R3","form":3,"fields":[
+        {"key":"pih_0179_1","label":"Bản vẽ","value":"Tầng 1.dwg","fixed":true,"required":false,"section":"main","kind":"text"},
+        {"key":"scope","label":"Phạm vi","value":"Toàn bộ","required":false,"section":"main","kind":"choice",
+            "options":["Toàn bộ","Theo nhóm"]},
+        {"key":"which","label":"Nhóm hoặc đối tượng","value":"","required":false,"section":"main","kind":"text",
+            "showWhen":{"key":"scope","values":["Theo nhóm"]}},
+        {"key":"due","label":"Hạn hoàn thành","value":"","required":false,"section":"main","kind":"date"},
+        {"key":"arch","label":"Hồ sơ kiến trúc","value":"","required":true,"section":"input","kind":"file","hint":"DWG/PDF/IFC"},
+        {"key":"load","label":"Tải trọng","value":"","required":true,"section":"input","kind":"number","unit":"kN/m²","attach":true},
+        {"key":"grade","label":"Cấp bê tông","value":"","required":false,"section":"input","kind":"text","suggest":["B25","B30"]},
+        {"key":"parts","label":"Cấu kiện","value":"","required":false,"section":"input","kind":"multi","options":["Dầm","Sàn","Cột"]}]})
+}
+
+/// A panel tall enough for a whole form 3 form: a click reaches only what is scrolled into view.
+fn tall_harness(app: CadApp, width: f32) -> Harness<'static, CadApp> {
+    let mut h = Harness::builder().with_size(vec2(width, 2000.0)).build_ui_state(|ui, app: &mut CadApp| body(app, ui), app);
+    h.run_steps(3);
+    h
+}
+
+/// The form 3 form open on chat `c1`, its template picked, with `app`'s picker.
+fn picked_form3(fake: &Rc<Fake>, app: CadApp, width: f32) -> Harness<'static, CadApp> {
+    *fake.catalog.borrow_mut() = (Some(vec![form3_task_template()]), false, None);
+    let mut h = tall_harness(app, width);
+    h.get_by_label("Giao việc").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "STR-14 · Vẽ mặt bằng kết cấu").click();
+    h.run_steps(2);
+    h
+}
+
+#[test]
+fn the_form_3_form_shows_typed_fields_with_its_inputs_open() {
+    let fake = online();
+    let mut h = picked_form3(&fake, app_with(&fake), 400.0);
+    for label in [
+        "Hồ sơ đầu vào (đã có 0/4)",
+        "Có thể bổ sung sau; cần đủ trước khi xác nhận.",
+        "Hồ sơ kiến trúc",
+        "Tải trọng",
+        "kN/m²",
+        "Cấp bê tông",
+        "Gợi ý:",
+        "Dầm",
+        "Tệp đính kèm cho cả phiếu",
+        "Hôm nay",
+        "Cuối tháng",
+        "DWG/PDF/IFC",
+        "Đính kèm",
+    ] {
+        assert!(h.query_by_label(label).is_some(), "{label}");
+    }
+    assert!(h.query_by_label("Nhóm hoặc đối tượng").is_none(), "shown only for a scope but Toàn bộ");
+    assert!(h.query_by_role_and_label(Role::TextInput, "Bản vẽ").is_none(), "the drawing stays pinned");
+    assert!(!disabled(&h, "Tạo phiếu"), "the inputs may come later");
+    h.get_by_role_and_label(Role::Button, "B30").click();
+    h.run_steps(2);
+    assert_eq!(
+        h.get_by_role_and_label(Role::TextInput, "Cấp bê tông").accesskit_node().value().as_deref(),
+        Some("B30"),
+        "a suggestion fills the box"
+    );
+    assert!(h.query_by_label("Hồ sơ đầu vào (đã có 1/4)").is_some());
+    h.get_by_role_and_label(Role::CheckBox, "Cột").click();
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::CheckBox, "Dầm").click();
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::TextInput, "Tải trọng").focus();
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::TextInput, "Tải trọng").type_text("2,5 kN");
+    h.run_steps(2);
+    assert!(h.query_by_label("Số không hợp lệ").is_some());
+    assert!(disabled(&h, "Tạo phiếu"), "a wrong number");
+    for _ in 0..3 {
+        h.key_press(Key::Backspace);
+        h.run_steps(1);
+    }
+    h.get_by_role_and_label(Role::TextInput, "Hạn hoàn thành").focus();
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::TextInput, "Hạn hoàn thành").type_text("31/12/202");
+    h.run_steps(2);
+    assert!(h.query_by_label("Ngày dạng dd/mm/yyyy").is_some(), "not a day yet");
+    assert!(disabled(&h, "Tạo phiếu"));
+    h.get_by_role_and_label(Role::TextInput, "Hạn hoàn thành").type_text("6");
+    h.run_steps(2);
+    assert!(!disabled(&h, "Tạo phiếu"));
+    h.get_by_label("Tạo phiếu").click();
+    h.run_steps(2);
+    let created = fake.created.borrow();
+    assert_eq!(created[0].2["due"], "2026-12-31", "sent YYYY-MM-DD");
+    assert_eq!(created[0].2["parts"], "Dầm; Cột", "the options' order");
+    assert_eq!(created[0].2["load"], "2,5", "a number as typed");
+    assert_eq!(created[0].2["grade"], "B30");
+    assert!(created[0].2.get("pih_0179_1").is_none(), "the pinned drawing is not sent");
+    assert_eq!(*fake.created_files.borrow(), [Vec::<Value>::new()], "form 3 goes with its files (none here)");
+}
+
+#[test]
+fn the_form_3_form_takes_picked_and_chat_files_and_waits_until_they_are_read() {
+    let fake = online();
+    let dir = scratch_dir("task-files");
+    let path = dir.join("KT-01.pdf");
+    std::fs::write(&path, b"%PDF-1.7").unwrap();
+    let picked = path.to_string_lossy().into_owned();
+    let mut app = app_with(&fake);
+    app.services.pick_open_many = Some(Box::new(move |_: &crate::FileKind| vec![picked.clone()]));
+    // A file already attached in the chat's box.
+    let chat_key = attach_pdf(&mut app);
+    upload_status(&fake, chat_key, UploadStatus::Ready("f-chat".into()));
+    let mut h = picked_form3(&fake, app, 400.0);
+    assert!(h.state().assistant.drafts.is_empty(), "the chat's file moved into the form");
+    assert!(h.query_by_label("Đã lấy 1 tệp đang đính kèm ở ô chat.").is_some());
+    assert!(h.query_by_label("plan.pdf · 8 B").is_some());
+    // "Chọn tệp…" of Hồ sơ kiến trúc (the first), then the task's own.
+    h.query_all_by_label("Chọn tệp…").next().unwrap().click();
+    h.run_steps(2);
+    std::fs::remove_dir_all(&dir).unwrap();
+    let key = fake.uploads.borrow().len() as u64;
+    assert_eq!(fake.uploads.borrow().last().unwrap().0, "KT-01.pdf");
+    assert!(h.query_by_label("Đang tải tệp…").is_some());
+    assert!(disabled(&h, "Tạo phiếu"), "a file still goes up");
+    upload_status(&fake, key, UploadStatus::Processing);
+    h.run_steps(2);
+    assert!(h.query_by_label("Đang đọc…").is_some(), "pi-core still reads it");
+    assert!(disabled(&h, "Tạo phiếu"));
+    upload_status(&fake, key, UploadStatus::Ready("f-kt".into()));
+    h.run_steps(2);
+    assert!(h.query_by_label("Đang tải tệp…").is_none());
+    assert!(h.query_by_label("Hồ sơ đầu vào (đã có 1/4)").is_some(), "a file answers its field");
+    h.get_by_label("Tạo phiếu").click();
+    h.run_steps(2);
+    assert_eq!(
+        *fake.created_files.borrow(),
+        [vec![json!({"id": "f-chat", "field": null}), json!({"id": "f-kt", "field": "arch"})]],
+        "the task's own file and the field's"
+    );
+    fake.catalog.borrow_mut().1 = false;
+    h.run_steps(2);
+    assert!(h.query_by_label("Giao việc theo mẫu").is_none(), "back to the chat");
+    assert!(h.state().assistant.drafts.is_empty(), "the files are the task's now");
+    let mut forgotten = fake.forgotten.borrow().clone();
+    forgotten.sort_unstable();
+    assert_eq!(forgotten, [chat_key, key]);
+}
+
+#[test]
+fn a_form_closed_unsent_gives_the_files_back_to_the_chat() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    let key = attach_pdf(&mut app);
+    let mut h = picked_form3(&fake, app, 400.0);
+    assert!(h.state().assistant.drafts.is_empty());
+    h.get_by_label("Quay lại").click();
+    h.run_steps(2);
+    assert_eq!(h.state().assistant.drafts.iter().map(|draft| draft.key).collect::<Vec<_>>(), [key], "back in the chat's box");
+    assert!(fake.forgotten.borrow().is_empty());
+}
+
+#[test]
+fn a_narrow_form_3_form_has_no_horizontal_scroll() {
+    let fake = online();
+    let mut app = app_with(&fake);
+    let key = attach_pdf(&mut app);
+    app.assistant.drafts[0].name = "Ho-so-kien-truc-mat-bang-tang-1-phuong-an-dieu-chinh-lan-3.pdf".into();
+    upload_status(&fake, key, UploadStatus::Processing);
+    let h = picked_form3(&fake, app, 280.0);
+    let wide: Vec<String> = h
+        .query_all_by(|_| true)
+        .filter(|node| node.accesskit_node().bounding_box().is_some())
+        .filter(|node| node.rect().right() > 280.5 || node.rect().left() < -0.5)
+        .map(|node| format!("{:?} {:?} {:?}", node.accesskit_node().role(), node.accesskit_node().label(), node.rect()))
+        .collect();
+    assert!(wide.is_empty(), "wider than the panel:\n{}", wide.join("\n"));
+}
+
+#[test]
+fn a_form_3_card_lists_its_files_and_its_edit_sends_the_whole_list() {
+    let fake = online();
+    let mut card = form3_task_template();
+    card["id"] = json!("task1");
+    card["revision"] = json!(3);
+    card["state"] = json!("CLARIFY");
+    card["title"] = json!("STR-14 · Vẽ mặt bằng kết cấu");
+    card["files"] = json!([{"id":"f-1","name":"KT.pdf","size":2048,"field":"arch"},{"id":"f-2","name":"Ảnh hiện trạng.png","size":10,"field":null}]);
+    fake.cards.borrow_mut().push(card);
+    let mut h = tall_harness(app_with(&fake), 400.0);
+    for label in ["Hồ sơ kiến trúc", "KT.pdf · 2 KB", "Tệp của phiếu", "Ảnh hiện trạng.png · 10 B"] {
+        assert!(h.query_by_label(label).is_some(), "{label}");
+    }
+    h.get_by_role_and_label(Role::Button, "Chỉnh sửa").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Hồ sơ đầu vào (đã có 1/4)").is_some(), "its file answers Hồ sơ kiến trúc");
+    h.get_by_role_and_label(Role::TextInput, "Tải trọng").focus();
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::TextInput, "Tải trọng").type_text("3");
+    h.run_steps(2);
+    assert!(!disabled(&h, "Lưu thay đổi"));
+    // Drop the task's own picture: × of its chip (the second).
+    h.query_all_by_label("×").nth(1).unwrap().click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Ảnh hiện trạng.png · 10 B").is_none());
+    h.get_by_label("Lưu thay đổi").click();
+    h.run_steps(2);
+    let actions = fake.actions.borrow();
+    assert_eq!(actions[0]["action"], "edit");
+    assert_eq!(actions[0]["values"]["load"], "3");
+    assert_eq!(actions[0]["files"], json!([{"id": "f-1", "field": "arch"}]), "the whole list, the dropped one left out");
 }
 
 #[test]

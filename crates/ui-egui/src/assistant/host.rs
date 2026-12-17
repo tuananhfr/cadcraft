@@ -24,6 +24,9 @@ pub trait AssistantHost {
     fn task_cards(&self) -> (Vec<Value>, bool) {
         (Vec::new(), false)
     }
+    /// Asks pi-core about the open chat's task cards: `payload` is `sessions.cadTasks`' params without
+    /// the chat (`action`, and `taskId`, `revision`, `values` for one card; `files` too for a form 3
+    /// card's `edit`, the whole list).
     fn task_action(&self, _payload: Value) {}
     /// "Giao việc theo mẫu" of the chat in view: the templates (`None` until pi-core answers), whether
     /// the catalog or a new task is in flight, and the last request's error, in Vietnamese.
@@ -36,6 +39,12 @@ pub trait AssistantHost {
     /// `values` (`{key: value}`); its card joins [`Self::task_cards`] when pi-core answers. In a new
     /// chat pi-core opens the chat for the task, which becomes the chat in view.
     fn create_task(&self, _catalog_id: &str, _request: &str, _values: Value) {}
+    /// [`Self::create_task`] with the form's files (form 3): `files` is `[{"id": <pi-core's file id>,
+    /// "field": <the field's key> | null}]`, ids of uploads pi-core has read. A host that takes no
+    /// files makes the task without them.
+    fn create_task_with_files(&self, catalog_id: &str, request: &str, values: Value, _files: Vec<Value>) {
+        self.create_task(catalog_id, request, values);
+    }
     /// Opens chat `id` (its history, then its live run), or a new empty chat with `None`, on the tab in view.
     fn open_chat(&self, id: Option<&str>);
     /// Sends `text` in the chat of the tab in view, starting a new chat when it has none; mid-run it

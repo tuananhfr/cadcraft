@@ -259,18 +259,43 @@ fn add_draft_path(state: &mut State, host: &dyn AssistantHost, path: &std::path:
     if !room_for_draft(state) {
         return;
     }
+    match upload_path(host, path) {
+        Ok(Some(draft)) => state.drafts.push(draft),
+        Ok(None) => {}
+        Err(error) => state.notify(error),
+    }
+}
+
+/// Starts uploading the file at `path` from disk; `None` when the host was busy and started nothing.
+fn upload_path(host: &dyn AssistantHost, path: &std::path::Path) -> Result<Option<DraftFile>, String> {
     let name = path.file_name().map_or_else(|| path.to_string_lossy().into_owned(), |name| name.to_string_lossy().into_owned());
-    let size = match std::fs::metadata(path) {
-        Ok(meta) => meta.len(),
-        Err(error) => {
-            state.notify(crate::tf!("Can't read {path}: {error}", path = path.display(), error = error));
-            return;
-        }
-    };
+    let size = std::fs::metadata(path).map_err(|error| crate::tf!("Can't read {path}: {error}", path = path.display(), error = error))?.len();
     let key = host.upload_file(path);
     // Key 0: the host was busy and started nothing.
-    if key != 0 {
-        state.drafts.push(DraftFile { key, name, size, path: Some(path.to_path_buf()), bytes: None });
+    Ok((key != 0).then(|| DraftFile { key, name, size, path: Some(path.to_path_buf()), bytes: None }))
+}
+
+/// A task's "Chọn tệp…" or "Đính kèm" (form 3): the picked files upload for `target`'s field, while
+/// the task has room.
+fn pick_task_files(app: &CadApp, state: &mut State, host: &dyn AssistantHost, target: &task_form::PickFor) {
+    let mut error = None;
+    for path in app.services.open_files(&ATTACH_KIND) {
+        let (files, field) = match target {
+            task_form::PickFor::Form(field) => (state.task_form.form3_files(), field),
+            task_form::PickFor::Card { task, field } => (state.tasks.files_for(task), field),
+        };
+        let Some(files) = files else { return };
+        if !files.take_room() {
+            break;
+        }
+        match upload_path(host, std::path::Path::new(&path)) {
+            Ok(Some(draft)) => files.add(draft, field.clone()),
+            Ok(None) => {}
+            Err(why) => error = Some(why),
+        }
+    }
+    if let Some(error) = error {
+        state.notify(error);
     }
 }
 
@@ -446,6 +471,15 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     let agents = host.agents();
     let chats = host.chats();
     let current = host.current();
+    let open_chat = current.as_ref().and_then(|chat| chat.id.clone());
+    {
+        let State { task_form, drafts, .. } = &mut state;
+        task_form.follow_chat(open_chat.as_deref(), drafts, host.as_ref());
+        // "Lấy tệp ở ô chat": while a form 3 form is open, the files attached below (or dropped on the panel) go into it.
+        if let Some(files) = task_form.form3_files() {
+            files.take_from_chat(drafts, host.as_ref());
+        }
+    }
     let running = current.as_ref().is_some_and(|chat| chat.running);
     let read_only = current.as_ref().and_then(|chat| chat.read_only.clone());
     let can_send = can_send(link, &agents);
@@ -465,7 +499,6 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     });
     let mut reviewed = None;
     let mut checked = None;
-    let open_chat = current.as_ref().and_then(|chat| chat.id.clone());
     egui::CentralPanel::default_margins().frame(egui::Frame::NONE.inner_margin(margin)).show(ui, |ui| {
         if state.show_chats {
             egui::ScrollArea::vertical().id_salt("assistant-chats").auto_shrink([false, false]).show(ui, |ui| {
@@ -480,7 +513,10 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         if state.task_form.is_open(open_chat.as_deref()) {
             egui::ScrollArea::vertical().id_salt("assistant-task-form").auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                state.task_form.show(ui, host.as_ref(), writable);
+                let State { task_form, drafts, .. } = &mut state;
+                if let Some(field) = task_form.show(ui, host.as_ref(), writable, drafts) {
+                    pick_task_files(app, &mut state, host.as_ref(), &task_form::PickFor::Form(field));
+                }
             });
             return;
         }
@@ -539,13 +575,13 @@ fn header(
             // Chats begun elsewhere (another window, the web) since the list was last asked.
             if state.show_chats {
                 host.reload_chats();
-                state.task_form.close();
+                state.task_form.close(&mut state.drafts, host);
             }
         }
         if ui.button(crate::tl!("Chat mới")).clicked() {
             host.open_chat(None);
             state.show_chats = false;
-            state.task_form.close();
+            state.task_form.close(&mut state.drafts, host);
         }
         task_form_button(ui, state, host, current, writable);
         if agents.shows_picker() {
@@ -615,7 +651,7 @@ fn task_form_button(ui: &mut egui::Ui, state: &mut State, host: &dyn AssistantHo
     let open = state.task_form.is_open(chat);
     if ui.add_enabled(writable, egui::Button::selectable(open, crate::tl!("Giao việc"))).clicked() {
         if open {
-            state.task_form.close();
+            state.task_form.close(&mut state.drafts, host);
         } else {
             state.show_chats = false;
             state.task_form.open(host, chat);
@@ -802,7 +838,9 @@ fn conversation(
         });
         ui.add_space(6.0);
     }
-    state.tasks.show(ui, host, &chat_id, writable && !chat.running);
+    if let Some((task, field)) = state.tasks.show(ui, host, &chat_id, writable && !chat.running) {
+        pick_task_files(app, state, host, &task_form::PickFor::Card { task, field });
+    }
     for card in &chat.approvals {
         ui.push_id(&card.id, |ui| {
             if let Some(decision) = approval::card(ui, card) {
