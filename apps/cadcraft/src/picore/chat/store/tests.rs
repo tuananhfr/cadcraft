@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use cadcraft_ui_egui::assistant::{ChatMessage, TabChat};
+use cadcraft_ui_egui::assistant::{ChatMessage, TabChat, UploadStatus};
 
 use super::super::frames::Incoming;
 use super::{Store, TabRef};
@@ -753,4 +753,26 @@ fn a_v3_answer_to_form_3_still_shows() {
         "fields": [{"key": "pih_0179_1", "label": "Bản vẽ", "fixed": true, "value": "Tầng 3"}, {"key": "pih_0179_2", "label": "Phạm vi", "value": ""}]});
     reply(&mut store, &catalog, json!({"catalog": [template.clone()]}));
     assert_eq!(store.task_catalog(), (Some(vec![template]), false, None));
+}
+
+#[test]
+fn files_being_read_when_the_connection_drops_count_as_read_once_it_is_back() {
+    let mut store = online();
+    let reading = store.upload("a.pdf", b"%PDF");
+    let read = store.upload("b.pdf", b"%PDF");
+    let going = store.upload_file("c.pdf", std::path::PathBuf::from("c.pdf"), 4);
+    let asked = frames_of(&mut store, "files.upload");
+    reply(&mut store, &asked[0], json!({"id": "f-a", "name": "a.pdf", "size": 4, "extractStatus": "pending"}));
+    reply(&mut store, &asked[1], json!({"id": "f-b", "name": "b.pdf", "size": 4, "extractStatus": "ready"}));
+    let status = |store: &Store, key: u64| store.upload_state(key).map(|upload| upload.status);
+    assert_eq!(status(&store, reading), Some(UploadStatus::Processing));
+    store.lost();
+    assert_eq!(status(&store, reading), Some(UploadStatus::Processing), "offline nothing changes");
+    store.connected();
+    assert_eq!(status(&store, reading), Some(UploadStatus::Ready("f-a".into())), "its file.progress went with the connection");
+    assert_eq!(status(&store, read), Some(UploadStatus::Ready("f-b".into())));
+    assert_eq!(status(&store, going), Some(UploadStatus::Uploading), "a tus upload goes on");
+    // pi-core may still say it could not read it.
+    store.on_frame(event(json!({"type": "file.progress", "fileId": "f-a", "status": "failed", "error": "Không đọc được."})));
+    assert!(matches!(status(&store, reading), Some(UploadStatus::Failed(_))));
 }

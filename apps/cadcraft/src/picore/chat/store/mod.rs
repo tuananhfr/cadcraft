@@ -425,6 +425,7 @@ impl Store {
         let unanswered: Vec<u64> = self.asked.values().filter_map(|asked| if let Asked::DrawingChat(g) = asked { Some(*g) } else { None }).collect();
         self.asked.clear();
         self.fail_in_flight();
+        self.uploads_read_anyway();
         self.files.retain(|_, fetch| *fetch != FileFetch::Pending);
         self.ask_list();
         self.ask_agents(Instant::now());

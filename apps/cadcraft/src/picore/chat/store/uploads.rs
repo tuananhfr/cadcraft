@@ -189,6 +189,17 @@ impl Store {
         }
     }
 
+    /// After a lost connection, whose `file.progress` events went with it: the files pi-core was
+    /// reading count as read (the chat's attachments and a task form's alike), so none waits for an
+    /// event that never comes; pi-core says itself when one is not read yet, as it refuses it.
+    pub(super) fn uploads_read_anyway(&mut self) {
+        for (id, key) in &self.upload_ids {
+            if let Some(upload) = self.uploads.get_mut(key).filter(|upload| upload.status == UploadStatus::Processing) {
+                upload.status = UploadStatus::Ready(id.clone());
+            }
+        }
+    }
+
     /// File `id`'s extraction reached `status`.
     pub(super) fn progress(&mut self, id: &str, status: &str, error: Option<String>) {
         let Some(upload) = self.upload_ids.get(id).and_then(|key| self.uploads.get_mut(key)) else {
