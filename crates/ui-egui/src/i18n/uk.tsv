@@ -5296,3 +5296,10 @@ echo	{cell}: {e}: not a formula UbotCAD can evaluate: {t}	{cell}: {e}: UbotCAD �
 	Columns on Plan	Колони на плані
 	Pile Coordinate Table	Таблиця координат паль
 	Intersections	Перетини
+	Opening	Отвір
+	Box Culvert Section	Переріз коробчастої труби
+	Circles to Blocks	Кола в блоки
+	Copy Elevation Mark	Копіювати позначку висоти
+	Both	Обидві
+	One	Одна
+	Haunch	Вут

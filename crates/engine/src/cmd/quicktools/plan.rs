@@ -42,7 +42,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
 }
 
 /// The current properties, on `layer` when one is given (created when missing).
-fn common_on(s: &mut Session, layer: Option<&str>) -> Result<Common> {
+pub(super) fn common_on(s: &mut Session, layer: Option<&str>) -> Result<Common> {
     let mut c = s.current_common();
     if let Some(l) = layer.map(str::trim).filter(|l| !l.is_empty()) {
         s.doc_mut()?.ensure_layer(l);
@@ -164,7 +164,7 @@ impl Interactive for PlanBeamM {
     }
 }
 
-fn fmt_size(v: f64) -> String {
+pub(super) fn fmt_size(v: f64) -> String {
     let t = format!("{v:.3}");
     t.trim_end_matches('0').trim_end_matches('.').to_string()
 }
@@ -173,7 +173,7 @@ fn fmt_size(v: f64) -> String {
 // PLANCOLUMN
 
 /// `300x400`, `300*400`, `300,400` or one size for a square column.
-fn column_size(t: &str) -> Option<(f64, f64)> {
+pub(super) fn column_size(t: &str) -> Option<(f64, f64)> {
     let t = t.trim().to_ascii_lowercase();
     let mut parts = t.split(['x', '*', ',']).map(str::trim);
     let b = parts.next().and_then(positive)?;

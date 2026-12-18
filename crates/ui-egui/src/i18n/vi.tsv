@@ -6484,3 +6484,37 @@ echo	Numbered {count} piles	Đã đánh số {count} cọc
 echo	Drew {n} beams	Đã vẽ {n} dầm
 echo	Placed {n} columns	Đã đặt {n} cột
 echo	Listed {rows} piles	Đã lập bảng {rows} cọc
+	Opening	Lỗ mở
+	Box Culvert Section	Mặt cắt cống hộp
+	Circles to Blocks	Đổi đường tròn thành block
+	Copy Elevation Mark	Chép cốt cao độ
+	Both	Cả hai
+	One	Một
+	Haunch	Vút
+	Cross the opening with	Gạch chéo lỗ mở bằng
+	Specify the opening's first corner	Chỉ định góc thứ nhất của lỗ mở
+	Specify the opposite corner	Chỉ định góc đối diện
+	Enter the clear opening of each cell b x h (e.g. 2000x2000)	Nhập khẩu độ thông thuỷ mỗi khoang b x h (vd. 2000x2000)
+	Enter the wall, top slab and bottom slab thickness (e.g. 250,250,300)	Nhập chiều dày tường, bản nắp và bản đáy (vd. 250,250,300)
+	Enter the haunch size (0: none)	Nhập kích thước vút (0: không có)
+	Enter the number of cells	Nhập số khoang
+	Specify the section's bottom centre	Chỉ định điểm giữa đáy mặt cắt
+	Enter the block name (Enter: one block per diameter)	Nhập tên block (Enter: mỗi đường kính một block)
+	Specify where to copy the mark (Enter: done)	Chỉ định chỗ chép cốt (Enter: xong)
+	the opening's corners must differ in both X and Y	hai góc lỗ mở phải khác nhau theo cả X và Y
+	`from` and `to` (opposite corners) are required	cần có `from` và `to` (hai góc đối diện)
+	`cross` is "x", "one" or "none"	`cross` là "x", "one" hoặc "none"
+	the culvert's sizes must be positive numbers	kích thước cống phải là số dương
+	a box culvert has 1 to 20 cells	cống hộp có từ 1 đến 20 khoang
+	the haunch must be less than half the opening	vút phải nhỏ hơn nửa khẩu độ
+	the culvert is too large	cống quá lớn
+	the HATCH command is missing	thiếu lệnh HATCH
+	`at` (the section's bottom centre) is required	cần có `at` (điểm giữa đáy mặt cắt)
+	`perMetre` must be a positive number	`perMetre` phải là số dương
+	too many copies	quá nhiều bản chép
+	`from` and `to` are required	cần có `from` và `to`
+	Invalid value	Giá trị không hợp lệ
+echo	Drew {n} openings	Đã vẽ {n} lỗ mở
+echo	Drew a box culvert section {w} x {h}	Đã vẽ mặt cắt cống hộp {w} x {h}
+echo	Replaced {n} circles with blocks: {blocks}	Đã đổi {n} đường tròn thành block: {blocks}
+echo	Made {copies} copies, {changed} elevations updated	Đã chép {copies} lần, cập nhật {changed} giá trị cao độ

@@ -9,7 +9,9 @@
 //! - DIMRESET: dimensions show their measured value again (their typed text is removed);
 //! - AXISGRID: an axis grid from its spacings, with numbered and lettered bubbles;
 //! - PILENUM: piles (circles or block references) numbered row by row, top to bottom;
-//! - PLANBEAM, PLANCOLUMN, PILECOORD: beams, columns and the pile table on plan ([`plan`]).
+//! - PLANBEAM, PLANCOLUMN, PILECOORD: beams, columns and the pile table on plan ([`plan`]);
+//! - OPENING, BOXCULVERT, CIRCLE2BLOCK, ELEVCOPY: openings, culvert sections, pile blocks and
+//!   elevation marks ([`detail`]).
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -34,6 +36,7 @@ const AXIS_LAYER: &str = "AXIS";
 /// Axis lines are dash-dot.
 const AXIS_LINETYPE: &str = "CENTER";
 
+mod detail;
 mod plan;
 
 pub(crate) fn specs() -> Vec<CommandSpec> {
@@ -74,6 +77,7 @@ pub(crate) fn specs() -> Vec<CommandSpec> {
             .interactive(|_| Ok(Box::new(PileNumM::default()))),
     ];
     v.extend(plan::specs());
+    v.extend(detail::specs());
     v
 }
 
