@@ -4,8 +4,48 @@
 //! The assistant writes a link `ubot-app://ubotslab` or `ubot-app://ubotstructure`; the panel shows it as a button. The
 //! button starts the app installed on this computer (found from the folder its installer keeps under
 //! `HKLM\Software\<App>\InstallFolder`, then the default Program Files folder; only a local program of the app's own name
-//! is ever started, with no arguments), else opens the app's page on ubotbuild.com in the browser.
+//! is ever started). When the app is not installed the button says so and opens the app's page on ubotbuild.com: it never
+//! looks like a launch that did not happen (UbotSlab × UbotCAD P0, SC-037).
+//!
+//! PI Sàn is started with the drawing the chat belongs to and the chat asking ([`Launch`]): `--ubotcad-drawing <key>` (the
+//! drawing's 32-hex key, the same after save and SAVEAS) and `--ubotcad-chat <id>` (pi-core's session id), so the handoff
+//! UbotSlab writes names that task without anyone typing an id. Only a valid key and a plain id are passed, never text.
 use std::path::PathBuf;
+use std::sync::Mutex;
+
+/// How long an "installed or not" answer is kept: the registry is not read every frame.
+const INSTALLED_FOR_MS: f64 = 10_000.0;
+
+/// What an app is opened for: the drawing the chat belongs to and the chat.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Launch {
+    pub drawing_key: Option<String>,
+    pub chat: Option<String>,
+}
+
+impl Launch {
+    /// Where the panel leaves it for the message buttons of this frame (egui's temporary memory).
+    pub fn id() -> egui::Id {
+        egui::Id::new("ubotapps_launch")
+    }
+
+    /// The arguments for PI Sàn: a valid drawing key and a plain chat id only.
+    pub fn args(&self) -> Vec<String> {
+        let mut args = Vec::new();
+        if let Some(key) = self.drawing_key.as_deref().filter(|k| cadcraft_doc::valid_agent_key(k)) {
+            args.extend(["--ubotcad-drawing".to_string(), key.to_string()]);
+        }
+        if let Some(chat) = self.chat.as_deref().filter(|c| plain_id(c)) {
+            args.extend(["--ubotcad-chat".to_string(), chat.to_string()]);
+        }
+        args
+    }
+}
+
+/// 1–64 letters, digits, `-` or `_`: an id, never an argument of its own or a path.
+fn plain_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && !id.starts_with('-') && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
 
 /// The scheme of an app link in an assistant answer.
 pub const SCHEME: &str = "ubot-app://";
@@ -56,6 +96,39 @@ impl UbotApp {
         }
     }
 
+    /// The button's words when the app is not on this computer: what it is, and what clicking does instead.
+    pub fn missing_label(self) -> &'static str {
+        match self {
+            UbotApp::Slab => crate::tl!("PI Sàn is not installed on this computer: open its web page"),
+            UbotApp::Structure => crate::tl!("PI Kết cấu is not installed on this computer: open its web page"),
+        }
+    }
+
+    /// The hover text of the button of an app that is not installed.
+    pub fn missing_hover(self) -> &'static str {
+        crate::tl!("Install the app to open it from UbotCAD with this drawing; the web page does not receive the drawing")
+    }
+
+    /// Whether the app is installed, read at most every few seconds.
+    pub fn is_installed(self) -> bool {
+        static SEEN: Mutex<[Option<(f64, bool)>; 2]> = Mutex::new([None, None]);
+        let slot = self as usize;
+        let now = crate::now_ms();
+        if let Ok(seen) = SEEN.lock()
+            && let Some(Some((at, yes))) = seen.get(slot)
+            && (0.0..INSTALLED_FOR_MS).contains(&(now - *at))
+        {
+            return *yes;
+        }
+        let yes = self.installed().is_some();
+        if let Ok(mut seen) = SEEN.lock()
+            && let Some(cell) = seen.get_mut(slot)
+        {
+            *cell = Some((now, yes));
+        }
+        yes
+    }
+
     /// The button's hover text.
     pub fn hover(self) -> &'static str {
         match self {
@@ -83,10 +156,18 @@ impl UbotApp {
         candidates.into_iter().find(|p| crate::sheetapp::valid(p, exe))
     }
 
+    /// The arguments the app is started with: PI Sàn takes the drawing and the chat; PI Kết cấu takes none.
+    pub fn args(self, launch: &Launch) -> Vec<String> {
+        match self {
+            UbotApp::Slab => launch.args(),
+            UbotApp::Structure => Vec::new(),
+        }
+    }
+
     /// Start the installed app, else open its page in the browser.
-    pub fn open(self, ctx: &egui::Context) {
+    pub fn open(self, ctx: &egui::Context, launch: &Launch) {
         if let Some(exe) = self.installed() {
-            match std::process::Command::new(&exe).spawn() {
+            match std::process::Command::new(&exe).args(self.args(launch)).spawn() {
                 Ok(_) => return,
                 Err(e) => log::warn!("could not start {}: {e}", exe.display()),
             }
@@ -108,6 +189,25 @@ mod tests {
         assert_eq!(UbotApp::from_link("ubot-app://ubotslab/../x"), None);
         assert_eq!(UbotApp::from_link("https://ubotbuild.com/san-phang-ubot"), None);
         assert_eq!(UbotApp::from_link("ubot-app:"), None);
+    }
+
+    #[test]
+    fn pi_san_gets_the_drawing_and_the_chat_and_nothing_else() {
+        let launch = Launch { drawing_key: Some("0123456789abcdef0123456789abcdef".into()), chat: Some("sess_01J-x".into()) };
+        assert_eq!(UbotApp::Slab.args(&launch), ["--ubotcad-drawing", "0123456789abcdef0123456789abcdef", "--ubotcad-chat", "sess_01J-x"]);
+        assert!(UbotApp::Structure.args(&launch).is_empty());
+        for chat in ["--help", "a b", "x;calc", "..\\x", "", &"a".repeat(65)] {
+            let bad = Launch { drawing_key: Some("NOT-A-KEY".into()), chat: Some(chat.to_string()) };
+            assert!(UbotApp::Slab.args(&bad).is_empty(), "{chat}");
+        }
+        assert!(UbotApp::Slab.args(&Launch::default()).is_empty());
+    }
+
+    #[test]
+    fn a_missing_app_says_so_rather_than_pretending_to_launch() {
+        for app in [UbotApp::Slab, UbotApp::Structure] {
+            assert!(app.missing_label().contains("not installed"));
+        }
     }
 
     #[test]
