@@ -5308,3 +5308,23 @@ echo	{cell}: {e}: not a formula UbotCAD can evaluate: {t}	{cell}: {e}: UbotCAD �
 	Tank Walls	Стіни резервуара
 	Cover Slabs	Плити перекриття лотка
 	Inside	Всередині
+	Lintel	Перемичка
+	Pad Footing	Окремий фундамент
+	Pile Cap	Ростверк
+	Strip Footing Section	Переріз стрічкового фундаменту
+	Stair Flight Section	Переріз сходового маршу
+	Span	Проліт
+	Bearing	Опирання
+	Section	Переріз
+	Links	Хомути
+	Depth	Висота
+	Bars	Арматура
+	Piles	Палі
+	Edge	Край
+	Slab	Плита
+	Rib	Ребро
+	Steps	Сходинки
+	Rise	Підйом
+	Going	Проступ
+	Waist	Товщина маршу
+	Landing	Майданчик

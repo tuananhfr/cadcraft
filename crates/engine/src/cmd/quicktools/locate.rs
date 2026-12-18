@@ -353,15 +353,10 @@ fn run_tankwall(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"walls": walls, "skipped": skipped}))
 }
 
+#[derive(Default)]
 struct TankWallM {
     selection: SelectPhase,
     thickness: Option<f64>,
-}
-
-impl Default for TankWallM {
-    fn default() -> Self {
-        TankWallM { selection: SelectPhase::default(), thickness: None }
-    }
 }
 
 impl Interactive for TankWallM {

@@ -6545,3 +6545,63 @@ echo	{skipped} objects were left: only columns (closed polylines), piles and blo
 echo	Drew the walls of {walls} outlines	Đã vẽ vách cho {walls} đường bao
 echo	{skipped} objects were left: only closed polylines get walls	Bỏ qua {skipped} đối tượng: chỉ polyline kín mới vẽ được vách
 echo	Drew {n} cover slabs	Đã vẽ {n} tấm đan
+	Lintel	Lanh tô
+	Pad Footing	Móng đơn
+	Pile Cap	Đài cọc
+	Strip Footing Section	Mặt cắt móng băng
+	Stair Flight Section	Mặt cắt vế thang
+	Span	Khẩu độ
+	Bearing	Gối
+	Section	Tiết diện
+	Links	Đai
+	Depth	Chiều cao
+	Bars	Thép
+	Piles	Số cọc
+	Edge	Mép
+	Slab	Bản
+	Rib	Sườn
+	Steps	Số bậc
+	Rise	Chiều cao bậc
+	Going	Bề rộng bậc
+	Waist	Bản thang
+	Landing	Chiếu nghỉ
+	Specify the opening's top left corner	Chỉ định góc trên trái của ô cửa
+	Specify the footing centre	Chỉ định tâm móng
+	Specify the pile cap centre	Chỉ định tâm đài cọc
+	Specify the foot of the first riser	Chỉ định chân bậc đầu tiên
+	Drew the lintel	Đã vẽ lanh tô
+	Drew the pad footing	Đã vẽ móng đơn
+	Drew the pile cap	Đã vẽ đài cọc
+	Drew the strip footing section	Đã vẽ mặt cắt móng băng
+	Drew the stair flight section	Đã vẽ mặt cắt vế thang
+	Specify the opening width	Chỉ định bề rộng ô cửa
+	Specify the bearing on each side	Chỉ định chiều dài gối mỗi bên
+	Enter the lintel section b x h (e.g. 220x200)	Nhập tiết diện lanh tô b x h (vd. 220x200)
+	Specify the link spacing	Chỉ định bước đai
+	Enter the footing size a x b (e.g. 1800x1800)	Nhập kích thước móng a x b (vd. 1800x1800)
+	Specify the footing depth	Chỉ định chiều cao móng
+	Specify the bar spacing	Chỉ định khoảng cách thép
+	Enter the number of piles (1 to 9)	Nhập số cọc (1 đến 9)
+	Specify the pile size	Chỉ định kích thước cọc
+	Specify the pile spacing	Chỉ định khoảng cách cọc
+	Specify the distance from a pile centre to the cap edge	Chỉ định khoảng cách từ tâm cọc tới mép đài
+	Specify the cap depth	Chỉ định chiều cao đài
+	Specify the footing width	Chỉ định bề rộng móng
+	Specify the footing slab thickness	Chỉ định chiều dày bản móng
+	Enter the rib size b x h (e.g. 300x500)	Nhập kích thước sườn b x h (vd. 300x500)
+	Enter the number of risers	Nhập số bậc
+	Specify the riser height	Chỉ định chiều cao bậc
+	Specify the tread depth	Chỉ định bề rộng bậc
+	Specify the waist thickness	Chỉ định chiều dày bản thang
+	Specify the landing length	Chỉ định chiều dài chiếu nghỉ
+	the sizes must be positive numbers up to 100000	kích thước phải là số dương, tối đa 100000
+	the section is too small for its bars	tiết diện quá nhỏ để bố trí thép
+	the column must be smaller than the footing	cột phải nhỏ hơn móng
+	the footing is too small for its bars	móng quá nhỏ để bố trí thép
+	a pile cap has 1 to 9 piles	đài cọc có từ 1 đến 9 cọc
+	the piles must not overlap each other or the cap edge	các cọc không được chồng lên nhau hoặc lấn ra mép đài
+	the column must be smaller than the cap	cột phải nhỏ hơn đài
+	the rib must be narrower than the footing	sườn phải hẹp hơn móng
+	a flight has 1 to 100 risers	vế thang có từ 1 đến 100 bậc
+	the landing is too short for this flight	chiếu nghỉ quá ngắn so với vế thang
+	`at` is required	cần có `at`
