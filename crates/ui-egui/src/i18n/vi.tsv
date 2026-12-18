@@ -6411,3 +6411,77 @@ echo	{cell}: {e}: not a formula UbotCAD can evaluate: {t}	{cell}: {e}: UbotCAD c
 	SAFE models as a Ubot box plan (F2K, $SF)	Mô hình SAFE thành mặt bằng hộp Ubot (F2K, $SF)
 	Install the app to open it from UbotCAD with this drawing; the web page does not receive the drawing	Cài ứng dụng để mở thẳng từ UbotCAD kèm bản vẽ này; trang web không nhận bản vẽ
 	Opens UbotStructure (PI Kết cấu) on this computer, or its page on ubotbuild.com when it is not installed	Mở UbotStructure (PI Kết cấu) trên máy này, hoặc trang của nó trên ubotbuild.com khi máy chưa cài
+# Structural quick tools (OFFSET2, TEXTALIGN, TEXTCOPY, TEXTCOUNT, TEXTINC, DIMRESET, AXISGRID, PILENUM).
+	Structural Quick Tools	Công cụ nhanh kết cấu
+	Offset Both Sides	Offset hai bên
+	Line Up Texts	Canh thẳng hàng text
+	Copy Text Contents	Chép nội dung text
+	Count Texts	Đếm text
+	Increase Text Numbers	Tăng số trong text
+	Restore Dimension Values	Phục hồi giá trị kích thước
+	Axis Grid	Lưới trục
+	Number Piles	Đánh số cọc
+	Row	Hàng
+	Column	Cột
+	Specify offset distance each side	Chỉ định khoảng offset mỗi bên
+	Specify a point to line the texts up in a column (Enter: the first text)	Chỉ định điểm để canh các text thẳng cột (Enter: theo text đầu tiên)
+	Specify a point to line the texts up in a row (Enter: the first text)	Chỉ định điểm để canh các text thẳng hàng (Enter: theo text đầu tiên)
+	Select the source text	Chọn text nguồn
+	Select the texts to change	Chọn các text cần đổi
+	Specify where to put the count table (Enter: none)	Chỉ định chỗ đặt bảng đếm (Enter: không đặt)
+	Enter the step to add	Nhập bước cộng thêm
+	Specify the grid's first intersection	Chỉ định giao điểm đầu tiên của lưới
+	Enter X spacings (e.g. 6000,2*4500)	Nhập các khoảng cách trục X (vd. 6000,2*4500)
+	Enter Y spacings (e.g. 6000,2*4500)	Nhập các khoảng cách trục Y (vd. 6000,2*4500)
+	Enter the text before each number (Enter: none)	Nhập chữ đứng trước mỗi số (Enter: không có)
+	Enter the first number	Nhập số đầu tiên
+	Requires a positive number	Cần nhập số dương
+	Requires a whole number	Cần nhập số nguyên
+	the distance must be a positive number	khoảng cách phải là số dương
+	give `distance` (each side) or `width` (the total)	cho `distance` (mỗi bên) hoặc `width` (tổng)
+	`axis` is "column" or "row"	`axis` là "column" hoặc "row"
+	the source is not a text	đối tượng nguồn không phải text
+	`from` (the source text's handle) is required	cần có `from` (handle của text nguồn)
+	That is not a text	Đó không phải text
+	the TABLE command is missing	thiếu lệnh TABLE
+	the step is a whole number	bước phải là số nguyên
+	"{part}" is not a spacing (a positive number, or a count times one: 2*4500)	"{part}" không phải khoảng cách (một số dương, hoặc số lần nhân khoảng cách: 2*4500)
+	too many axes	quá nhiều trục
+	each spacing is a positive number	mỗi khoảng cách phải là số dương
+	`{key}` is a list of spacings	`{key}` là danh sách khoảng cách
+	give the spacings of at least one direction	cho khoảng cách trục của ít nhất một phương
+	the bubble size and extension must be positive numbers	cỡ vòng tròn trục và đoạn kéo dài phải là số dương
+	the grid is too large	lưới quá lớn
+	`at` (the grid's first intersection) is required	cần có `at` (giao điểm đầu tiên của lưới)
+echo	Offset {made} objects to both sides	Đã offset {made} đối tượng ra hai bên
+echo	{skipped} objects were left: only lines, arcs, circles and polylines are offset	Bỏ qua {skipped} đối tượng: chỉ offset được line, arc, circle và polyline
+echo	Lined up {moved} texts	Đã canh {moved} text
+echo	Changed {changed} texts	Đã đổi {changed} text
+echo	{text}: {count}	{text}: {count}
+echo	Counted {total} texts, {kinds} different	Đã đếm {total} text, {kinds} loại khác nhau
+echo	{skipped} texts were left: they have no number to change	Bỏ qua {skipped} text: không có số để đổi
+echo	Restored the measured value of {n} dimensions	Đã phục hồi giá trị đo của {n} kích thước
+echo	Drew {nx} X axes and {ny} Y axes	Đã vẽ {nx} trục X và {ny} trục Y
+echo	Numbered {count} piles	Đã đánh số {count} cọc
+	Beam on Plan	Dầm trên mặt bằng
+	Columns on Plan	Cột trên mặt bằng
+	Pile Coordinate Table	Bảng toạ độ cọc
+	Intersections	Giao điểm
+	Specify beam width	Chỉ định bề rộng dầm
+	Specify the beam axis start point	Chỉ định điểm đầu trục dầm
+	Specify the beam axis end point	Chỉ định điểm cuối trục dầm
+	Enter column size b x h (e.g. 300x400)	Nhập kích thước cột b x h (vd. 300x400)
+	Specify column centre	Chỉ định tâm cột
+	Select the axis lines	Chọn các đường trục
+	Specify the table's insertion point	Chỉ định điểm chèn bảng
+	the width must be a positive number	bề rộng phải là số dương
+	the beam's two points are the same	hai điểm của dầm trùng nhau
+	`from` and `to` (the beam's axis) are required	cần có `from` và `to` (trục dầm)
+	too many axis lines selected	chọn quá nhiều đường trục
+	the column size must be positive numbers	kích thước cột phải là số dương
+	`points` is a list of [x, y]	`points` là danh sách [x, y]
+	`at` (the table's insertion point) is required	cần có `at` (điểm chèn bảng)
+	Requires a size such as 300x400	Cần nhập kích thước dạng 300x400
+echo	Drew {n} beams	Đã vẽ {n} dầm
+echo	Placed {n} columns	Đã đặt {n} cột
+echo	Listed {rows} piles	Đã lập bảng {rows} cọc

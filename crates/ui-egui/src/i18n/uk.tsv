@@ -5281,3 +5281,19 @@ echo	{cell}: {e}: not a formula UbotCAD can evaluate: {t}	{cell}: {e}: UbotCAD �
 	SAFE models as a Ubot box plan (F2K, $SF)	Моделі SAFE як план коробів Ubot (F2K, $SF)
 	Install the app to open it from UbotCAD with this drawing; the web page does not receive the drawing	Встановіть застосунок, щоб відкривати його з UbotCAD з цим кресленням; вебсторінка креслення не отримує
 	Opens UbotStructure (PI Kết cấu) on this computer, or its page on ubotbuild.com when it is not installed	Відкриває UbotStructure (PI Kết cấu) на цьому комп’ютері або його сторінку на ubotbuild.com, якщо програму не встановлено
+# Structural quick tools (OFFSET2, TEXTALIGN, TEXTCOPY, TEXTCOUNT, TEXTINC, DIMRESET, AXISGRID, PILENUM).
+	Structural Quick Tools	Швидкі інструменти конструкцій
+	Offset Both Sides	Зміщення в обидва боки
+	Line Up Texts	Вирівняти тексти
+	Copy Text Contents	Копіювати вміст тексту
+	Count Texts	Підрахувати тексти
+	Increase Text Numbers	Збільшити числа в текстах
+	Restore Dimension Values	Відновити значення розмірів
+	Axis Grid	Сітка осей
+	Number Piles	Нумерувати палі
+	Row	Рядок
+	Column	Стовпець
+	Beam on Plan	Балка на плані
+	Columns on Plan	Колони на плані
+	Pile Coordinate Table	Таблиця координат паль
+	Intersections	Перетини
