@@ -14,7 +14,7 @@ use super::{MAX_OBJECTS, Numbering, feed_selection, hex, piles, positive, readin
 use crate::cmd::helpers::{line, lwpoly, v3};
 use crate::cmd::machines::SelectPhase;
 use crate::cmd::{CommandSpec, bad, bool_or, point_param, points_param, str_param, targets};
-use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
+use crate::{Accept, Input, Interactive, Prompt, Result, Session, Step};
 
 /// Beam width and column size when none was given (millimetres, the usual drawing unit here).
 const BEAM_WIDTH: f64 = 220.0;
@@ -68,14 +68,8 @@ fn planbeam(s: &mut Session, from: Vec2, to: Vec2, width: f64, dashed: bool, lay
     let space = s.space();
     let d = s.doc_mut()?;
     if dashed {
-        if d.linetype(BEAM_LINETYPE).is_none()
-            && let Some(lt) = cadcraft_doc::library::standard_linetypes_for(d).into_iter().find(|l| l.name.eq_ignore_ascii_case(BEAM_LINETYPE))
-        {
-            d.linetypes.push(lt);
-        }
-        if d.linetype(BEAM_LINETYPE).is_some() {
-            common.linetype = BEAM_LINETYPE.to_string();
-        }
+        // Dashes as long as the beam is wide, gaps half that.
+        super::patterned(d, &mut common, BEAM_LINETYPE, width * 1.5);
     }
     let mut out = Vec::new();
     for sign in [1.0, -1.0] {
@@ -190,15 +184,25 @@ fn column_size(t: &str) -> Option<(f64, f64)> {
     parts.next().is_none().then_some((b, h))
 }
 
+/// An axis line: on an axis layer (AXIS…, GRID…, TRUC…, TRỤC…, LUOI…) or drawn dash-dot.
+fn is_axis(e: &cadcraft_doc::Entity) -> bool {
+    let lt = e.common.linetype.to_uppercase();
+    super::axis_layer(&e.common.layer) || lt.starts_with("CENTER") || lt.starts_with("DASHDOT")
+}
+
 /// Where the axis lines among `handles` cross (each crossing once).
 fn crossings(s: &Session, handles: &[Handle]) -> Result<Vec<Vec2>> {
-    let segs: Vec<(Vec2, Vec2)> = sources(s, "plancolumn", handles)?
+    let lines: Vec<(bool, Vec2, Vec2)> = sources(s, "plancolumn", handles)?
         .iter()
         .filter_map(|e| match &e.kind {
-            EntityKind::Line(l) => Some((l.a.xy(), l.b.xy())),
+            EntityKind::Line(l) => Some((is_axis(e), l.a.xy(), l.b.xy())),
             _ => None,
         })
         .collect();
+    // Beam edges and other lines in a window cross the axes too: when some of the lines are
+    // axes, only those count.
+    let any_axis = lines.iter().any(|l| l.0);
+    let segs: Vec<(Vec2, Vec2)> = lines.into_iter().filter(|l| l.0 || !any_axis).map(|l| (l.1, l.2)).collect();
     if segs.len() > MAX_AXIS_LINES {
         return Err(bad("plancolumn", "too many axis lines selected"));
     }
@@ -354,7 +358,17 @@ impl Interactive for PlanColumnM {
 // ---------------------------------------------------------------------------------------------
 // PILECOORD
 
-/// A coordinate as the table shows it: LUPREC decimals.
+/// Decimals of the table's coordinates: none in millimetres, 3 in metres (to the millimetre),
+/// else the drawing's LUPREC.
+fn coordinate_decimals(d: &cadcraft_doc::Drawing) -> usize {
+    match d.header.i64("INSUNITS", 0) {
+        4 => 0,
+        6 => 3,
+        _ => usize::try_from(d.header.i64("LUPREC", 4).clamp(0, 8)).unwrap_or(4),
+    }
+}
+
+/// A coordinate as the table shows it.
 fn coord(v: f64, decimals: usize) -> String {
     format!("{v:.decimals$}")
 }
@@ -366,7 +380,7 @@ fn pilecoord(s: &mut Session, handles: &[Handle], at: Vec2, n: &Numbering, label
     }
     let size = super::median(found.iter().map(|p| p.size).collect()).unwrap_or(1.0);
     let ordered = reading_order(found, size);
-    let decimals = usize::try_from(s.doc()?.header.i64("LUPREC", 4).clamp(0, 8)).unwrap_or(4);
+    let decimals = coordinate_decimals(s.doc()?);
     let ucs = s.ucs();
     let names: Vec<String> =
         (0..ordered.len()).map(|i| format!("{}{}", n.prefix, n.start.saturating_add(i64::try_from(i).unwrap_or(i64::MAX)))).collect();
@@ -378,8 +392,9 @@ fn pilecoord(s: &mut Session, handles: &[Handle], at: Vec2, n: &Numbering, label
             json!([name, coord(q.x, decimals), coord(q.y, decimals)])
         })
         .collect();
-    let spec = crate::cmd::find_command("table").ok_or_else(|| EngineError::Other("the TABLE command is missing".into()))?;
-    (spec.run)(s, &json!({"at": [at.x, at.y], "rows": cells.len(), "cols": 3, "header": ["CỌC", "X", "Y"], "cells": cells}))?;
+    let params = json!({"at": [at.x, at.y], "rows": cells.len(), "cols": 3, "header": ["CỌC", "X", "Y"], "cells": cells});
+    // Written as tall as PILENUM's numbers.
+    super::sized_table(s, at, &params, size * 0.8)?;
     if label {
         let handles: Vec<Handle> = handles.to_vec();
         super::pilenum(s, &handles, n)?;
@@ -485,7 +500,7 @@ mod tests {
             .collect();
         ys.sort_by(f64::total_cmp);
         assert_eq!(ys, [-150.0, 150.0]);
-        assert!(d.model.iter().all(|e| e.common.linetype == "HIDDEN"));
+        assert!(d.model.iter().all(|e| e.common.linetype == "HIDDEN" && (e.common.ltscale - 1200.0).abs() < 1e-6));
         assert!(d.linetype("HIDDEN").is_some());
         assert!(s.execute("planbeam", &json!({"from": [0, 0], "to": [0, 0]})).is_err());
         assert!(s.execute("planbeam", &json!({"from": [0, 0], "to": [1, 0], "width": -1})).is_err());
@@ -506,6 +521,8 @@ mod tests {
         let mut s = Session::new();
         let g = s.execute("axisgrid", &json!({"at": [0, 0], "x": "2*6000", "y": "5000"})).unwrap();
         assert_eq!(g["xAxes"], 3);
+        // A beam on axis B: its edges cross the axes but make no columns.
+        s.execute("planbeam", &json!({"from": [0, 5000], "to": [12000, 5000], "width": 300})).unwrap();
         let axes: Vec<String> = s.doc().unwrap().model.iter().filter(|e| matches!(e.kind, EntityKind::Line(_))).map(|e| e.handle.hex()).collect();
         let r = s.execute("plancolumn", &json!({"handles": axes, "b": 300, "h": 400, "layer": "COT"})).unwrap();
         assert_eq!(r["columns"], 6);
@@ -539,6 +556,8 @@ mod tests {
     #[test]
     fn pilecoord_tables_the_piles_in_reading_order() {
         let mut s = Session::new();
+        // A plan in millimetres: whole-number coordinates.
+        s.cmdline("(setvar \"INSUNITS\" 4)").unwrap();
         let mut hs = Vec::new();
         for c in [[1000.0, 0.0], [0.0, 2000.0], [0.0, 0.0]] {
             hs.push(s.execute("circle", &json!({"center": c, "radius": 150})).unwrap()["handle"].as_str().unwrap().to_string());
@@ -547,10 +566,14 @@ mod tests {
         assert_eq!(r["rows"], 3);
         let d = s.doc().unwrap();
         let EntityKind::Table(t) = &d.model.iter().find(|e| matches!(e.kind, EntityKind::Table(_))).unwrap().kind else { panic!() };
+        // Written as tall as PILENUM's numbers: 0.8 × the pile radius.
+        assert!((t.text_height - 120.0).abs() < 1e-6, "{}", t.text_height);
         let text = format!("{t:?}");
         let (c1, c2, c3) = (text.find("\"C1\"").unwrap(), text.find("\"C2\"").unwrap(), text.find("\"C3\"").unwrap());
         assert!(c1 < c2 && c2 < c3);
-        assert!(text.contains("2000.0000"), "{text}");
+        assert!(text.contains("\"2000\""), "{text}");
+        // Columns fit their longest text ("2000": 4 characters 120 tall, plus margins).
+        assert!(t.col_widths.iter().all(|w| *w >= 4.0 * 120.0 * 0.9), "{:?}", t.col_widths);
         assert_eq!(d.model.iter().filter(|e| matches!(e.kind, EntityKind::Text(_))).count(), 3);
     }
 

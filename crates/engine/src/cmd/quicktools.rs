@@ -14,7 +14,7 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
-use cadcraft_doc::{Drawing, Entity, EntityKind, HAlign, Handle, Text, VAlign};
+use cadcraft_doc::{Common, Drawing, Entity, EntityKind, HAlign, Handle, Text, VAlign};
 use cadcraft_geom::{Polyline, Vec2};
 use serde_json::{Value, json};
 
@@ -31,6 +31,8 @@ const MAX_OBJECTS: usize = 100_000;
 const MAX_AXES: usize = 500;
 /// The layer an axis grid goes on when none is given.
 const AXIS_LAYER: &str = "AXIS";
+/// Axis lines are dash-dot.
+const AXIS_LINETYPE: &str = "CENTER";
 
 mod plan;
 
@@ -88,6 +90,68 @@ fn sources(s: &Session, cmd: &str, handles: &[Handle]) -> Result<Vec<Entity>> {
     }
     let d = s.doc()?;
     Ok(handles.iter().filter_map(|h| d.entity(*h)).map(|e| (**e).clone()).collect())
+}
+
+/// Give `common` linetype `name` (copied from the library when the drawing lacks it), scaled so
+/// one repeat of its pattern is about `period` drawing units at the drawing's LTSCALE: a plan in
+/// millimetres shows its dashes without the user setting a linetype scale.
+pub(super) fn patterned(d: &mut Drawing, common: &mut Common, name: &str, period: f64) {
+    if d.linetype(name).is_none()
+        && let Some(lt) = cadcraft_doc::library::standard_linetypes_for(d).into_iter().find(|l| l.name.eq_ignore_ascii_case(name))
+    {
+        d.linetypes.push(lt);
+    }
+    let Some(lt) = d.linetype(name) else { return };
+    let len: f64 = lt.pattern.iter().map(|e| e.length.abs()).sum();
+    let global = d.header.f64("LTSCALE", 1.0);
+    let scale = period / len / global;
+    if scale.is_finite() && scale > 0.0 {
+        common.linetype = lt.name.clone();
+        common.ltscale = scale;
+    }
+}
+
+/// A layer axis grids are drawn on: AXIS…, GRID…, TRUC…, TRỤC…, LUOI…, LƯỚI….
+pub(super) fn axis_layer(layer: &str) -> bool {
+    let layer = layer.to_uppercase();
+    ["AXIS", "GRID", "TRUC", "TRỤC", "LUOI", "LƯỚI"].iter().any(|k| layer.contains(k))
+}
+
+/// A table from TABLE's JSON form, scaled about `at` so its text is `text_height` tall (the table
+/// style's text is sized for paper, not for a plan drawn in millimetres).
+pub(super) fn sized_table(s: &mut Session, at: Vec2, params: &Value, text_height: f64) -> Result<()> {
+    let spec = super::find_command("table").ok_or_else(|| EngineError::Other("the TABLE command is missing".into()))?;
+    let made = (spec.run)(s, params)?;
+    let Some(h) = made.get("handle").and_then(Value::as_str).and_then(Handle::parse_hex) else { return Ok(()) };
+    let current = match s.doc()?.entity(h).map(|e| &e.kind) {
+        Some(EntityKind::Table(t)) => t.text_height,
+        _ => return Ok(()),
+    };
+    let f = text_height / current;
+    if f.is_finite() && f > 0.0 && (f - 1.0).abs() > 1e-9 {
+        super::modify::transform_entities(s, &[h], &cadcraft_geom::Mat3::scale_about(at, f), false)?;
+    }
+    // Each column as wide as its longest text (header included), with a margin each side.
+    let mut chars: Vec<usize> = Vec::new();
+    let rows = params.get("header").into_iter().chain(params.get("cells").and_then(Value::as_array).into_iter().flatten());
+    for row in rows {
+        for (i, cell) in row.as_array().into_iter().flatten().enumerate() {
+            let n = cell.as_str().map_or(0, |t| t.chars().count());
+            match chars.get_mut(i) {
+                Some(c) => *c = (*c).max(n),
+                None => chars.push(n),
+            }
+        }
+    }
+    s.doc_mut()?.modify_entity(h, |e| {
+        if let EntityKind::Table(t) = &mut e.kind {
+            let th = t.text_height;
+            for (w, n) in t.col_widths.iter_mut().zip(&chars) {
+                *w = (*w).max(*n as f64 * th * 0.9 + th * 1.5);
+            }
+        }
+    })?;
+    Ok(())
 }
 
 fn hex(hs: &[Handle]) -> Vec<String> {
@@ -536,11 +600,24 @@ fn textcount(s: &Session, handles: &[Handle]) -> Result<Vec<(String, usize)>> {
     Ok(rows)
 }
 
-fn count_table(s: &mut Session, rows: &[(String, usize)], at: Vec2) -> Result<()> {
-    let spec = super::find_command("table").ok_or_else(|| EngineError::Other("the TABLE command is missing".into()))?;
+/// The texts' median height (what a table listing them is written at).
+fn text_height(s: &Session, handles: &[Handle]) -> Result<Option<f64>> {
+    let heights = sources(s, "textcount", handles)?
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Text(t) => Some(t.height),
+            EntityKind::MText(m) => Some(m.height),
+            _ => None,
+        })
+        .collect();
+    Ok(median(heights))
+}
+
+fn count_table(s: &mut Session, rows: &[(String, usize)], at: Vec2, height: Option<f64>) -> Result<()> {
     let cells: Vec<Value> = rows.iter().map(|(t, n)| json!([t, n.to_string()])).collect();
-    (spec.run)(s, &json!({"at": [at.x, at.y], "rows": rows.len(), "cols": 2, "header": ["NỘI DUNG", "SỐ LƯỢNG"], "cells": cells}))?;
-    Ok(())
+    let params = json!({"at": [at.x, at.y], "rows": rows.len(), "cols": 2, "header": ["NỘI DUNG", "SỐ LƯỢNG"], "cells": cells});
+    // Without a text height the table keeps its style's size.
+    sized_table(s, at, &params, height.unwrap_or(f64::NAN))
 }
 
 fn run_textcount(s: &mut Session, p: &Value) -> Result<Value> {
@@ -549,7 +626,8 @@ fn run_textcount(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(at) = point_param(p, "at")
         && !rows.is_empty()
     {
-        count_table(s, &rows, at)?;
+        let h = text_height(s, &handles)?;
+        count_table(s, &rows, at, h)?;
     }
     let total: usize = rows.iter().map(|r| r.1).sum();
     Ok(json!({"rows": rows.iter().map(|(t, n)| json!({"text": t, "count": n})).collect::<Vec<_>>(), "total": total}))
@@ -587,7 +665,9 @@ impl Interactive for TextCountM {
         }
         match input {
             Input::Point(at) => {
-                count_table(s, &self.rows, at)?;
+                let handles = self.selection.picked.clone();
+                let h = text_height(s, &handles)?;
+                count_table(s, &self.rows, at, h)?;
                 Ok(Step::Done)
             }
             Input::Enter => Ok(Step::Done),
@@ -916,8 +996,11 @@ fn axisgrid(s: &mut Session, g: &Grid) -> Result<(usize, usize)> {
         kinds.push(circle(c, r));
         kinds.push(label(c, axis_label(&g.y_start, j)));
     }
+    let mut axis = common.clone();
+    patterned(d, &mut axis, AXIS_LINETYPE, bubble * 3.0);
     for k in kinds {
-        d.add(&space, common.clone(), k)?;
+        let c = if matches!(k, EntityKind::Line(_)) { axis.clone() } else { common.clone() };
+        d.add(&space, c, k)?;
     }
     Ok((x_axes.len(), y_axes.len()))
 }
@@ -998,6 +1081,10 @@ fn piles(s: &Session, handles: &[Handle]) -> Result<Vec<Pile>> {
     let d = s.doc()?;
     let mut out = Vec::new();
     for e in sources(s, "pilenum", handles)? {
+        // An axis bubble is a circle too.
+        if axis_layer(&e.common.layer) {
+            continue;
+        }
         match &e.kind {
             EntityKind::Circle(c) => out.push(Pile { at: c.center.xy(), size: c.radius }),
             EntityKind::Insert(i) => {

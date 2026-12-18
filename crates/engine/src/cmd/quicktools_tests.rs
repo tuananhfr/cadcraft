@@ -218,6 +218,13 @@ fn axisgrid_draws_numbered_and_lettered_axes() {
     let d = s.doc().unwrap();
     assert!(d.layer("AXIS").is_some());
     assert!(d.model.iter().all(|e| e.common.layer == "AXIS"));
+    // Axis lines dash-dot, one repeat 3 bubbles long (CENTER's pattern is 2 units).
+    assert!(
+        d.model
+            .iter()
+            .filter(|e| matches!(e.kind, EntityKind::Line(_)))
+            .all(|e| e.common.linetype == "CENTER" && (e.common.ltscale - 937.5).abs() < 1e-6)
+    );
     let mut labels: Vec<String> = texts(&s).into_iter().map(|t| t.2).collect();
     labels.sort();
     assert_eq!(labels, ["1", "2", "3", "A", "B"]);
@@ -265,6 +272,27 @@ fn pilenum_numbers_rows_from_the_top_left_to_right() {
     let mut got = texts(&s);
     got.sort_by(|a, b| a.2.cmp(&b.2));
     assert_eq!(got, [(0.0, 10.0, "C1".into()), (10.0, 10.0, "C2".into()), (-5.0, 0.3, "C3".into()), (5.0, 0.0, "C4".into())]);
+}
+
+#[test]
+fn pilenum_leaves_axis_bubbles_alone() {
+    let mut s = Session::new();
+    s.execute("axisgrid", &json!({"at": [0, 0], "x": "6000", "y": "6000"})).unwrap();
+    s.execute("circle", &json!({"center": [3000, 3000], "radius": 300})).unwrap();
+    s.cmdline("(setvar \"CLAYER\" \"0\")").unwrap();
+    let all: Vec<String> = s.doc().unwrap().model.iter().map(|e| e.handle.hex()).collect();
+    let r = s.execute("pilenum", &json!({"handles": all})).unwrap();
+    assert_eq!(r["numbered"], 1);
+}
+
+#[test]
+fn textcount_table_is_written_as_tall_as_the_texts() {
+    let mut s = Session::new();
+    let hs: Vec<String> = ["A", "B"].iter().map(|v| handle(&s.execute("text", &json!({"at": [0, 0], "text": v, "height": 250})).unwrap())).collect();
+    s.execute("textcount", &json!({"handles": hs, "at": [1000, 0]})).unwrap();
+    let d = s.doc().unwrap();
+    let Some(EntityKind::Table(t)) = d.model.iter().map(|e| &e.kind).find(|k| matches!(k, EntityKind::Table(_))) else { panic!() };
+    assert!((t.text_height - 250.0).abs() < 1e-6, "{}", t.text_height);
 }
 
 #[test]
