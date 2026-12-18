@@ -8,7 +8,8 @@
 //! - TEXTINC: the last number in each text raised by a step (C12 → C13);
 //! - DIMRESET: dimensions show their measured value again (their typed text is removed);
 //! - AXISGRID: an axis grid from its spacings, with numbered and lettered bubbles;
-//! - PILENUM: piles (circles or block references) numbered row by row, top to bottom.
+//! - PILENUM: piles (circles or block references) numbered row by row, top to bottom;
+//! - PLANBEAM, PLANCOLUMN, PILECOORD: beams, columns and the pile table on plan ([`plan`]).
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -31,8 +32,10 @@ const MAX_AXES: usize = 500;
 /// The layer an axis grid goes on when none is given.
 const AXIS_LAYER: &str = "AXIS";
 
+mod plan;
+
 pub(crate) fn specs() -> Vec<CommandSpec> {
-    vec![
+    let mut v = vec![
         CommandSpec::new("offset2", "Offset Both Sides", run_offset2)
             .menu(&["Tools", "Structural Quick Tools", "Offset Both Sides"])
             .params("{handles?: [handle, ...] (default: the selection), distance: d (each side) | width: w (total), erase?: bool} → {handles, skipped}")
@@ -67,7 +70,9 @@ pub(crate) fn specs() -> Vec<CommandSpec> {
             .menu(&["Tools", "Structural Quick Tools", "Number Piles"])
             .params("{handles?: [handle, ...] (circles or block references), start?: 1, prefix?: \"\", height?: h, tolerance?: d (rows)} → {numbered}")
             .interactive(|_| Ok(Box::new(PileNumM::default()))),
-    ]
+    ];
+    v.extend(plan::specs());
+    v
 }
 
 // ---------------------------------------------------------------------------------------------

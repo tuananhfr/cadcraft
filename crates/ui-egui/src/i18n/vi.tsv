@@ -6459,3 +6459,25 @@ echo	{skipped} texts were left: they have no number to change	Bỏ qua {skipped}
 echo	Restored the measured value of {n} dimensions	Đã phục hồi giá trị đo của {n} kích thước
 echo	Drew {nx} X axes and {ny} Y axes	Đã vẽ {nx} trục X và {ny} trục Y
 echo	Numbered {count} piles	Đã đánh số {count} cọc
+	Beam on Plan	Dầm trên mặt bằng
+	Columns on Plan	Cột trên mặt bằng
+	Pile Coordinate Table	Bảng toạ độ cọc
+	Intersections	Giao điểm
+	Specify beam width	Chỉ định bề rộng dầm
+	Specify the beam axis start point	Chỉ định điểm đầu trục dầm
+	Specify the beam axis end point	Chỉ định điểm cuối trục dầm
+	Enter column size b x h (e.g. 300x400)	Nhập kích thước cột b x h (vd. 300x400)
+	Specify column centre	Chỉ định tâm cột
+	Select the axis lines	Chọn các đường trục
+	Specify the table's insertion point	Chỉ định điểm chèn bảng
+	the width must be a positive number	bề rộng phải là số dương
+	the beam's two points are the same	hai điểm của dầm trùng nhau
+	`from` and `to` (the beam's axis) are required	cần có `from` và `to` (trục dầm)
+	too many axis lines selected	chọn quá nhiều đường trục
+	the column size must be positive numbers	kích thước cột phải là số dương
+	`points` is a list of [x, y]	`points` là danh sách [x, y]
+	`at` (the table's insertion point) is required	cần có `at` (điểm chèn bảng)
+	Requires a size such as 300x400	Cần nhập kích thước dạng 300x400
+echo	Drew {n} beams	Đã vẽ {n} dầm
+echo	Placed {n} columns	Đã đặt {n} cột
+echo	Listed {rows} piles	Đã lập bảng {rows} cọc

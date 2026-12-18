@@ -5289,3 +5289,7 @@ echo	{cell}: {e}: not a formula UbotCAD can evaluate: {t}	{cell}: {e}: UbotCAD �
 	Number Piles	Нумерувати палі
 	Row	Рядок
 	Column	Стовпець
+	Beam on Plan	Балка на плані
+	Columns on Plan	Колони на плані
+	Pile Coordinate Table	Таблиця координат паль
+	Intersections	Перетини
