@@ -37,6 +37,7 @@ const AXIS_LAYER: &str = "AXIS";
 const AXIS_LINETYPE: &str = "CENTER";
 
 mod detail;
+mod locate;
 mod plan;
 
 pub(crate) fn specs() -> Vec<CommandSpec> {
@@ -78,6 +79,7 @@ pub(crate) fn specs() -> Vec<CommandSpec> {
     ];
     v.extend(plan::specs());
     v.extend(detail::specs());
+    v.extend(locate::specs());
     v
 }
 

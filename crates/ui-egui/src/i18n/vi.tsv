@@ -6519,3 +6519,29 @@ echo	Drew {n} openings	Đã vẽ {n} lỗ mở
 echo	Drew a box culvert section {w} x {h}	Đã vẽ mặt cắt cống hộp {w} x {h}
 echo	Replaced {n} circles with blocks: {blocks}	Đã đổi {n} đường tròn thành block: {blocks}
 echo	Made {copies} copies, {changed} elevations updated	Đã chép {copies} lần, cập nhật {changed} giá trị cao độ
+	Locate to Axes	Định vị theo trục
+	Tank Walls	Vách bể
+	Cover Slabs	Tấm đan
+	Inside	Bên trong
+	Specify wall thickness	Chỉ định chiều dày vách
+	The outline is the wall's	Đường bao là phần nào của vách
+	Enter the slab's span x width (e.g. 1000x500)	Nhập chiều dài x bề rộng tấm (vd. 1000x500)
+	Specify slab thickness	Chỉ định chiều dày tấm
+	Enter the number of slabs	Nhập số tấm
+	Specify the row's bottom left corner	Chỉ định góc dưới trái của dãy tấm
+	too many axis lines	quá nhiều đường trục
+	the offset must be a positive number	khoảng cách đường kích thước phải là số dương
+	no axis lines found: draw the axes on an AXIS layer or in a CENTER linetype, or give `axes`	không tìm thấy đường trục: vẽ trục trên layer AXIS hoặc nét CENTER, hoặc cho `axes`
+	the thickness must be a positive number	chiều dày phải là số dương
+	`side` is "center", "outside" or "inside"	`side` là "center", "outside" hoặc "inside"
+	the slab's sizes must be positive numbers	kích thước tấm phải là số dương
+	a row has 1 to 1000 slabs	một dãy có từ 1 đến 1000 tấm
+	the row is too long	dãy tấm quá dài
+	`at` (the row's bottom left corner) is required	cần có `at` (góc dưới trái của dãy tấm)
+	`{key}` is a list of handles	`{key}` là danh sách handle
+	the DIMLINEAR command is missing	thiếu lệnh DIMLINEAR
+echo	Added {dims} locating dimensions	Đã thêm {dims} kích thước định vị
+echo	{skipped} objects were left: only columns (closed polylines), piles and blocks near an axis are located	Bỏ qua {skipped} đối tượng: chỉ định vị cột (polyline kín), cọc và block gần trục
+echo	Drew the walls of {walls} outlines	Đã vẽ vách cho {walls} đường bao
+echo	{skipped} objects were left: only closed polylines get walls	Bỏ qua {skipped} đối tượng: chỉ polyline kín mới vẽ được vách
+echo	Drew {n} cover slabs	Đã vẽ {n} tấm đan

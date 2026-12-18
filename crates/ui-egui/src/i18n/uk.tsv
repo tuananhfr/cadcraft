@@ -5304,3 +5304,7 @@ echo	{cell}: {e}: not a formula UbotCAD can evaluate: {t}	{cell}: {e}: UbotCAD �
 	Both	Обидві
 	One	Одна
 	Haunch	Вут
+	Locate to Axes	Прив'язка до осей
+	Tank Walls	Стіни резервуара
+	Cover Slabs	Плити перекриття лотка
+	Inside	Всередині

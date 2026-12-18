@@ -185,7 +185,7 @@ pub(super) fn column_size(t: &str) -> Option<(f64, f64)> {
 }
 
 /// An axis line: on an axis layer (AXIS…, GRID…, TRUC…, TRỤC…, LUOI…) or drawn dash-dot.
-fn is_axis(e: &cadcraft_doc::Entity) -> bool {
+pub(super) fn is_axis(e: &cadcraft_doc::Entity) -> bool {
     let lt = e.common.linetype.to_uppercase();
     super::axis_layer(&e.common.layer) || lt.starts_with("CENTER") || lt.starts_with("DASHDOT")
 }

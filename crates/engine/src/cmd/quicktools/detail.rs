@@ -276,17 +276,23 @@ fn boxculvert(s: &mut Session, c: &Culvert, at: Vec2, hatch: bool, layer: Option
     if !hatch {
         return Ok((out, None));
     }
-    // Several stones across the thinnest member, as a section is read at its print scale.
     let thin = c.wall.min(c.top).min(c.bottom).min(if c.cells > 1 { c.midwall } else { f64::INFINITY });
+    let h = concrete_hatch(s, &out, thin, &common.layer)?;
+    Ok((out, h))
+}
+
+/// Concrete hatch inside the closed outlines `loops` (the inner ones are holes), on `layer`.
+/// Several stones across the thinnest member `thin`, as a section is read at its print scale.
+pub(super) fn concrete_hatch(s: &mut Session, loops: &[Handle], thin: f64, layer: &str) -> Result<Option<Handle>> {
     let spec = crate::cmd::find_command("hatch").ok_or_else(|| EngineError::Other("the HATCH command is missing".into()))?;
-    let params = json!({"handles": hex(&out), "pattern": CONCRETE, "scale": thin / 100.0, "style": "normal", "associative": false});
+    let params = json!({"handles": hex(loops), "pattern": CONCRETE, "scale": thin / 100.0, "style": "normal", "associative": false});
     let made = (spec.run)(s, &params)?;
     let h = made.get("handle").or_else(|| made.get("handles").and_then(|v| v.get(0))).and_then(Value::as_str).and_then(Handle::parse_hex);
     if let Some(h) = h {
-        let layer = common.layer.clone();
+        let layer = layer.to_string();
         s.doc_mut()?.modify_entity(h, |e| e.common.layer = layer)?;
     }
-    Ok((out, h))
+    Ok(h)
 }
 
 fn size_param(p: &Value, key: &str, default: f64) -> f64 {
