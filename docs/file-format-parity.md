@@ -125,6 +125,7 @@ on read with a note, so such files no longer exceed the DXF limit (#1482). **DWG
 | AutoLISP (`.lsp`, `.fas`, `.vlx`), `.dll`/`.arx` plug-ins | yes | `.lsp` loads (APPLOAD, `(load)`, a dropped file; #758); no Visual LISP ActiveX (`vlax-`), DCL dialogs or reactors; `.fas`/`.vlx` are compiled and undocumented; no `.dll`/`.arx` | see [gaps.md](gaps.md) (E1) |
 | Data extraction (`.csv`, `.xls`) and data links | yes | DATAEXTRACTION/EATTEXT to CSV or a table (#433); table data links read CSV (#534); no `.xls`, no `.dxe` templates | 3–5 |
 | eTransmit (`.zip` packages) | yes | no | 4–6 |
+| SAFE text models (`.f2k`, `.$sf`) | no | UbotCAD only (not an AutoCAD feature): OPEN reads a SAFE text model (by its extension, or a `TABLE:` file whose ProgramName is SAFE) as a Ubot box plan: slabs, drop panels, stiff areas, openings, columns, walls and beams of the model, and `UB-1` box references (520 × 520 at a 640 pitch) on every slab of type Slab clear of them, with the counts in a note; what it could not use is in the read notes (`crates/io/src/safe_ubot.rs`). SAFE's binary `.fdb` is not read | – |
 
 ## Tests
 
@@ -139,6 +140,7 @@ our output in AutoCAD black-box.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-18 | minor | OPEN reads a SAFE text model (`.f2k`, `.$sf`) as a computed Ubot box plan (UbotCAD 0.10.86); tested on synthetic models and on a real SAFE 2016 model (lb, in) |
 | 2026-10-17 | minor | DWG read: DGN line style components no line style definition reaches are left out before the DXF bridge, with a read note; an 83 MB site plan with 888,483 of them (1.2 GB of DXF, over the limit) now opens (#1482) |
 | 2026-10-29 | minor | DWG save loss coverage recorded after acadrust 0.6.4: xdata on the BLOCK entity and reactors on eight table record types are reported (`dataNotSaved`), colour books and true colours are handled for saves below 2004; silent loss removed at cadcraft 9615e61, still awaiting a check on a real DWG corpus. Per-viewport layer overrides (`ADSK_XREC_LAYER_*_OVR`) are kept raw: CADCraft neither shows nor edits them, and AutoCAD does not see CADCraft's VPCOLORS; a two-way mapping is a separate feature |
 | 2026-10-29 | minor | Saving a DWG below 2004 (SAVEAS with version 2000) no longer fails when the drawing has colour books (430): acadrust refused a named colour on an entity and dropped it from a layer, so the save now removes them and reports `colour book on LAYER` / `colour book on entity` in `dataNotSaved`. Measured (acadrust 0.6.4, `r2000_true_colour_is_approximated_and_reported`): true colour 420 on a layer or entity is neither refused nor removed in a 2000 DWG; it comes back as the nearest ACI index (an exact colour lost), so the save reports `true colour on LAYER` / `true colour on entity`; the writer's approximation is kept. QSAVE writes at least 2004, so it keeps the books |
