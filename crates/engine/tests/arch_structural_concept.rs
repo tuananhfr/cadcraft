@@ -114,7 +114,7 @@ fn list<'a>(out: &'a Value, key: &str) -> &'a Vec<Value> {
     out[key].as_array().unwrap_or_else(|| panic!("no `{key}` in {out}"))
 }
 
-fn at_point<'a>(cols: &'a [Value], x: f64, y: f64) -> &'a Value {
+fn at_point(cols: &[Value], x: f64, y: f64) -> &Value {
     cols.iter()
         .find(|c| (c["at"][0].as_f64().unwrap() - x).abs() < 1e-6 && (c["at"][1].as_f64().unwrap() - y).abs() < 1e-6)
         .unwrap_or_else(|| panic!("no column at {x}, {y} in {cols:?}"))

@@ -218,7 +218,7 @@ fn bars(pieces: &[Piece], spacing: f64) -> Result<Vec<Bar>> {
 fn intervals(pieces: &[Piece], y: f64) -> Vec<(f64, f64)> {
     let mut xs: Vec<f64> = pieces.iter().filter_map(|p| p.cross(y)).collect();
     xs.sort_by(f64::total_cmp);
-    xs.chunks_exact(2).map(|w| (w[0], w[1])).collect()
+    xs.as_chunks::<2>().0.iter().map(|[a, b]| (*a, *b)).collect()
 }
 
 /// Where two sets of intervals (each left to right, apart) overlap.
@@ -372,7 +372,7 @@ fn settings(f: &Form) -> Result<Settings> {
         return Err(EngineError::Other("RTS: Fi is a bar diameter from 0 to 255".into()));
     }
     let a = vb_val(&f.a).round_ties_even();
-    if !(a >= 1.0 && a <= 1.0e9) {
+    if !(1.0..=1.0e9).contains(&a) {
         return Err(EngineError::Other("RTS: a is the bar spacing, above 0".into()));
     }
     Ok(Settings {

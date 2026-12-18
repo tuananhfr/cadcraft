@@ -26,7 +26,7 @@ use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, St
 const LAYER: &str = "REBAR";
 const MAX_MARKS: usize = 100_000;
 /// `Re.Angle > 0.785398163`: above 45° a bar is "vertical".
-const VERTICAL: f64 = 0.785398163;
+const VERTICAL: f64 = std::f64::consts::FRAC_PI_4;
 const SAME_LENGTH: i64 = 50;
 const WRONG_LAYER: &str = "Bạn đặt sai layer cho block thống kê";
 

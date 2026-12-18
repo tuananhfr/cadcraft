@@ -402,7 +402,7 @@ fn row_heights(rows: &[Row], row_len: f64) -> Vec<f64> {
         let (v, ad) = (rows[j].width, rows[j].offset);
         let (af, ag) = if last { (0.0, 0.0) } else { (rows[j + 1].width, rows[j + 1].offset) };
         if !last {
-            al = ae + (af - v) / 2.0 + ad - ag + al;
+            al += ae + (af - v) / 2.0 + ad - ag;
         }
         let hj = rows[j].beam_height * SCALE + rows[j].beam_drop * SCALE;
         if hj > ah {

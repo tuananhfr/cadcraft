@@ -977,13 +977,14 @@ fn probe_template_flip_values() {
         let Some(data) = get(rep, "AppDataCache").and_then(|c| get(c, "ACAD_ENHANCEDBLOCKDATA")) else { continue };
         println!("== {} {} ({}) flips {flips:?}", r.definition, e.handle.hex(), i.block);
         for (k, h) in entries(data) {
-            if let Ok(n) = k.parse::<i32>() && flips.contains(&n) {
-                if let Some(o) = objs.get(&h) {
-                    println!("  node {n} {}: {:?}", o.kind, o.tags.iter().map(|t| format!("{}={}", t.code, t.value)).collect::<Vec<_>>());
-                    for (k2, h2) in entries(h) {
-                        if let Some(o2) = objs.get(&h2) {
-                            println!("     {k2} {}: {:?}", o2.kind, o2.tags.iter().map(|t| format!("{}={}", t.code, t.value)).collect::<Vec<_>>());
-                        }
+            if let Ok(n) = k.parse::<i32>()
+                && flips.contains(&n)
+                && let Some(o) = objs.get(&h)
+            {
+                println!("  node {n} {}: {:?}", o.kind, o.tags.iter().map(|t| format!("{}={}", t.code, t.value)).collect::<Vec<_>>());
+                for (k2, h2) in entries(h) {
+                    if let Some(o2) = objs.get(&h2) {
+                        println!("     {k2} {}: {:?}", o2.kind, o2.tags.iter().map(|t| format!("{}={}", t.code, t.value)).collect::<Vec<_>>());
                     }
                 }
             }
