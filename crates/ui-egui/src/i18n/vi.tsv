@@ -6407,3 +6407,55 @@ echo	{cell}: {e}: not a formula UbotCAD can evaluate: {t}	{cell}: {e}: UbotCAD c
 	Chỉ kiểm hình học bản vẽ (vị trí, chồng lấn, dầm tựa lên cột…), không thay kiểm tra kết cấu của kỹ sư	Chỉ kiểm hình học bản vẽ (vị trí, chồng lấn, dầm tựa lên cột…), không thay kiểm tra kết cấu của kỹ sư
 	Opens UbotSlab (PI Sàn) on this computer, or its page on ubotbuild.com when it is not installed	Mở UbotSlab (PI Sàn) trên máy này, hoặc trang của nó trên ubotbuild.com khi máy chưa cài
 	Opens UbotStructure (PI Kết cấu) on this computer, or its page on ubotbuild.com when it is not installed	Mở UbotStructure (PI Kết cấu) trên máy này, hoặc trang của nó trên ubotbuild.com khi máy chưa cài
+# Structural quick tools (OFFSET2, TEXTALIGN, TEXTCOPY, TEXTCOUNT, TEXTINC, DIMRESET, AXISGRID, PILENUM).
+	Structural Quick Tools	Công cụ nhanh kết cấu
+	Offset Both Sides	Offset hai bên
+	Line Up Texts	Canh thẳng hàng text
+	Copy Text Contents	Chép nội dung text
+	Count Texts	Đếm text
+	Increase Text Numbers	Tăng số trong text
+	Restore Dimension Values	Phục hồi giá trị kích thước
+	Axis Grid	Lưới trục
+	Number Piles	Đánh số cọc
+	Row	Hàng
+	Column	Cột
+	Specify offset distance each side	Chỉ định khoảng offset mỗi bên
+	Specify a point to line the texts up in a column (Enter: the first text)	Chỉ định điểm để canh các text thẳng cột (Enter: theo text đầu tiên)
+	Specify a point to line the texts up in a row (Enter: the first text)	Chỉ định điểm để canh các text thẳng hàng (Enter: theo text đầu tiên)
+	Select the source text	Chọn text nguồn
+	Select the texts to change	Chọn các text cần đổi
+	Specify where to put the count table (Enter: none)	Chỉ định chỗ đặt bảng đếm (Enter: không đặt)
+	Enter the step to add	Nhập bước cộng thêm
+	Specify the grid's first intersection	Chỉ định giao điểm đầu tiên của lưới
+	Enter X spacings (e.g. 6000,2*4500)	Nhập các khoảng cách trục X (vd. 6000,2*4500)
+	Enter Y spacings (e.g. 6000,2*4500)	Nhập các khoảng cách trục Y (vd. 6000,2*4500)
+	Enter the text before each number (Enter: none)	Nhập chữ đứng trước mỗi số (Enter: không có)
+	Enter the first number	Nhập số đầu tiên
+	Requires a positive number	Cần nhập số dương
+	Requires a whole number	Cần nhập số nguyên
+	the distance must be a positive number	khoảng cách phải là số dương
+	give `distance` (each side) or `width` (the total)	cho `distance` (mỗi bên) hoặc `width` (tổng)
+	`axis` is "column" or "row"	`axis` là "column" hoặc "row"
+	the source is not a text	đối tượng nguồn không phải text
+	`from` (the source text's handle) is required	cần có `from` (handle của text nguồn)
+	That is not a text	Đó không phải text
+	the TABLE command is missing	thiếu lệnh TABLE
+	the step is a whole number	bước phải là số nguyên
+	"{part}" is not a spacing (a positive number, or a count times one: 2*4500)	"{part}" không phải khoảng cách (một số dương, hoặc số lần nhân khoảng cách: 2*4500)
+	too many axes	quá nhiều trục
+	each spacing is a positive number	mỗi khoảng cách phải là số dương
+	`{key}` is a list of spacings	`{key}` là danh sách khoảng cách
+	give the spacings of at least one direction	cho khoảng cách trục của ít nhất một phương
+	the bubble size and extension must be positive numbers	cỡ vòng tròn trục và đoạn kéo dài phải là số dương
+	the grid is too large	lưới quá lớn
+	`at` (the grid's first intersection) is required	cần có `at` (giao điểm đầu tiên của lưới)
+echo	Offset {made} objects to both sides	Đã offset {made} đối tượng ra hai bên
+echo	{skipped} objects were left: only lines, arcs, circles and polylines are offset	Bỏ qua {skipped} đối tượng: chỉ offset được line, arc, circle và polyline
+echo	Lined up {moved} texts	Đã canh {moved} text
+echo	Changed {changed} texts	Đã đổi {changed} text
+echo	{text}: {count}	{text}: {count}
+echo	Counted {total} texts, {kinds} different	Đã đếm {total} text, {kinds} loại khác nhau
+echo	{skipped} texts were left: they have no number to change	Bỏ qua {skipped} text: không có số để đổi
+echo	Restored the measured value of {n} dimensions	Đã phục hồi giá trị đo của {n} kích thước
+echo	Drew {nx} X axes and {ny} Y axes	Đã vẽ {nx} trục X và {ny} trục Y
+echo	Numbered {count} piles	Đã đánh số {count} cọc

@@ -54,6 +54,7 @@ pub(crate) use layer::used_layers;
 pub use props::{JUSTIFY_CODES, MatchProps, justify_code};
 pub mod package;
 mod qselect;
+mod quicktools;
 mod selecttools;
 mod settings;
 mod sheet;
@@ -239,6 +240,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(hatch::specs());
         v.extend(aipick::specs());
         v.extend(overkill::specs());
+        v.extend(quicktools::specs());
         v.extend(blocks::specs());
         v.extend(modify::specs());
         v.extend(extrim::specs());
