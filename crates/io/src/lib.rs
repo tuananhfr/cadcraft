@@ -20,6 +20,7 @@ pub mod pdf_read;
 pub mod plotter;
 pub mod svg;
 mod svg_read;
+pub mod safe_ubot;
 
 /// Multilines and their styles (MLINE, MLINESTYLE).
 mod dxf_mline;
@@ -69,9 +70,13 @@ const DWG_LIMITS: cadcraft_dwg::Limits = cadcraft_dwg::Limits::WEB;
 #[cfg(not(target_arch = "wasm32"))]
 const DWG_LIMITS: cadcraft_dwg::Limits = cadcraft_dwg::Limits::DEFAULT;
 
-/// Read a drawing; the format comes from the content (DXF ASCII/binary, DWG) or the name
-/// (SVG and gzip-compressed SVGZ).
+/// Read a drawing; the format comes from the content (DXF ASCII/binary, DWG, a SAFE text model) or the name
+/// (SVG and gzip-compressed SVGZ; `.f2k` and `.$sf`, SAFE's text models, open as a Ubot box plan).
 pub fn read(bytes: &[u8], name: &str) -> Result<Drawing> {
+    // A SAFE text model opens as its Ubot box plan.
+    if safe_ubot::is_safe_text(bytes, name) {
+        return safe_ubot::read(bytes, name);
+    }
     if cadcraft_dwg::is_dwg(bytes) {
         let (dxf, notes) = cadcraft_dwg::dwg_to_dxf_noted(bytes, DWG_LIMITS).map_err(IoError::Format)?;
         let converted = |e: IoError| IoError::Format(format!("{e} (in the DXF converted from this DWG)"));

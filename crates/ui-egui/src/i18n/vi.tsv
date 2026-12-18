@@ -6408,6 +6408,7 @@ echo	{cell}: {e}: not a formula UbotCAD can evaluate: {t}	{cell}: {e}: UbotCAD c
 	Opens UbotSlab (PI Sàn) on this computer, or its page on ubotbuild.com when it is not installed	Mở UbotSlab (PI Sàn) trên máy này, hoặc trang của nó trên ubotbuild.com khi máy chưa cài
 	PI Sàn is not installed on this computer: open its web page	PI Sàn chưa cài trên máy này: mở trang web
 	PI Kết cấu is not installed on this computer: open its web page	PI Kết cấu chưa cài trên máy này: mở trang web
+	SAFE models as a Ubot box plan (F2K, $SF)	Mô hình SAFE thành mặt bằng hộp Ubot (F2K, $SF)
 	Install the app to open it from UbotCAD with this drawing; the web page does not receive the drawing	Cài ứng dụng để mở thẳng từ UbotCAD kèm bản vẽ này; trang web không nhận bản vẽ
 	Opens UbotStructure (PI Kết cấu) on this computer, or its page on ubotbuild.com when it is not installed	Mở UbotStructure (PI Kết cấu) trên máy này, hoặc trang của nó trên ubotbuild.com khi máy chưa cài
 # Structural quick tools (OFFSET2, TEXTALIGN, TEXTCOPY, TEXTCOUNT, TEXTINC, DIMRESET, AXISGRID, PILENUM).

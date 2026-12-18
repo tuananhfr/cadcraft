@@ -38,7 +38,8 @@ pub(super) fn open_now(name: &str) -> Option<OpenNow> {
     let last = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let extension = std::path::Path::new(last).extension()?.to_str()?.to_ascii_lowercase();
     match extension.as_str() {
-        "dwg" | "dxf" => Some(OpenNow::Drawing),
+        // A SAFE text model opens as its Ubot box plan (cadcraft_io::safe_ubot).
+        "dwg" | "dxf" | "f2k" | "$sf" => Some(OpenNow::Drawing),
         "png" | "jpg" | "jpeg" => Some(OpenNow::Picture),
         _ if cfg!(not(target_arch = "wasm32")) && crate::saved_file::openable(last) => Some(OpenNow::System),
         _ => None,
@@ -189,6 +190,9 @@ mod tests {
     fn open_now_is_offered_for_drawings_pictures_and_documents_only() {
         assert_eq!(open_now("Mặt bằng.DWG"), Some(OpenNow::Drawing));
         assert_eq!(open_now("../khung.dxf"), Some(OpenNow::Drawing));
+        // A SAFE text model opens as its Ubot box plan.
+        assert_eq!(open_now("T2.$sf"), Some(OpenNow::Drawing));
+        assert_eq!(open_now("san tang 2.F2K"), Some(OpenNow::Drawing));
         assert_eq!(open_now("render.png"), Some(OpenNow::Picture));
         for document in ["bao-cao.pdf", "bang.xlsx", "thuyet-minh.docx", r"..\a\b.PDF"] {
             assert_eq!(open_now(document), Some(OpenNow::System), "{document}");
