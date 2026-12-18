@@ -791,6 +791,9 @@ fn conversation(
         empty_chat(ui);
     }
     let chat_id = chat.id.clone().unwrap_or_default();
+    // A PI Sàn button in an answer opens the app with this drawing and this chat (`ubotapps::Launch`).
+    let launch = crate::ubotapps::Launch { drawing_key: app.session.doc().ok().and_then(|d| d.agent.key.clone()), chat: chat.id.clone() };
+    ui.data_mut(|d| d.insert_temp(crate::ubotapps::Launch::id(), launch));
     // Its buttons go under the latest report only.
     let latest_check = chat.messages.iter().rposition(|message| matches!(message, ChatMessage::Check(_)));
     let mut action = None;

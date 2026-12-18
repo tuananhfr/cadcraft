@@ -367,9 +367,12 @@ fn spans_ui(ui: &mut egui::Ui, spans: &[Span], size: Option<f32>) {
             for span in spans {
                 // A link to PI Sàn or PI Kết cấu is a button that starts the installed app, else opens its web page.
                 if let Some(app) = app(span) {
-                    let label = RichText::new(&span.text).strong();
-                    if ui.add(egui::Button::new(label)).on_hover_text(app.hover()).clicked() {
-                        app.open(ui.ctx());
+                    // Not installed: the button says so, never a launch that does not happen.
+                    let (text, hover) =
+                        if app.is_installed() { (span.text.as_str(), app.hover()) } else { (app.missing_label(), app.missing_hover()) };
+                    if ui.add(egui::Button::new(RichText::new(text).strong())).on_hover_text(hover).clicked() {
+                        let launch: crate::ubotapps::Launch = ui.data(|d| d.get_temp(crate::ubotapps::Launch::id())).unwrap_or_default();
+                        app.open(ui.ctx(), &launch);
                     }
                     continue;
                 }
