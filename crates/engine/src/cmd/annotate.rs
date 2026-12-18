@@ -61,6 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{points: [[x,y]...]} (baseline from the last linear dimension)")
             .interactive(|s| Ok(Box::new(ChainM::new(s, true)))),
         CommandSpec::new("qdim", "Quick Dimension", qdim::run)
+            .alias(&["md", "kcsmakedim"])
             .menu(&["Dimension", "Quick Dimension"])
             .params(qdim::PARAMS)
             .interactive(|_| Ok(Box::new(qdim::QDimM::new()))),

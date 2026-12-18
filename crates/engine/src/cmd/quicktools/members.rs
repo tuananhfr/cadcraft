@@ -136,22 +136,27 @@ const STAIRFLIGHT: Member = Member {
 pub(super) fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("lintel", "Lintel", |s, p| run(&LINTEL, s, p))
+            .alias(&["at", "kcs_velanhto"])
             .menu(&["Tools", "Structural Quick Tools", "Lintel"])
             .params("{at: [x,y] (the opening's top left corner), span?: 1200, bearing?: 200, width?: 220, height?: 200, links?: 150 (link spacing), layer?: name} → {handles}")
             .interactive(|_| Ok(Box::new(FormM::new(&LINTEL)))),
         CommandSpec::new("padfooting", "Pad Footing", |s, p| run(&PADFOOTING, s, p))
+            .alias(&["ifd", "kcsifde"])
             .menu(&["Tools", "Structural Quick Tools", "Pad Footing"])
             .params("{at: [x,y] (centre), a?: 1800, b?: 1800, depth?: 500, cx?: 300, cy?: 300 (column), spacing?: 200 (bars), layer?: name} → {handles}")
             .interactive(|_| Ok(Box::new(FormM::new(&PADFOOTING)))),
         CommandSpec::new("pilecap", "Pile Cap", |s, p| run(&PILECAP, s, p))
+            .alias(&["pfd", "vdc", "vemongcoc", "vematbangdaicoc2"])
             .menu(&["Tools", "Structural Quick Tools", "Pile Cap"])
             .params("{at: [x,y] (centre), piles?: 4 (1 to 9), pile?: 300 (size), spacing?: 900, edge?: 300 (pile centre to cap edge), depth?: 800, cx?: 400, cy?: 400 (column), layer?: name} → {handles}")
             .interactive(|_| Ok(Box::new(FormM::new(&PILECAP)))),
         CommandSpec::new("stripfooting", "Strip Footing Section", |s, p| run(&STRIPFOOTING, s, p))
+            .alias(&["sfd", "vemongbang"])
             .menu(&["Tools", "Structural Quick Tools", "Strip Footing Section"])
             .params("{at: [x,y] (bottom centre), width?: 1200, slab?: 300, rib?: 300, ribHeight?: 500, spacing?: 200 (bars), layer?: name} → {handles}")
             .interactive(|_| Ok(Box::new(FormM::new(&STRIPFOOTING)))),
         CommandSpec::new("stairflight", "Stair Flight Section", |s, p| run(&STAIRFLIGHT, s, p))
+            .alias(&["vct", "vct3", "kcsvecauthang", "kcsvecauthang3ve"])
             .menu(&["Tools", "Structural Quick Tools", "Stair Flight Section"])
             .params("{at: [x,y] (foot of the first riser), steps?: 10, rise?: 150, going?: 280, waist?: 120, landing?: 1200, layer?: name} → {handles}")
             .interactive(|_| Ok(Box::new(FormM::new(&STAIRFLIGHT)))),

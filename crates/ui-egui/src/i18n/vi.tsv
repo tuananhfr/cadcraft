@@ -6605,3 +6605,9 @@ echo	Drew {n} cover slabs	Đã vẽ {n} tấm đan
 	a flight has 1 to 100 risers	vế thang có từ 1 đến 100 bậc
 	the landing is too short for this flight	chiếu nghỉ quá ngắn so với vế thang
 	`at` is required	cần có `at`
+	Line Up Texts in a Column	Canh text thẳng cột
+	Line Up Texts in a Row	Canh text thẳng hàng
+	Line Up Objects	Canh nhanh đối tượng
+	Specify a point to line the objects up in a column (Enter: the first object)	Chỉ định điểm để canh các đối tượng thẳng cột (Enter: theo đối tượng đầu tiên)
+	Specify a point to line the objects up in a row (Enter: the first object)	Chỉ định điểm để canh các đối tượng thẳng hàng (Enter: theo đối tượng đầu tiên)
+echo	Lined up {moved} objects	Đã canh {moved} đối tượng

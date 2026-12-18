@@ -29,14 +29,17 @@ const MAX_SLABS: usize = 1_000;
 pub(super) fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("locate", "Locate to Axes", run_locate)
+            .alias(&["dvc", "dvp", "dvpc", "dinhvicot", "dinhvicoc", "dinhvidaicoc"])
             .menu(&["Tools", "Structural Quick Tools", "Locate to Axes"])
             .params("{handles?: [handle, ...] (columns, piles, pile caps), axes?: [handle, ...] (default: every axis line in the space), offset?: d (dimension lines from the object)} → {dims, skipped}")
             .interactive(|_| Ok(Box::new(LocateM::default()))),
         CommandSpec::new("tankwall", "Tank Walls", run_tankwall)
+            .alias(&["vb", "vevachbe"])
             .menu(&["Tools", "Structural Quick Tools", "Tank Walls"])
             .params("{handles?: [handle, ...] (closed polylines), thickness?: 200, side?: \"center\" (default) | \"outside\" | \"inside\" (the outline is that face), hatch?: true} → {walls, skipped}")
             .interactive(|_| Ok(Box::new(TankWallM::default()))),
         CommandSpec::new("coverslab", "Cover Slabs", run_coverslab)
+            .alias(&["vtd", "tamdan"])
             .menu(&["Tools", "Structural Quick Tools", "Cover Slabs"])
             .params("{at: [x,y] (bottom left), span?: 1000, width?: 500, thickness?: 80, count?: 1, joint?: 10, hooks?: true, section?: true, layer?: name} → {slabs, handles}")
             .interactive(|_| Ok(Box::new(CoverSlabM::default()))),

@@ -5328,3 +5328,6 @@ echo	{cell}: {e}: not a formula UbotCAD can evaluate: {t}	{cell}: {e}: UbotCAD �
 	Going	Проступ
 	Waist	Товщина маршу
 	Landing	Майданчик
+	Line Up Texts in a Column	Вирівняти тексти в стовпчик
+	Line Up Texts in a Row	Вирівняти тексти в рядок
+	Line Up Objects	Вирівняти об'єкти

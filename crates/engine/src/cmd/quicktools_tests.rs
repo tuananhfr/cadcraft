@@ -325,3 +325,93 @@ fn hostile_params_never_panic() {
         }
     }
 }
+
+#[test]
+fn quickalign_lines_objects_up_by_their_centres() {
+    let mut s = Session::new();
+    let a = s.execute("circle", &json!({"center": [0, 0], "radius": 100})).unwrap()["handle"].as_str().unwrap().to_string();
+    let b = s.execute("circle", &json!({"center": [350, 900], "radius": 50})).unwrap()["handle"].as_str().unwrap().to_string();
+    let r = s.execute("quickalign", &json!({"handles": [a, b]})).unwrap();
+    assert_eq!(r["moved"], 1);
+    let xs: Vec<f64> = s
+        .doc()
+        .unwrap()
+        .model
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Circle(c) => Some(c.center.x),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(xs, [0.0, 0.0]);
+    let r = s.execute("quickalign", &json!({"handles": [b], "axis": "row", "at": [0, 5]})).unwrap();
+    assert_eq!(r["moved"], 1);
+    assert!(s.execute("quickalign", &json!({"handles": [b], "axis": "z"})).is_err());
+}
+
+#[test]
+fn ketcausoft_names_reach_the_same_tools() {
+    // Shortcuts, and the names a KetcauSoft menu's (command "…") macros call.
+    for (name, id) in [
+        ("vtd", "coverslab"),
+        ("tamdan", "coverslab"),
+        ("vch", "boxculvert"),
+        ("conghop", "boxculvert"),
+        ("vb", "tankwall"),
+        ("lkt", "opening"),
+        ("ccd", "elevcopy"),
+        ("ctb", "circle2block"),
+        ("dvp", "locate"),
+        ("at", "lintel"),
+        ("pfd", "pilecap"),
+        ("sfd", "stripfooting"),
+        ("vct", "stairflight"),
+        ("ifd", "padfooting"),
+        ("dg", "axisgrid"),
+        ("tt", "textinc"),
+        ("mmt", "textcopy"),
+        ("sd", "dimreset"),
+        ("ctx", "textalign.column"),
+        ("cty", "textalign.row"),
+        ("qa", "quickalign"),
+        ("tkbl", "count"),
+        ("ltp", "join"),
+        ("md", "qdim"),
+        ("bx", "breakline"),
+        ("vd2", "offset2"),
+        ("vcc", "plancolumn"),
+    ] {
+        assert_eq!(crate::cmd::resolve_alias(name), id, "{name}");
+    }
+    // The LPC apps keep their own names.
+    for id in ["vd", "vc", "tkt", "tkd"] {
+        assert_eq!(crate::cmd::resolve_alias(id), id);
+    }
+    let mut s = Session::new();
+    for input in ["VTD", "C", "2", "0,0"] {
+        s.cmdline(input).unwrap();
+    }
+    assert!(s.log.iter().any(|l| l.contains("Drew 2 cover slabs")), "{:?}", s.log);
+}
+
+#[test]
+fn cty_lines_texts_up_in_a_row() {
+    let mut s = Session::new();
+    let a = s.execute("text", &json!({"at": [0, 0], "text": "A", "height": 100})).unwrap()["handle"].as_str().unwrap().to_string();
+    let b = s.execute("text", &json!({"at": [500, 300], "text": "B", "height": 100})).unwrap()["handle"].as_str().unwrap().to_string();
+    let r = s.execute("textalign.row", &json!({"handles": [a, b]})).unwrap();
+    assert_eq!(r["moved"], 1);
+    let ys: Vec<f64> = s
+        .doc()
+        .unwrap()
+        .model
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Text(t) => Some(t.insert.y),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ys, [0.0, 0.0]);
+    let r = s.execute("textalign.row", &json!(null));
+    assert!(r.is_ok() || r.is_err());
+}

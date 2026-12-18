@@ -27,10 +27,12 @@ const MAX_AXIS_LINES: usize = 2_000;
 pub(super) fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("planbeam", "Beam on Plan", run_planbeam)
+            .alias(&["dp", "vedamphu"])
             .menu(&["Tools", "Structural Quick Tools", "Beam on Plan"])
             .params("{from: [x,y], to: [x,y] (the beam's axis), width?: 220, dashed?: true, layer?: name} → {handles}")
             .interactive(|_| Ok(Box::new(PlanBeamM::default()))),
         CommandSpec::new("plancolumn", "Columns on Plan", run_plancolumn)
+            .alias(&["vcc", "vecottrenmatbang", "vecottrenmatbang2"])
             .menu(&["Tools", "Structural Quick Tools", "Columns on Plan"])
             .params("{points?: [[x,y], ...] | handles?: [axis line, ...] (columns at their crossings), b?: 220, h?: 220, fill?: true, layer?: name} → {columns}")
             .interactive(|_| Ok(Box::new(PlanColumnM::default()))),

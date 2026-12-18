@@ -31,20 +31,24 @@ const CONCRETE: &str = "AR-CONC";
 pub(super) fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("opening", "Opening", run_opening)
+            .alias(&["lkt", "lk2", "lokythuat", "lokythuat2"])
             .menu(&["Tools", "Structural Quick Tools", "Opening"])
             .params("{from: [x,y], to: [x,y] (opposite corners), cross?: \"x\" (both diagonals, default) | \"one\" | \"none\", layer?: name} → {handles}")
             .interactive(|_| Ok(Box::new(OpeningM::default()))),
         CommandSpec::new("boxculvert", "Box Culvert Section", run_boxculvert)
+            .alias(&["vch", "conghop"])
             .menu(&["Tools", "Structural Quick Tools", "Box Culvert Section"])
             .params(
                 "{at: [x,y] (bottom centre), width?: 2000, height?: 2000 (clear opening of each cell), wall?: 250, top?: wall, bottom?: wall, midwall?: wall, haunch?: 150, cells?: 1, hatch?: true, layer?: name} → {handles, hatch?}",
             )
             .interactive(|_| Ok(Box::new(CulvertM::default()))),
         CommandSpec::new("circle2block", "Circles to Blocks", run_circle2block)
+            .alias(&["ctb", "circletoblock"])
             .menu(&["Tools", "Structural Quick Tools", "Circles to Blocks"])
             .params("{handles?: [handle, ...] (circles), name?: block (default: one block per diameter, COC_D300…)} → {replaced, blocks}")
             .interactive(|_| Ok(Box::new(Circle2BlockM::default()))),
         CommandSpec::new("elevcopy", "Copy Elevation Mark", run_elevcopy)
+            .alias(&["ccd", "kcs_copy_caodo"])
             .menu(&["Tools", "Structural Quick Tools", "Copy Elevation Mark"])
             .params(
                 "{handles?: [handle, ...] (the mark: symbol and its text), from: [x,y], to: [[x,y], ...], perMetre?: drawing units in a metre (default from INSUNITS: 1000 in millimetres)} → {copies, changed}",

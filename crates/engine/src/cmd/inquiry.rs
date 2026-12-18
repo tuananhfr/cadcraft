@@ -76,6 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{at: [x,y], space?: current (default)|model|all|<layout>, nested?: bool} → {handle}: a table of the block counts")
             .interactive(|_| Ok(count::table_machine())),
         CommandSpec::new("count", "Count", count::run_count)
+            .alias(&["tkbl", "thongkeblock"])
             .menu(&["Tools", "Count"])
             .params(count::PARAMS)
             .interactive(|_| Ok(count::machine()))

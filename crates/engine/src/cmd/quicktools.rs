@@ -44,6 +44,7 @@ mod plan;
 pub(crate) fn specs() -> Vec<CommandSpec> {
     let mut v = vec![
         CommandSpec::new("offset2", "Offset Both Sides", run_offset2)
+            .alias(&["vd2", "offset2ben", "offset2ben2"])
             .menu(&["Tools", "Structural Quick Tools", "Offset Both Sides"])
             .params("{handles?: [handle, ...] (default: the selection), distance: d (each side) | width: w (total), erase?: bool} → {handles, skipped}")
             .interactive(|_| Ok(Box::new(Offset2M::default()))),
@@ -51,23 +52,43 @@ pub(crate) fn specs() -> Vec<CommandSpec> {
             .menu(&["Tools", "Structural Quick Tools", "Line Up Texts"])
             .params("{handles?: [handle, ...], axis?: \"column\" (same X, default) | \"row\" (same Y), at?: [x,y] (default: the first text)} → {moved}")
             .interactive(|_| Ok(Box::new(TextAlignM::default()))),
+        CommandSpec::new("textalign.column", "Line Up Texts in a Column", |s, p| run_textalign(s, &with_axis(p, "column")))
+            .alias(&["ctx", "canhletextx"])
+            .menu(&["Tools", "Structural Quick Tools", "Line Up Texts in a Column"])
+            .params("{handles?: [handle, ...], at?: [x,y] (default: the first text)} → {moved}: TEXTALIGN with axis \"column\"")
+            .interactive(|_| Ok(Box::new(TextAlignM { how: Lineup::Column, ..Default::default() }))),
+        CommandSpec::new("textalign.row", "Line Up Texts in a Row", |s, p| run_textalign(s, &with_axis(p, "row")))
+            .alias(&["cty", "canhletexty"])
+            .menu(&["Tools", "Structural Quick Tools", "Line Up Texts in a Row"])
+            .params("{handles?: [handle, ...], at?: [x,y] (default: the first text)} → {moved}: TEXTALIGN with axis \"row\"")
+            .interactive(|_| Ok(Box::new(TextAlignM { how: Lineup::Row, ..Default::default() }))),
+        CommandSpec::new("quickalign", "Line Up Objects", run_quickalign)
+            .alias(&["qa", "quickalignx"])
+            .menu(&["Tools", "Structural Quick Tools", "Line Up Objects"])
+            .params("{handles?: [handle, ...], axis?: \"column\" (same centre X, default) | \"row\" (same centre Y), at?: [x,y] (default: the first object's centre)} → {moved}")
+            .interactive(|_| Ok(Box::new(TextAlignM { objects: true, ..Default::default() }))),
         CommandSpec::new("textcopy", "Copy Text Contents", run_textcopy)
+            .alias(&["mmt", "copytext"])
             .menu(&["Tools", "Structural Quick Tools", "Copy Text Contents"])
             .params("{from: handle (a text), handles?: [handle, ...] (the texts to change)} → {changed}")
             .interactive(|_| Ok(Box::new(TextCopyM::default()))),
         CommandSpec::new("textcount", "Count Texts", run_textcount)
+            .alias(&["thongketext"])
             .menu(&["Tools", "Structural Quick Tools", "Count Texts"])
             .params("{handles?: [handle, ...], at?: [x,y] (insert the counts as a table there)} → {rows: [{text, count}], total}")
             .interactive(|_| Ok(Box::new(TextCountM::default()))),
         CommandSpec::new("textinc", "Increase Text Numbers", run_textinc)
+            .alias(&["tt", "tangsohieu"])
             .menu(&["Tools", "Structural Quick Tools", "Increase Text Numbers"])
             .params("{handles?: [handle, ...], step?: n (default 1, may be negative)} → {changed, skipped}")
             .interactive(|_| Ok(Box::new(TextIncM::default()))),
         CommandSpec::new("dimreset", "Restore Dimension Values", run_dimreset)
+            .alias(&["sd", "suadim"])
             .menu(&["Tools", "Structural Quick Tools", "Restore Dimension Values"])
             .params("{handles?: [handle, ...]} → {restored}")
             .interactive(|_| Ok(Box::new(DimResetM::default()))),
         CommandSpec::new("axisgrid", "Axis Grid", run_axisgrid)
+            .alias(&["dg", "veluoicot"])
             .menu(&["Tools", "Structural Quick Tools", "Axis Grid"])
             .params(
                 "{at: [x,y], x?: \"6000,2*4500\" | [spacing, ...], y?: (same), bubble?: diameter, extend?: d, xStart?: \"1\", yStart?: \"A\", layer?: \"AXIS\"} → {xAxes, yAxes}",
@@ -386,24 +407,72 @@ fn textalign(s: &mut Session, handles: &[Handle], how: Lineup, at: Option<Vec2>)
 
 fn run_textalign(s: &mut Session, p: &Value) -> Result<Value> {
     let handles = targets(s, p)?;
-    let how = match str_param(p, "axis").map(str::to_ascii_lowercase).as_deref() {
-        None | Some("column") | Some("x") => Lineup::Column,
-        Some("row") | Some("y") => Lineup::Row,
-        Some(_) => return Err(bad("textalign", "`axis` is \"column\" or \"row\"")),
-    };
+    let how = lineup_of("textalign", p)?;
     let moved = textalign(s, &handles, how, point_param(p, "at"))?;
     Ok(json!({"moved": moved}))
 }
 
+/// `p` with its `axis` set (TEXTALIGN's column and row forms).
+fn with_axis(p: &Value, axis: &str) -> Value {
+    let mut p = if p.is_object() { p.clone() } else { json!({}) };
+    p["axis"] = json!(axis);
+    p
+}
+
+fn lineup_of(cmd: &str, p: &Value) -> Result<Lineup> {
+    match str_param(p, "axis").map(str::to_ascii_lowercase).as_deref() {
+        None | Some("column") | Some("x") => Ok(Lineup::Column),
+        Some("row") | Some("y") => Ok(Lineup::Row),
+        Some(_) => Err(bad(cmd, "`axis` is \"column\" or \"row\"")),
+    }
+}
+
+/// Any objects lined up by the centres of their extents (QUICKALIGN).
+fn quickalign(s: &mut Session, handles: &[Handle], how: Lineup, at: Option<Vec2>) -> Result<usize> {
+    let centres: Vec<(Handle, Vec2)> = {
+        let d = s.doc()?;
+        sources(s, "quickalign", handles)?
+            .iter()
+            .filter(|e| !locked(d, e))
+            .filter_map(|e| {
+                let b = cadcraft_doc::entity_bounds(d, e, 0);
+                (!b.is_empty()).then(|| (e.handle, b.center()))
+            })
+            .collect()
+    };
+    let Some(to) = at.or_else(|| centres.first().map(|c| c.1)) else { return Ok(0) };
+    let mut moved = 0;
+    for (h, c) in centres {
+        let dv = match how {
+            Lineup::Column => Vec2::new(to.x - c.x, 0.0),
+            Lineup::Row => Vec2::new(0.0, to.y - c.y),
+        };
+        if !(dv.x.is_finite() && dv.y.is_finite()) || dv.x.abs() + dv.y.abs() <= 1e-12 {
+            continue;
+        }
+        super::modify::transform_entities(s, &[h], &cadcraft_geom::Mat3::translate(dv), false)?;
+        moved += 1;
+    }
+    Ok(moved)
+}
+
+fn run_quickalign(s: &mut Session, p: &Value) -> Result<Value> {
+    let handles = targets(s, p)?;
+    let how = lineup_of("quickalign", p)?;
+    Ok(json!({"moved": quickalign(s, &handles, how, point_param(p, "at"))?}))
+}
+
+/// TEXTALIGN's prompts, and QUICKALIGN's (`objects`: any objects by their centres).
 #[derive(Default)]
 struct TextAlignM {
     how: Lineup,
+    objects: bool,
     selection: SelectPhase,
 }
 
 impl Interactive for TextAlignM {
     fn name(&self) -> &'static str {
-        "TEXTALIGN"
+        if self.objects { "QUICKALIGN" } else { "TEXTALIGN" }
     }
     fn begin(&mut self, s: &mut Session) -> Result<Step> {
         self.selection = SelectPhase::begin(s);
@@ -413,9 +482,19 @@ impl Interactive for TextAlignM {
         if !self.selection.done {
             return self.selection.prompt();
         }
-        match self.how {
-            Lineup::Column => Prompt::new("Specify a point to line the texts up in a column (Enter: the first text)", Accept::POINT).kw(&["Row"]),
-            Lineup::Row => Prompt::new("Specify a point to line the texts up in a row (Enter: the first text)", Accept::POINT).kw(&["Column"]),
+        match (self.objects, self.how) {
+            (false, Lineup::Column) => {
+                Prompt::new("Specify a point to line the texts up in a column (Enter: the first text)", Accept::POINT).kw(&["Row"])
+            }
+            (false, Lineup::Row) => {
+                Prompt::new("Specify a point to line the texts up in a row (Enter: the first text)", Accept::POINT).kw(&["Column"])
+            }
+            (true, Lineup::Column) => {
+                Prompt::new("Specify a point to line the objects up in a column (Enter: the first object)", Accept::POINT).kw(&["Row"])
+            }
+            (true, Lineup::Row) => {
+                Prompt::new("Specify a point to line the objects up in a row (Enter: the first object)", Accept::POINT).kw(&["Column"])
+            }
         }
     }
     fn input(&mut self, s: &mut Session, input: Input) -> Result<Step> {
@@ -432,8 +511,13 @@ impl Interactive for TextAlignM {
             _ => return Ok(Step::Continue),
         };
         let handles = self.selection.picked.clone();
-        let moved = textalign(s, &handles, self.how, at)?;
-        s.echo(format!("Lined up {moved} texts"));
+        if self.objects {
+            let moved = quickalign(s, &handles, self.how, at)?;
+            s.echo(format!("Lined up {moved} objects"));
+        } else {
+            let moved = textalign(s, &handles, self.how, at)?;
+            s.echo(format!("Lined up {moved} texts"));
+        }
         Ok(Step::Done)
     }
 }

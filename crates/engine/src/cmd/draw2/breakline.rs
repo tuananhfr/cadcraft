@@ -19,6 +19,7 @@ use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, St
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("breakline", "Break-line Symbol", run_breakline)
+            .alias(&["bx", "by", "byy", "bb", "bbi", "break_line_x", "break_line_y", "break_line_y2", "breakbeam", "breakbeammirror"])
             .menu(&["Tools", "Express Tools", "Break-line Symbol"])
             .params(
                 "{p1, p2, at?: [x,y] (symbol location; default the midpoint), size? (default 1, times DIMSCALE), \
